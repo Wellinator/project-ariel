@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: MIT
+// Project Ariel - ariel-shaderc regression: FP32 ALU.
+// dst[i] = sqrt(abs(fma(src[i], k, 1.0))) + exp2(src[i] * 0.5) - min(src[i], k)
+// Exercises fma, sqrt, exp2, min and a float push constant. FLOAT_MODE matters here
+// (ACO 0xc0: FP32 denormals flushed).
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+
+layout(local_size_x = 64) in;
+
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer F32s { float v[]; };
+
+layout(push_constant, std430) uniform Args {
+	uint64_t src;
+	uint64_t dst;
+	float k;
+} args;
+
+void main()
+{
+	uint i = gl_WorkGroupID.x * 64u + gl_LocalInvocationID.x;
+	float x = F32s(args.src).v[i];
+	F32s(args.dst).v[i] = sqrt(abs(fma(x, args.k, 1.0))) + exp2(x * 0.5) - min(x, args.k);
+}

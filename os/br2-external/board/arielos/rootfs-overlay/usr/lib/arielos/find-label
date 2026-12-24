@@ -1,0 +1,71 @@
+#!/bin/sh
+# ArielOS: the device holding a file system label, for the bring-up's step 2 (ARIELBOOT and
+# ARIEL-DATA, usr/lib/arielos/bringup), never an NVMe device (sdk/PROPOSAL-nvme-games.md, 1A:
+# the kernel sees the board's NVMe SSD, which holds Bazzite, and the system must never take it as
+# its own disk, grow it or write to it).
+#
+#   find-label LABEL [--partuuid GUID] [--disk NAME]
+#
+# Every device with LABEL is listed by util-linux blkid (-t LABEL=..., -o device; -c /dev/null: no
+# cache file, every device probed). A device whose name starts with "nvme" is refused: the kernel
+# names NVMe disks nvme<ctrl>n<ns> and their partitions nvme<ctrl>n<ns>p<N>
+# (drivers/nvme/host/core.c:4185-4188, 6.18.62). `blkid -L`, used until 2026-11-25, returns one
+# device and cannot tell which: with an SSD carrying the same labels it could return the SSD's.
+#
+# --partuuid GUID (the system disk, sdk/PROPOSAL-ssd-install.md "Which disk is the system"): only
+# the devices whose GPT unique GUID, as blkid prints PARTUUID, is GUID (the bring-up's
+# ariel.bootpart, kernel patch 0006, printed the same way). Then exactly one may answer: two or
+# more non-NVMe devices exit 4 with "LABEL with PARTUUID GUID on several devices: <names>" on
+# stderr (disks written from one image file carry the same GUIDs until their first boot renews
+# them, usr/lib/arielos/live-layout), and nothing is printed.
+# --disk NAME: only the partitions of the disk NAME (its parent in /sys/class/block, as the
+# bring-up's parent_disk reads it): ARIEL-DATA on the system disk, whatever other Ariel disk is in.
+#
+# Prints the first other device and exits 0; on stderr "LABEL also on NVMe: <names>, refused" when
+# an NVMe device has the label too. Exits 3 with "LABEL only on NVMe: <names>, refused" on stderr
+# when only NVMe devices have it, 1 when no device has it, 2 on a usage error.
+label="$1"
+shift
+uuid=""
+disk=""
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --partuuid) uuid="$2"; shift 2 ;;
+        --disk) disk="$2"; shift 2 ;;
+        *) echo "usage: find-label LABEL [--partuuid GUID] [--disk NAME]" >&2; exit 2 ;;
+    esac
+done
+sys="${FL_SYS:-/sys/class/block}"   # moved only by the host test (os/image/disk-guard-test.sh)
+# Every NVMe device with LABEL is named as refused, whatever the options. "Only on NVMe" (exit 3)
+# needs one with the --partuuid GUID when it is given, and never applies with --disk (the system
+# disk is not an NVMe disk: the label is then just not on it, exit 1).
+found=""
+nvme=""
+nvme_hit=0
+for d in $(blkid -c /dev/null -t "LABEL=$label" -o device 2>/dev/null); do
+    match=1
+    [ -n "$uuid" ] && [ "$(blkid -c /dev/null -s PARTUUID -o value "$d" 2>/dev/null)" != "$uuid" ] && match=0
+    case "${d##*/}" in
+        nvme*) nvme="$nvme ${d##*/}"; [ "$match" = 1 ] && [ -z "$disk" ] && nvme_hit=1; continue ;;
+    esac
+    [ "$match" = 1 ] || continue
+    if [ -n "$disk" ] && [ "$(basename "$(readlink -f "$sys/${d##*/}/..")")" != "$disk" ]; then
+        continue
+    fi
+    found="$found $d"
+done
+if [ -n "$found" ]; then
+    set -- $found
+    if [ -n "$uuid" ] && [ "$#" -gt 1 ]; then
+        echo "$label with PARTUUID $uuid on several devices:$(for d; do printf ' %s' "${d##*/}"; done)" >&2
+        exit 4
+    fi
+    [ -n "$nvme" ] && echo "$label also on NVMe:$nvme, refused" >&2
+    echo "$1"
+    exit 0
+fi
+if [ "$nvme_hit" = 1 ]; then
+    echo "$label only on NVMe:$nvme, refused" >&2
+    exit 3
+fi
+exit 1

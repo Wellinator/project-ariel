@@ -1,0 +1,72 @@
+# RADV_DEBUG=nonggc,nohiz,shaders radv_draw_ref ../shaderc/cube_inst_vs.spv ../shaderc/tri_tex_fs.spv --tex 2560x1080 --cube --depth d32 --cull back --inst-attr --instances 4 (gfx1013 drm-shim): ACO's NGG VS
+After lowering to hw instructions:
+ACO shader stage: SW (VS), HW (NEXT_GEN_GEOMETRY_SHADER)
+BB0
+/* logical preds: / linear preds: / kind: uniform, top-level, */
+	s_setprio imm:3
+	s_barrier
+	 s1: %5:s[0],  s1: %94:scc = s_and_b32 %73:s[3], 0xf000000
+	s_cbranch_scc1 block:BB3
+BB1
+/* logical preds: BB0, / linear preds: BB0, / kind: uniform, */
+	 s1: %11:s[0],  s1: %98:scc = s_bfe_u32 %72:s[2], 0x90016
+	 s1: %13:s[0],  s1: %99:scc = s_lshl_b32 (is16bit)%11:s[0], 12
+	 s1: %14:s[2],  s1: %100:scc = s_bfe_u32 %72:s[2], 0x9000c
+	 s1: %15:m0,  s1: %101:scc = s_or_b32 %13:s[0], %14:s[2]
+	s_sendmsg %15:m0 sendmsg(gs_alloc_req)
+BB3
+/* logical preds: BB1, BB0, / linear preds: BB1, BB0, / kind: top-level, branch, */
+	 s1: %103:s[0],  s1: %102:scc = s_lshl_b32 %73:s[3], 8
+	 s2: %0:exec,  s1: %104:scc = s_bfe_u64 -1, %103:s[0]
+	s_cbranch_execz block:BB9
+BB4
+/* logical preds: BB3, / linear preds: BB3, / kind: uniform, */
+	exp %83:v[0],  v1: undef,  v1: undef,  v1: undef en:r*** done prim
+BB9
+/* logical preds: BB4, BB3, / linear preds: BB4, BB3, / kind: top-level, branch, merge, */
+	 s1: %106:s[3] = s_pack_ll_b32_b16 0, %73:s[3]
+	s_waitcnt expcnt(0)
+	 s2: %0:exec,  s1: %107:scc = s_bfe_u64 -1, %106:s[3]
+	s_cbranch_execz block:BB15
+BB10
+/* logical preds: BB9, / linear preds: BB9, / kind: uniform, export_end, */
+	 s1: %0:s[0] = s_mov_b32 %81:s[11]
+	 s1: %0:s[1] = s_movk_i32 imm:-32768
+	 s1: %0:s[4] = s_mov_b32 %79:s[9]
+	 s1: %0:s[9] = s_movk_i32 imm:-32768
+	s_clause imm:1
+	 s4: %39:s[0-3] = s_load_dwordx4 %38:s[0-1], 0x50 storage:buffer semantics:private,reorder
+	 s8: %24:s[16-23] = s_load_dwordx8 %23:s[8-9], 0 storage:buffer semantics:private,reorder
+	 v1: %30:v[8] = v_add_u32 %80:s[10], %91:v[8]
+	s_waitcnt lgkmcnt(0)
+	 v4: %32:v[0-3] = buffer_load_dwordx4 %31:s[20-23], %30:v[8], 0 idxen
+	 v1: %26:v[5] = v_add_u32 %148:s[4], %88:v[5]
+	s_clause imm:1
+	 v3: %28:v[6-8] = buffer_load_dwordx3 %27:s[16-19], %26:v[5], 0 idxen
+	 v2: %33:v[4-5] = buffer_load_dwordx2 %27:s[16-19], %26:v[5], 0 offset:12 idxen
+	 s16: %40:s[0-15] = s_buffer_load_dwordx16 %39:s[0-3], 0
+	s_waitcnt vmcnt(1)
+	 v1: (precise)%35:v[6] = v_add_f32 %117:v[6], %120:v[0]
+	 v1: (precise)%36:v[7] = v_add_f32 %118:v[7], %121:v[1]
+	 v1: (precise)%37:v[8] = v_add_f32 %119:v[8], %122:v[2]
+	s_waitcnt vmcnt(0)
+	 v1: %66:v[5] = v_mul_f32 %125:v[5], %123:v[3]
+	 v1: %65:v[4] = v_mul_f32 %124:v[4], %123:v[3]
+	s_waitcnt lgkmcnt(0)
+	 v1: (precise)%42:v[9] = v_mad_f32 %138:s[8], %37:v[8], %142:s[12]
+	 v1: (precise)%44:v[10] = v_mad_f32 %139:s[9], %37:v[8], %143:s[13]
+	 v1: (precise)%46:v[11] = v_mad_f32 %140:s[10], %37:v[8], %144:s[14]
+	 v1: (precise)%48:v[8] = v_mad_f32 %141:s[11], %37:v[8], %145:s[15]
+	 v1: (precise)%50:v[9] = v_mac_f32 %134:s[4], %36:v[7], %42:v[9]
+	 v1: (precise)%52:v[10] = v_mac_f32 %135:s[5], %36:v[7], %44:v[10]
+	 v1: (precise)%54:v[11] = v_mac_f32 %136:s[6], %36:v[7], %46:v[11]
+	 v1: (precise)%56:v[8] = v_mac_f32 %137:s[7], %36:v[7], %48:v[8]
+	 v1: (precise)%58:v[9] = v_mac_f32 %130:s[0], %35:v[6], %50:v[9]
+	 v1: (precise)%60:v[10] = v_mac_f32 %131:s[1], %35:v[6], %52:v[10]
+	 v1: (precise)%62:v[11] = v_mac_f32 %132:s[2], %35:v[6], %54:v[11]
+	 v1: (precise)%64:v[8] = v_mac_f32 %133:s[3], %35:v[6], %56:v[8]
+	exp %58:v[9], %60:v[10], %62:v[11], %64:v[8] done vm pos0
+	exp %65:v[4], %66:v[5],  v1: undef,  v1: undef en:rg** param0
+BB15
+/* logical preds: BB10, BB9, / linear preds: BB10, BB9, / kind: uniform, top-level, merge, */
+	s_endpgm

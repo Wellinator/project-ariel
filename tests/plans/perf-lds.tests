@@ -1,0 +1,45 @@
+# Phase 4: shared memory (LDS) and barriers on the GPU (tests/perf/README/lds.md, "LDS").
+# PHYSICAL ACCESS TO THE BOARD ONLY: first dispatch of code that uses LDS, and a control that
+# deliberately under-allocates it. No screen, no sudo. Run tests/plans/perf.tests first.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+# Blobs (256-thread workgroups = 4 wave64, argument block { u64 dst; u32 seed; }):
+#   lds_aco.asb          ACO, 1 KiB, CU mode            (--words 256)
+#   lds_aco_big.asb      ACO, 32 KiB, CU mode           (--words 8192)
+#   lds_aco_big_wgp.asb  ACO, 32 KiB, compiled for WGP  (--words 8192)
+#   lds_cl_big.asb       LLVM, 32 KiB, WGP mode         (--words 8192)
+#   lds_cl_big_cu.asb    the same LLVM code run in CU mode (asb_pack --cu-mode, WGP -> CU): the
+#                        packer's one allowed mode change; must be bit-exact (--words 8192)
+# Each thread reads what the NEXT wave wrote after a barrier, then a tree reduction with a
+# barrier per level; results are integers, checked bit-exact for every thread.
+# 1536 workgroups = 64 per CU on 24 CUs; 32 KiB of LDS allows 2 workgroups per CU (4 per WGP
+# in WGP mode), so many workgroups reuse each CU's LDS in turn.
+#
+# What to record (tests/perf/README/lds.md): all five bit-exact (CU and WGP mode, ACO and LLVM), the
+# times, and what the under-allocated control shows.
+#
+# LAST LINE, a deliberate fault: ctl_lds_under.asb is the 32 KiB code with ONE 512-byte granule
+# allocated (RSRC2.LDS_SIZE = 1). It passes only if the results come back wrong with the fence
+# signalled and the guard intact: proof that LDS_SIZE is what the hardware allocates. What
+# happens to the accesses beyond the allocation (dropped / read as 0, or landing in another
+# workgroup's LDS) is not stated in the sources checked here; the [info] line (how many threads
+# are wrong) is the observation. Run it with nothing else using the GPU (no desktop session):
+# if LDS accesses are not bounds-checked they could land in another program's workgroup.
+#
+#!exit 0 = ok
+#!exit 1 = setup error, blob refused, or not the LDS kernel's interface (nothing dispatched)
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = results not bit-exact (or a control missed what it looks for)
+#!exit 5 = guard corrupted: the shader wrote out of bounds
+#!exit 124 = runner timeout
+
+lds-nd              | gfx-ok | 30  | ./tests/perf/lds_test --blob tests/perf/lds_aco.asb --words 256 --groups 48 --reps 3 --no-dispatch |
+lds-one             | gfx-ok | 30  | ./tests/perf/lds_test --blob tests/perf/lds_aco.asb --words 256 --groups 1 --reps 2 |
+lds-aco-1k          | gfx-ok | 60  | ./tests/perf/lds_test --blob tests/perf/lds_aco.asb --words 256 --groups 1536 --reps 10 |
+lds-aco-32k-one     | gfx-ok | 30  | ./tests/perf/lds_test --blob tests/perf/lds_aco_big.asb --words 8192 --groups 1 --reps 2 |
+lds-aco-32k         | gfx-ok | 120 | ./tests/perf/lds_test --blob tests/perf/lds_aco_big.asb --words 8192 --groups 1536 --reps 10 |
+lds-aco-32k-wgp     | gfx-ok | 120 | ./tests/perf/lds_test --blob tests/perf/lds_aco_big_wgp.asb --words 8192 --groups 1536 --reps 10 |
+lds-llvm-32k        | gfx-ok | 120 | ./tests/perf/lds_test --blob tests/perf/lds_cl_big.asb --words 8192 --groups 1536 --reps 10 |
+lds-llvm-32k-cu     | gfx-ok | 120 | ./tests/perf/lds_test --blob tests/perf/lds_cl_big_cu.asb --words 8192 --groups 1536 --reps 10 |
+lds-under-control   | gfx-ok | 60  | ./tests/perf/lds_test --blob tests/perf/ctl/ctl_lds_under.asb --words 8192 --groups 48 --reps 3 --expect-wrong |

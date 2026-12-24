@@ -1,0 +1,76 @@
+# Power track, S3: does s_memtime follow the GPU clock in effect? (research/bc250-ps5-power-model.md
+# section 10; tests/perf/clk.s, hand-written; s_memtime first ran here on 2026-11-26, verdict
+# FAIL (b), section 10 "The results"; s_memrealtime ran before, in tests/compute/hwid.s). gfx-ok: render node, no screen; the clock points are
+# set by the image's own writer (gpu-clock-set, as root on ArielOS), inside the 2026-11-26 envelope:
+# 1000-2000 MHz, always 1000 mV (docs/DECISIONS.md).
+#
+# This plan judges nothing about the clock: each case checks its own data (records, guard,
+# bit-exact ALU results) and leaves CSVs in the run's tests/ folder; the verdict is
+# tests/perf/clk_judge.py on the PC, over the CSVs of every point.
+#
+# ONE POINT PER RUN, in this order: 1000, 2000, 1250, 1750, 1500, 1000b (1000 again, from
+# clk_pairs/1000.pair: not monotonic, so a drift with temperature does not look like the clock).
+# The cases are given by name after the plan (`ariel test` takes them as positional arguments).
+# The first run adds the three sensor checks:
+#   python tools/ariel.py test perf-clksensor clk-check-only clk-no-dispatch clk-one set-1000 calib-1000-4096 calib-1000-8192 clk-1000-long clk-1000-short
+#   python tools/ariel.py test perf-clksensor set-2000 calib-2000-4096 calib-2000-8192 clk-2000-long clk-2000-short
+#   ... and so on for 1250, 1750, 1500, 1000b. Never the whole plan in one run.
+# Between runs every case's kernel log (tests/<case>.dmesg) is read before the next point: a ring
+# timeout, a GPU reset or an SMU error ends the sequence even when the case exited 0
+# (docs/SESSION-CONTROL.md, section 7).
+# The last run (1000b) leaves the board at 1000 MHz, the boot's state.
+#
+#   clk-check-only   the blob is clk.s's interface (CPU only)
+#   clk-no-dispatch  control: no dispatch, every record must be seen missing
+#   clk-one          one workgroup, no loop, one repetition: s_memtime's first run
+#   set-P            gpu-clock-set with clk_pairs/<MHZ>.pair, ARIEL_GPU_CEIL=2000; prints the
+#                    OD_VDDC read back (exit 1 = refused or a write failed: stop the run)
+#   calib-P-<iters>  the reference clock: the ALU kernel at --iters 4096 and 8192 (the slope
+#                    cancels a fixed part), 20 repetitions, the frame CSV (the workload form:
+#                    the telemetry runs too, the 85 C cutoff is exit 7)
+#   clk-P-long       the sensor: 96 workgroups x 1 wave, --loops 2000000, 20 repetitions, CSV
+#   clk-P-short      the same with --loops 200000 (the two windows cancel the dispatch's overhead)
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error, blob refused, telemetry missing, clock point refused
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = records missing or wrong / ALU results not bit-exact (or the no-dispatch control missed it)
+#!exit 5 = guard corrupted: the shader wrote out of bounds
+#!exit 7 = thermal cutoff (the edge reached 85 C)
+#!exit 124 = runner timeout
+
+clk-check-only   | gfx-ok | 30 | ./tests/perf/clk_test --blob tests/perf/clk_w1.asb --check-only |
+clk-no-dispatch  | gfx-ok | 30 | ./tests/perf/clk_test --blob tests/perf/clk_w1.asb --groups 96 --reps 2 --no-dispatch |
+clk-one          | gfx-ok | 30 | ./tests/perf/clk_test --blob tests/perf/clk_w1.asb --groups 1 --loops 0 --reps 1 |
+set-1000         | gfx-ok | 30 | ARIEL_GPU_CEIL=2000 sh os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set tests/perf/clk_pairs/1000.pair |
+calib-1000-4096  | gfx-ok | 60 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 20 --csv "$ARIEL_TESTS_DIR/calib-1000-4096.csv" |
+calib-1000-8192  | gfx-ok | 60 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 8192 --reps 20 --csv "$ARIEL_TESTS_DIR/calib-1000-8192.csv" |
+clk-1000-long    | gfx-ok | 60 | ./tests/perf/clk_test --blob tests/perf/clk_w1.asb --groups 96 --loops 2000000 --reps 20 --csv "$ARIEL_TESTS_DIR/clk-1000-long.csv" |
+clk-1000-short   | gfx-ok | 60 | ./tests/perf/clk_test --blob tests/perf/clk_w1.asb --groups 96 --loops 200000 --reps 20 --csv "$ARIEL_TESTS_DIR/clk-1000-short.csv" |
+set-2000         | gfx-ok | 30 | ARIEL_GPU_CEIL=2000 sh os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set tests/perf/clk_pairs/2000.pair |
+calib-2000-4096  | gfx-ok | 60 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 20 --csv "$ARIEL_TESTS_DIR/calib-2000-4096.csv" |
+calib-2000-8192  | gfx-ok | 60 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 8192 --reps 20 --csv "$ARIEL_TESTS_DIR/calib-2000-8192.csv" |
+clk-2000-long    | gfx-ok | 60 | ./tests/perf/clk_test --blob tests/perf/clk_w1.asb --groups 96 --loops 2000000 --reps 20 --csv "$ARIEL_TESTS_DIR/clk-2000-long.csv" |
+clk-2000-short   | gfx-ok | 60 | ./tests/perf/clk_test --blob tests/perf/clk_w1.asb --groups 96 --loops 200000 --reps 20 --csv "$ARIEL_TESTS_DIR/clk-2000-short.csv" |
+set-1250         | gfx-ok | 30 | ARIEL_GPU_CEIL=2000 sh os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set tests/perf/clk_pairs/1250.pair |
+calib-1250-4096  | gfx-ok | 60 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 20 --csv "$ARIEL_TESTS_DIR/calib-1250-4096.csv" |
+calib-1250-8192  | gfx-ok | 60 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 8192 --reps 20 --csv "$ARIEL_TESTS_DIR/calib-1250-8192.csv" |
+clk-1250-long    | gfx-ok | 60 | ./tests/perf/clk_test --blob tests/perf/clk_w1.asb --groups 96 --loops 2000000 --reps 20 --csv "$ARIEL_TESTS_DIR/clk-1250-long.csv" |
+clk-1250-short   | gfx-ok | 60 | ./tests/perf/clk_test --blob tests/perf/clk_w1.asb --groups 96 --loops 200000 --reps 20 --csv "$ARIEL_TESTS_DIR/clk-1250-short.csv" |
+set-1750         | gfx-ok | 30 | ARIEL_GPU_CEIL=2000 sh os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set tests/perf/clk_pairs/1750.pair |
+calib-1750-4096  | gfx-ok | 60 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 20 --csv "$ARIEL_TESTS_DIR/calib-1750-4096.csv" |
+calib-1750-8192  | gfx-ok | 60 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 8192 --reps 20 --csv "$ARIEL_TESTS_DIR/calib-1750-8192.csv" |
+clk-1750-long    | gfx-ok | 60 | ./tests/perf/clk_test --blob tests/perf/clk_w1.asb --groups 96 --loops 2000000 --reps 20 --csv "$ARIEL_TESTS_DIR/clk-1750-long.csv" |
+clk-1750-short   | gfx-ok | 60 | ./tests/perf/clk_test --blob tests/perf/clk_w1.asb --groups 96 --loops 200000 --reps 20 --csv "$ARIEL_TESTS_DIR/clk-1750-short.csv" |
+set-1500         | gfx-ok | 30 | ARIEL_GPU_CEIL=2000 sh os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set tests/perf/clk_pairs/1500.pair |
+calib-1500-4096  | gfx-ok | 60 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 20 --csv "$ARIEL_TESTS_DIR/calib-1500-4096.csv" |
+calib-1500-8192  | gfx-ok | 60 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 8192 --reps 20 --csv "$ARIEL_TESTS_DIR/calib-1500-8192.csv" |
+clk-1500-long    | gfx-ok | 60 | ./tests/perf/clk_test --blob tests/perf/clk_w1.asb --groups 96 --loops 2000000 --reps 20 --csv "$ARIEL_TESTS_DIR/clk-1500-long.csv" |
+clk-1500-short   | gfx-ok | 60 | ./tests/perf/clk_test --blob tests/perf/clk_w1.asb --groups 96 --loops 200000 --reps 20 --csv "$ARIEL_TESTS_DIR/clk-1500-short.csv" |
+set-1000b        | gfx-ok | 30 | ARIEL_GPU_CEIL=2000 sh os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set tests/perf/clk_pairs/1000.pair |
+calib-1000b-4096 | gfx-ok | 60 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 20 --csv "$ARIEL_TESTS_DIR/calib-1000b-4096.csv" |
+calib-1000b-8192 | gfx-ok | 60 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 8192 --reps 20 --csv "$ARIEL_TESTS_DIR/calib-1000b-8192.csv" |
+clk-1000b-long   | gfx-ok | 60 | ./tests/perf/clk_test --blob tests/perf/clk_w1.asb --groups 96 --loops 2000000 --reps 20 --csv "$ARIEL_TESTS_DIR/clk-1000b-long.csv" |
+clk-1000b-short  | gfx-ok | 60 | ./tests/perf/clk_test --blob tests/perf/clk_w1.asb --groups 96 --loops 200000 --reps 20 --csv "$ARIEL_TESTS_DIR/clk-1000b-short.csv" |

@@ -1,0 +1,727 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-06T20:09:37Z",
+  "title": "Design System: Ariel system UI",
+  "extensions": {
+    "colorMeta": {
+      "mint-focus": {
+        "role": "primary",
+        "displayName": "Mint Focus",
+        "canonical": "#5EE1C9",
+        "oklch": "oklch(83.0% 0.121 179.1)",
+        "tonalRamp": [
+          "#00120C",
+          "#003226",
+          "#005443",
+          "#007663",
+          "#009884",
+          "#57B9A6",
+          "#9AD8CA",
+          "#DFF4EF"
+        ]
+      },
+      "abyss-ground": {
+        "role": "neutral",
+        "displayName": "Abyss Ground",
+        "canonical": "#07141C",
+        "oklch": "oklch(18.3% 0.025 236.7)",
+        "tonalRamp": [
+          "#060C10",
+          "#1C272D",
+          "#36444D",
+          "#54646E",
+          "#75858F",
+          "#9AA7B0",
+          "#C1CBD1",
+          "#ECEFF1"
+        ]
+      },
+      "deep-trench": {
+        "role": "neutral",
+        "displayName": "Deep Trench",
+        "canonical": "#020A10",
+        "oklch": "oklch(13.8% 0.021 233.6)",
+        "tonalRamp": [
+          "#070C0F",
+          "#1D272C",
+          "#38444B",
+          "#56646C",
+          "#77858D",
+          "#9BA7AE",
+          "#C2CBD0",
+          "#ECEFF1"
+        ]
+      },
+      "foam-ink": {
+        "role": "neutral",
+        "displayName": "Foam Ink",
+        "canonical": "#EAF7F5",
+        "oklch": "oklch(96.6% 0.014 186.0)",
+        "tonalRamp": [
+          "#080C0C",
+          "#1F2726",
+          "#3A4443",
+          "#596462",
+          "#7A8583",
+          "#9EA7A6",
+          "#C4CBCA",
+          "#EDEFEF"
+        ]
+      },
+      "tide-dim": {
+        "role": "neutral",
+        "displayName": "Tide Dim",
+        "canonical": "#93B7BA",
+        "oklch": "oklch(75.4% 0.039 202.6)",
+        "tonalRamp": [
+          "#020E0F",
+          "#11292B",
+          "#29484B",
+          "#46686B",
+          "#68898C",
+          "#8FABAE",
+          "#BACECF",
+          "#E9F0F1"
+        ]
+      },
+      "sea-glass": {
+        "role": "neutral",
+        "displayName": "Sea Glass",
+        "canonical": "rgba(10, 36, 48, .50)",
+        "note": "Resting chrome; drawn over a 24 px backdrop blur (renderer cost: PRODUCT.md)."
+      },
+      "sea-glass-strong": {
+        "role": "neutral",
+        "displayName": "Sea Glass Strong",
+        "canonical": "rgba(10, 36, 48, .74)",
+        "note": "Floating or over-art chrome; over a 24 px backdrop blur (32 px on the sheet)."
+      },
+      "surface-line": {
+        "role": "neutral",
+        "displayName": "Surface Line",
+        "canonical": "rgba(160, 255, 235, .12)",
+        "note": "1 px glass edge; the fill of the current (not focused) tab or category."
+      },
+      "logo-plate": {
+        "role": "neutral",
+        "displayName": "Logo Plate",
+        "canonical": "rgba(232, 238, 236, .74)",
+        "note": "Light glass behind a dark-ink title logo, title page only."
+      },
+      "mono-ground": {
+        "role": "neutral",
+        "displayName": "Mono Graphite Ground",
+        "canonical": "#101113",
+        "oklch": "oklch(17.7% 0.004 264.5)",
+        "tonalRamp": [
+          "#0B0B0C",
+          "#242527",
+          "#414244",
+          "#606164",
+          "#818285",
+          "#A4A5A7",
+          "#C8C9CB",
+          "#EEEEEF"
+        ]
+      },
+      "mono-ink": {
+        "role": "neutral",
+        "displayName": "Mono Ink",
+        "canonical": "#F5F5F6",
+        "oklch": "oklch(97.0% 0.001 286.4)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424243",
+          "#616162",
+          "#828283",
+          "#A5A5A6",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "mono-dim": {
+        "role": "neutral",
+        "displayName": "Mono Dim",
+        "canonical": "#A6A7AD",
+        "oklch": "oklch(72.9% 0.009 278.6)",
+        "tonalRamp": [
+          "#0B0B0D",
+          "#242528",
+          "#414246",
+          "#606166",
+          "#818287",
+          "#A4A5A9",
+          "#C8C9CC",
+          "#EEEEEF"
+        ]
+      },
+      "mono-focus": {
+        "role": "primary",
+        "displayName": "Mono White Focus",
+        "canonical": "#FFFFFF",
+        "oklch": "oklch(100.0% 0.000 89.9)",
+        "tonalRamp": [
+          "#0B0B0B",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#A5A5A5",
+          "#C9C9C9",
+          "#EEEEEE"
+        ]
+      },
+      "art-ground": {
+        "role": "neutral",
+        "displayName": "Art-led Ground",
+        "canonical": "#0C0F14",
+        "oklch": "oklch(16.8% 0.012 260.6)",
+        "tonalRamp": [
+          "#0A0B0E",
+          "#23252A",
+          "#3F4248",
+          "#5D6168",
+          "#7F8389",
+          "#A2A5AB",
+          "#C7C9CD",
+          "#EDEEF0"
+        ],
+        "note": "Art-led's focus colour is picked per title from its art; it is not a token."
+      },
+      "art-ink": {
+        "role": "neutral",
+        "displayName": "Art-led Ink",
+        "canonical": "#F3F5F8",
+        "oklch": "oklch(96.9% 0.005 258.3)",
+        "tonalRamp": [
+          "#0B0B0C",
+          "#242527",
+          "#414244",
+          "#606164",
+          "#818285",
+          "#A4A5A7",
+          "#C8C9CB",
+          "#EEEEEF"
+        ]
+      },
+      "art-dim": {
+        "role": "neutral",
+        "displayName": "Art-led Dim",
+        "canonical": "#A9B2C0",
+        "oklch": "oklch(76.1% 0.022 259.2)",
+        "tonalRamp": [
+          "#080B10",
+          "#20252E",
+          "#3B424D",
+          "#5A626E",
+          "#7B8390",
+          "#9EA6B1",
+          "#C4C9D1",
+          "#EDEEF1"
+        ]
+      },
+      "mono-deep": {
+        "role": "neutral",
+        "displayName": "Mono Deep",
+        "note": "Takes the matching Aurora role in the Mono theme."
+      },
+      "mono-glass": {
+        "role": "neutral",
+        "displayName": "Mono Glass",
+        "note": "Takes the matching Aurora role in the Mono theme."
+      },
+      "mono-glass-strong": {
+        "role": "neutral",
+        "displayName": "Mono Glass Strong",
+        "note": "Takes the matching Aurora role in the Mono theme."
+      },
+      "mono-line": {
+        "role": "neutral",
+        "displayName": "Mono Line",
+        "note": "Takes the matching Aurora role in the Mono theme."
+      },
+      "art-deep": {
+        "role": "neutral",
+        "displayName": "Art Deep",
+        "note": "Takes the matching Aurora role in the Art-led theme."
+      },
+      "art-glass": {
+        "role": "neutral",
+        "displayName": "Art Glass",
+        "note": "Takes the matching Aurora role in the Art-led theme."
+      },
+      "art-glass-strong": {
+        "role": "neutral",
+        "displayName": "Art Glass Strong",
+        "note": "Takes the matching Aurora role in the Art-led theme."
+      },
+      "art-line": {
+        "role": "neutral",
+        "displayName": "Art Line",
+        "note": "Takes the matching Aurora role in the Art-led theme."
+      },
+      "empty-card": {
+        "role": "neutral",
+        "displayName": "Empty Card",
+        "canonical": "#0F2430",
+        "oklch": "oklch(24.9% 0.035 235.7)",
+        "note": "The surface of a card, cover or mini-Home card before its art loads; one step above the ground."
+      },
+      "mono-empty": {
+        "role": "neutral",
+        "displayName": "Mono Empty Card",
+        "canonical": "#1C1D21",
+        "oklch": "oklch(23.1% 0.008 274.6)"
+      },
+      "art-empty": {
+        "role": "neutral",
+        "displayName": "Art-led Empty Card",
+        "canonical": "#1A1F28",
+        "oklch": "oklch(23.8% 0.019 262.1)"
+      },
+      "card-shade": {
+        "role": "neutral",
+        "displayName": "Card Shade",
+        "canonical": "rgba(0, 0, 0, .62)",
+        "note": "The dark end of the wide card's left shade: .62 at 0 %, .18 at 55 %, clear at 80 %."
+      },
+      "hud-plate": {
+        "role": "neutral",
+        "displayName": "HUD Plate",
+        "canonical": "rgba(2, 10, 16, .80)",
+        "oklch": "oklch(13.8% 0.021 233.6)",
+        "note": "Deep Trench at alpha .80: the performance HUD's one plate, no edge.",
+        "tonalRamp": [
+          "#030D13",
+          "#1B262C",
+          "#374148",
+          "#565F65",
+          "#767F84",
+          "#98A0A4",
+          "#BBC2C6",
+          "#E0E5E9"
+        ]
+      },
+      "hud-frame": {
+        "role": "secondary",
+        "displayName": "HUD Frame",
+        "canonical": "#7CC4F4",
+        "oklch": "oklch(79.1% 0.100 239.0)",
+        "note": "The HUD's FRAME group: its column's rule and name, the frame time's line. A group, never a state.",
+        "tonalRamp": [
+          "#000D17",
+          "#03273C",
+          "#1A445E",
+          "#326383",
+          "#4B84A9",
+          "#65A6D2",
+          "#83CAFA",
+          "#CBE9FF"
+        ]
+      },
+      "hud-gpu-hue": {
+        "role": "secondary",
+        "displayName": "HUD GPU Hue",
+        "canonical": "#B4A2F6",
+        "oklch": "oklch(75.9% 0.120 293.2)",
+        "note": "The HUD's GPU group: its column's rule and name. A group, never a state.",
+        "tonalRamp": [
+          "#0D0521",
+          "#261C42",
+          "#423666",
+          "#60538C",
+          "#8071B5",
+          "#A190DF",
+          "#C3B4FE",
+          "#E5E0FE"
+        ]
+      },
+      "hud-heat": {
+        "role": "secondary",
+        "displayName": "HUD Heat",
+        "canonical": "#E3CFA2",
+        "oklch": "oklch(86.0% 0.063 86.8)",
+        "note": "The HUD's HEAT group: its column's rule and name. A group, never a state.",
+        "tonalRamp": [
+          "#100A01",
+          "#2B2312",
+          "#483F28",
+          "#685C41",
+          "#8A7C5C",
+          "#AD9D78",
+          "#D2BF94",
+          "#F6E3B8"
+        ]
+      },
+      "hud-gpu": {
+        "role": "secondary",
+        "displayName": "HUD GPU",
+        "canonical": "rgba(180, 162, 246, .38)",
+        "oklch": "oklch(75.9% 0.120 293.2)",
+        "note": "HUD GPU Hue at alpha .38: the area of the GPU time per frame under the HUD trace's line.",
+        "tonalRamp": [
+          "#0D0521",
+          "#261C42",
+          "#423666",
+          "#60538C",
+          "#8071B5",
+          "#A190DF",
+          "#C3B4FE",
+          "#E5E0FE"
+        ]
+      },
+      "hud-held-2": {
+        "role": "tertiary",
+        "displayName": "HUD Held 2",
+        "note": "Amber: in the HUD only the temperature within 5 °C of the user's limit.",
+        "canonical": "#F2B84B",
+        "oklch": "oklch(81.7% 0.140 80.1)",
+        "tonalRamp": [
+          "#170700",
+          "#382100",
+          "#5D3F00",
+          "#845E0D",
+          "#AE8026",
+          "#D9A43E",
+          "#FFC761",
+          "#FFE68B"
+        ]
+      },
+      "hud-held-3": {
+        "role": "tertiary",
+        "displayName": "HUD Held 3",
+        "note": "Coral: in the HUD only the late state.",
+        "canonical": "#F2726B",
+        "oklch": "oklch(70.2% 0.159 25.1)",
+        "tonalRamp": [
+          "#240000",
+          "#4B080B",
+          "#762523",
+          "#A4423E",
+          "#D45F59",
+          "#FF847C",
+          "#FFACA3",
+          "#FFCEC4"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "The focused title's name, a name in place of a missing logo, sheet and empty-state headings."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "The Play label, the preview panel's heading, a no-art cover's name."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Tabs, categories, settings rows, menu choices, the row label, the crumb."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Every secondary line: facts, hints, key caps, status, chips, the art note. 28 px is the floor."
+      },
+      "hud-lead": {
+        "displayName": "HUD Lead",
+        "purpose": "Each HUD column's lead value and level 1's FPS (40/600). The HUD's own table, shell/font/hud.afn: the one exception to the 28 px floor and the four entries (DESIGN.md; redrawn 2026-12-18)."
+      },
+      "hud-value": {
+        "displayName": "HUD Value",
+        "purpose": "Every other number on the performance HUD (24/600)."
+      },
+      "hud-unit": {
+        "displayName": "HUD Unit",
+        "purpose": "The HUD's units, inline labels and the trace's caption (24/400): one size beside the numbers."
+      },
+      "hud-group": {
+        "displayName": "HUD Group",
+        "purpose": "The HUD's column names, FRAME, GPU, HEAT, in capitals and their group's hue (18/600)."
+      }
+    },
+    "font": {
+      "family": "Noto Sans",
+      "delivery": "embedded: an offline R8 coverage atlas from tools/fontc, Latin-1, whole-pixel pen, no kerning, at most 4 size-and-weight entries per table (PRODUCT.md); the prototype's web font is only a stand-in"
+    },
+    "shadows": [
+      {
+        "name": "card-rest",
+        "value": "0 16px 40px rgba(0, 0, 0, .35)",
+        "purpose": "Every title card and cover; the logo plate."
+      },
+      {
+        "name": "card-focus",
+        "value": "0 24px 56px rgba(0, 0, 0, .5)",
+        "purpose": "The focused card (.55 on the lifted Library cover)."
+      },
+      {
+        "name": "floating-glass",
+        "value": "0 24px 56px rgba(0, 0, 0, .45)",
+        "purpose": "Menus opened over content."
+      },
+      {
+        "name": "sheet",
+        "value": "-24px 0 64px rgba(0, 0, 0, .4)",
+        "purpose": "The Information sheet, cast toward the content it covers. Soft shadows are not in the renderer (PRODUCT.md: only as an atlas shape)."
+      }
+    ],
+    "focusRing": {
+      "stroke": "4px solid mint-focus",
+      "gap": "6px",
+      "radius": "28px on cards; a pill on pill targets; the target's radius plus the gap",
+      "glow": "none in the build"
+    },
+    "glass": {
+      "blur": "24px (32px on the Information sheet)",
+      "saturate": 1.2,
+      "edge": "1px surface-line",
+      "cost": "Background blur under translucent panels: PRODUCT.md"
+    },
+    "backdrop": {
+      "artFilter": {
+        "aurora": "blur(64px) brightness(.5) saturate(.8) hue-rotate(-12deg)",
+        "art": "blur(56px) brightness(.55) saturate(1.25)",
+        "mono": "blur(56px) brightness(.45) saturate(.25)"
+      },
+      "artOpacity": {
+        "aurora": 0.42,
+        "art": 0.9,
+        "mono": 0.8
+      },
+      "titlePageFilter": {
+        "aurora": "brightness(.9)",
+        "art": "brightness(.9) saturate(1.1)",
+        "mono": "brightness(.8) saturate(.3)"
+      },
+      "titlePageShaftsOpacity": 0.3,
+      "waterTint": {
+        "aurora": "rgb(120, 235, 215)",
+        "art": "rgb(150, 205, 255)",
+        "mono": "rgb(220, 224, 232)"
+      },
+      "dustTint": {
+        "aurora": "rgb(205, 245, 238)",
+        "art": "rgb(235, 240, 250)",
+        "mono": "rgb(235, 236, 240)"
+      },
+      "cost": "Images, gradients, blur and particles: PRODUCT.md"
+    },
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(.2, .8, .2, 1)",
+        "purpose": "Every eased move: a fast start that settles."
+      },
+      {
+        "name": "move",
+        "value": "260ms",
+        "purpose": "Focus moves: the ring slides, a card grows, a cover lifts, the grid scrolls. 0 ms with reduced motion."
+      },
+      {
+        "name": "backdrop-crossfade",
+        "value": "520ms",
+        "purpose": "The backdrop art follows the focused title."
+      },
+      {
+        "name": "page-clear",
+        "value": "420ms",
+        "purpose": "The backdrop un-blurs into the title page; the logo and action row rise 16px (360ms after 100ms)."
+      },
+      {
+        "name": "view",
+        "value": "220ms",
+        "purpose": "Screens cross-fade between tabs."
+      },
+      {
+        "name": "pop",
+        "value": "160ms",
+        "purpose": "Menus fade in with an 8px slide (the toast: 180ms)."
+      },
+      {
+        "name": "mark-orbit",
+        "value": "1300ms ease-out cubic after 250ms; the moon from -321.3 degrees and the i's stem from -14.3 degrees (the i mirrored in the ring's opening), one curve",
+        "purpose": "The mark's orbit (the moon and the i's stem on one curve), at boot after 250ms and in the welcome from 2.0s; skipped, it still completes while the layer fades. At boot it holds 450ms, then the screen fades (400ms)."
+      },
+      {
+        "name": "repeat",
+        "value": "400ms, then every 120ms",
+        "purpose": "A held direction repeats."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "the console's own setting",
+        "purpose": "Stops the shafts, the dust and every eased move. Eased (sub-pixel) motion is a renderer cost: PRODUCT.md."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "design-grid",
+        "value": "1920x1080 (16:9)"
+      },
+      {
+        "name": "wider",
+        "value": "wider than 16:9: the 16:9 area is centred and the side margins grow (board monitor 2560x1080)"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Tab bar",
+      "kind": "nav",
+      "refersTo": "tab-bar",
+      "description": "The top bar's sections in a glass pill: current is a line fill, focus is mint.",
+      "html": "<div class=\"ds-tabs\"><span class=\"ds-tab ds-cur\" tabindex=\"0\">Home</span><span class=\"ds-tab\" tabindex=\"0\">Library</span><span class=\"ds-tab\" tabindex=\"0\">Settings</span></div>",
+      "css": ".ds-tabs { display: inline-flex; gap: 8px; padding: 6px; border-radius: 999px; background: rgba(10, 36, 48, .50); backdrop-filter: blur(24px) saturate(1.2); font-family: 'Noto Sans', sans-serif; font-size: 32px; line-height: 40px; } .ds-tab { padding: 6px 28px; border-radius: 999px; color: #93B7BA; transition: background 180ms, color 180ms; outline: none; } .ds-tab.ds-cur { background: rgba(160, 255, 235, .12); color: #EAF7F5; } .ds-tab:hover, .ds-tab:focus-visible { background: #5EE1C9; color: #07141C; }"
+    },
+    {
+      "name": "Title card (focused)",
+      "kind": "card",
+      "refersTo": "title-card-focused",
+      "description": "Home's focused card: wide hero art, left shade, name or logo, glass chip, the 4 px mint ring outside a 6 px gap.",
+      "html": "<div class=\"ds-cardwrap\"><div class=\"ds-card\" tabindex=\"0\"><div class=\"ds-shade\"></div><div class=\"ds-name\">Title name</div><span class=\"ds-chip\">32 h played</span></div></div>",
+      "css": ".ds-cardwrap { padding: 12px; } .ds-card { position: relative; width: 380px; height: 192px; border-radius: 20px; overflow: hidden; background: linear-gradient(135deg, #2B5560, #0A2430); box-shadow: 0 16px 40px rgba(0,0,0,.35); outline: 4px solid transparent; outline-offset: 6px; transition: outline-color 160ms, box-shadow 260ms cubic-bezier(.2,.8,.2,1); font-family: 'Noto Sans', sans-serif; color: #EAF7F5; } .ds-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0,0,0,.62) 0%, rgba(0,0,0,.18) 55%, transparent 80%); } .ds-name { position: absolute; left: 20px; bottom: 16px; font-size: 32px; line-height: 40px; font-weight: 600; } .ds-chip { position: absolute; right: 12px; top: 12px; padding: 2px 16px; border-radius: 999px; background: rgba(10, 36, 48, .50); backdrop-filter: blur(24px); font-size: 28px; line-height: 36px; } .ds-card:hover, .ds-card:focus-visible { outline-color: #5EE1C9; box-shadow: 0 24px 56px rgba(0,0,0,.5); }"
+    },
+    {
+      "name": "Play button",
+      "kind": "button",
+      "refersTo": "button-play",
+      "description": "The title page's primary action: a strong-glass pill that fills mint inside the ring on focus.",
+      "html": "<div class=\"ds-pw\"><button class=\"ds-play\"><svg viewBox=\"0 0 24 24\" width=\"26\" height=\"26\" aria-hidden=\"true\"><path d=\"M7 4.5v15l12.5-7.5z\" fill=\"currentColor\"/></svg>Play</button></div>",
+      "css": ".ds-pw { padding: 12px; } .ds-play { display: inline-flex; align-items: center; gap: 16px; height: 72px; padding: 0 80px 0 64px; border-radius: 999px; background: rgba(10, 36, 48, .74); border: 1px solid rgba(160, 255, 235, .12); color: #EAF7F5; font-family: 'Noto Sans', sans-serif; font-size: 32px; line-height: 40px; font-weight: 600; outline: 4px solid transparent; outline-offset: 6px; transition: background 160ms, color 160ms, outline-color 160ms; cursor: pointer; } .ds-play:hover, .ds-play:focus-visible { background: #5EE1C9; color: #07141C; border-color: transparent; outline-color: #5EE1C9; }"
+    },
+    {
+      "name": "Round action",
+      "kind": "button",
+      "refersTo": "button-round",
+      "description": "Favorite, Options, Information: a 72 px strong-glass circle, labelled under.",
+      "html": "<div class=\"ds-rb\" tabindex=\"0\"><span class=\"ds-round\"><svg viewBox=\"0 0 24 24\" width=\"30\" height=\"30\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><path d=\"M12 11v6M12 7.5v.01\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg></span><span>Information</span></div>",
+      "css": ".ds-rb { display: inline-flex; flex-direction: column; align-items: center; gap: 10px; min-width: 96px; padding: 12px; color: #93B7BA; font-family: 'Noto Sans', sans-serif; font-size: 28px; line-height: 36px; outline: none; } .ds-round { width: 72px; height: 72px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(10, 36, 48, .74); border: 1px solid rgba(160, 255, 235, .12); color: #EAF7F5; outline: 4px solid transparent; outline-offset: 6px; transition: background 160ms, color 160ms, outline-color 160ms; } .ds-rb:hover, .ds-rb:focus-visible { color: #EAF7F5; } .ds-rb:hover .ds-round, .ds-rb:focus-visible .ds-round { background: #5EE1C9; color: #07141C; border-color: transparent; outline-color: #5EE1C9; }"
+    },
+    {
+      "name": "Settings row",
+      "kind": "custom",
+      "refersTo": "settings-row",
+      "description": "A row with its value on the right; focus fills mint and draws the ring.",
+      "html": "<div class=\"ds-rowwrap\"><div class=\"ds-row\" tabindex=\"0\"><span>Reduce motion</span><span class=\"ds-v\">Off</span></div><div class=\"ds-row\" tabindex=\"0\"><span>Theme</span><span class=\"ds-v\">Aurora</span></div></div>",
+      "css": ".ds-rowwrap { display: flex; flex-direction: column; gap: 8px; padding: 12px; width: 560px; } .ds-row { display: flex; justify-content: space-between; gap: 24px; padding: 16px 28px; border-radius: 18px; background: rgba(10, 36, 48, .50); color: #EAF7F5; font-family: 'Noto Sans', sans-serif; font-size: 32px; line-height: 40px; outline: 4px solid transparent; outline-offset: 6px; transition: background 160ms, color 160ms, outline-color 160ms; } .ds-v { color: #93B7BA; } .ds-row:hover, .ds-row:focus-visible { background: #5EE1C9; color: #07141C; outline-color: #5EE1C9; } .ds-row:hover .ds-v, .ds-row:focus-visible .ds-v { color: #07141C; }"
+    },
+    {
+      "name": "Menu",
+      "kind": "custom",
+      "refersTo": "menu",
+      "description": "A strong-glass list that opens under or over its control; the chosen value carries a dot, the focused item fills mint.",
+      "html": "<div class=\"ds-menu\"><div class=\"ds-it ds-on\" tabindex=\"0\">Last played<i></i></div><div class=\"ds-it\" tabindex=\"0\">A-Z<i></i></div><div class=\"ds-it\" tabindex=\"0\">Time played<i></i></div></div>",
+      "css": ".ds-menu { width: 380px; padding: 8px; border-radius: 22px; background: rgba(10, 36, 48, .74); backdrop-filter: blur(24px); border: 1px solid rgba(160, 255, 235, .12); box-shadow: 0 24px 56px rgba(0,0,0,.45); color: #EAF7F5; font-family: 'Noto Sans', sans-serif; font-size: 28px; line-height: 36px; } .ds-it { display: flex; justify-content: space-between; align-items: center; padding: 8px 20px; border-radius: 14px; outline: none; transition: background 160ms, color 160ms; } .ds-it i { width: 12px; height: 12px; border-radius: 50%; background: currentColor; visibility: hidden; } .ds-it.ds-on i { visibility: visible; } .ds-it:hover, .ds-it:focus-visible { background: #5EE1C9; color: #07141C; }"
+    },
+    {
+      "name": "Hint with pad prompt",
+      "kind": "custom",
+      "refersTo": "pad-prompt",
+      "description": "A button by its PlayStation shape on every pad (cross confirms, circle goes back, square, triangle), in ink in a 48 px glass circle; a key cap for the keyboard.",
+      "html": "<div class=\"ds-hint\"><span class=\"ds-btn\"><svg viewBox=\"0 0 24 24\"><path d=\"M5 5 19 19M19 5 5 19\"/></svg></span><span>Play</span><span class=\"ds-hint-d\"><span class=\"ds-key\">Esc</span>Back</span></div>",
+      "css": ".ds-hint { display: flex; align-items: center; gap: 14px; color: #EAF7F5; font-family: 'Noto Sans', sans-serif; font-size: 28px; line-height: 36px; } .ds-hint-d { display: inline-flex; align-items: center; gap: 14px; margin-left: 26px; color: #93B7BA; } .ds-btn { box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 50%; border: 1px solid rgba(160, 255, 235, .12); background: rgba(10, 36, 48, .74); } .ds-btn svg { width: 24px; height: 24px; fill: none; stroke: #EAF7F5; stroke-width: 3; stroke-linejoin: round; } .ds-key { min-width: 44px; height: 44px; line-height: 44px; padding: 0 14px; text-align: center; border-radius: 10px; background: rgba(10, 36, 48, .74); border: 1px solid rgba(160, 255, 235, .12); color: #EAF7F5; }"
+    },
+    {
+      "name": "Status pill",
+      "kind": "chip",
+      "refersTo": "status-pill",
+      "description": "The input device and the clock, top right, in a resting glass pill.",
+      "html": "<span class=\"ds-status\">Pad 1 · 21:40</span>",
+      "css": ".ds-status { display: inline-block; padding: 6px 24px; border-radius: 999px; background: rgba(10, 36, 48, .50); backdrop-filter: blur(24px) saturate(1.2); color: #EAF7F5; font-family: 'Noto Sans', sans-serif; font-size: 28px; line-height: 36px; }"
+    },
+    {
+      "name": "Power button",
+      "kind": "custom",
+      "refersTo": "power-button",
+      "description": "A resting glass circle in the top right corner, right of the status pill; focused it fills mint. Opens Restart and Power off, each asked first.",
+      "html": "<span class=\"ds-pwr\" tabindex=\"0\"><svg viewBox=\"0 0 24 24\"><path d=\"M12 3v9\"/><path d=\"M17.142 6.872a8 8 0 1 1-10.284 0\"/></svg></span>",
+      "css": ".ds-pwr { display: inline-flex; width: 48px; height: 48px; border-radius: 50%; align-items: center; justify-content: center; background: rgba(10, 36, 48, .50); color: #EAF7F5; outline: none; transition: background 180ms, color 180ms; } .ds-pwr svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; } .ds-pwr:hover, .ds-pwr:focus-visible { background: #5EE1C9; color: #07141C; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Light Through Water",
+    "overview": "The screen is the sea seen from a little below the surface. The focused title's own art, blurred and tinted, is the ambient light; straight, parallel shafts fall from the surface, brightest just under it and fading with depth, and only their strength breathes; marine dust sinks and drifts. Over that water the system's chrome is glass: translucent sea-blue pills and panels with a faint mint edge. One colour, mint, means \"this is where you are\", and nothing else on screen is allowed to compete with it.\n\nDensity is low on purpose. The player sits a few metres away with a pad, so the system shows one row, one grid, one action row or one list at a time, with text no smaller than 28 px and a focus that is unmistakable from the couch. The interaction patterns are the ones every current console shares (tabs on top, a row of titles with the last played first, a title page with a Play button, settings as a list); the look, the mark and the water are Ariel's own.\n\nThe system gets out of the way. Ornament lives in the backdrop, which belongs to the title; the chrome itself is flat glass, one weight change and one colour. When the title page opens, the water clears and the title's art fills the screen sharp: the only screen where the backdrop is not blurred (cards and covers are always sharp).",
+    "keyCharacteristics": [
+      "Deep sea-blue ground, glass chrome, a single mint focus colour.",
+      "The focused title's art, blurred, is the backdrop; the system adds light shafts and dust over it, all subtle.",
+      "Rounded everything: pills for controls, 20 px cards, a 28 px focus ring that clears the card by 6 px.",
+      "One typeface, Noto Sans, embedded, two weights, three sizes; 28 px is the floor.",
+      "Every screen reads on a 1920 x 1080 grid with 96 px side margins and the hint row at y 964.",
+      "Button prompts are the PlayStation's shapes (cross, circle, square, triangle) on every pad."
+    ],
+    "rules": [
+      {
+        "name": "The One Mint Rule",
+        "body": "Mint means focus. A thing that is merely selected, current or \"on\" uses `surface-line` fill or a small mint dot, never a mint fill. Settings diagrams show \"the part this row is about\" with a 22 % mint tint and a mint stroke, never the solid fill that means focus.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Densities Rule",
+        "body": "Glass comes in exactly two strengths. Resting chrome is `sea-glass`; anything that floats over content or must read on title art is `sea-glass-strong`. Do not invent a third.",
+        "section": "colors"
+      },
+      {
+        "name": "The Theme Is Roles Rule",
+        "body": "A theme swaps values, never roles. Every surface is drawn from ground / deep / ink / dim / glass / glass-strong / line / empty / focus, so a new theme repaints the whole system (and Settings' miniature Home) by replacing nine values.",
+        "section": "colors"
+      },
+      {
+        "name": "The 28 Pixel Floor Rule",
+        "body": "28 px at 1080p is the smallest text on any screen, and it is for secondary lines only. Primary content is 32 px or larger.",
+        "section": "typography"
+      },
+      {
+        "name": "The Four Entries Rule",
+        "body": "A new text style must reuse one of the four size-and-weight pairs above. A fifth pair does not fit the atlas table.",
+        "section": "typography"
+      },
+      {
+        "name": "The Fixed Frame Rule",
+        "body": "Top bar at y 48, hint row at y 964, side margins of 96 px, on every screen. A screen fills the space between; it does not move the frame.",
+        "section": "layout"
+      },
+      {
+        "name": "The Edge Cuts the Row Rule",
+        "body": "A horizontal row of titles runs off the right edge rather than fitting a count, so it reads as more to come.",
+        "section": "layout"
+      },
+      {
+        "name": "The Text Never Touches Raw Art Rule",
+        "body": "Text over title art always sits on a scrim, a shade gradient, or glass. Logos are the title's own art and may sit on it directly; a dark-ink logo gets the light logo plate.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Subtle Water Rule",
+        "body": "The backdrop is atmosphere, not a show: art at 42 % opacity in Aurora, shafts that never bend or flow, dust a few pixels across. If the water draws the eye away from the focus, it is too strong.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Concentric Ring Rule",
+        "body": "A focus ring follows its target's shape at a fixed distance: a 4 px stroke outside a 6 px gap, so its outer edge is 10 px from the target and its radius is the target's plus the gap (20 px card, 28 px ring; pill target, pill ring).",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "Do keep mint for focus: a focused element fills mint with abyss-ground text, and a large target also gets the 4 px ring outside a 6 px gap.",
+      "Do change shape or contrast on focus (a card grows or lifts, a row fills), so focus never rests on hue alone.",
+      "Do keep every text at 32 px or more, secondary lines at 28 px, and only the four size-and-weight pairs in Typography.",
+      "Do put every text over title art on a scrim, a shade or glass; give a dark-ink logo the light logo plate.",
+      "Do draw every surface from the theme roles (ground, deep, ink, dim, glass, glass-strong, line, empty, focus), so a theme change repaints the whole system.",
+      "Do keep the frame fixed: top bar at y 48, hint row at y 964, 96 px margins, on the 1920 x 1080 grid, centred on wider screens.",
+      "Do name buttons by the PlayStation's shapes on every pad: cross south, circle east, square west, triangle north.",
+      "Do label sample title art on screen as publishers' material, and keep it in `private/covers/`.",
+      "Do stop the shafts, the dust and all eased motion when reduced motion is on."
+    ],
+    "donts": [
+      "Don't fill anything mint that is not focused; current tabs, selected options and diagram highlights use the line fill, a dot or a 22 % tint.",
+      "Don't use any other console's logos, colour schemes, typography, sounds or recognisable screen layouts. The one exception: the PlayStation's button labels, monochrome, in the hint glyphs and on the keyboard's keys, never as decoration.",
+      "Don't draw a square corner in the chrome.",
+      "Don't show the full-screen backdrop art sharp anywhere but the title page.",
+      "Don't add a second typeface, a third weight, letter-spacing or all-capital labels.",
+      "Don't make the water compete with the focus: no bending or flowing shafts, no bright or fast particles, no art above the theme's opacity.",
+      "Don't invent a logo or art for a title that has none; show its own render and its name.",
+      "Don't use imagery of a character, mermaid or anything from Disney's \"Ariel\"; the motif is the sea in general."
+    ]
+  }
+}

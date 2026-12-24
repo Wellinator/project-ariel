@@ -1,0 +1,8 @@
+[blend] off: enable 0, color 1 0 op 0, alpha 1 0 op 0, write mask 0xf
+[img] 2560x1080 linear, 11059200 bytes, row pitch 10240
+[depth] D32_SFLOAT 2560x1080 optimal, 11796480 bytes, alignment 65536
+[tex] R8G8B8A8_UNORM 2560x1080 linear, 11059200 bytes, row pitch 10240
+[cube] vertex buffer 480 bytes (stride 20), 16-bit indices x 36, vertex offset 0, uniform buffer 64 bytes
+[inst] 4 instances, first instance 7, binding 1 at instance rate (stride 16, location 2 at 0)
+[ok] one draw recorded and submitted (dumpibs output on stderr)
+[end] exit code 0

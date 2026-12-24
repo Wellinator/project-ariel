@@ -1,0 +1,40 @@
+# Phase 2 test plan: offline shaders and compute dispatch (no screen, no sudo)
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+# See tests/plans/hello.tests for the mode definitions.
+#
+#!exit 0 = ok
+#!exit 1 = setup error (open device, heap creation, shader load, submit), blob refused, or safety lock tripped
+#!exit 2 = fence did not signal: likely GPU hang (bad shader or dispatch state)
+#!exit 3 = destination wrong (or a blob check / lock control failed)
+#!exit 5 = guard corrupted: the shader wrote out of bounds
+#!exit 124 = runner timeout
+
+cs-fill-vram        | gfx-ok | 60 | ./tests/compute/compute_test --kib 4096 --iters 20 |
+cs-fill-gtt         | gfx-ok | 60 | ./tests/compute/compute_test --kib 4096 --iters 20 --gtt |
+cs-fill-odd         | gfx-ok | 60 | ./tests/compute/compute_test --kib 1 --iters 5 |
+cs-fill-big         | gfx-ok | 60 | ./tests/compute/compute_test --kib 65536 --iters 10 |
+cs-no-dispatch      | gfx-ok | 60 | ./tests/compute/compute_test --kib 4096 --iters 3 --no-dispatch |
+
+# Step 2: shader blobs (.asb). Ordered from safest to least safe: CPU-only parse
+# checks, then the lock control (never dispatches), then dispatches of the
+# blob-loaded shader, which the lock only allows if it is identical to step 1's.
+#
+# Step 4: fill.asb is now a v2 blob (user-SGPR table); fill_v1.asb is the same shader
+# as a v1 blob. Both are locked to the step 1 shader (code, RSRC, limits, and for v2
+# the table must produce step 1's raw user dwords), so their dispatches repeat
+# validated state. The LLVM and ACO blobs are only parsed here and fed to the lock control,
+# which never dispatches; their first dispatch is in tests/plans/compute-llvm.tests
+# (physical access to the board only).
+blob-parse          | gfx-ok | 30 | ./tests/compute/blob_test tests/compute/fill.asb |
+blob-parse-v1       | gfx-ok | 30 | ./tests/compute/blob_test tests/compute/fill_v1.asb |
+blob-parse-llvm     | gfx-ok | 30 | ./tests/compute/blob_test --compiled tests/compute/fill_cl.asb |
+blob-parse-llvm-cu  | gfx-ok | 30 | ./tests/compute/blob_test --compiled --cu tests/compute/fill_cl_cu.asb |
+cs-blob-lock        | gfx-ok | 30 | ./tests/compute/compute_test --blob tests/compute/fill_lock.asb --expect-lock |
+cs-llvm-lock        | gfx-ok | 30 | ./tests/compute/compute_test --blob tests/compute/fill_cl.asb --expect-lock |
+blob-parse-aco      | gfx-ok | 30 | ./tests/compute/blob_test --generic tests/compute/fill_aco.asb |
+cs-aco-lock         | gfx-ok | 30 | ./tests/compute/compute_test --blob tests/compute/fill_aco.asb --expect-lock |
+cs-blob-vram        | gfx-ok | 60 | ./tests/compute/compute_test --blob tests/compute/fill.asb --kib 4096 --iters 20 |
+cs-blob-gtt         | gfx-ok | 60 | ./tests/compute/compute_test --blob tests/compute/fill.asb --kib 4096 --iters 20 --gtt |
+cs-blob-v1-vram     | gfx-ok | 60 | ./tests/compute/compute_test --blob tests/compute/fill_v1.asb --kib 4096 --iters 20 |
+hwid-selftest       | gfx-ok | 30 | ./tests/compute/hwid_selftest |

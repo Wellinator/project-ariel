@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: MIT
+name: Title compatibility
+description: A PS5 title you dumped from your own console does not start, stops, or misbehaves on Ariel.
+title: "[Title] PPSA00000 · AR-000 · "
+labels: ["title-compat"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing a title. When it stopped on the error screen, choose **Save report**
+        there first: the launcher writes a zip to `ARIEL-REPORTS` on your USB drive, with the
+        title's id and version, the error and the logs Ariel needs to reproduce the problem.
+
+        Easiest: drop that report on the site's [Report a problem](https://wellinator.github.io/project-ariel/#report) page. It reads the
+        report in your browser, shows an open issue for the same title and error if there is one,
+        and otherwise opens this form filled in. Keep the title as `[Title] <id> · <code> · <name>`:
+        it is how the same problem is found again.
+
+        Never attach anything taken from the game itself (files, executables, shaders, frames).
+        What each error code means: [docs/ERROR-CODES.md](https://github.com/Wellinator/project-ariel/blob/main/docs/ERROR-CODES.md).
+  - type: input
+    id: title_id
+    attributes:
+      label: Title id
+      description: The title id, as in the report's report.txt (for example PPSA01234).
+      placeholder: PPSA01234
+    validations:
+      required: true
+  - type: input
+    id: title_version
+    attributes:
+      label: Title version
+      description: The version, as in the report's report.txt.
+      placeholder: "01.000"
+    validations:
+      required: false
+  - type: dropdown
+    id: how_far
+    attributes:
+      label: How far did it get
+      options:
+        - It did not appear in the launcher
+        - It did not start (an error screen right away)
+        - It stopped before its first picture
+        - It stopped in its menus
+        - It stopped while playing
+        - It plays, with a problem (picture, sound, input, speed)
+    validations:
+      required: true
+  - type: input
+    id: error_code
+    attributes:
+      label: Error code
+      description: The code on the error screen, if there was one.
+      placeholder: AR-201
+    validations:
+      required: false
+  - type: input
+    id: image
+    attributes:
+      label: Ariel image
+      description: Settings > System > About shows the version and the commit it was built from.
+      placeholder: 0.1.0 (v0.1.0)
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Where the title ran from
+      options:
+        - The ARIEL-GAMES partition of the system USB drive
+        - Another USB drive
+        - The system disk (copied over SFTP)
+        - I do not know
+    validations:
+      required: true
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened
+      description: What you did in the title before it stopped or misbehaved, and what you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Error report
+      description: The text of the report's report.txt (the site's Report a problem page fills it in), then drag the report zip (AR-<code>_<title>_<time>.zip) from ARIEL-REPORTS into this box for the logs.
+    validations:
+      required: false
+  - type: checkboxes
+    id: own_dump
+    attributes:
+      label: Before you submit
+      options:
+        - label: The title is a dump I made from my own console.
+          required: true
+        - label: I attached no game files, dumps, keys, firmware, extracted shaders or screenshots of a title (CONTRIBUTING.md, "The limits that never move").
+          required: true

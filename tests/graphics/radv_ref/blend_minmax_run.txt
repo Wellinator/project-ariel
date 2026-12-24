@@ -1,0 +1,4 @@
+[blend] minmax: enable 1, color 1 1 op 4, alpha 1 1 op 3, write mask 0xf
+[img] 2560x1080 linear, 11059200 bytes, row pitch 10240
+[ok] one draw recorded and submitted (dumpibs output on stderr)
+[end] exit code 0

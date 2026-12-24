@@ -1,0 +1,3053 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Project Ariel <ariel@invalid>
+Date: Fri, 11 Dec 2026 00:00:00 +0000
+Subject: [PATCH] drm/amd/pm: cyan_skillfish: clock policy, observe only (GC
+ counters started by one entry IB, sampled by S7's span in a kernel IB on
+ the GFX ring)
+
+Add a reader of the GC performance counters, on this chip only (MP1
+11.0.8), behind two debugfs files created beside 0002's:
+amdgpu_smu_clock_policy (0600: the mode and a status block; writes
+"fixed", "observe", "observe-control" or "probe-gfx"; "policy", "probe",
+"probe-kiq", "probe-kiq-event", "observe-event", "probe-cp" and anything
+else are refused with -EINVAL) and amdgpu_smu_clock_policy_samples (0400:
+one line per record). It writes no clock and sends no SMU message.
+
+At boot nothing runs: the mode is fixed, no work is queued, no register
+is written, no memory is allocated, nothing is printed.
+
+observe* and probe-gfx make one drm_sched entity on gfx_ring[0] for the
+session (DRM_SCHED_PRIORITY_NORMAL; ended with drm_sched_entity_fini()
+at fixed, at the probe's end, on a refused entry, in suspend, hardware
+fini and the reboot notifier) and enter with one IB through it, the
+user-space begin span the counters were characterized with, packet for
+packet: SET_UCONFIG_REG CP_PERFMON_CNTL = DISABLE_AND_RESET,
+SQ_PERFCOUNTER_CTRL = 0x7f, RLC_PERFMON_CLK_CNTL = 1, GRBM_GFX_INDEX =
+broadcast, GRBM COUNT / GUI_ACTIVE, eight SQ selects with SQC_BANK_MASK
+15, four GL2C selects and both SELECT1 = 0, EVENT_WRITE
+PERFCOUNTER_START, CP_PERFMON_CNTL = START_COUNTING (RESET_FILTER_CAM on
+the CP_PERFMON_CNTL writes and the selects), padded to 8 dwords with
+header-only NOPs. Every IB is submitted as the cleaner shader job is
+(amdgpu_job_alloc_with_ib() from AMDGPU_IB_POOL_DELAYED, job ID
+AMDGPU_KERNEL_JOB_ID_CLOCK_POLICY, amdgpu_job_submit()), with a
+runtime-PM reference and GFXOFF held from its submission to its
+harvest, at most one outstanding. The entry IB is waited for with a
+1000 ms limit and no device lock; then reset_domain->sem (trylock) and
+grbm_idx_mutex are taken. A failure refuses the entry with its error, the
+mode stays fixed, one line "clock policy: ib <errno>" is printed and, if
+the job was pushed, the end span is left pending for the next fixed. The
+status block holds "ib <rc> <ns>" (or "ib none"). Under the locks
+observe* then reads every compared select back by MMIO under each index
+a period uses, derives its compared mask and refuses (-EIO, the end span
+written) if a PERF_SEL field differs; the locks are released before the
+entry sample.
+
+Every sample is one kernel IB on gfx_ring[0] through the session's
+entity. "gs" is S7's sample span, tests/perf/pc_regs.h pc_emit_sample()
+with every block, two SEs and 16 GL2C instances, packet for packet and
+word for word: COPY_DATA timestamp (SRC_SEL 9, 64 bits) -> cp_s;
+EVENT_WRITE PERFCOUNTER_SAMPLE (0x1b, EVENT_INDEX 0); SET_UCONFIG_REG
+CP_PERFMON_CNTL = 0x401 with RESET_FILTER_CAM; GRBM_GFX_INDEX = SE 0 /
+instance 0 / SA broadcast, GRBM COUNT and GUI_ACTIVE; per SE, SE s /
+instance 0 and SQ counters 0-7; per GL2C instance, SE 0 / instance i and
+GL2C counters 0-3; broadcast; COPY_DATA timestamp -> cp_e (106 packets,
+569 dwords; every counter a COPY_DATA SRC_SEL 4 of 64 bits from its _LO
+register, DST_SEL 5, WR_CONFIRM, the index by SET_UCONFIG_REG without
+RESET_FILTER_CAM). After cp_e follow step 1b's reads, COPY_DATA SRC_SEL 0
+of 32 bits: CP_PERFMON_CNTL; under SE 0 / instance 0 the GRBM select;
+per SE (under SE s / instance 0) SQ selects 2, 5, 7; per GL2C instance
+(under SE 0 / instance i) GL2C_PERFCOUNTER1_SELECT; GRBM_GFX_INDEX itself
+(SE 0 / instance 15); then broadcast (210 dwords). 779 dwords in 151
+packets, padded to 784 with ring->funcs->nop. "gr", the probe's reads,
+lacks the event and the 0x401 write: 774, padded to 776. Each copy goes
+to a 194-dword slot of 0004's GTT buffer, every 64-bit destination on a
+qword: 0-1 cp_s, 2-3 cp_e, 4 + 2v S7's value v (pc_values() order), 168
+CP_PERFMON_CNTL, 169 the GRBM select, 170 + 3s + k SE s's SQ selects,
+176 + i GL2C instance i's select, 192 the CP's GRBM_GFX_INDEX, 193 a pad
+never written. Amendment 3's 71-word read set is a view of it (COUNT at
+4, SE s's SQ counter n at 8 + 16s + 2n, instance i's REQ at 42 + 8i, the
+register words at 168-192). The buffer is two pages
+(amdgpu_bo_create_kernel(), GTT, as the writeback buffer) holding six
+slots (the probe's R1-R5 and the period's, 4656 bytes), made at an entry
+from fixed before any device lock and freed on the return to fixed once
+no IB of 0004's is outstanding (else kept; software fini frees it).
+Before each IB the CPU fills its slot's dwords 0-192 with 0xFFFFFFFF; a
+dword still at it after the fence counts as "left".
+
+The period's "gs" is built once at each entry and checked by a kernel
+port of pc_regs.h pc_ib_check() (only NOP, SET_UCONFIG_REG of one
+perf-counter register, EVENT_WRITE PERFCOUNTER_START / _SAMPLE, COPY_DATA
+to memory from a counter or the timestamp, and, its one extension,
+COPY_DATA SRC_SEL 0 from CP_PERFMON_CNTL, GRBM_PERFCOUNTER0_SELECT, SQ
+selects 2, 5, 7, GL2C_PERFCOUNTER1_SELECT or GRBM_GFX_INDEX; the index
+left at broadcast; CONTEXT_CONTROL refused; and, its second extension,
+every COPY_DATA destination inside 0004's buffer, a qword for a 64-bit
+copy, a dword otherwise: a VMID-0 IB has no VM to bound it), then copied
+into each period's job. Three selftest controls run at the same time,
+each of which must be refused: the template with its first register read
+moved to GL2C_PERFCOUNTER0_SELECT, with GRBM COUNT's 64-bit copy moved to
+an odd dword, and with that copy moved past the buffer's end. A refusal
+refuses the entry with -EINVAL and prints "clock policy: gfx -22
+(<reason>)". The entry IB and each probe IB pass the
+same check. The status block prints the template once, "gfx ib <n>
+<hex words>" (or "gfx ib none").
+
+A delayed work on system_freezable_wq then runs every 10 ms, with no
+device lock and no MMIO: a GPU reset since the entry (a changed
+adev->gpu_reset_counter) or a fence error stops the session (every
+later period gives skip until fixed); an outstanding IB whose fence
+signalled is harvested (a late sample is used); one not yet signalled
+gives the flag wait and nothing is submitted, or, outstanding for 1000
+ms, the flag gfx, -ETIMEDOUT and one kernel line, after which nothing
+more is submitted; otherwise one "gs" is submitted and waited for at
+most 2 ms (msecs_to_jiffies(2)), then harvested, or left for a later
+period. Each harvested sample records its flags (sel, cntl, idx, reset,
+stall, late, skip, gfx, cp, wait; bit k of the flags word is the k-th:
+late bit 5, gfx bit 7, cp bit 8, wait bit 9), computed from the copied
+words as they were from MMIO words: sel and cntl against the compared
+selects and START_COUNTING, idx the CP's copy of GRBM_GFX_INDEX against
+the SE 0 / instance 15 word under 0xC0FFFFFF; late more than 100 ms
+between this sample's fence signal and the last used one's, no longer
+suppressing the delta; its deltas (from _LO modulo 2^32, summed over SEs
+/ instances, from the last sample used); t0 the IB's submission, t_seq
+submission to the fence's signal time; the raw index word; cp_s and
+cp_e. The first deltas start from the entry sample's counts (from 0 if
+it left a dword at the sentinel). A sample whose fence carried an error
+(gfx) or that left a dword at the sentinel (cp) carries that flag only,
+no delta, and is not used. A period records each sample it harvests, or
+one record of flags alone (skip, wait, gfx), or nothing when its IB is
+left for a later period. The first record of each flag kind in a session
+prints one line, "clock policy: <flag>"; a failed IB prints "clock
+policy: gfx <errno>" once. The status block's line "gfx gs <n> <errors>
+<ns_min> <ns_max> <last_rc>" (or "gfx none") counts every sample IB
+("gs" and "gr") since the last accepted entry, the times from submission
+to the fence's signal. fixed cancels the work, ends the entity, writes
+the end span by MMIO (CP_PERFMON_CNTL = 0, RLC_PERFMON_CLK_CNTL = 0,
+GRBM_GFX_INDEX = broadcast) once no IB is outstanding (-EBUSY while one
+is: the exit stays pending) and gives the buffer back. observe-control
+writes INSTS_SALU in SQ slot 2 while VALU stays expected (a test
+control).
+
+probe-gfx, one shot from fixed: the entry IB, the entry sample ("gs"
+into the period's slot), a 20 ms sleep, R1 = "gr", a sleep, R2 = "gr",
+R3 = "gs", a sleep, R4 = "gr", R5 = "gs", the CPU's read-back of every
+word written, the exit. Each IB is waited for at most 1000 ms
+(-ETIMEDOUT) with no device lock held; after each R the CPU reads COUNT,
+SQ counter 2 (SE 0) and GL2C REQ (instance 0) by MMIO under SE 0 /
+instance 0 written by the CPU, then broadcast, under the reset read lock
+and grbm_idx_mutex, released before the next IB. Its status lines:
+  "probe none", or "probe ret <rc> t_ns <ns>", then
+  "probe R<k> count_lo 0x%08x count_hi 0x%08x sq2_lo 0x%08x sq2_hi
+  0x%08x gl2c1_lo 0x%08x gl2c1_hi 0x%08x" for k = 1..5 (the CPU's MMIO
+  words, zero for an R not reached),
+  "probe rb <name> se <se> inst <inst> wrote 0x%08x read 0x%08x" (the
+  read-backs, as before),
+  "probe cp <name> kind <gs|gr> rc <rc> ns <ns> cp_s <ticks> cp_e
+  <ticks> left <n> count_lo 0x%08x count_hi 0x%08x sq2_lo 0x%08x sq2_hi
+  0x%08x gl2c1_lo 0x%08x gl2c1_hi 0x%08x" for name "entry" and then R1
+  up to the last R asked for (the CP's copies of the same six words from
+  that IB's slot; ns 0 when it was never pushed; left the slot's dwords
+  still at the sentinel),
+  "probe cp set R5" and 71 words " 0x%08x", amendment 3's read set in its
+  order (the view above), when R5's IB was sent and the probe reached
+  its end.
+The samples file's line is "seq t0_ns t_seq_ns 0x%02x valu lds exp req
+count 0x%08x cp_s cp_e" (the flags word, two hex digits or three with cp
+or wait; the five deltas or "- - - - -"; the CP's copy of
+GRBM_GFX_INDEX, 0 when the record has no sample; the CP timestamps in
+ticks, 0 0 when none).
+
+smu_suspend() and smu_hw_fini() cancel the work, end the entity and set
+the mode to fixed (no register written: the block is going down);
+smu_sw_fini() also drops an outstanding IB's references and frees the
+ring and the buffer and unbinds the files. A reboot notifier, registered
+at the first observe or probe (nothing at boot), does the same before
+device_shutdown(), since amdgpu_pci_shutdown() suspends GFX before the
+SMU without setting in_suspend or shutdown; every access also requires
+system_state == SYSTEM_RUNNING. The IBs of an entry are waited for in the
+writer, under the policy's own mutex only, each for at most 1000 ms, so
+those callers wait at most two such waits (observe) or seven and three
+20 ms sleeps (a probe, which ends at the first wait that reaches its
+bound). Every register offset, field and event comes from
+gc_10_1_0_offset.h, gc_10_1_0_sh_mask.h and navi10_enum.h, every packet
+from nvd.h (RESET_FILTER_CAM, header bit 2, from Mesa sid.h);
+BUILD_BUG_ON pins the select and counter offsets, the select words, the
+packet headers and control words, the entry IB's size, the sample IBs'
+sizes (569, 210, 779 / 784, 774 / 776, 151 packets), the slot's layout
+(194 dwords, every 64-bit offset even), the six slots within the
+two-page buffer, the flag bits and the SAMPLE event word (0x1b).
+AMDGPU_KERNEL_JOB_ID_CLOCK_POLICY names the job in the scheduler's
+traces.
+
+Changed from the revision before (amendment 4's KIQ "sre"): every KIQ
+submission, its WRITE_DATA builder and fence rule are gone, and so is
+probe-cp; the samples are the GFX ring's (amendment 5, option 8B); the
+entry IB uses the session's entity instead of one of its own. Status:
+"kiq <variant> ..." is now "gfx gs ...", and "gfx ib <n> <words>"
+follows it; the flags line's "kiq <n>" is now "gfx <n>" and gains
+" wait <n>"; "probe cp" lines carry kind gs|gr and gain "cp_s <ticks>
+cp_e <ticks>" before "left"; the sample line gains " cp_s cp_e"; the
+kernel line "clock policy: kiq <errno>" is now "clock policy: gfx
+<errno>". The probe sleeps 20 ms, not 1 ms. Every other line is
+unchanged.
+
+Never written: the clock, any SMU message, any packet but the entry IB's
+and the sample IBs' (the kernel frames each as every job), CONTEXT_CONTROL
+in an IB, COMPUTE_PERFCOUNT_ENABLE, SPI_CONFIG_CNTL, CP_GFX_INDEX_MUTEX, a
+PERFMON_STATE STOP, a PERFCOUNTER_STOP event; nothing on the KIQ.
+
+Project Ariel: sdk/PROPOSAL-power-policy.md, step 1 (1A, 3A, 5A, 6A),
+amendment 1 (8A), amendment 2 (8E), amendment 3 (step 1b), amendment 4
+(V2), amendment 5 (8B); the design and its verdict:
+research/bc250-power-policy/step1-design.md sections 3, 5.1 and 5.2,
+step1-amendment-1.md sections 3 and 5, step1-amendment-3.md sections 1
+and 2, step1-amendment-5.md sections 1 and 2.
+---
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_job.h b/drivers/gpu/drm/amd/amdgpu/amdgpu_job.h
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_job.h
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_job.h
+@@ -59,6 +59,7 @@ enum amdgpu_ib_pool_type;
+ #define AMDGPU_KERNEL_JOB_ID_FLUSH_GPU_TLB          (18446744073709551604ULL)
+ #define AMDGPU_KERNEL_JOB_ID_KFD_GART_MAP           (18446744073709551603ULL)
+ #define AMDGPU_KERNEL_JOB_ID_VCN_RING_TEST          (18446744073709551602ULL)
++#define AMDGPU_KERNEL_JOB_ID_CLOCK_POLICY           (18446744073709551601ULL)
+ 
+ struct amdgpu_job {
+ 	struct drm_sched_job    base;
+diff --git a/drivers/gpu/drm/amd/pm/swsmu/amdgpu_smu.c b/drivers/gpu/drm/amd/pm/swsmu/amdgpu_smu.c
+--- a/drivers/gpu/drm/amd/pm/swsmu/amdgpu_smu.c
++++ b/drivers/gpu/drm/amd/pm/swsmu/amdgpu_smu.c
+@@ -1427,6 +1427,9 @@ static int smu_sw_fini(struct amdgpu_ip_block *ip_block)
+ 	struct smu_context *smu = adev->powerplay.pp_handle;
+ 	int ret;
+ 
++	if (amdgpu_ip_version(adev, MP1_HWIP, 0) == IP_VERSION(11, 0, 8))
++		cyan_skillfish_policy_fini(smu);
++
+ 	ret = smu_smc_table_sw_fini(smu);
+ 	if (ret) {
+ 		dev_err(adev->dev, "Failed to sw fini smc table!\n");
+@@ -2147,6 +2150,9 @@ static int smu_hw_fini(struct amdgpu_ip_block *ip_block)
+ 	struct smu_context *smu = adev->powerplay.pp_handle;
+ 	int i, ret;
+ 
++	if (amdgpu_ip_version(adev, MP1_HWIP, 0) == IP_VERSION(11, 0, 8))
++		cyan_skillfish_policy_stop(smu);
++
+ 	if (amdgpu_sriov_multi_vf_mode(adev))
+ 		return 0;
+ 
+@@ -2214,6 +2220,9 @@ static int smu_suspend(struct amdgpu_ip_block *ip_block)
+ 	int ret;
+ 	uint64_t count;
+ 
++	if (amdgpu_ip_version(adev, MP1_HWIP, 0) == IP_VERSION(11, 0, 8))
++		cyan_skillfish_policy_stop(smu);
++
+ 	if (amdgpu_sriov_multi_vf_mode(adev))
+ 		return 0;
+ 
+diff --git a/drivers/gpu/drm/amd/pm/swsmu/smu11/Makefile b/drivers/gpu/drm/amd/pm/swsmu/smu11/Makefile
+--- a/drivers/gpu/drm/amd/pm/swsmu/smu11/Makefile
++++ b/drivers/gpu/drm/amd/pm/swsmu/smu11/Makefile
+@@ -28,6 +28,7 @@ SMU11_MGR = arcturus_ppt.o \
+ 	    sienna_cichlid_ppt.o \
+ 	    vangogh_ppt.o \
+ 	    cyan_skillfish_ppt.o \
++	    cyan_skillfish_policy.o \
+ 	    smu_v11_0.o
+ 
+ AMD_SWSMU_SMU11MGR = $(addprefix $(AMD_SWSMU_PATH)/smu11/,$(SMU11_MGR))
+diff --git a/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_policy.c b/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_policy.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_policy.c
+@@ -0,0 +1,2767 @@
++// SPDX-License-Identifier: MIT
++/*
++ * Cyan Skillfish (GC 10.1.3, MP1 11.0.8): the clock policy's counter
++ * reader, observe only.
++ *
++ * Two debugfs files in the DRM device's directory:
++ *
++ *   amdgpu_smu_clock_policy (0600)
++ *	read:  the mode and a status block;
++ *	write: "fixed", "observe", "observe-control" or "probe-gfx";
++ *	       "policy", "probe", "probe-kiq", "probe-kiq-event",
++ *	       "observe-event", "probe-cp" and anything else are refused
++ *	       (-EINVAL); observe*, probe-gfx only from fixed (-EBUSY).
++ *   amdgpu_smu_clock_policy_samples (0400)
++ *	one line per record of the last observe session:
++ *	"seq t0_ns t_seq_ns flags valu lds exp req count idx cp_s cp_e"
++ *	(the five deltas, or "-" when the record gives none; idx the CP's
++ *	copy of GRBM_GFX_INDEX the sample's slot holds, 0x%08x; cp_s and
++ *	cp_e the CP's timestamps around S7's span, in CP ticks, 0 if none).
++ *
++ * At boot nothing runs: the mode is fixed, no work is queued, no
++ * register is written, no memory is allocated, nothing is printed.
++ *
++ * observe (and the probe) programs and starts the GC performance
++ * counters with one IB on the GFX ring, the user-space begin span word for
++ * word (GRBM COUNT / GUI_ACTIVE, eight SQ selects, four GL2C selects, the
++ * PERFCOUNTER_START event), waits for its fence and reads the selects back
++ * by MMIO. Every sample is one more kernel IB on gfx_ring[0], through the
++ * session's one drm_sched entity (step1-amendment-5.md): "gs" carries S7's
++ * sample span (tests/perf/pc_regs.h pc_emit_sample(): the timestamp, the
++ * PERFCOUNTER_SAMPLE event, CP_PERFMON_CNTL = START_COUNTING |
++ * PERFMON_SAMPLE_ENABLE, the 82 counters of every block under their
++ * GRBM_GFX_INDEX, broadcast, the timestamp) packet for packet, then the
++ * reads of step 1b (CP_PERFMON_CNTL, the compared selects, GRBM_GFX_INDEX,
++ * each copied by the CP); "gr" is the same without the event and the
++ * CP_PERFMON_CNTL write (the probe's reads). The copies land in 0004's GTT
++ * buffer. Every 10 ms a work item submits one "gs" (at most one IB
++ * outstanding) and reads the copies; no MMIO in the period. Nothing else
++ * is written: no clock, no SMU message, no other packet.
++ */
++
++#include <linux/debugfs.h>
++#include <linux/delay.h>
++#include <linux/dma-fence.h>
++#include <linux/ktime.h>
++#include <linux/pm_runtime.h>
++#include <linux/preempt.h>
++#include <linux/reboot.h>
++#include <linux/seq_file.h>
++#include <linux/string.h>
++#include <linux/uaccess.h>
++#include <linux/vmalloc.h>
++#include <linux/workqueue.h>
++
++#include <drm/drm_drv.h>
++
++#include "amdgpu.h"
++#include "amdgpu_reset.h"
++#include "amdgpu_smu.h"
++#include "nvd.h"
++#include "soc15_common.h"
++#include "gc/gc_10_1_0_offset.h"
++#include "gc/gc_10_1_0_sh_mask.h"
++#include "navi10_enum.h"
++#include "cyan_skillfish_ppt.h"
++
++#if defined(CONFIG_DEBUG_FS)
++
++#define CSP_N_SE		2	/* gfx.config.max_shader_engines here */
++#define CSP_N_GL2C		16	/* gfx.config.max_texture_channel_caches */
++#define CSP_PERIOD_MS		10
++#define CSP_LATE_NS		(100 * NSEC_PER_MSEC)
++#define CSP_RING		16384
++/* The probe's sleep: 20 ms, twice L3's --gap-ms 10 (amendment 5, 1.4). */
++#define CSP_PROBE_DELAY_US	20000
++#define CSP_ALL			0xffffffff
++/* The bound on every IB (amendment 1 section 5; amendment 5, 1.4, 2). */
++#define CSP_IB_TIMEOUT_MS	1000
++/*
++ * A period waits for its IB at most 2 ms (amendment 5 section 2, a fifth
++ * of the period): msecs_to_jiffies(2) jiffies, so between one and two ms
++ * at the image's HZ 1000.
++ */
++#define CSP_GFX_WAIT_MS		2
++/*
++ * The GC register base of BASE_IDX 1 every byte address of
++ * tests/perf/pc_regs.h assumes (its [K-OFF]: byte = (mm + 0xA000) * 4).
++ */
++#define CSP_GC_BASE1		0xA000
++
++/* The registers 0004 touches, gc_10_1_0_offset.h; all GC, BASE_IDX 1. */
++enum csp_reg {
++	R_CNTL, R_SQ_CTRL, R_RLC_CLK, R_IDX,
++	R_GRBM_SEL0, R_GRBM_SEL1,
++	R_SQ_SEL0, R_SQ_SEL1, R_SQ_SEL2, R_SQ_SEL3,
++	R_SQ_SEL4, R_SQ_SEL5, R_SQ_SEL6, R_SQ_SEL7,
++	R_GL2C_SEL0, R_GL2C_SEL1, R_GL2C_SEL2, R_GL2C_SEL3,
++	R_GL2C_SEL0_1, R_GL2C_SEL1_1,
++	R_GRBM_LO0, R_GRBM_HI0, R_GRBM_LO1,
++	R_SQ_LO0, R_SQ_LO1, R_SQ_LO2, R_SQ_HI2, R_SQ_LO3, R_SQ_LO4,
++	R_SQ_LO5, R_SQ_HI5, R_SQ_LO6, R_SQ_LO7, R_SQ_HI7,
++	R_GL2C_LO0, R_GL2C_LO1, R_GL2C_HI1, R_GL2C_LO2, R_GL2C_LO3,
++	R_COUNT
++};
++
++struct csp_regdef {
++	u32 mm;
++	u32 base;
++	const char *name;
++};
++
++/* In enum csp_reg order (pinned by csp_check_words()). */
++#define CSP_R(reg, nm) { mm##reg, mm##reg##_BASE_IDX, nm }
++
++static const struct csp_regdef csp_regs[] = {
++	CSP_R(CP_PERFMON_CNTL, "cntl"),
++	CSP_R(SQ_PERFCOUNTER_CTRL, "sq_ctrl"),
++	CSP_R(RLC_PERFMON_CLK_CNTL, "rlc_clk"),
++	CSP_R(GRBM_GFX_INDEX, "idx"),
++	CSP_R(GRBM_PERFCOUNTER0_SELECT, "grbm0"),
++	CSP_R(GRBM_PERFCOUNTER1_SELECT, "grbm1"),
++	CSP_R(SQ_PERFCOUNTER0_SELECT, "sq0"),
++	CSP_R(SQ_PERFCOUNTER1_SELECT, "sq1"),
++	CSP_R(SQ_PERFCOUNTER2_SELECT, "sq2"),
++	CSP_R(SQ_PERFCOUNTER3_SELECT, "sq3"),
++	CSP_R(SQ_PERFCOUNTER4_SELECT, "sq4"),
++	CSP_R(SQ_PERFCOUNTER5_SELECT, "sq5"),
++	CSP_R(SQ_PERFCOUNTER6_SELECT, "sq6"),
++	CSP_R(SQ_PERFCOUNTER7_SELECT, "sq7"),
++	CSP_R(GL2C_PERFCOUNTER0_SELECT, "gl2c0"),
++	CSP_R(GL2C_PERFCOUNTER1_SELECT, "gl2c1"),
++	CSP_R(GL2C_PERFCOUNTER2_SELECT, "gl2c2"),
++	CSP_R(GL2C_PERFCOUNTER3_SELECT, "gl2c3"),
++	CSP_R(GL2C_PERFCOUNTER0_SELECT1, "gl2c0_1"),
++	CSP_R(GL2C_PERFCOUNTER1_SELECT1, "gl2c1_1"),
++	CSP_R(GRBM_PERFCOUNTER0_LO, "grbm0_lo"),
++	CSP_R(GRBM_PERFCOUNTER0_HI, "grbm0_hi"),
++	CSP_R(GRBM_PERFCOUNTER1_LO, "grbm1_lo"),
++	CSP_R(SQ_PERFCOUNTER0_LO, "sq0_lo"),
++	CSP_R(SQ_PERFCOUNTER1_LO, "sq1_lo"),
++	CSP_R(SQ_PERFCOUNTER2_LO, "sq2_lo"),
++	CSP_R(SQ_PERFCOUNTER2_HI, "sq2_hi"),
++	CSP_R(SQ_PERFCOUNTER3_LO, "sq3_lo"),
++	CSP_R(SQ_PERFCOUNTER4_LO, "sq4_lo"),
++	CSP_R(SQ_PERFCOUNTER5_LO, "sq5_lo"),
++	CSP_R(SQ_PERFCOUNTER5_HI, "sq5_hi"),
++	CSP_R(SQ_PERFCOUNTER6_LO, "sq6_lo"),
++	CSP_R(SQ_PERFCOUNTER7_LO, "sq7_lo"),
++	CSP_R(SQ_PERFCOUNTER7_HI, "sq7_hi"),
++	CSP_R(GL2C_PERFCOUNTER0_LO, "gl2c0_lo"),
++	CSP_R(GL2C_PERFCOUNTER1_LO, "gl2c1_lo"),
++	CSP_R(GL2C_PERFCOUNTER1_HI, "gl2c1_hi"),
++	CSP_R(GL2C_PERFCOUNTER2_LO, "gl2c2_lo"),
++	CSP_R(GL2C_PERFCOUNTER3_LO, "gl2c3_lo"),
++};
++
++/*
++ * pc_values()' counters per block, in its slot order (tests/perf/pc_regs.h:
++ * GRBM COUNT, GUI_ACTIVE; SQ slots 0-7; GL2C BUSY, REQ, HIT, MISS), each
++ * copied from its _LO register as 64 bits.
++ */
++static const enum csp_reg csp_grbm_lo[2] = { R_GRBM_LO0, R_GRBM_LO1 };
++static const enum csp_reg csp_sq_lo[8] = {
++	R_SQ_LO0, R_SQ_LO1, R_SQ_LO2, R_SQ_LO3,
++	R_SQ_LO4, R_SQ_LO5, R_SQ_LO6, R_SQ_LO7,
++};
++
++static const enum csp_reg csp_gl2c_lo[4] = {
++	R_GL2C_LO0, R_GL2C_LO1, R_GL2C_LO2, R_GL2C_LO3,
++};
++
++/* Step 1b's SQ counters: slots 2, 5, 7 (INSTS_VALU, _LDS, _EXP). */
++static const u32 csp_sq_n[3] = { 2, 5, 7 };
++static const enum csp_reg csp_sq_sel3[3] = { R_SQ_SEL2, R_SQ_SEL5, R_SQ_SEL7 };
++/* GL2C REQ is counter slot 1. */
++#define CSP_GL2C_REQ	1
++
++#define CSP_SQ_WORD(ev) \
++	(REG_SET_FIELD(0, SQ_PERFCOUNTER0_SELECT, PERF_SEL, (ev)) | \
++	 REG_SET_FIELD(0, SQ_PERFCOUNTER0_SELECT, SQC_BANK_MASK, 15))
++
++/*
++ * The selects of the begin span, in its order and slots (one select per
++ * register; GL2C's two SELECT1 = 0). perf_sel: the PERF_SEL field's mask
++ * (gc_10_1_0_sh_mask.h), 0 where no PERF_SEL is checked.
++ */
++struct csp_sel {
++	enum csp_reg reg;
++	u32 word;
++	u32 perf_sel;
++};
++
++#define CSP_NSEL 16
++
++static const struct csp_sel csp_sels[CSP_NSEL] = {
++	{ R_GRBM_SEL0, GRBM_PERF_SEL_COUNT,
++	  GRBM_PERFCOUNTER0_SELECT__PERF_SEL_MASK },
++	{ R_GRBM_SEL1, GRBM_PERF_SEL_GUI_ACTIVE,
++	  GRBM_PERFCOUNTER1_SELECT__PERF_SEL_MASK },
++	{ R_SQ_SEL0, CSP_SQ_WORD(SQ_PERF_SEL_BUSY_CYCLES),
++	  SQ_PERFCOUNTER0_SELECT__PERF_SEL_MASK },
++	{ R_SQ_SEL1, CSP_SQ_WORD(SQ_PERF_SEL_WAVES),
++	  SQ_PERFCOUNTER1_SELECT__PERF_SEL_MASK },
++	{ R_SQ_SEL2, CSP_SQ_WORD(SQ_PERF_SEL_INSTS_VALU),
++	  SQ_PERFCOUNTER2_SELECT__PERF_SEL_MASK },
++	{ R_SQ_SEL3, CSP_SQ_WORD(SQ_PERF_SEL_INSTS_SALU),
++	  SQ_PERFCOUNTER3_SELECT__PERF_SEL_MASK },
++	{ R_SQ_SEL4, CSP_SQ_WORD(SQ_PERF_SEL_INSTS_SMEM),
++	  SQ_PERFCOUNTER4_SELECT__PERF_SEL_MASK },
++	{ R_SQ_SEL5, CSP_SQ_WORD(SQ_PERF_SEL_INSTS_LDS),
++	  SQ_PERFCOUNTER5_SELECT__PERF_SEL_MASK },
++	{ R_SQ_SEL6, CSP_SQ_WORD(SQ_PERF_SEL_INSTS_TEX),
++	  SQ_PERFCOUNTER6_SELECT__PERF_SEL_MASK },
++	{ R_SQ_SEL7, CSP_SQ_WORD(SQ_PERF_SEL_INSTS_EXP),
++	  SQ_PERFCOUNTER7_SELECT__PERF_SEL_MASK },
++	{ R_GL2C_SEL0, GL2C_PERF_SEL_BUSY,
++	  GL2C_PERFCOUNTER0_SELECT__PERF_SEL_MASK },
++	{ R_GL2C_SEL1, GL2C_PERF_SEL_REQ,
++	  GL2C_PERFCOUNTER1_SELECT__PERF_SEL_MASK },
++	{ R_GL2C_SEL2, GL2C_PERF_SEL_HIT,
++	  GL2C_PERFCOUNTER2_SELECT__PERF_SEL_MASK },
++	{ R_GL2C_SEL3, GL2C_PERF_SEL_MISS,
++	  GL2C_PERFCOUNTER3_SELECT__PERF_SEL_MASK },
++	{ R_GL2C_SEL0_1, 0, 0 },
++	{ R_GL2C_SEL1_1, 0, 0 },
++};
++
++/* Indices in csp_sels; observe-control writes INSTS_SALU in SQ slot 2. */
++#define CSP_SEL_SQ2	4
++#define CSP_SEL_SQ5	7
++#define CSP_SEL_SQ7	9
++#define CSP_SEL_GL2C1	11
++#define CSP_CONTROL_WORD	CSP_SQ_WORD(SQ_PERF_SEL_INSTS_SALU)
++
++/* The five selects every period compares, and their compared masks. */
++enum { C_GRBM0, C_SQ2, C_SQ5, C_SQ7, C_GL2C1, C_COUNT };
++
++static const enum csp_reg csp_cmp_reg[C_COUNT] = {
++	R_GRBM_SEL0, R_SQ_SEL2, R_SQ_SEL5, R_SQ_SEL7, R_GL2C_SEL1,
++};
++
++static const char *const csp_cmp_name[C_COUNT] = {
++	"grbm0", "sq2", "sq5", "sq7", "gl2c1",
++};
++
++#define CSP_CNTL_STATE	CP_PERFMON_CNTL__PERFMON_STATE_MASK
++#define CSP_CNTL_SAMPLE	(CP_PERFMON_STATE_START_COUNTING | \
++			 CP_PERFMON_CNTL__PERFMON_SAMPLE_ENABLE_MASK)
++/*
++ * GRBM_GFX_INDEX is compared under the union of its fields minus bit 29,
++ * SA_BROADCAST_WRITES (gc_10_1_0_sh_mask.h), which reads 0 after a write
++ * of 1 (run P; research/bc250-power-policy/step1-amendment-1.md 3.2).
++ */
++#define CSP_IDX_MASK	(GRBM_GFX_INDEX__INSTANCE_INDEX_MASK | \
++			 GRBM_GFX_INDEX__SA_INDEX_MASK | \
++			 GRBM_GFX_INDEX__SE_INDEX_MASK | \
++			 GRBM_GFX_INDEX__INSTANCE_BROADCAST_WRITES_MASK | \
++			 GRBM_GFX_INDEX__SE_BROADCAST_WRITES_MASK)
++
++/* SQ_PERFCOUNTER_CTRL: PS_EN .. CS_EN, pc_regs.h's 0x7f. */
++#define CSP_SQ_CTRL_ALL	(SQ_PERFCOUNTER_CTRL__PS_EN_MASK | \
++			 SQ_PERFCOUNTER_CTRL__VS_EN_MASK | \
++			 SQ_PERFCOUNTER_CTRL__GS_EN_MASK | \
++			 SQ_PERFCOUNTER_CTRL__ES_EN_MASK | \
++			 SQ_PERFCOUNTER_CTRL__HS_EN_MASK | \
++			 SQ_PERFCOUNTER_CTRL__LS_EN_MASK | \
++			 SQ_PERFCOUNTER_CTRL__CS_EN_MASK)
++#define CSP_RLC_CLK_ON	REG_SET_FIELD(0, RLC_PERFMON_CLK_CNTL, \
++				      PERFMON_CLOCK_STATE, 1)
++
++/*
++ * The packets, built with nvd.h's macros as pc_regs.h builds them.
++ * SET_UCONFIG_REG (nvd.h PACKET3_SET_UCONFIG_REG 0x79) of one register,
++ * its dword offset from PACKET3_SET_UCONFIG_REG_START (0xc000), as
++ * gfx_v10_0_ring_test_ring() writes one (pc_set_ucfg()); EVENT_WRITE (nvd.h
++ * 0x46) with EVENT_TYPE / EVENT_INDEX(0) (pc_event()). RESET_FILTER_CAM:
++ * header bit 2, Mesa sid.h PKT3_RESET_FILTER_CAM_S (the kernel defines no
++ * name for it), set where pc_regs.h's pc_set_ucfg() sets it (cam = true):
++ * every CP_PERFMON_CNTL write and every select; never on GRBM_GFX_INDEX.
++ */
++#define CSP_PKT3_RESET_FILTER_CAM	BIT(2)
++#define CSP_UCFG_DW	3
++#define CSP_EVENT_DW	2
++#define CSP_COPY_DW	6
++#define CSP_IB_NREG	(4 + CSP_NSEL + 1)	/* SET_UCONFIG_REG packets */
++#define CSP_IB_DW	(CSP_IB_NREG * CSP_UCFG_DW + CSP_EVENT_DW)
++#define CSP_IB_ALLOC_DW	ALIGN(CSP_IB_DW, 8)	/* ib_size_alignment 32 B */
++
++/*
++ * COPY_DATA to memory (nvd.h PACKET3_COPY_DATA 0x40, count 4, 6 dwords:
++ * the header, the control word, the source, 0, the address lo, hi), as
++ * pc_regs.h's pc_copy() writes it: DST_SEL 5 (Mesa sid.h
++ * COPY_DATA_DST_MEM; gfx_v10_0_ring_emit_rreg()'s "dst: memory"),
++ * WR_CONFIRM (bit 20), engine bit 30 clear (the ME copies, as in
++ * pc_copy() and emit_rreg). The timestamp: SRC_SEL 9 (nvd.h
++ * SRC_SEL__GPU_CLOCK_COUNT, Mesa COPY_DATA_TIMESTAMP), source 0, 64 bits;
++ * a counter: SRC_SEL 4 (PERFCOUNTERS) and 64 bits from its _LO register
++ * (_LO lands first, _HI after it); a register (step 1b's reads): SRC_SEL 0
++ * and 32 bits, as emit_rreg.
++ */
++#define CSP_COPY_DST_MEM	5
++#define CSP_COPY_CTL(src, cnt)	(PACKET3_COPY_DATA__SRC_SEL(src) | \
++				 PACKET3_COPY_DATA__DST_SEL(CSP_COPY_DST_MEM) | \
++				 PACKET3_COPY_DATA__COUNT_SEL(cnt) | \
++				 PACKET3_COPY_DATA__WR_CONFIRM( \
++				  PACKET3_COPY_DATA__WR_CONFIRM__WAIT_FOR_CONFIRMATION))
++#define CSP_COPY_TS	CSP_COPY_CTL(PACKET3_COPY_DATA__SRC_SEL__GPU_CLOCK_COUNT, \
++				     PACKET3_COPY_DATA__COUNT_SEL__64_BITS_OF_DATA)
++#define CSP_COPY_CTR	CSP_COPY_CTL(PACKET3_COPY_DATA__SRC_SEL__PERFCOUNTERS, \
++				     PACKET3_COPY_DATA__COUNT_SEL__64_BITS_OF_DATA)
++#define CSP_COPY_REG	CSP_COPY_CTL(PACKET3_COPY_DATA__SRC_SEL__MEM_MAPPED_REGISTER, \
++				     PACKET3_COPY_DATA__COUNT_SEL__32_BITS_OF_DATA)
++
++/*
++ * The sample IB (step1-amendment-5.md 1.1). S7's span, pc_emit_sample()
++ * with all blocks, two SEs and 16 GL2C instances: the timestamp copy, the
++ * event, the 0x401 write, 20 index writes (SE 0 / instance 0; two SEs; 16
++ * instances; broadcast), 82 counter copies, the timestamp copy: 106
++ * packets, 569 dwords (pc_sample_dw()'s bound). Then step 1b's reads: 20
++ * index writes and 25 register copies, 210 dwords. "gs" 779 dwords,
++ * 784 padded; "gr" lacks the event and the 0x401 write: 774, 776 padded.
++ */
++#define CSP_NV		(2 + 8 * CSP_N_SE + 4 * CSP_N_GL2C)	/* 82 values */
++#define CSP_S7_N_IDX	(1 + CSP_N_SE + CSP_N_GL2C + 1)
++#define CSP_S7_DW	(CSP_COPY_DW + CSP_EVENT_DW + CSP_UCFG_DW + \
++			 CSP_S7_N_IDX * CSP_UCFG_DW + CSP_NV * CSP_COPY_DW + \
++			 CSP_COPY_DW)
++#define CSP_RD_N_IDX	(1 + CSP_N_SE + CSP_N_GL2C + 1)
++#define CSP_RD_N_COPY	(1 + 1 + 3 * CSP_N_SE + CSP_N_GL2C + 1)
++#define CSP_RD_DW	(CSP_RD_N_IDX * CSP_UCFG_DW + CSP_RD_N_COPY * CSP_COPY_DW)
++#define CSP_GS_DW	(CSP_S7_DW + CSP_RD_DW)
++#define CSP_GR_DW	(CSP_GS_DW - CSP_EVENT_DW - CSP_UCFG_DW)
++#define CSP_GS_ALLOC_DW	ALIGN(CSP_GS_DW, 8)
++#define CSP_GR_ALLOC_DW	ALIGN(CSP_GR_DW, 8)
++#define CSP_GS_NPKT	(2 + 1 + 1 + CSP_S7_N_IDX + CSP_NV + \
++			 CSP_RD_N_IDX + CSP_RD_N_COPY)
++/* The selftest control's word: the source of the first SRC_SEL 0 copy. */
++#define CSP_TEST_DW	(CSP_S7_DW + 2)
++/* ... and the address lo of the first counter copy, GRBM COUNT's. */
++#define CSP_TEST_DST_DW	(CSP_COPY_DW + CSP_EVENT_DW + 2 * CSP_UCFG_DW + 4)
++
++/*
++ * One slot of the GTT buffer, 194 dwords, every 64-bit destination on a
++ * qword (nvd.h PACKET3_COPY_DATA__DST_64B_ADDR_LO, << 3):
++ *   0-1     cp_s, the CP timestamp before the event (S7's ts)
++ *   2-3     cp_e, the timestamp after the last counter copy (ts + 8)
++ *   4 + 2v  S7's value v, v = 0 .. 81 in pc_values() order (dst + 8v):
++ *           GRBM COUNT, GUI_ACTIVE; SE s's SQ slot n at v = 2 + 8s + n;
++ *           GL2C instance i's slot n at v = 18 + 4i + n
++ *   168     CP_PERFMON_CNTL
++ *   169     GRBM_PERFCOUNTER0_SELECT       (SE 0 / instance 0)
++ *   170+3s+k SE s's SQ selects 2, 5, 7     (SE s / instance 0)
++ *   176 + i GL2C instance i's GL2C_PERFCOUNTER1_SELECT
++ *   192     GRBM_GFX_INDEX                 (the CP's view, SE 0 / inst 15)
++ *   193     pad: never copied to, written 0 by the CPU, not checked
++ * The sentinel covers dwords 0-192.
++ */
++#define CSP_SL_CPS		0
++#define CSP_SL_CPE		2
++#define CSP_SL_VAL(v)		(4 + 2 * (v))
++#define CSP_V_GRBM(n)		(n)
++#define CSP_V_SQ(s, n)		(2 + 8 * (s) + (n))
++#define CSP_V_GL2C(i, n)	(2 + 8 * CSP_N_SE + 4 * (i) + (n))
++#define CSP_SL_CNTL		CSP_SL_VAL(CSP_NV)	/* 168 */
++#define CSP_SL_GRBM		(CSP_SL_CNTL + 1)
++#define CSP_SL_SQ_SEL(s, k)	(CSP_SL_GRBM + 1 + 3 * (s) + (k))
++#define CSP_SL_GL2C_SEL(i)	(CSP_SL_SQ_SEL(CSP_N_SE, 0) + (i))
++#define CSP_SL_IDX		CSP_SL_GL2C_SEL(CSP_N_GL2C)	/* 192 */
++#define CSP_SL_DATA_DW		(CSP_SL_IDX + 1)	/* the sentinel's 193 */
++#define CSP_SL_PAD		CSP_SL_DATA_DW
++#define CSP_SLOT_DW		(CSP_SL_PAD + 1)	/* 194 */
++#define CSP_SENTINEL		0xffffffff
++/* Slots: the probe's R1-R5, then the period's (the entry sample's too). */
++#define CSP_SLOT_PERIOD		5
++#define CSP_NSLOT		6
++/* Six slots take 4656 bytes: one buffer of two pages (amendment 5, 1.1). */
++#define CSP_BUF_SIZE		(2 * PAGE_SIZE)
++
++/*
++ * Step 1b's 71 words, the read set of amendment 3, are a view of the slot.
++ * Their order (the probe's "probe cp set R5" line, as before):
++ *   0       CP_PERFMON_CNTL
++ *   1       GRBM_PERFCOUNTER0_SELECT
++ *   2, 3    GRBM COUNT _LO, _HI
++ *   4 + 3s  SE s (0, 1): SQ selects 2, 5, 7
++ *   10 + i  GL2C instance i (0 .. 15): GL2C_PERFCOUNTER1_SELECT
++ *   26 + 6s SE s: SQ counters 2, 5, 7 as _LO, _HI pairs
++ *   38 + 2i GL2C instance i: REQ _LO, _HI
++ *   70      GRBM_GFX_INDEX
++ * csp_view_off() maps each to its slot dword.
++ */
++#define CSP_SET_CNTL		0
++#define CSP_SET_GRBM		1
++#define CSP_SET_COUNT		2
++#define CSP_SET_SQ_SEL(s, k)	(4 + 3 * (s) + (k))
++#define CSP_SET_GL2C_SEL(i)	(4 + 3 * CSP_N_SE + (i))
++#define CSP_SET_CTR		CSP_SET_GL2C_SEL(CSP_N_GL2C)	/* 26 */
++#define CSP_SET_SQ_LO(s, k)	(CSP_SET_CTR + 6 * (s) + 2 * (k))
++#define CSP_SET_REQ_LO(i)	(CSP_SET_SQ_LO(CSP_N_SE, 0) + 2 * (i))
++#define CSP_SET_IDX		CSP_SET_REQ_LO(CSP_N_GL2C)
++#define CSP_SET_DATA_DW		(CSP_SET_IDX + 1)	/* 71 */
++
++/* Period flags: bit k of a record's flags is flag kind k. */
++enum { FI_SEL, FI_CNTL, FI_IDX, FI_RESET, FI_STALL, FI_LATE, FI_SKIP,
++	FI_GFX, FI_CP, FI_WAIT, CSP_NFLAGS };
++#define CSP_F_SEL	BIT(FI_SEL)
++#define CSP_F_CNTL	BIT(FI_CNTL)
++#define CSP_F_IDX	BIT(FI_IDX)
++#define CSP_F_RESET	BIT(FI_RESET)
++#define CSP_F_STALL	BIT(FI_STALL)
++#define CSP_F_LATE	BIT(FI_LATE)
++#define CSP_F_SKIP	BIT(FI_SKIP)
++#define CSP_F_GFX	BIT(FI_GFX)
++#define CSP_F_CP	BIT(FI_CP)
++#define CSP_F_WAIT	BIT(FI_WAIT)
++
++static const char *const csp_flag_name[CSP_NFLAGS] = {
++	"sel", "cntl", "idx", "reset", "stall", "late", "skip", "gfx", "cp",
++	"wait",
++};
++
++enum csp_mode { CSP_FIXED, CSP_OBSERVE, CSP_OBSERVE_CONTROL };
++
++static const char *const csp_mode_name[] = {
++	[CSP_FIXED] = "fixed",
++	[CSP_OBSERVE] = "observe",
++	[CSP_OBSERVE_CONTROL] = "observe-control",
++};
++
++/* The IBs on gfx_ring[0]: the entry IB, "gs" and "gr" (amendment 5). */
++enum csp_ib_kind { CSP_IB_ENTRY, CSP_IB_GS, CSP_IB_GR };
++
++static const char *const csp_ib_name[] = {
++	[CSP_IB_ENTRY] = "entry",
++	[CSP_IB_GS] = "gs",
++	[CSP_IB_GR] = "gr",
++};
++
++/*
++ * The sample IBs since the last accepted entry ("gs" and the probe's "gr"
++ * alike; not the entry IB, which has its "ib" line): n asked for (an
++ * allocation that failed included), errors (an allocation failed, a
++ * fence error, the 1000 ms bound passed), the fastest and slowest time
++ * from submission to the fence's signal, the last result (0 or -errno).
++ * Under csp.lock.
++ */
++struct csp_gfx_stats {
++	bool any;
++	u64 n, errors;
++	u64 ns_min, ns_max;
++	bool have_ns;
++	int last_rc;
++};
++
++/* The five sums: VALU, LDS, EXP over both SEs, REQ over the instances,
++ * COUNT from SE 0 / instance 0.
++ */
++enum { S_VALU, S_LDS, S_EXP, S_REQ, S_COUNT, S_N };
++
++struct csp_raw {
++	u32 cntl;
++	u32 grbm_sel, count_lo, count_hi;
++	u32 sq_sel[CSP_N_SE][3], sq_lo[CSP_N_SE][3], sq_hi[CSP_N_SE][3];
++	u32 gl2c_sel[CSP_N_GL2C], req_lo[CSP_N_GL2C], req_hi[CSP_N_GL2C];
++	u32 idx;
++};
++
++struct csp_rec {
++	u64 t0;
++	u64 d[S_N];
++	u64 cp_s, cp_e;	/* the sample's CP timestamps; 0 if none */
++	u32 seq;
++	u32 t_seq;
++	u32 idx;	/* the raw GRBM_GFX_INDEX word copied; 0 if none */
++	u16 flags;
++	u16 has_delta;
++};
++
++struct csp_time {
++	u64 count, sum, min, max;
++};
++
++struct csp_stats {
++	u64 periods;
++	u64 flag_count[CSP_NFLAGS];
++	struct csp_time t_seq, t_work;
++	u64 total[S_N];
++	u64 se_total[CSP_N_SE][3];
++	u64 req_total[CSP_N_GL2C];
++	u64 written;
++	u64 entry_ns, exit_ns;
++};
++
++#define CSP_PROBE_R	5
++#define CSP_PROBE_RB	(CSP_NSEL + 4 + 3 + (CSP_N_GL2C - 1))
++
++/*
++ * One sample IB of the probe: its kind ("gs" or "gr"), result, time (0
++ * when never sent), its CP timestamps, the slot's dwords still at the
++ * sentinel, and its six words of the CP: COUNT, SQ2 of SE 0, GL2C1 of
++ * instance 0, lo, hi.
++ */
++struct csp_probe_cp {
++	enum csp_ib_kind kind;
++	int rc;
++	u64 ns;
++	u64 cp_s, cp_e;
++	u32 left;
++	u32 w[6];
++};
++
++struct csp_probe {
++	bool done;
++	int ret;
++	u64 t_ns;
++	u32 r[CSP_PROBE_R][6];	/* the CPU's: COUNT, SQ2 of SE 0, GL2C1 of instance 0: lo, hi */
++	bool entry_done;	/* the entry "gs" was asked for */
++	struct csp_probe_cp entry;
++	u32 cp_n;		/* R IBs asked for (R1..R<cp_n>) */
++	struct csp_probe_cp cp[CSP_PROBE_R];
++	bool set5_done;		/* R5's read set was copied below */
++	u32 set5[CSP_SET_DATA_DW];
++	u32 rb_n;
++	struct {
++		const char *name;
++		u32 se, inst;
++		u32 wrote, read;
++	} rb[CSP_PROBE_RB];
++};
++
++/*
++ * The IB outstanding on gfx_ring[0], at most one: its fence (a reference
++ * of 0004's), kind, slot (-1 for the entry IB), submission time, and
++ * whether the 1000 ms bound was already reported for it. A runtime-PM
++ * reference and a GFXOFF hold are taken at its submission and given back
++ * when it is harvested.
++ */
++struct csp_out {
++	struct dma_fence *f;
++	enum csp_ib_kind kind;
++	int slot;
++	u64 t0;
++	bool bound;
++};
++
++/* One IB's outcome. */
++struct csp_sub {
++	int rc;
++	bool timed;	/* it was pushed: t0 and ns hold its times */
++	u64 t0, ns;
++	u64 cp_s, cp_e;
++	u32 left;	/* its slot's dwords still at the sentinel */
++};
++
++static struct csp_state {
++	struct smu_context *smu;	/* the bound device; NULL when none */
++	struct amdgpu_device *adev;
++	struct mutex mutex;		/* mode changes, probe, status */
++	spinlock_t lock;		/* stats and ring, written by the work */
++	struct delayed_work work;
++	enum csp_mode mode;
++	struct drm_sched_entity entity;	/* the session's (amendment 5, 2) */
++	struct drm_gpu_scheduler *sched;
++	bool entity_up;
++	struct csp_out out;		/* the IB outstanding, if any */
++	bool gfx_printed;		/* "clock policy: gfx" printed */
++	bool stopped;			/* a reset, fence error or bound */
++	int reset_count;		/* gpu_reset_counter at entry */
++	struct amdgpu_bo *buf_bo;	/* the slots' GTT buffer (csp_buf_get()) */
++	u64 buf_gpu;
++	u32 *buf_cpu;
++	struct csp_gfx_stats gfx;	/* under lock */
++	u32 tmpl[CSP_GS_ALLOC_DW];	/* the period's "gs", checked */
++	u32 tmpl_n;			/* its dwords; 0 before a build */
++	u32 scratch[CSP_GS_ALLOC_DW];	/* the IB being built and checked */
++	bool exit_pending;		/* the exit sequence still to be written */
++	bool down;			/* reboot / power-off: no access any more */
++	bool nb_registered;		/* reboot_nb registered (first entry) */
++	struct notifier_block reboot_nb;
++	u64 stops;			/* sessions ended by suspend or teardown */
++	u32 reg[R_COUNT];		/* dword offsets, filled at entry */
++	u32 mask[C_COUNT];		/* compared masks of this session */
++	u32 expect[C_COUNT];		/* expected words of this session */
++	u32 printed;			/* flag kinds already printed */
++	u32 seq;
++	u64 prev_sig;			/* the last used sample's fence signal */
++	u64 prev_count, prev_sq[CSP_N_SE][3], prev_req[CSP_N_GL2C];
++	struct csp_stats st;
++	struct csp_rec *ring;
++	struct csp_probe probe;
++	bool ib_done;			/* this entry submitted (or tried) its IB */
++	int ib_rc;			/* the entry IB's result: 0 or -errno */
++	u64 ib_ns;			/* its submit-to-signal time */
++} csp = {
++	.mutex = __MUTEX_INITIALIZER(csp.mutex),
++	.lock = __SPIN_LOCK_UNLOCKED(csp.lock),
++	.mode = CSP_FIXED,
++};
++
++/* The word gfx_v10_0_select_se_sh() writes for (se, sh, instance). */
++static u32 csp_idx_word(u32 se, u32 sh, u32 inst)
++{
++	u32 data;
++
++	if (inst == CSP_ALL)
++		data = REG_SET_FIELD(0, GRBM_GFX_INDEX, INSTANCE_BROADCAST_WRITES, 1);
++	else
++		data = REG_SET_FIELD(0, GRBM_GFX_INDEX, INSTANCE_INDEX, inst);
++	if (se == CSP_ALL)
++		data = REG_SET_FIELD(data, GRBM_GFX_INDEX, SE_BROADCAST_WRITES, 1);
++	else
++		data = REG_SET_FIELD(data, GRBM_GFX_INDEX, SE_INDEX, se);
++	if (sh == CSP_ALL)
++		data = REG_SET_FIELD(data, GRBM_GFX_INDEX, SA_BROADCAST_WRITES, 1);
++	else
++		data = REG_SET_FIELD(data, GRBM_GFX_INDEX, SA_INDEX, sh);
++	return data;
++}
++
++static inline u32 csp_rd(struct amdgpu_device *adev, enum csp_reg r)
++{
++	return RREG32(csp.reg[r]);
++}
++
++static inline void csp_wr(struct amdgpu_device *adev, enum csp_reg r, u32 v)
++{
++	WREG32(csp.reg[r], v);
++}
++
++static inline void csp_select(struct amdgpu_device *adev, u32 se, u32 inst)
++{
++	amdgpu_gfx_select_se_sh(adev, se, CSP_ALL, inst, 0);
++}
++
++static void csp_fill_regs(struct amdgpu_device *adev)
++{
++	int i;
++
++	for (i = 0; i < R_COUNT; i++)
++		csp.reg[i] = adev->reg_offset[GC_HWIP][0][csp_regs[i].base] +
++			     csp_regs[i].mm;
++}
++
++/*
++ * The device-side locks of one access: no reboot or power-off under way
++ * (system_state, set before device_shutdown(), kernel/reboot.c 110-116,
++ * 312-319; csp.down, set by the reboot notifier), no reset, suspend or teardown in
++ * progress, a runtime-PM reference only while active (runtime PM disabled:
++ * a plain reference, as amdgpu_dma_buf.c does), the read side of the reset
++ * semaphore by trylock, GFXOFF held off, grbm_idx_mutex.
++ */
++static int csp_state_ok(struct amdgpu_device *adev)
++{
++	if (system_state != SYSTEM_RUNNING || READ_ONCE(csp.down) ||
++	    amdgpu_in_reset(adev) || adev->in_suspend || adev->shutdown ||
++	    adev->no_hw_access || drm_dev_is_unplugged(adev_to_drm(adev)))
++		return -EBUSY;
++	return 0;
++}
++
++static int csp_pm_get(struct amdgpu_device *adev)
++{
++	int r;
++
++	if (csp_state_ok(adev))
++		return -EBUSY;
++
++	r = pm_runtime_get_if_active(adev->dev);
++	if (!r)
++		return -EBUSY;
++	if (r < 0)
++		pm_runtime_get_noresume(adev->dev);
++	return 0;
++}
++
++static void csp_pm_put(struct amdgpu_device *adev)
++{
++	pm_runtime_mark_last_busy(adev->dev);
++	pm_runtime_put_autosuspend(adev->dev);
++}
++
++static int csp_hw_get(struct amdgpu_device *adev)
++{
++	int r;
++
++	r = csp_pm_get(adev);
++	if (r)
++		return r;
++
++	if (!down_read_trylock(&adev->reset_domain->sem)) {
++		pm_runtime_put_autosuspend(adev->dev);
++		return -EBUSY;
++	}
++
++	amdgpu_gfx_off_ctrl(adev, false);
++	mutex_lock(&adev->grbm_idx_mutex);
++	return 0;
++}
++
++static void csp_hw_put(struct amdgpu_device *adev)
++{
++	mutex_unlock(&adev->grbm_idx_mutex);
++	amdgpu_gfx_off_ctrl(adev, true);
++	up_read(&adev->reset_domain->sem);
++	csp_pm_put(adev);
++}
++
++static u32 *csp_ib_ucfg(u32 *p, enum csp_reg r, u32 v, bool cam)
++{
++	*p++ = PACKET3(PACKET3_SET_UCONFIG_REG, 1) |
++	       (cam ? CSP_PKT3_RESET_FILTER_CAM : 0);
++	*p++ = csp.reg[r] - PACKET3_SET_UCONFIG_REG_START;
++	*p++ = v;
++	return p;
++}
++
++/* COPY_DATA of control word ctl from source src to the qword at dst. */
++static u32 *csp_ib_copy(u32 *p, u32 ctl, u32 src, u64 dst)
++{
++	*p++ = PACKET3(PACKET3_COPY_DATA, 4);
++	*p++ = ctl;
++	*p++ = src;
++	*p++ = 0;
++	*p++ = lower_32_bits(dst);
++	*p++ = upper_32_bits(dst);
++	return p;
++}
++
++/*
++ * The entry IB: tests/perf/pc_regs.h pc_emit_begin() with c->all and
++ * c->clk_inhibit, packet for packet and word for word (pc_cntl() and the
++ * selects with RESET_FILTER_CAM, the three other registers without);
++ * observe-control writes INSTS_SALU in SQ slot 2. Returns its dwords.
++ */
++static unsigned int csp_build_ib(u32 *ib, bool control)
++{
++	u32 *p = ib;
++	int i;
++
++	p = csp_ib_ucfg(p, R_CNTL, CP_PERFMON_STATE_DISABLE_AND_RESET, true);
++	p = csp_ib_ucfg(p, R_SQ_CTRL, CSP_SQ_CTRL_ALL, false);
++	p = csp_ib_ucfg(p, R_RLC_CLK, CSP_RLC_CLK_ON, false);
++	p = csp_ib_ucfg(p, R_IDX, csp_idx_word(CSP_ALL, CSP_ALL, CSP_ALL),
++			false);
++	for (i = 0; i < CSP_NSEL; i++)
++		p = csp_ib_ucfg(p, csp_sels[i].reg,
++				control && i == CSP_SEL_SQ2 ?
++				CSP_CONTROL_WORD : csp_sels[i].word, true);
++	/* navi10_enum.h PERFCOUNTER_START 0x17; EVENT_INDEX 0 (pc_event()) */
++	*p++ = PACKET3(PACKET3_EVENT_WRITE, 0);
++	*p++ = EVENT_TYPE(PERFCOUNTER_START) | EVENT_INDEX(0);
++	p = csp_ib_ucfg(p, R_CNTL, CP_PERFMON_STATE_START_COUNTING, true);
++	return p - ib;
++}
++
++static inline u64 csp_slot_gpu(unsigned int slot)
++{
++	return csp.buf_gpu + (u64)slot * CSP_SLOT_DW * sizeof(u32);
++}
++
++static inline u32 *csp_slot(unsigned int slot)
++{
++	return csp.buf_cpu + slot * CSP_SLOT_DW;
++}
++
++/*
++ * A sample IB into the slot at GPU address sl ("gs" if gs, else "gr"),
++ * step1-amendment-5.md 1.1, in this order:
++ *   rows 1-9: pc_emit_sample() (tests/perf/pc_regs.h :295-319) with all
++ *   blocks, packet for packet and word for word: COPY_DATA timestamp ->
++ *   cp_s; EVENT_WRITE PERFCOUNTER_SAMPLE ("gs" only); CP_PERFMON_CNTL =
++ *   0x401 with RESET_FILTER_CAM ("gs" only); GRBM_GFX_INDEX = SE 0 /
++ *   instance 0 / SA broadcast, GRBM COUNT and GUI_ACTIVE; per SE s,
++ *   SE s / instance 0 and SQ counters 0-7; per GL2C instance i, SE 0 /
++ *   instance i and GL2C counters 0-3; broadcast; COPY_DATA timestamp ->
++ *   cp_e;
++ *   then step 1b's reads (SRC_SEL 0, 32 bits): CP_PERFMON_CNTL; SE 0 /
++ *   instance 0, the GRBM select; per SE s, SE s / instance 0, SQ selects 2,
++ *   5, 7; per instance i, SE 0 / instance i, GL2C_PERFCOUNTER1_SELECT;
++ *   GRBM_GFX_INDEX itself (SE 0 / instance 15); broadcast.
++ * Every index write is SET_UCONFIG_REG without RESET_FILTER_CAM, as
++ * pc_set_ucfg(..., false). Returns its dwords (unpadded).
++ */
++static unsigned int csp_build_sample(u32 *ib, bool gs, u64 sl)
++{
++	u32 *p = ib;
++	int s, i, n, k;
++
++	p = csp_ib_copy(p, CSP_COPY_TS, 0, sl + CSP_SL_CPS * sizeof(u32));
++	if (gs) {
++		/* navi10_enum.h PERFCOUNTER_SAMPLE 0x1b; EVENT_INDEX 0 */
++		*p++ = PACKET3(PACKET3_EVENT_WRITE, 0);
++		*p++ = EVENT_TYPE(PERFCOUNTER_SAMPLE) | EVENT_INDEX(0);
++		p = csp_ib_ucfg(p, R_CNTL, CSP_CNTL_SAMPLE, true);
++	}
++	p = csp_ib_ucfg(p, R_IDX, csp_idx_word(0, CSP_ALL, 0), false);
++	for (n = 0; n < 2; n++)
++		p = csp_ib_copy(p, CSP_COPY_CTR, csp.reg[csp_grbm_lo[n]],
++				sl + CSP_SL_VAL(CSP_V_GRBM(n)) * sizeof(u32));
++	for (s = 0; s < CSP_N_SE; s++) {
++		p = csp_ib_ucfg(p, R_IDX, csp_idx_word(s, CSP_ALL, 0), false);
++		for (n = 0; n < 8; n++)
++			p = csp_ib_copy(p, CSP_COPY_CTR, csp.reg[csp_sq_lo[n]],
++					sl + CSP_SL_VAL(CSP_V_SQ(s, n)) *
++					sizeof(u32));
++	}
++	for (i = 0; i < CSP_N_GL2C; i++) {
++		p = csp_ib_ucfg(p, R_IDX, csp_idx_word(0, CSP_ALL, i), false);
++		for (n = 0; n < 4; n++)
++			p = csp_ib_copy(p, CSP_COPY_CTR,
++					csp.reg[csp_gl2c_lo[n]],
++					sl + CSP_SL_VAL(CSP_V_GL2C(i, n)) *
++					sizeof(u32));
++	}
++	p = csp_ib_ucfg(p, R_IDX, csp_idx_word(CSP_ALL, CSP_ALL, CSP_ALL),
++			false);
++	p = csp_ib_copy(p, CSP_COPY_TS, 0, sl + CSP_SL_CPE * sizeof(u32));
++
++	/* Step 1b's reads, after S7's whole span. */
++	p = csp_ib_copy(p, CSP_COPY_REG, csp.reg[R_CNTL],
++			sl + CSP_SL_CNTL * sizeof(u32));
++	p = csp_ib_ucfg(p, R_IDX, csp_idx_word(0, CSP_ALL, 0), false);
++	p = csp_ib_copy(p, CSP_COPY_REG, csp.reg[R_GRBM_SEL0],
++			sl + CSP_SL_GRBM * sizeof(u32));
++	for (s = 0; s < CSP_N_SE; s++) {
++		p = csp_ib_ucfg(p, R_IDX, csp_idx_word(s, CSP_ALL, 0), false);
++		for (k = 0; k < 3; k++)
++			p = csp_ib_copy(p, CSP_COPY_REG, csp.reg[csp_sq_sel3[k]],
++					sl + CSP_SL_SQ_SEL(s, k) * sizeof(u32));
++	}
++	for (i = 0; i < CSP_N_GL2C; i++) {
++		p = csp_ib_ucfg(p, R_IDX, csp_idx_word(0, CSP_ALL, i), false);
++		p = csp_ib_copy(p, CSP_COPY_REG, csp.reg[R_GL2C_SEL1],
++				sl + CSP_SL_GL2C_SEL(i) * sizeof(u32));
++	}
++	p = csp_ib_copy(p, CSP_COPY_REG, csp.reg[R_IDX],
++			sl + CSP_SL_IDX * sizeof(u32));
++	p = csp_ib_ucfg(p, R_IDX, csp_idx_word(CSP_ALL, CSP_ALL, CSP_ALL),
++			false);
++	return p - ib;
++}
++
++/*
++ * Padded to a multiple of 8 dwords, the kernel's ib_size_alignment for
++ * GFX, 32 bytes (amdgpu_kms.c, AMDGPU_HW_IP_GFX), as S7's IBs were, with
++ * header-only NOPs, ring->funcs->nop, PACKET3(PACKET3_NOP, 0x3FFF)
++ * (gfx_v10_0.c), as amendment 5 (1.1) and the entry IB do. S7's own
++ * padding (sdk pm4.h ariel_pm4_pad()) was one NOP packet with a zero
++ * body: the words after the span differ, NOPs either way.
++ */
++static unsigned int csp_pad(struct amdgpu_device *adev, u32 *ib,
++			    unsigned int n)
++{
++	u32 nop = adev->gfx.gfx_ring[0].funcs->nop;
++
++	while (n % 8)
++		ib[n++] = nop;
++	return n;
++}
++
++/* SET_UCONFIG_REG's registers, pc_regs.h pc_reg_allowed(). */
++static bool csp_ucfg_allowed(u32 dw)
++{
++	static const enum csp_reg ok[] = {
++		R_IDX, R_CNTL, R_SQ_CTRL, R_RLC_CLK, R_GRBM_SEL0, R_GRBM_SEL1,
++		R_GL2C_SEL0_1, R_GL2C_SEL1_1, R_GL2C_SEL0, R_GL2C_SEL1,
++		R_GL2C_SEL2, R_GL2C_SEL3, R_SQ_SEL0, R_SQ_SEL1, R_SQ_SEL2,
++		R_SQ_SEL3, R_SQ_SEL4, R_SQ_SEL5, R_SQ_SEL6, R_SQ_SEL7,
++	};
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(ok); i++)
++		if (dw == csp.reg[ok[i]])
++			return true;
++	return false;
++}
++
++/* COPY_DATA SRC_SEL 0's registers: the port's one extension (1.1). */
++static bool csp_read_allowed(u32 dw)
++{
++	static const enum csp_reg ok[] = {
++		R_CNTL, R_GRBM_SEL0, R_SQ_SEL2, R_SQ_SEL5, R_SQ_SEL7,
++		R_GL2C_SEL1, R_IDX,
++	};
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(ok); i++)
++		if (dw == csp.reg[ok[i]])
++			return true;
++	return false;
++}
++
++/*
++ * A COPY_DATA's destination (body dwords 3, 4): inside 0004's buffer,
++ * [buf_gpu, buf_gpu + CSP_BUF_SIZE), and aligned to its size, a qword for
++ * a 64-bit copy (COUNT_SEL; nvd.h DST_64B_ADDR_LO, << 3), a dword
++ * otherwise. A kernel IB runs in VMID 0, where no VM bounds a stray
++ * address (amendment 5, 1.3).
++ */
++static bool csp_dst_ok(const u32 *b)
++{
++	u64 a = ((u64)b[4] << 32) | b[3];
++	u64 len = b[0] & PACKET3_COPY_DATA__COUNT_SEL(1) ? 8 : 4;
++
++	return csp.buf_cpu && a >= csp.buf_gpu && !(a % len) &&
++	       a - csp.buf_gpu <= CSP_BUF_SIZE - len;
++}
++
++/*
++ * The kernel port of pc_regs.h pc_ib_check() (:361-431), for a begin or
++ * sample IB: every type-3 packet of ib[0..n) walked; refused (false, why
++ * set): another packet type or opcode than NOP, SET_UCONFIG_REG (one
++ * register each, of csp_ucfg_allowed()), EVENT_WRITE (PERFCOUNTER_START or
++ * _SAMPLE, EVENT_INDEX 0), COPY_DATA (to memory, from a counter or the
++ * timestamp, or, the one extension, SRC_SEL 0 from a register of
++ * csp_read_allowed()), to a destination csp_dst_ok() takes (the port's
++ * second extension); a truncated packet; no GRBM_GFX_INDEX write, or a
++ * last one that is not broadcast. CONTEXT_CONTROL (nvd.h 0x28) is named in
++ * its refusal.
++ */
++static bool csp_ib_check(const u32 *ib, unsigned int n, char *why, size_t wn)
++{
++	const u32 bcast = csp_idx_word(CSP_ALL, CSP_ALL, CSP_ALL);
++	bool idx_seen = false;
++	u32 last_idx = 0, i = 0;
++
++	while (i < n) {
++		const u32 h = ib[i];
++		const u32 op = (h >> 8) & 0xff, cnt = (h >> 16) & 0x3fff;
++		const u32 *b;
++		u32 reg, src, dst;
++
++		if (h >> 30 != PACKET_TYPE3) {
++			snprintf(why, wn, "dword %u: not a type-3 packet (0x%08x)",
++				 i, h);
++			return false;
++		}
++		if (h == PACKET3(PACKET3_NOP, 0x3FFF)) {	/* header-only NOP */
++			i++;
++			continue;
++		}
++		if (i + 2 + cnt > n) {
++			snprintf(why, wn, "dword %u: packet 0x%02x runs past the IB end",
++				 i, op);
++			return false;
++		}
++		b = ib + i + 1;
++		switch (op) {
++		case PACKET3_NOP:
++			break;
++		case PACKET3_EVENT_WRITE:
++			if (cnt != 0 ||
++			    (b[0] != (EVENT_TYPE(PERFCOUNTER_START) | EVENT_INDEX(0)) &&
++			     b[0] != (EVENT_TYPE(PERFCOUNTER_SAMPLE) | EVENT_INDEX(0)))) {
++				snprintf(why, wn,
++					 "dword %u: EVENT_WRITE 0x%08x, not PERFCOUNTER_START / _SAMPLE",
++					 i, b[0]);
++				return false;
++			}
++			break;
++		case PACKET3_SET_UCONFIG_REG:
++			if (cnt != 1) {
++				snprintf(why, wn,
++					 "dword %u: SET_UCONFIG_REG of %u registers (one only)",
++					 i, cnt);
++				return false;
++			}
++			reg = PACKET3_SET_UCONFIG_REG_START + (b[0] & 0xffff);
++			if ((b[0] >> 16) || !csp_ucfg_allowed(reg)) {
++				snprintf(why, wn,
++					 "dword %u: SET_UCONFIG_REG of 0x%05x, not a perf-counter register here",
++					 i, reg);
++				return false;
++			}
++			if (reg == csp.reg[R_IDX]) {
++				idx_seen = true;
++				last_idx = b[1];
++			}
++			break;
++		case PACKET3_COPY_DATA:
++			src = b[0] & 0xf;
++			dst = (b[0] >> 8) & 0xf;
++			if (cnt == 4 && !csp_dst_ok(b)) {
++				snprintf(why, wn,
++					 "dword %u: COPY_DATA destination outside 0004's buffer or not aligned",
++					 i);
++				return false;
++			}
++			if (cnt != 4 || dst != CSP_COPY_DST_MEM ||
++			    (src != PACKET3_COPY_DATA__SRC_SEL__PERFCOUNTERS &&
++			     src != PACKET3_COPY_DATA__SRC_SEL__GPU_CLOCK_COUNT &&
++			     (src != PACKET3_COPY_DATA__SRC_SEL__MEM_MAPPED_REGISTER ||
++			      !csp_read_allowed(b[1])))) {
++				snprintf(why, wn,
++					 "dword %u: COPY_DATA other than a counter, timestamp or listed register to memory",
++					 i);
++				return false;
++			}
++			break;
++		default:
++			snprintf(why, wn, "dword %u: packet opcode 0x%02x not allowed%s",
++				 i, op, op == PACKET3_CONTEXT_CONTROL ?
++				 " (CONTEXT_CONTROL)" : "");
++			return false;
++		}
++		i += 2 + cnt;
++	}
++	if (!idx_seen || last_idx != bcast) {
++		snprintf(why, wn, "GRBM_GFX_INDEX %s",
++			 idx_seen ? "not left at broadcast" : "never written");
++		return false;
++	}
++	return true;
++}
++
++/* "clock policy: gfx <errno>", once per session. */
++static void csp_note_gfx(struct amdgpu_device *adev, int rc)
++{
++	if (!rc || csp.gfx_printed)
++		return;
++	csp.gfx_printed = true;
++	dev_warn(adev->dev, "clock policy: gfx %d\n", rc);
++}
++
++/* A sample IB checked; a refusal prints its reason in the gfx line. */
++static int csp_check_sample(struct amdgpu_device *adev, const u32 *ib,
++			    unsigned int n)
++{
++	char why[112];
++
++	if (csp_ib_check(ib, n, why, sizeof(why)))
++		return 0;
++	if (!csp.gfx_printed) {
++		csp.gfx_printed = true;
++		dev_warn(adev->dev, "clock policy: gfx %d (%s)\n", -EINVAL,
++			 why);
++	}
++	return -EINVAL;
++}
++
++/*
++ * The period's "gs" into the period's slot, built and checked once at
++ * entry (amendment 5, 1.1), then copied into each period's job. The
++ * selftest controls, each of which must be refused or the entry is: the
++ * same words with the first SRC_SEL 0 copy reading GL2C_PERFCOUNTER0_SELECT
++ * (a perf-counter register, off the read list); with GRBM COUNT's 64-bit
++ * copy moved to an odd dword; with it moved past the buffer's end.
++ */
++static int csp_tmpl_build(struct amdgpu_device *adev)
++{
++	char why[112];
++	unsigned int n, t;
++	int r;
++
++	csp.tmpl_n = 0;
++	n = csp_build_sample(csp.tmpl, true, csp_slot_gpu(CSP_SLOT_PERIOD));
++	n = csp_pad(adev, csp.tmpl, n);
++	r = csp_check_sample(adev, csp.tmpl, n);
++	if (r)
++		return r;
++	for (t = 0; t < 3; t++) {
++		memcpy(csp.scratch, csp.tmpl, n * sizeof(u32));
++		if (t == 0)
++			csp.scratch[CSP_TEST_DW] = csp.reg[R_GL2C_SEL0];
++		else if (t == 1)	/* GRBM COUNT's copy on an odd dword */
++			csp.scratch[CSP_TEST_DST_DW] += sizeof(u32);
++		else			/* the same copy past the buffer's end */
++			csp.scratch[CSP_TEST_DST_DW] += CSP_BUF_SIZE;
++		if (!csp_ib_check(csp.scratch, n, why, sizeof(why)))
++			continue;
++		if (!csp.gfx_printed) {
++			csp.gfx_printed = true;
++			dev_warn(adev->dev, "clock policy: gfx %d (selftest control %u was taken)\n",
++				 -EINVAL, t);
++		}
++		return -EINVAL;
++	}
++	csp.tmpl_n = n;
++	return 0;
++}
++
++static void csp_gfx_count(bool submit, int rc, bool timed, u64 ns,
++			  bool set_rc)
++{
++	struct csp_gfx_stats *g = &csp.gfx;
++
++	spin_lock(&csp.lock);
++	g->any = true;
++	if (submit)
++		g->n++;
++	if (rc)
++		g->errors++;
++	if (timed) {
++		if (!g->have_ns || ns < g->ns_min)
++			g->ns_min = ns;
++		if (ns > g->ns_max)
++			g->ns_max = ns;
++		g->have_ns = true;
++	}
++	if (set_rc)
++		g->last_rc = rc;
++	spin_unlock(&csp.lock);
++}
++
++/* The session's entity on gfx_ring[0] (amendment 5 section 2). */
++static int csp_entity_get(struct amdgpu_device *adev)
++{
++	int r;
++
++	if (csp.entity_up)
++		return 0;
++	csp.sched = &adev->gfx.gfx_ring[0].sched;
++	r = drm_sched_entity_init(&csp.entity, DRM_SCHED_PRIORITY_NORMAL,
++				  &csp.sched, 1, NULL);
++	if (!r)
++		csp.entity_up = true;
++	return r;
++}
++
++/*
++ * Ended with drm_sched_entity_fini(), not _destroy(): destroy's flush
++ * waits, killable but unbounded, for the entity's queue to drain, which a
++ * stopped scheduler (a reset) never does; fini kills a job still queued
++ * (its fence signals -ESRCH once the job before it is done) and a job
++ * already popped no longer points to the entity (sched_entity.c,
++ * drm_sched_entity_kill(), drm_sched_entity_pop_job()). 0004's reference
++ * on the outstanding IB's fence stays.
++ */
++static void csp_entity_put(void)
++{
++	if (!csp.entity_up)
++		return;
++	drm_sched_entity_fini(&csp.entity);
++	csp.entity_up = false;
++}
++
++/* The CP's words of a slot the IB was pushed for. */
++static void csp_sub_slot(struct csp_sub *sub, unsigned int slot)
++{
++	const u32 *sl = csp_slot(slot);
++	u32 i, n = 0;
++
++	for (i = 0; i < CSP_SL_DATA_DW; i++)
++		n += READ_ONCE(sl[i]) == CSP_SENTINEL;
++	sub->left = n;
++	sub->cp_s = ((u64)READ_ONCE(sl[CSP_SL_CPS + 1]) << 32) |
++		    READ_ONCE(sl[CSP_SL_CPS]);
++	sub->cp_e = ((u64)READ_ONCE(sl[CSP_SL_CPE + 1]) << 32) |
++		    READ_ONCE(sl[CSP_SL_CPE]);
++}
++
++/*
++ * One IB on gfx_ring[0], as the entry IB was submitted since amendment 1
++ * and amdgpu_gfx_run_cleaner_shader_job() submits one (amdgpu_gfx.c):
++ * amdgpu_job_alloc_with_ib() from AMDGPU_IB_POOL_DELAYED on the session's
++ * entity, job ID AMDGPU_KERNEL_JOB_ID_CLOCK_POLICY, amdgpu_job_submit().
++ * Refused (-EBUSY): another IB outstanding (at most one), no entity, the
++ * ring's scheduler not ready, no buffer for a slot, or the device state of
++ * csp_pm_get(). The runtime-PM reference and a GFXOFF hold are kept until
++ * the IB is harvested. Before the push the CPU fills the slot's dwords
++ * 0-192 with the sentinel and the pad with 0.
++ */
++static int csp_gfx_submit(struct amdgpu_device *adev, enum csp_ib_kind kind,
++			  const u32 *w, unsigned int n, int slot)
++{
++	struct amdgpu_ring *ring = &adev->gfx.gfx_ring[0];
++	struct amdgpu_job *job;
++	int r;
++
++	if (csp.out.f || !csp.entity_up || !amdgpu_ring_sched_ready(ring) ||
++	    (slot >= 0 && !csp.buf_cpu))
++		return -EBUSY;
++	r = csp_pm_get(adev);
++	if (r)
++		return r;
++
++	r = amdgpu_job_alloc_with_ib(adev, &csp.entity,
++				     AMDGPU_FENCE_OWNER_UNDEFINED,
++				     n * sizeof(u32), AMDGPU_IB_POOL_DELAYED,
++				     &job, AMDGPU_KERNEL_JOB_ID_CLOCK_POLICY);
++	if (r) {
++		csp_pm_put(adev);
++		if (kind != CSP_IB_ENTRY)
++			csp_gfx_count(true, r, false, 0, true);
++		return r;
++	}
++	memcpy(job->ibs[0].ptr, w, n * sizeof(u32));
++	job->ibs[0].length_dw = n;
++
++	if (slot >= 0) {
++		memset32(csp_slot(slot), CSP_SENTINEL, CSP_SL_DATA_DW);
++		csp_slot(slot)[CSP_SL_PAD] = 0;
++		/* The sentinel in memory before the job can be run. */
++		wmb();
++	}
++	amdgpu_gfx_off_ctrl(adev, false);
++	csp.out.kind = kind;
++	csp.out.slot = slot;
++	csp.out.bound = false;
++	csp.out.t0 = ktime_get_ns();
++	csp.out.f = amdgpu_job_submit(job);
++	if (kind != CSP_IB_ENTRY)
++		csp_gfx_count(true, 0, false, 0, false);
++	return 0;
++}
++
++/* Wait at most ms for the outstanding IB; true once it signalled. */
++static bool csp_gfx_wait(unsigned int ms)
++{
++	if (dma_fence_wait_timeout(csp.out.f, false, msecs_to_jiffies(ms)) > 0)
++		return true;
++	return dma_fence_is_signaled(csp.out.f);
++}
++
++/*
++ * The outstanding IB, signalled: its result (the fence's error, as
++ * amdgpu_gfx_run_cleaner_shader_job()'s caller sees it), its time from
++ * submission to the fence's own signal time (dma_fence_timestamp(),
++ * CLOCK_MONOTONIC), its slot's words; the fence reference, the GFXOFF hold
++ * and the runtime-PM reference given back. The copies were confirmed
++ * before the fence (WR_CONFIRM).
++ */
++static void csp_gfx_harvest(struct amdgpu_device *adev, struct csp_sub *sub)
++{
++	struct dma_fence *f = csp.out.f;
++	int st = dma_fence_get_status(f);
++	u64 t1 = ktime_to_ns(dma_fence_timestamp(f));
++
++	memset(sub, 0, sizeof(*sub));
++	sub->rc = st < 0 ? st : 0;
++	sub->timed = true;
++	sub->t0 = csp.out.t0;
++	sub->ns = t1 > sub->t0 ? t1 - sub->t0 : 0;
++	if (csp.out.slot >= 0) {
++		/* The slot read only after the fence was seen signalled. */
++		rmb();
++		csp_sub_slot(sub, csp.out.slot);
++	}
++	if (csp.out.kind != CSP_IB_ENTRY)
++		csp_gfx_count(false, csp.out.bound ? 0 : sub->rc, true,
++			      sub->ns, !csp.out.bound);
++	csp.out.f = NULL;
++	dma_fence_put(f);
++	amdgpu_gfx_off_ctrl(adev, true);
++	csp_pm_put(adev);
++}
++
++/* No IB outstanding: one that signalled is harvested, its words unused. */
++static bool csp_gfx_idle(struct amdgpu_device *adev)
++{
++	struct csp_sub sub;
++
++	if (csp.out.f && dma_fence_is_signaled(csp.out.f))
++		csp_gfx_harvest(adev, &sub);
++	return !csp.out.f;
++}
++
++/*
++ * One IB submitted and waited for at most CSP_IB_TIMEOUT_MS, no device
++ * lock held (amendment 1 section 5: a hung IB leaves the reset path
++ * free). At the limit it is left outstanding (a pushed job cannot be
++ * withdrawn): -ETIMEDOUT, its elapsed time and the slot as it is.
++ */
++static int csp_gfx_run(struct amdgpu_device *adev, enum csp_ib_kind kind,
++		       const u32 *w, unsigned int n, int slot,
++		       struct csp_sub *sub)
++{
++	int r;
++
++	memset(sub, 0, sizeof(*sub));
++	r = csp_gfx_submit(adev, kind, w, n, slot);
++	if (r) {
++		sub->rc = r;
++		return r;
++	}
++	if (csp_gfx_wait(CSP_IB_TIMEOUT_MS)) {
++		csp_gfx_harvest(adev, sub);
++		return sub->rc;
++	}
++	csp.out.bound = true;
++	sub->rc = -ETIMEDOUT;
++	sub->timed = true;
++	sub->t0 = csp.out.t0;
++	sub->ns = ktime_get_ns() - sub->t0;
++	if (slot >= 0)
++		csp_sub_slot(sub, slot);
++	if (kind != CSP_IB_ENTRY)
++		csp_gfx_count(false, -ETIMEDOUT, false, 0, true);
++	return -ETIMEDOUT;
++}
++
++/*
++ * The entry IB on gfx_ring[0] through the session's entity, checked by
++ * csp_ib_check() first, waited for at most 1000 ms with no device lock
++ * held. *submitted: the job was pushed, so the begin state may reach the
++ * GPU.
++ */
++static int csp_entry_ib(struct amdgpu_device *adev, bool control,
++			bool *submitted)
++{
++	struct csp_sub sub;
++	char why[112];
++	unsigned int n;
++	int r;
++
++	*submitted = false;
++	csp.ib_done = true;
++	csp.ib_ns = 0;
++	n = csp_pad(adev, csp.scratch, csp_build_ib(csp.scratch, control));
++	if (!csp_ib_check(csp.scratch, n, why, sizeof(why))) {
++		r = -EINVAL;
++		goto out;
++	}
++	r = csp_gfx_run(adev, CSP_IB_ENTRY, csp.scratch, n, -1, &sub);
++	*submitted = sub.timed;
++	csp.ib_ns = sub.ns;
++out:
++	csp.ib_rc = r;
++	return r;
++}
++
++/*
++ * The entry's device access: the session's entity, the entry IB submitted
++ * and waited for (its own runtime-PM reference and GFXOFF hold), then
++ * csp_hw_get(). On success the caller holds what csp_hw_get() gives and
++ * ends with csp_hw_put(); the entity stays up. An IB failure prints
++ * "clock policy: ib <errno>"; a refusal after the IB was pushed leaves
++ * the end span pending; a refusal ends the entity.
++ */
++static int csp_entry_get(struct amdgpu_device *adev, bool control)
++{
++	struct amdgpu_ring *ring = &adev->gfx.gfx_ring[0];
++	bool submitted = false;
++	int r;
++
++	if (!adev->gfx.num_gfx_rings || !amdgpu_ring_sched_ready(ring))
++		return -EBUSY;
++	r = csp_entity_get(adev);
++	if (r)
++		return r;
++
++	r = csp_entry_ib(adev, control, &submitted);
++	if (r) {
++		dev_warn(adev->dev, "clock policy: ib %d\n", r);
++		goto fail;
++	}
++	r = csp_hw_get(adev);
++	if (r)
++		goto fail;
++	return 0;
++
++fail:
++	if (submitted)
++		csp.exit_pending = true;
++	csp_entity_put();
++	return r;
++}
++
++/*
++ * The slots' buffer: two pages of GTT, kernel mapped, made by
++ * amdgpu_bo_create_kernel() as the writeback buffer is
++ * (amdgpu_device.c amdgpu_device_wb_init()). Made at an entry from fixed,
++ * before any device lock is taken, so the allocation never sleeps under
++ * the reset read lock or grbm_idx_mutex; kept if it is still there
++ * (csp_buf_put() could not free it).
++ */
++static int csp_buf_get(struct amdgpu_device *adev)
++{
++	int r;
++
++	if (csp.buf_bo)
++		return 0;
++	r = csp_state_ok(adev);
++	if (r)
++		return r;
++	return amdgpu_bo_create_kernel(adev, CSP_BUF_SIZE, PAGE_SIZE,
++				       AMDGPU_GEM_DOMAIN_GTT, &csp.buf_bo,
++				       &csp.buf_gpu, (void **)&csp.buf_cpu);
++}
++
++/*
++ * Freed on the return to fixed, but only once no IB of 0004's is
++ * outstanding: one still queued or running may copy into it, so it is
++ * kept until its fence signalled (the next entry reuses it; software fini
++ * frees it with the device down). Suspend, reset, hardware fini and the
++ * reboot notifier free nothing.
++ */
++static void csp_buf_put(struct amdgpu_device *adev)
++{
++	if (!csp.buf_bo || !csp_gfx_idle(adev))
++		return;
++	amdgpu_bo_free_kernel(&csp.buf_bo, &csp.buf_gpu, (void **)&csp.buf_cpu);
++}
++
++/* The end span: the state every case leaves. */
++static void csp_write_end(struct amdgpu_device *adev)
++{
++	csp_wr(adev, R_CNTL, CP_PERFMON_STATE_DISABLE_AND_RESET);
++	csp_wr(adev, R_RLC_CLK, 0);
++	csp_select(adev, CSP_ALL, CSP_ALL);
++}
++
++/*
++ * The exit: the end span by MMIO, under the device locks, once no IB is
++ * outstanding (one still to run would write CP_PERFMON_CNTL after it);
++ * else -EBUSY and the exit stays pending for the next fixed.
++ */
++static int csp_write_exit(struct amdgpu_device *adev)
++{
++	int r;
++
++	csp.exit_pending = true;
++	if (!csp_gfx_idle(adev))
++		return -EBUSY;
++	r = csp_hw_get(adev);
++	if (r)
++		return r;
++	preempt_disable();
++	csp_write_end(adev);
++	preempt_enable();
++	csp_hw_put(adev);
++	csp.exit_pending = false;
++	return 0;
++}
++
++static inline u64 csp_u64(u32 hi, u32 lo)
++{
++	return ((u64)hi << 32) | lo;
++}
++
++static void csp_time_add(struct csp_time *t, u64 v)
++{
++	if (!t->count || v < t->min)
++		t->min = v;
++	if (v > t->max)
++		t->max = v;
++	t->count++;
++	t->sum += v;
++}
++
++/* Step 1b's word j (0 .. 70, the read set's order) in the slot. */
++static u32 csp_view_off(u32 j)
++{
++	u32 o;
++
++	if (j == CSP_SET_CNTL)
++		return CSP_SL_CNTL;
++	if (j == CSP_SET_GRBM)
++		return CSP_SL_GRBM;
++	if (j < CSP_SET_SQ_SEL(0, 0))
++		return CSP_SL_VAL(CSP_V_GRBM(0)) + (j - CSP_SET_COUNT);
++	if (j < CSP_SET_GL2C_SEL(0))
++		return CSP_SL_SQ_SEL(0, 0) + (j - CSP_SET_SQ_SEL(0, 0));
++	if (j < CSP_SET_CTR)
++		return CSP_SL_GL2C_SEL(j - CSP_SET_GL2C_SEL(0));
++	if (j < CSP_SET_REQ_LO(0)) {
++		o = j - CSP_SET_CTR;
++		return CSP_SL_VAL(CSP_V_SQ(o / 6, csp_sq_n[(o % 6) / 2])) +
++		       o % 2;
++	}
++	if (j < CSP_SET_IDX) {
++		o = j - CSP_SET_REQ_LO(0);
++		return CSP_SL_VAL(CSP_V_GL2C(o / 2, CSP_GL2C_REQ)) + o % 2;
++	}
++	return CSP_SL_IDX;
++}
++
++/* Step 1b's words of a slot, as the CP copied them. */
++static void csp_slot_raw(const u32 *sl, struct csp_raw *raw)
++{
++	int s, k, i;
++	u32 o;
++
++	raw->cntl = READ_ONCE(sl[CSP_SL_CNTL]);
++	raw->grbm_sel = READ_ONCE(sl[CSP_SL_GRBM]);
++	o = CSP_SL_VAL(CSP_V_GRBM(0));
++	raw->count_lo = READ_ONCE(sl[o]);
++	raw->count_hi = READ_ONCE(sl[o + 1]);
++	for (s = 0; s < CSP_N_SE; s++)
++		for (k = 0; k < 3; k++) {
++			o = CSP_SL_VAL(CSP_V_SQ(s, csp_sq_n[k]));
++			raw->sq_sel[s][k] = READ_ONCE(sl[CSP_SL_SQ_SEL(s, k)]);
++			raw->sq_lo[s][k] = READ_ONCE(sl[o]);
++			raw->sq_hi[s][k] = READ_ONCE(sl[o + 1]);
++		}
++	for (i = 0; i < CSP_N_GL2C; i++) {
++		o = CSP_SL_VAL(CSP_V_GL2C(i, CSP_GL2C_REQ));
++		raw->gl2c_sel[i] = READ_ONCE(sl[CSP_SL_GL2C_SEL(i)]);
++		raw->req_lo[i] = READ_ONCE(sl[o]);
++		raw->req_hi[i] = READ_ONCE(sl[o + 1]);
++	}
++	raw->idx = READ_ONCE(sl[CSP_SL_IDX]);
++}
++
++static bool csp_sel_differs(int c, u32 v)
++{
++	return (v ^ csp.expect[c]) & csp.mask[c];
++}
++
++static void csp_ring_put(u64 t0, u64 t_seq, u32 flags, bool delta,
++			 const u64 *d, u32 idx, u64 cp_s, u64 cp_e)
++{
++	struct csp_rec *rec;
++	int k;
++
++	for (k = 0; k < CSP_NFLAGS; k++)
++		if (flags & BIT(k))
++			csp.st.flag_count[k]++;
++	if (!csp.ring)
++		return;
++	rec = &csp.ring[csp.st.written % CSP_RING];
++	rec->t0 = t0;
++	rec->seq = csp.seq;
++	rec->t_seq = min_t(u64, t_seq, U32_MAX);
++	rec->idx = idx;
++	rec->cp_s = cp_s;
++	rec->cp_e = cp_e;
++	rec->flags = flags;
++	rec->has_delta = delta;
++	for (k = 0; k < S_N; k++)
++		rec->d[k] = delta ? d[k] : 0;
++	csp.st.written++;
++}
++
++/* A record of flags alone (skip, wait, gfx without a sample). */
++static u32 csp_put_flags(u64 t0, u32 flags)
++{
++	spin_lock(&csp.lock);
++	csp_ring_put(t0, 0, flags, false, NULL, 0, 0, 0);
++	spin_unlock(&csp.lock);
++	return flags;
++}
++
++/*
++ * A harvested sample that is not used: its fence carried an error (flag
++ * gfx) or it left a dword at the sentinel (flag cp). No delta, no other
++ * flag, and the next deltas start from the last sample used.
++ */
++static u32 csp_account_unused(const struct csp_sub *sub, u32 flags)
++{
++	spin_lock(&csp.lock);
++	csp_time_add(&csp.st.t_seq, sub->ns);
++	csp_ring_put(sub->t0, sub->ns, flags, false, NULL,
++		     READ_ONCE(csp_slot(CSP_SLOT_PERIOD)[CSP_SL_IDX]),
++		     sub->cp_s, sub->cp_e);
++	spin_unlock(&csp.lock);
++	return flags;
++}
++
++/*
++ * Flags and deltas of one harvested sample, as the MMIO words gave them
++ * before amendment 3; stats and ring updated. t0: the IB's submission,
++ * t_seq: submission to fence signal. late: more than 100 ms between this
++ * sample's fence signal and the last used sample's; since amendment 5 it
++ * no longer suppresses the delta (a late sample's deltas run from the last
++ * sample used, over its CP interval cp_s / cp_e).
++ */
++static u32 csp_account(const struct csp_raw *raw, const struct csp_sub *sub)
++{
++	u64 d[S_N] = { 0 };
++	u64 se_d[CSP_N_SE][3], req_d[CSP_N_GL2C];
++	u64 count64 = csp_u64(raw->count_hi, raw->count_lo);
++	u64 sig = sub->t0 + sub->ns;
++	u32 flags = 0, all_ones = 0, hard;
++	bool delta;
++	int s, k, i;
++
++	if ((raw->cntl & CSP_CNTL_STATE) != CP_PERFMON_STATE_START_COUNTING)
++		flags |= CSP_F_CNTL;
++	if ((raw->idx ^ csp_idx_word(0, CSP_ALL, CSP_N_GL2C - 1)) & CSP_IDX_MASK)
++		flags |= CSP_F_IDX;
++
++	if (csp_sel_differs(C_GRBM0, raw->grbm_sel))
++		flags |= CSP_F_SEL;
++	for (s = 0; s < CSP_N_SE; s++)
++		for (k = 0; k < 3; k++)
++			if (csp_sel_differs(C_SQ2 + k, raw->sq_sel[s][k]))
++				flags |= CSP_F_SEL;
++	for (i = 0; i < CSP_N_GL2C; i++)
++		if (csp_sel_differs(C_GL2C1, raw->gl2c_sel[i]))
++			flags |= CSP_F_SEL;
++
++	/* A read of all ones, or COUNT not advancing: GFX not answering. */
++	all_ones |= raw->cntl == U32_MAX || raw->grbm_sel == U32_MAX ||
++		    raw->count_lo == U32_MAX || raw->count_hi == U32_MAX ||
++		    raw->idx == U32_MAX;
++	for (s = 0; s < CSP_N_SE; s++)
++		for (k = 0; k < 3; k++)
++			all_ones |= raw->sq_sel[s][k] == U32_MAX ||
++				    raw->sq_lo[s][k] == U32_MAX ||
++				    raw->sq_hi[s][k] == U32_MAX;
++	for (i = 0; i < CSP_N_GL2C; i++)
++		all_ones |= raw->gl2c_sel[i] == U32_MAX ||
++			    raw->req_lo[i] == U32_MAX ||
++			    raw->req_hi[i] == U32_MAX;
++	if (all_ones || (u32)(raw->count_lo - (u32)csp.prev_count) == 0)
++		flags |= CSP_F_STALL;
++
++	/* A 64-bit value below the previous one: the counters were reset. */
++	if (count64 < csp.prev_count)
++		flags |= CSP_F_RESET;
++	for (s = 0; s < CSP_N_SE; s++)
++		for (k = 0; k < 3; k++)
++			if (csp_u64(raw->sq_hi[s][k], raw->sq_lo[s][k]) <
++			    csp.prev_sq[s][k])
++				flags |= CSP_F_RESET;
++	for (i = 0; i < CSP_N_GL2C; i++)
++		if (csp_u64(raw->req_hi[i], raw->req_lo[i]) < csp.prev_req[i])
++			flags |= CSP_F_RESET;
++
++	if (sig - csp.prev_sig > CSP_LATE_NS)
++		flags |= CSP_F_LATE;
++
++	/* Deltas from _LO modulo 2^32. */
++	for (s = 0; s < CSP_N_SE; s++)
++		for (k = 0; k < 3; k++) {
++			se_d[s][k] = (u32)(raw->sq_lo[s][k] -
++					   (u32)csp.prev_sq[s][k]);
++			d[S_VALU + k] += se_d[s][k];
++		}
++	for (i = 0; i < CSP_N_GL2C; i++) {
++		req_d[i] = (u32)(raw->req_lo[i] - (u32)csp.prev_req[i]);
++		d[S_REQ] += req_d[i];
++	}
++	d[S_COUNT] = (u32)(raw->count_lo - (u32)csp.prev_count);
++
++	hard = flags & ~CSP_F_LATE;
++	delta = !hard ||
++		(csp.mode == CSP_OBSERVE_CONTROL && hard == CSP_F_SEL);
++
++	/* The next sample's deltas start here, flagged or not. */
++	csp.prev_sig = sig;
++	csp.prev_count = count64;
++	for (s = 0; s < CSP_N_SE; s++)
++		for (k = 0; k < 3; k++)
++			csp.prev_sq[s][k] = csp_u64(raw->sq_hi[s][k],
++						    raw->sq_lo[s][k]);
++	for (i = 0; i < CSP_N_GL2C; i++)
++		csp.prev_req[i] = csp_u64(raw->req_hi[i], raw->req_lo[i]);
++
++	spin_lock(&csp.lock);
++	csp_time_add(&csp.st.t_seq, sub->ns);
++	if (delta) {
++		for (k = 0; k < S_N; k++)
++			csp.st.total[k] += d[k];
++		for (s = 0; s < CSP_N_SE; s++)
++			for (k = 0; k < 3; k++)
++				csp.st.se_total[s][k] += se_d[s][k];
++		for (i = 0; i < CSP_N_GL2C; i++)
++			csp.st.req_total[i] += req_d[i];
++	}
++	csp_ring_put(sub->t0, sub->ns, flags, delta, d, raw->idx, sub->cp_s,
++		     sub->cp_e);
++	spin_unlock(&csp.lock);
++	return flags;
++}
++
++/*
++ * The first record of each flag kind in a session prints one line; the
++ * gfx kind prints "clock policy: gfx <errno>" (csp_note_gfx()).
++ */
++static void csp_note_flags(struct amdgpu_device *adev, u32 flags, int gfx_rc)
++{
++	int k;
++
++	csp_note_gfx(adev, gfx_rc);
++	for (k = 0; k < CSP_NFLAGS; k++) {
++		if (k == FI_GFX || !(flags & BIT(k)) || (csp.printed & BIT(k)))
++			continue;
++		csp.printed |= BIT(k);
++		dev_warn(adev->dev, "clock policy: %s\n", csp_flag_name[k]);
++	}
++}
++
++/*
++ * The period's sample, harvested: a fence error stops the session (gfx;
++ * the begin state may be lost), a dword left at the sentinel gives cp,
++ * else its flags and deltas.
++ */
++static u32 csp_period_harvest(struct amdgpu_device *adev, int *gfx_rc)
++{
++	struct csp_sub sub;
++	struct csp_raw raw;
++
++	csp_gfx_harvest(adev, &sub);
++	if (sub.rc) {
++		*gfx_rc = sub.rc;
++		csp.stopped = true;
++		return csp_account_unused(&sub, CSP_F_GFX);
++	}
++	if (sub.left)
++		return csp_account_unused(&sub, CSP_F_CP);
++	csp_slot_raw(csp_slot(CSP_SLOT_PERIOD), &raw);
++	return csp_account(&raw, &sub);
++}
++
++/*
++ * One period (step1-amendment-5.md section 2), no device lock held and
++ * no MMIO:
++ *  - a GPU reset since the entry (adev->gpu_reset_counter changed, as
++ *    amdgpu_vm.c compares it) stops the session: every later period skips
++ *    until fixed (the begin state is lost; no automatic re-entry);
++ *  - an outstanding IB whose fence signalled is harvested (a late sample
++ *    is used); one not yet signalled gives wait and nothing is submitted,
++ *    or, once it is outstanding for 1000 ms, gfx -110 (one kernel line)
++ *    and the session stops submitting;
++ *  - otherwise one "gs" (the checked template) is submitted and waited
++ *    for at most 2 ms, then harvested, or left for a later period (this
++ *    period then records nothing).
++ * A period may so record a late sample and its own. -EBUSY from the
++ * submission (the device state, the scheduler not ready) gives skip.
++ */
++static void csp_work_fn(struct work_struct *work)
++{
++	struct amdgpu_device *adev = csp.adev;
++	u64 w0 = ktime_get_ns();
++	u32 flags = 0;
++	int gfx_rc = 0, r;
++
++	csp.seq++;
++	if (!csp.stopped &&
++	    atomic_read(&adev->gpu_reset_counter) != csp.reset_count)
++		csp.stopped = true;
++
++	if (csp.out.f) {
++		if (!dma_fence_is_signaled(csp.out.f)) {
++			if (!csp.out.bound &&
++			    w0 - csp.out.t0 > CSP_IB_TIMEOUT_MS * NSEC_PER_MSEC) {
++				csp.out.bound = true;
++				csp.stopped = true;
++				gfx_rc = -ETIMEDOUT;
++				csp_gfx_count(false, gfx_rc, false, 0, true);
++				flags = csp_put_flags(w0, CSP_F_GFX);
++			} else {
++				flags = csp_put_flags(w0, CSP_F_WAIT);
++			}
++			goto done;
++		}
++		if (csp.stopped) {
++			csp_gfx_idle(adev);
++			flags = csp_put_flags(w0, CSP_F_SKIP);
++			goto done;
++		}
++		flags |= csp_period_harvest(adev, &gfx_rc);
++		if (csp.stopped)
++			goto done;
++	} else if (csp.stopped) {
++		flags = csp_put_flags(w0, CSP_F_SKIP);
++		goto done;
++	}
++
++	r = csp_gfx_submit(adev, CSP_IB_GS, csp.tmpl, csp.tmpl_n,
++			   CSP_SLOT_PERIOD);
++	if (r == -EBUSY) {
++		flags |= csp_put_flags(w0, CSP_F_SKIP);
++	} else if (r) {
++		gfx_rc = r;
++		flags |= csp_put_flags(w0, CSP_F_GFX);
++	} else if (csp_gfx_wait(CSP_GFX_WAIT_MS)) {
++		flags |= csp_period_harvest(adev, &gfx_rc);
++	}
++
++done:
++	csp_note_flags(adev, flags, gfx_rc);
++
++	spin_lock(&csp.lock);
++	csp.st.periods++;
++	csp_time_add(&csp.st.t_work, ktime_get_ns() - w0);
++	spin_unlock(&csp.lock);
++
++	queue_delayed_work(system_freezable_wq, &csp.work,
++			   msecs_to_jiffies(CSP_PERIOD_MS));
++}
++
++/*
++ * Read back the selects under every index a period reads them with and
++ * derive each compared select's mask; -EIO if a PERF_SEL differs.
++ * Called with the device locks held.
++ */
++static int csp_entry_masks(struct amdgpu_device *adev, bool control)
++{
++	u32 diff[C_COUNT] = { 0 }, rb[CSP_NSEL], w;
++	u32 sq_rb[CSP_N_SE][3], gl2c_rb[CSP_N_GL2C];
++	int i, s, k, c, ret = 0;
++
++	preempt_disable();
++	csp_select(adev, 0, 0);
++	for (i = 0; i < CSP_NSEL; i++)
++		rb[i] = csp_rd(adev, csp_sels[i].reg);
++	for (s = 0; s < CSP_N_SE; s++) {
++		csp_select(adev, s, 0);
++		sq_rb[s][0] = csp_rd(adev, R_SQ_SEL2);
++		sq_rb[s][1] = csp_rd(adev, R_SQ_SEL5);
++		sq_rb[s][2] = csp_rd(adev, R_SQ_SEL7);
++	}
++	for (i = 0; i < CSP_N_GL2C; i++) {
++		csp_select(adev, 0, i);
++		gl2c_rb[i] = csp_rd(adev, R_GL2C_SEL1);
++	}
++	csp_select(adev, CSP_ALL, CSP_ALL);
++	preempt_enable();
++
++	for (i = 0; i < CSP_NSEL; i++) {
++		w = control && i == CSP_SEL_SQ2 ? CSP_CONTROL_WORD :
++		    csp_sels[i].word;
++		if ((rb[i] ^ w) & csp_sels[i].perf_sel)
++			ret = -EIO;
++		for (c = 0; c < C_COUNT; c++)
++			if (csp_cmp_reg[c] == csp_sels[i].reg) {
++				csp.expect[c] = csp_sels[i].word;
++				diff[c] |= rb[i] ^ w;
++			}
++	}
++	for (s = 0; s < CSP_N_SE; s++)
++		for (k = 0; k < 3; k++) {
++			w = control && k == 0 ? CSP_CONTROL_WORD :
++			    csp.expect[C_SQ2 + k];
++			diff[C_SQ2 + k] |= sq_rb[s][k] ^ w;
++		}
++	for (i = 0; i < CSP_N_GL2C; i++)
++		diff[C_GL2C1] |= gl2c_rb[i] ^ csp.expect[C_GL2C1];
++
++	for (c = 0; c < C_COUNT; c++) {
++		u32 sel = csp_sels[0].perf_sel;
++
++		for (i = 0; i < CSP_NSEL; i++)
++			if (csp_sels[i].reg == csp_cmp_reg[c])
++				sel = csp_sels[i].perf_sel;
++		if (diff[c] & sel)
++			ret = -EIO;
++		csp.mask[c] = ~diff[c];
++	}
++	return ret;
++}
++
++/*
++ * The device the words are for: two SEs, 16 GL2C instances, every register
++ * at BASE_IDX 1 with the base pc_regs.h's byte addresses assume, so each
++ * SET_UCONFIG_REG offset is pc_regs.h's (byte address - 0x30000) / 4.
++ */
++static int csp_check_device(struct amdgpu_device *adev)
++{
++	int i;
++
++	if (amdgpu_sriov_vf(adev) ||
++	    adev->gfx.config.max_shader_engines != CSP_N_SE ||
++	    adev->gfx.config.max_texture_channel_caches != CSP_N_GL2C ||
++	    adev->reg_offset[GC_HWIP][0][1] != CSP_GC_BASE1)
++		return -ENODEV;
++	for (i = 0; i < R_COUNT; i++)
++		if (csp_regs[i].base != 1)
++			return -ENODEV;
++	return 0;
++}
++
++/*
++ * A refused entry: the end span written (or left pending while an IB is
++ * outstanding), the entity ended, the buffer given back when it can be.
++ */
++static void csp_entry_undo(struct amdgpu_device *adev)
++{
++	csp_write_exit(adev);
++	csp_entity_put();
++	csp_buf_put(adev);
++}
++
++/*
++ * The first period's deltas start from the entry sample's counts (the
++ * period's slot, harvested), so the first record's counts and its CP
++ * interval line up; from 0 if that sample left a dword at the sentinel.
++ */
++static void csp_prev_from_entry(const struct csp_sub *sub)
++{
++	struct csp_raw raw;
++	int s, k, i;
++
++	memset(&raw, 0, sizeof(raw));
++	if (!sub->left)
++		csp_slot_raw(csp_slot(CSP_SLOT_PERIOD), &raw);
++	csp.prev_count = csp_u64(raw.count_hi, raw.count_lo);
++	for (s = 0; s < CSP_N_SE; s++)
++		for (k = 0; k < 3; k++)
++			csp.prev_sq[s][k] = csp_u64(raw.sq_hi[s][k],
++						    raw.sq_lo[s][k]);
++	for (i = 0; i < CSP_N_GL2C; i++)
++		csp.prev_req[i] = csp_u64(raw.req_hi[i], raw.req_lo[i]);
++}
++
++/*
++ * observe, observe-control (INSTS_SALU in SQ slot 2). The buffer is made
++ * before any device lock and the period's "gs" built and checked; then the
++ * entry IB, the select read-back (the device locks held, released before
++ * the next submission) and the entry sample, one "gs" into the period's
++ * slot waited for at most 1000 ms with no device lock held (its counts
++ * start the first deltas). A failed entry sample refuses the entry with its error, the
++ * end span written (pending while the IB is outstanding).
++ */
++static int csp_observe(struct amdgpu_device *adev, enum csp_mode mode)
++{
++	bool control = mode == CSP_OBSERVE_CONTROL;
++	struct csp_rec *ring, *old;
++	struct csp_sub sub;
++	u64 t;
++	int ret;
++
++	ret = csp_check_device(adev);
++	if (ret)
++		return ret;
++
++	ring = vzalloc(array_size(CSP_RING, sizeof(*ring)));
++	if (!ring)
++		return -ENOMEM;
++
++	ret = csp_buf_get(adev);
++	if (ret) {
++		vfree(ring);
++		return ret;
++	}
++
++	csp_fill_regs(adev);
++	ret = csp_tmpl_build(adev);
++	if (ret) {
++		csp_buf_put(adev);
++		vfree(ring);
++		return ret;
++	}
++	csp.reset_count = atomic_read(&adev->gpu_reset_counter);
++	csp.stopped = false;
++	ret = csp_entry_get(adev, control);
++	if (ret) {
++		csp_buf_put(adev);
++		vfree(ring);
++		return ret;
++	}
++	ret = csp_entry_masks(adev, control);
++	csp_hw_put(adev);
++	if (!ret) {
++		ret = csp_gfx_run(adev, CSP_IB_GS, csp.tmpl, csp.tmpl_n,
++				  CSP_SLOT_PERIOD, &sub);
++		csp_note_gfx(adev, ret);
++	}
++	if (ret) {
++		csp_entry_undo(adev);
++		vfree(ring);
++		return ret;
++	}
++	t = ktime_get_ns();
++
++	spin_lock(&csp.lock);
++	old = csp.ring;
++	csp.ring = ring;
++	memset(&csp.st, 0, sizeof(csp.st));
++	csp.st.entry_ns = t;
++	spin_unlock(&csp.lock);
++	vfree(old);
++
++	csp.seq = 0;
++	csp.printed = 0;
++	csp.prev_sig = sub.t0 + sub.ns;
++	csp_prev_from_entry(&sub);
++	csp.mode = mode;
++
++	queue_delayed_work(system_freezable_wq, &csp.work,
++			   msecs_to_jiffies(CSP_PERIOD_MS));
++	return 0;
++}
++
++/*
++ * fixed: the work cancelled, the entity ended (a job still queued is
++ * killed), the end span written once no IB is outstanding (-EBUSY while
++ * one is, or while the locks are busy: the next fixed writes it), the
++ * buffer given back once no IB is outstanding.
++ */
++static int csp_fixed(struct amdgpu_device *adev)
++{
++	int ret = 0;
++
++	if (csp.mode != CSP_FIXED) {
++		spin_lock(&csp.lock);
++		csp.st.exit_ns = ktime_get_ns();
++		spin_unlock(&csp.lock);
++		cancel_delayed_work_sync(&csp.work);
++		csp.mode = CSP_FIXED;
++		csp.exit_pending = true;
++	}
++	csp_entity_put();
++	if (csp.exit_pending)
++		ret = csp_write_exit(adev);
++	csp_buf_put(adev);
++	return ret;
++}
++
++static void csp_probe_r(struct amdgpu_device *adev, u32 *r)
++{
++	r[0] = csp_rd(adev, R_GRBM_LO0);
++	r[1] = csp_rd(adev, R_GRBM_HI0);
++	r[2] = csp_rd(adev, R_SQ_LO2);
++	r[3] = csp_rd(adev, R_SQ_HI2);
++	r[4] = csp_rd(adev, R_GL2C_LO1);
++	r[5] = csp_rd(adev, R_GL2C_HI1);
++}
++
++static void csp_probe_rb(struct amdgpu_device *adev, enum csp_reg reg,
++			 u32 se, u32 inst, u32 wrote)
++{
++	struct csp_probe *p = &csp.probe;
++
++	if (p->rb_n >= CSP_PROBE_RB)
++		return;
++	p->rb[p->rb_n].name = csp_regs[reg].name;
++	p->rb[p->rb_n].se = se;
++	p->rb[p->rb_n].inst = inst;
++	p->rb[p->rb_n].wrote = wrote;
++	p->rb[p->rb_n].read = csp_rd(adev, reg);
++	p->rb_n++;
++}
++
++static void csp_probe_delay(void)
++{
++	usleep_range(CSP_PROBE_DELAY_US, CSP_PROBE_DELAY_US + 100);
++}
++
++/* A probe IB's record: its outcome, timestamps and six words of the CP. */
++static void csp_probe_keep(struct csp_probe_cp *c, enum csp_ib_kind kind,
++			   const struct csp_sub *sub, unsigned int slot)
++{
++	const u32 *sl = csp_slot(slot);
++
++	c->kind = kind;
++	c->rc = sub->rc;
++	c->ns = sub->timed ? sub->ns : 0;
++	c->left = sub->left;
++	c->cp_s = sub->cp_s;
++	c->cp_e = sub->cp_e;
++	if (!sub->timed)
++		return;
++	c->w[0] = READ_ONCE(sl[csp_view_off(CSP_SET_COUNT)]);
++	c->w[1] = READ_ONCE(sl[csp_view_off(CSP_SET_COUNT + 1)]);
++	c->w[2] = READ_ONCE(sl[csp_view_off(CSP_SET_SQ_LO(0, 0))]);
++	c->w[3] = READ_ONCE(sl[csp_view_off(CSP_SET_SQ_LO(0, 0) + 1)]);
++	c->w[4] = READ_ONCE(sl[csp_view_off(CSP_SET_REQ_LO(0))]);
++	c->w[5] = READ_ONCE(sl[csp_view_off(CSP_SET_REQ_LO(0) + 1)]);
++}
++
++/*
++ * R<k + 1>: one sample IB ("gs" if gs, else "gr") into slot k, built,
++ * checked and waited for at most 1000 ms with no device lock held, its CP
++ * words kept; then, under the device locks (released before the next
++ * submission), the CPU's six MMIO words under SE 0 / instance 0 (written
++ * by the CPU, then broadcast again), reported beside the CP's and never
++ * judged. A failed IB refuses the probe.
++ */
++static int csp_probe_take(struct amdgpu_device *adev, unsigned int k,
++			  bool gs)
++{
++	enum csp_ib_kind kind = gs ? CSP_IB_GS : CSP_IB_GR;
++	struct csp_probe *p = &csp.probe;
++	struct csp_sub sub = { 0 };
++	unsigned int n;
++	int r;
++
++	n = csp_pad(adev, csp.scratch,
++		    csp_build_sample(csp.scratch, gs, csp_slot_gpu(k)));
++	r = csp_check_sample(adev, csp.scratch, n);
++	if (r)
++		sub.rc = r;
++	else
++		r = csp_gfx_run(adev, kind, csp.scratch, n, k, &sub);
++	csp_probe_keep(&p->cp[k], kind, &sub, k);
++	p->cp_n = k + 1;
++	csp_note_gfx(adev, r);
++	if (r)
++		return r;
++
++	r = csp_hw_get(adev);
++	if (r)
++		return r;
++	preempt_disable();
++	csp_select(adev, 0, 0);
++	csp_probe_r(adev, p->r[k]);
++	csp_select(adev, CSP_ALL, CSP_ALL);
++	preempt_enable();
++	csp_hw_put(adev);
++	return 0;
++}
++
++/*
++ * probe-gfx, one shot from fixed (step1-amendment-5.md 1.4): the entry
++ * (the IB, the select read-back skipped as before, then the entry sample
++ * as one "gs" into the period's slot), a 20 ms sleep, R1 = "gr", a sleep,
++ * R2 = "gr", R3 = "gs", a sleep, R4 = "gr", R5 = "gs", the CPU's
++ * read-backs, the exit. Every IB is waited for at most 1000 ms (else
++ * -ETIMEDOUT) with no device lock held; R5's read set is kept. The buffer
++ * is made before any device lock and given back at the end once no IB is
++ * outstanding. A failed IB refuses the probe with its error, held in the
++ * status block, the end span written (pending while an IB is outstanding).
++ * GRBM_GFX_INDEX is at broadcast across each sleep and each IB (each IB
++ * ends with it).
++ */
++static int csp_run_probe(struct amdgpu_device *adev)
++{
++	static const bool gs[CSP_PROBE_R] = { false, false, true, false, true };
++	static const bool delay_before[CSP_PROBE_R] = {
++		true, true, false, true, false };
++	struct csp_probe *p = &csp.probe;
++	struct csp_sub sub;
++	const u32 *sl;
++	u32 i;
++	int ret;
++
++	memset(p, 0, sizeof(*p));
++	p->done = true;
++	p->ret = csp_check_device(adev);
++	if (p->ret)
++		return p->ret;
++
++	ret = csp_buf_get(adev);
++	if (ret) {
++		p->ret = ret;
++		return ret;
++	}
++
++	csp_fill_regs(adev);
++	ret = csp_tmpl_build(adev);
++	if (ret) {
++		p->ret = ret;
++		csp_buf_put(adev);
++		return ret;
++	}
++	ret = csp_entry_get(adev, false);
++	if (ret) {
++		p->ret = ret;
++		csp_buf_put(adev);
++		return ret;
++	}
++	csp_hw_put(adev);
++	p->t_ns = ktime_get_ns();
++
++	p->entry_done = true;
++	ret = csp_gfx_run(adev, CSP_IB_GS, csp.tmpl, csp.tmpl_n,
++			  CSP_SLOT_PERIOD, &sub);
++	csp_probe_keep(&p->entry, CSP_IB_GS, &sub, CSP_SLOT_PERIOD);
++	csp_note_gfx(adev, ret);
++	if (ret)
++		goto fail;
++
++	for (i = 0; i < CSP_PROBE_R; i++) {
++		if (delay_before[i])
++			csp_probe_delay();
++		ret = csp_probe_take(adev, i, gs[i]);
++		if (ret)
++			goto fail;
++	}
++	sl = csp_slot(CSP_PROBE_R - 1);
++	for (i = 0; i < CSP_SET_DATA_DW; i++)
++		p->set5[i] = READ_ONCE(sl[csp_view_off(i)]);
++	p->set5_done = true;
++
++	ret = csp_hw_get(adev);
++	if (ret)
++		goto fail;
++	preempt_disable();
++	/* Read-backs under the index R1-R5's CPU reads used: SE 0, instance 0. */
++	csp_select(adev, 0, 0);
++	for (i = 0; i < CSP_NSEL; i++)
++		csp_probe_rb(adev, csp_sels[i].reg, 0, 0, csp_sels[i].word);
++	csp_probe_rb(adev, R_CNTL, 0, 0, CSP_CNTL_SAMPLE);
++	csp_probe_rb(adev, R_SQ_CTRL, 0, 0, CSP_SQ_CTRL_ALL);
++	csp_probe_rb(adev, R_RLC_CLK, 0, 0, CSP_RLC_CLK_ON);
++	csp_probe_rb(adev, R_IDX, 0, 0, csp_idx_word(0, CSP_ALL, 0));
++
++	/* The compared selects under the other indices a period uses. */
++	csp_select(adev, 1, 0);
++	csp_probe_rb(adev, R_SQ_SEL2, 1, 0, csp_sels[CSP_SEL_SQ2].word);
++	csp_probe_rb(adev, R_SQ_SEL5, 1, 0, csp_sels[CSP_SEL_SQ5].word);
++	csp_probe_rb(adev, R_SQ_SEL7, 1, 0, csp_sels[CSP_SEL_SQ7].word);
++	for (i = 1; i < CSP_N_GL2C; i++) {
++		csp_select(adev, 0, i);
++		csp_probe_rb(adev, R_GL2C_SEL1, 0, i,
++			     csp_sels[CSP_SEL_GL2C1].word);
++	}
++
++	csp_write_end(adev);
++	preempt_enable();
++	csp_hw_put(adev);
++	csp_entity_put();
++	csp_buf_put(adev);
++	return 0;
++
++fail:
++	p->ret = ret;
++	csp_entry_undo(adev);
++	return ret;
++}
++
++/*
++ * Reboot or power-off: called before system_state changes and before
++ * device_shutdown() (kernel/reboot.c 110-116, 312-319), whose
++ * amdgpu_pci_shutdown() suspends GFX before the SMU without setting
++ * in_suspend or shutdown (amdgpu_drv.c 2576-2597): the work is cancelled
++ * and the entity ended here, before any IP block goes down, and nothing is
++ * entered afterwards.
++ */
++static int csp_reboot_notify(struct notifier_block *nb, unsigned long code,
++			     void *unused)
++{
++	mutex_lock(&csp.mutex);
++	WRITE_ONCE(csp.down, true);
++	if (csp.mode != CSP_FIXED) {
++		cancel_delayed_work_sync(&csp.work);
++		csp.mode = CSP_FIXED;
++		csp.exit_pending = false;
++		csp.stops++;
++	}
++	csp_entity_put();
++	mutex_unlock(&csp.mutex);
++	return NOTIFY_DONE;
++}
++
++/*
++ * observe* and probe-gfx: only from fixed with the exit written and no IB
++ * outstanding, not after a reboot began; the reboot notifier is
++ * registered at the first entry (so nothing is registered at boot).
++ * Called with csp.mutex held.
++ */
++static int csp_entry_allowed(struct amdgpu_device *adev)
++{
++	int ret;
++
++	if (csp.mode != CSP_FIXED || csp.exit_pending)
++		return -EBUSY;
++	if (csp.down)
++		return -ESHUTDOWN;
++	if (!csp_gfx_idle(adev))
++		return -EBUSY;
++	if (!csp.nb_registered) {
++		csp.reboot_nb.notifier_call = csp_reboot_notify;
++		ret = register_reboot_notifier(&csp.reboot_nb);
++		if (ret)
++			return ret;
++		csp.nb_registered = true;
++	}
++	return 0;
++}
++
++static ssize_t csp_mode_write(struct file *f, const char __user *ubuf,
++			      size_t len, loff_t *pos)
++{
++	struct smu_context *smu = file_inode(f)->i_private;
++	struct amdgpu_device *adev;
++	char buf[24];
++	size_t n = min(len, sizeof(buf) - 1);
++	char *w;
++	int ret;
++
++	if (copy_from_user(buf, ubuf, n))
++		return -EFAULT;
++	buf[n] = '\0';
++	w = strim(buf);
++
++	mutex_lock(&csp.mutex);
++	if (csp.smu != smu) {
++		mutex_unlock(&csp.mutex);
++		return -ENODEV;
++	}
++	adev = csp.adev;
++	if (!strcmp(w, "fixed")) {
++		ret = csp_fixed(adev);
++	} else if (!strcmp(w, "observe") || !strcmp(w, "observe-control") ||
++		   !strcmp(w, "probe-gfx")) {
++		/*
++		 * Every IB of an entry is waited for here, in the writer's
++		 * context, under csp.mutex: each wait is bounded (1000 ms)
++		 * and holds neither reset_domain->sem nor grbm_idx_mutex, so
++		 * a reset caused by a hung IB proceeds; the teardown and
++		 * suspend callers (cyan_skillfish_policy_stop()) and the
++		 * reboot notifier wait on csp.mutex for at most two such
++		 * waits (observe) or seven and three 20 ms sleeps (the probe;
++		 * the first wait that reaches its bound ends it); system
++		 * suspend freezes this task before smu_suspend(), so it
++		 * cannot meet the wait.
++		 */
++		ret = csp_entry_allowed(adev);
++		if (!ret) {
++			csp.ib_done = false;
++			csp.gfx_printed = false;
++			spin_lock(&csp.lock);
++			memset(&csp.gfx, 0, sizeof(csp.gfx));
++			spin_unlock(&csp.lock);
++		}
++		if (!ret && !strcmp(w, "probe-gfx"))
++			ret = csp_run_probe(adev);
++		else if (!ret)
++			ret = csp_observe(adev,
++					  !strcmp(w, "observe-control") ?
++					  CSP_OBSERVE_CONTROL : CSP_OBSERVE);
++	} else {
++		/*
++		 * "policy" (not before step 3), "probe" (the CPU sample,
++		 * removed by step1-amendment-2.md), "probe-kiq",
++		 * "probe-kiq-event" and "observe-event" (removed by
++		 * step1-amendment-3.md) and "probe-cp" (the KIQ path,
++		 * removed by step1-amendment-5.md) included.
++		 */
++		ret = -EINVAL;
++	}
++	mutex_unlock(&csp.mutex);
++
++	return ret ? ret : len;
++}
++
++static void csp_show_time(struct seq_file *m, const char *name,
++			  const struct csp_time *t)
++{
++	seq_printf(m, "%s count %llu sum %llu min %llu max %llu\n", name,
++		   t->count, t->sum, t->min, t->max);
++}
++
++/*
++ * "probe cp <name> kind <gs|gr> rc <rc> ns <ns> cp_s <ticks> cp_e <ticks>
++ * left <n> count_lo 0x%08x count_hi 0x%08x sq2_lo 0x%08x sq2_hi 0x%08x
++ * gl2c1_lo 0x%08x gl2c1_hi 0x%08x": one IB of the probe, name "entry" or
++ * R1..R5.
++ */
++static void csp_show_probe_cp(struct seq_file *m, const char *name, u32 n,
++			      const struct csp_probe_cp *c)
++{
++	seq_printf(m, "probe cp %s", name);
++	if (n)
++		seq_printf(m, "%u", n);
++	seq_printf(m,
++		   " kind %s rc %d ns %llu cp_s %llu cp_e %llu left %u count_lo 0x%08x count_hi 0x%08x sq2_lo 0x%08x sq2_hi 0x%08x gl2c1_lo 0x%08x gl2c1_hi 0x%08x\n",
++		   csp_ib_name[c->kind], c->rc, c->ns, c->cp_s, c->cp_e,
++		   c->left, c->w[0], c->w[1], c->w[2], c->w[3], c->w[4],
++		   c->w[5]);
++}
++
++static void csp_show_probe(struct seq_file *m)
++{
++	const struct csp_probe *p = &csp.probe;
++	u32 i, k;
++
++	if (!p->done) {
++		seq_puts(m, "probe none\n");
++		return;
++	}
++	seq_printf(m, "probe ret %d t_ns %llu\n", p->ret, p->t_ns);
++	for (k = 0; k < CSP_PROBE_R; k++)
++		seq_printf(m,
++			   "probe R%u count_lo 0x%08x count_hi 0x%08x sq2_lo 0x%08x sq2_hi 0x%08x gl2c1_lo 0x%08x gl2c1_hi 0x%08x\n",
++			   k + 1, p->r[k][0], p->r[k][1], p->r[k][2],
++			   p->r[k][3], p->r[k][4], p->r[k][5]);
++	for (i = 0; i < p->rb_n; i++)
++		seq_printf(m, "probe rb %s se %u inst %u wrote 0x%08x read 0x%08x\n",
++			   p->rb[i].name, p->rb[i].se, p->rb[i].inst,
++			   p->rb[i].wrote, p->rb[i].read);
++	if (p->entry_done)
++		csp_show_probe_cp(m, "entry", 0, &p->entry);
++	for (k = 0; k < p->cp_n; k++)
++		csp_show_probe_cp(m, "R", k + 1, &p->cp[k]);
++	if (p->set5_done) {
++		seq_puts(m, "probe cp set R5");
++		for (i = 0; i < CSP_SET_DATA_DW; i++)
++			seq_printf(m, " 0x%08x", p->set5[i]);
++		seq_putc(m, '\n');
++	}
++}
++
++static int csp_mode_show(struct seq_file *m, void *unused)
++{
++	struct smu_context *smu = m->private;
++	const struct csp_stats *st = &csp.st;
++	u32 i;
++	int k, s;
++
++	mutex_lock(&csp.mutex);
++	if (csp.smu != smu) {
++		mutex_unlock(&csp.mutex);
++		return -ENODEV;
++	}
++	seq_printf(m, "mode %s\n", csp_mode_name[csp.mode]);
++
++	spin_lock(&csp.lock);
++	seq_printf(m, "periods %llu skips %llu\n", st->periods,
++		   st->flag_count[FI_SKIP]);
++	seq_puts(m, "flags");
++	for (k = 0; k < CSP_NFLAGS; k++)
++		seq_printf(m, " %s %llu", csp_flag_name[k], st->flag_count[k]);
++	seq_putc(m, '\n');
++	csp_show_time(m, "t_seq_ns", &st->t_seq);
++	csp_show_time(m, "t_work_ns", &st->t_work);
++	seq_printf(m, "entry_ns %llu exit_ns %llu\n", st->entry_ns,
++		   st->exit_ns);
++	seq_puts(m, "mask");
++	for (k = 0; k < C_COUNT; k++)
++		seq_printf(m, " %s 0x%08x", csp_cmp_name[k], csp.mask[k]);
++	seq_putc(m, '\n');
++	seq_printf(m, "total valu %llu lds %llu exp %llu req %llu count %llu\n",
++		   st->total[S_VALU], st->total[S_LDS], st->total[S_EXP],
++		   st->total[S_REQ], st->total[S_COUNT]);
++	for (s = 0; s < CSP_N_SE; s++)
++		seq_printf(m, "se%d valu %llu lds %llu exp %llu\n", s,
++			   st->se_total[s][0], st->se_total[s][1],
++			   st->se_total[s][2]);
++	seq_puts(m, "req");
++	for (i = 0; i < CSP_N_GL2C; i++)
++		seq_printf(m, " %llu", st->req_total[i]);
++	seq_putc(m, '\n');
++	seq_printf(m, "ring size %u written %llu lost %llu\n", CSP_RING,
++		   st->written,
++		   st->written > CSP_RING ? st->written - CSP_RING : 0);
++	spin_unlock(&csp.lock);
++
++	seq_printf(m, "stops %llu exit_pending %d\n", csp.stops,
++		   csp.exit_pending);
++	if (csp.ib_done)
++		seq_printf(m, "ib %d %llu\n", csp.ib_rc, csp.ib_ns);
++	else
++		seq_puts(m, "ib none\n");
++	spin_lock(&csp.lock);
++	if (!csp.gfx.any)
++		seq_puts(m, "gfx none\n");
++	else
++		seq_printf(m, "gfx %s %llu %llu %llu %llu %d\n",
++			   csp_ib_name[CSP_IB_GS], csp.gfx.n,
++			   csp.gfx.errors, csp.gfx.ns_min, csp.gfx.ns_max,
++			   csp.gfx.last_rc);
++	spin_unlock(&csp.lock);
++	/* The period's "gs" as built and checked, pc_sample --dump's form. */
++	if (!csp.tmpl_n) {
++		seq_puts(m, "gfx ib none\n");
++	} else {
++		seq_printf(m, "gfx ib %u", csp.tmpl_n);
++		for (i = 0; i < csp.tmpl_n; i++)
++			seq_printf(m, " %08x", csp.tmpl[i]);
++		seq_putc(m, '\n');
++	}
++	csp_show_probe(m);
++	mutex_unlock(&csp.mutex);
++	return 0;
++}
++
++static int csp_mode_open(struct inode *inode, struct file *f)
++{
++	return single_open(f, csp_mode_show, inode->i_private);
++}
++
++static const struct file_operations csp_mode_fops = {
++	.owner = THIS_MODULE,
++	.open = csp_mode_open,
++	.read = seq_read,
++	.write = csp_mode_write,
++	.llseek = seq_lseek,
++	.release = single_release,
++};
++
++/* The samples: the ring's retained records, oldest first. */
++static bool csp_sample_get(loff_t pos, struct csp_rec *rec)
++{
++	u64 n, first;
++	bool ok = false;
++
++	spin_lock(&csp.lock);
++	n = min_t(u64, csp.st.written, CSP_RING);
++	first = csp.st.written - n;
++	if (csp.ring && pos >= 0 && pos < n) {
++		*rec = csp.ring[(first + pos) % CSP_RING];
++		ok = true;
++	}
++	spin_unlock(&csp.lock);
++	return ok;
++}
++
++static void *csp_samples_start(struct seq_file *m, loff_t *pos)
++{
++	struct csp_rec *rec = m->private;
++
++	return csp_sample_get(*pos, rec) ? rec : NULL;
++}
++
++static void *csp_samples_next(struct seq_file *m, void *v, loff_t *pos)
++{
++	struct csp_rec *rec = m->private;
++
++	++*pos;
++	return csp_sample_get(*pos, rec) ? rec : NULL;
++}
++
++static void csp_samples_stop(struct seq_file *m, void *v)
++{
++}
++
++static int csp_samples_show(struct seq_file *m, void *v)
++{
++	const struct csp_rec *rec = v;
++
++	seq_printf(m, "%u %llu %u 0x%02x", rec->seq, rec->t0, rec->t_seq,
++		   rec->flags);
++	if (rec->has_delta)
++		seq_printf(m, " %llu %llu %llu %llu %llu", rec->d[S_VALU],
++			   rec->d[S_LDS], rec->d[S_EXP], rec->d[S_REQ],
++			   rec->d[S_COUNT]);
++	else
++		seq_puts(m, " - - - - -");
++	seq_printf(m, " 0x%08x %llu %llu\n", rec->idx, rec->cp_s, rec->cp_e);
++	return 0;
++}
++
++static const struct seq_operations csp_samples_sops = {
++	.start = csp_samples_start,
++	.next = csp_samples_next,
++	.stop = csp_samples_stop,
++	.show = csp_samples_show,
++};
++
++static int csp_samples_open(struct inode *inode, struct file *f)
++{
++	struct smu_context *smu = inode->i_private;
++	bool bound;
++
++	mutex_lock(&csp.mutex);
++	bound = csp.smu == smu;
++	mutex_unlock(&csp.mutex);
++	if (!bound)
++		return -ENODEV;
++	return seq_open_private(f, &csp_samples_sops, sizeof(struct csp_rec));
++}
++
++static const struct file_operations csp_samples_fops = {
++	.owner = THIS_MODULE,
++	.open = csp_samples_open,
++	.read = seq_read,
++	.llseek = seq_lseek,
++	.release = seq_release_private,
++};
++
++/* Compile-time check against tests/perf/pc_regs.h and amendment 5. */
++static inline void csp_check_words(void)
++{
++	BUILD_BUG_ON(ARRAY_SIZE(csp_regs) != R_COUNT);
++	BUILD_BUG_ON(GRBM_PERF_SEL_COUNT != 0x0);
++	BUILD_BUG_ON(GRBM_PERF_SEL_GUI_ACTIVE != 0x2);
++	BUILD_BUG_ON(CSP_SQ_WORD(SQ_PERF_SEL_BUSY_CYCLES) != 0xF003);
++	BUILD_BUG_ON(CSP_SQ_WORD(SQ_PERF_SEL_WAVES) != 0xF004);
++	BUILD_BUG_ON(CSP_SQ_WORD(SQ_PERF_SEL_INSTS_VALU) != 0xF040);
++	BUILD_BUG_ON(CSP_SQ_WORD(SQ_PERF_SEL_INSTS_SALU) != 0xF03C);
++	BUILD_BUG_ON(CSP_SQ_WORD(SQ_PERF_SEL_INSTS_SMEM) != 0xF03D);
++	BUILD_BUG_ON(CSP_SQ_WORD(SQ_PERF_SEL_INSTS_LDS) != 0xF03B);
++	BUILD_BUG_ON(CSP_SQ_WORD(SQ_PERF_SEL_INSTS_TEX) != 0xF044);
++	BUILD_BUG_ON(CSP_SQ_WORD(SQ_PERF_SEL_INSTS_EXP) != 0xF038);
++	BUILD_BUG_ON(GL2C_PERF_SEL_BUSY != 0x2 || GL2C_PERF_SEL_REQ != 0x3 ||
++		     GL2C_PERF_SEL_HIT != 0x22 || GL2C_PERF_SEL_MISS != 0x23);
++	BUILD_BUG_ON(CSP_CNTL_SAMPLE != 0x401);
++	BUILD_BUG_ON(CSP_IDX_MASK != 0xC0FFFFFF);
++	BUILD_BUG_ON(CSP_SQ_CTRL_ALL != 0x7f || CSP_RLC_CLK_ON != 1);
++	BUILD_BUG_ON(mmCP_PERFMON_CNTL != 0x3808 ||
++		     mmSQ_PERFCOUNTER_CTRL != 0x39e0 ||
++		     mmRLC_PERFMON_CLK_CNTL != 0x3ce4 ||
++		     mmGRBM_GFX_INDEX != 0x2200);
++	/* The selects' dword offsets, pc_regs.h's [K-OFF] list. */
++	BUILD_BUG_ON(mmGRBM_PERFCOUNTER0_SELECT != 0x3840 ||
++		     mmGRBM_PERFCOUNTER1_SELECT != 0x3841 ||
++		     mmSQ_PERFCOUNTER0_SELECT != 0x39c0 ||
++		     mmSQ_PERFCOUNTER7_SELECT != 0x39c7 ||
++		     mmGL2C_PERFCOUNTER0_SELECT != 0x3b80 ||
++		     mmGL2C_PERFCOUNTER0_SELECT1 != 0x3b81 ||
++		     mmGL2C_PERFCOUNTER1_SELECT != 0x3b82 ||
++		     mmGL2C_PERFCOUNTER1_SELECT1 != 0x3b83 ||
++		     mmGL2C_PERFCOUNTER2_SELECT != 0x3b84 ||
++		     mmGL2C_PERFCOUNTER3_SELECT != 0x3b85);
++	/*
++	 * The counters' _LO dword offsets, pc_regs.h's PC_GRBM_LO0 / LO1
++	 * (0x3040, 0x3043: not stride 2), PC_SQ_LO(n) (0x31c0 + 2n) and
++	 * PC_GL2C_LO(n) (0x3380 + 2n).
++	 */
++	BUILD_BUG_ON(mmGRBM_PERFCOUNTER0_LO != 0x3040 ||
++		     mmGRBM_PERFCOUNTER1_LO != 0x3043);
++	BUILD_BUG_ON(mmSQ_PERFCOUNTER0_LO != 0x31c0 ||
++		     mmSQ_PERFCOUNTER1_LO != 0x31c2 ||
++		     mmSQ_PERFCOUNTER2_LO != 0x31c4 ||
++		     mmSQ_PERFCOUNTER3_LO != 0x31c6 ||
++		     mmSQ_PERFCOUNTER4_LO != 0x31c8 ||
++		     mmSQ_PERFCOUNTER5_LO != 0x31ca ||
++		     mmSQ_PERFCOUNTER6_LO != 0x31cc ||
++		     mmSQ_PERFCOUNTER7_LO != 0x31ce);
++	BUILD_BUG_ON(mmGL2C_PERFCOUNTER0_LO != 0x3380 ||
++		     mmGL2C_PERFCOUNTER1_LO != 0x3382 ||
++		     mmGL2C_PERFCOUNTER2_LO != 0x3384 ||
++		     mmGL2C_PERFCOUNTER3_LO != 0x3386);
++	/*
++	 * The packets' words against pc_regs.h: SET_UCONFIG_REG 0x79 and
++	 * EVENT_WRITE 0x46 headers (PM4_PKT3, Mesa sid.h), the uconfig base
++	 * 0xc000 dwords (CIK_UCONFIG_REG_OFFSET 0x30000 bytes), the
++	 * PERFCOUNTER_START (0x17) and _SAMPLE (0x1b) event words of
++	 * pc_event(), the COPY_DATA header (0x40, count 4) and pc_copy()'s
++	 * control words (SRC_SEL 9 or 4, DST_SEL 5, COUNT_SEL bit 16,
++	 * WR_CONFIRM bit 20; a register read: emit_rreg's 0x100500), the
++	 * header-only NOP (sdk pm4.h PM4_NOP_PAD), CONTEXT_CONTROL's opcode
++	 * (named in a refusal), the entry IB's 65 dwords.
++	 */
++	BUILD_BUG_ON(PACKET3(PACKET3_SET_UCONFIG_REG, 1) != 0xC0017900);
++	BUILD_BUG_ON(PACKET3(PACKET3_EVENT_WRITE, 0) != 0xC0004600);
++	BUILD_BUG_ON(PACKET3_SET_UCONFIG_REG_START * 4 != 0x30000);
++	BUILD_BUG_ON((EVENT_TYPE(PERFCOUNTER_START) | EVENT_INDEX(0)) != 0x17);
++	BUILD_BUG_ON((EVENT_TYPE(PERFCOUNTER_SAMPLE) | EVENT_INDEX(0)) != 0x1b);
++	BUILD_BUG_ON(PACKET3(PACKET3_COPY_DATA, 4) != 0xC0044000);
++	BUILD_BUG_ON(CSP_COPY_TS != (9 | (5 << 8) | (1 << 16) | (1 << 20)));
++	BUILD_BUG_ON(CSP_COPY_CTR != (4 | (5 << 8) | (1 << 16) | (1 << 20)));
++	BUILD_BUG_ON(CSP_COPY_REG != ((5 << 8) | (1 << 20)));
++	BUILD_BUG_ON(PACKET3(PACKET3_NOP, 0x3FFF) != 0xFFFF1000);
++	BUILD_BUG_ON(PACKET3_CONTEXT_CONTROL != 0x28);
++	BUILD_BUG_ON(CSP_IB_DW != 65 || CSP_IB_ALLOC_DW != 72);
++	BUILD_BUG_ON(CSP_GC_BASE1 + mmGRBM_GFX_INDEX -
++		     PACKET3_SET_UCONFIG_REG_START != (0x30800 - 0x30000) / 4);
++	/*
++	 * The sample IB (amendment 5, 1.1): 82 values; S7's span 569 dwords
++	 * in 106 packets; the reads 210; "gs" 779 padded to 784, 151
++	 * packets; "gr" 774 padded to 776; the selftest's word the source
++	 * of the first read.
++	 */
++	BUILD_BUG_ON(CSP_NV != 82 || CSP_S7_N_IDX != 20);
++	BUILD_BUG_ON(CSP_S7_DW != 569 || CSP_RD_DW != 210);
++	BUILD_BUG_ON(CSP_GS_DW != 779 || CSP_GS_ALLOC_DW != 784);
++	BUILD_BUG_ON(CSP_GR_DW != 774 || CSP_GR_ALLOC_DW != 776);
++	BUILD_BUG_ON(CSP_GS_NPKT != 151 || CSP_RD_N_COPY != 25);
++	BUILD_BUG_ON(CSP_TEST_DW != 571 || CSP_TEST_DST_DW != 18);
++	/*
++	 * The slot: 194 dwords; cp_s 0, cp_e 2, value v at 4 + 2v, the reads
++	 * at 168-192; step 1b's view (COUNT 4, SE s's SQ counter n at
++	 * 8 + 16s + 2n, GL2C instance i's REQ at 42 + 8i); every 64-bit
++	 * destination on a qword (the buffer page aligned, the stride a
++	 * multiple of 8 bytes, every 64-bit offset even); six slots in the
++	 * two-page buffer.
++	 */
++	BUILD_BUG_ON(CSP_SL_CNTL != 168 || CSP_SL_GRBM != 169 ||
++		     CSP_SL_SQ_SEL(0, 0) != 170 || CSP_SL_SQ_SEL(1, 2) != 175 ||
++		     CSP_SL_GL2C_SEL(0) != 176 || CSP_SL_GL2C_SEL(15) != 191 ||
++		     CSP_SL_IDX != 192 || CSP_SL_DATA_DW != 193 ||
++		     CSP_SLOT_DW != 194);
++	BUILD_BUG_ON(CSP_SL_VAL(CSP_V_GRBM(0)) != 4 ||
++		     CSP_SL_VAL(CSP_V_SQ(0, 2)) != 12 ||
++		     CSP_SL_VAL(CSP_V_SQ(1, 7)) != 38 ||
++		     CSP_SL_VAL(CSP_V_GL2C(0, CSP_GL2C_REQ)) != 42 ||
++		     CSP_SL_VAL(CSP_V_GL2C(15, CSP_GL2C_REQ)) != 162);
++	BUILD_BUG_ON((CSP_SLOT_DW * sizeof(u32)) % 8);
++	BUILD_BUG_ON(PAGE_SIZE % 8);
++	BUILD_BUG_ON(CSP_SL_CPS % 2 || CSP_SL_CPE % 2 || CSP_SL_VAL(0) % 2);
++	BUILD_BUG_ON(6 * 194 * 4 > 2 * PAGE_SIZE);
++	BUILD_BUG_ON(CSP_NSLOT * CSP_SLOT_DW * sizeof(u32) > CSP_BUF_SIZE);
++	BUILD_BUG_ON(CSP_SLOT_PERIOD != 5 || CSP_PROBE_R != 5 ||
++		     CSP_NSLOT != 6);
++	/* The read set's 71 words (amendment 3's layout, the probe's view). */
++	BUILD_BUG_ON(CSP_SET_DATA_DW != 71 || CSP_SET_IDX != 70);
++	BUILD_BUG_ON(CSP_SET_SQ_SEL(1, 2) != 9 || CSP_SET_GL2C_SEL(0) != 10 ||
++		     CSP_SET_GL2C_SEL(15) != 25 || CSP_SET_SQ_LO(0, 0) != 26 ||
++		     CSP_SET_SQ_LO(1, 2) != 36 || CSP_SET_REQ_LO(0) != 38 ||
++		     CSP_SET_REQ_LO(15) != 68);
++	/*
++	 * The flags print as 0x%02x (cp, bit 8, as 0x1xx; wait, bit 9, as
++	 * 0x2xx): late stays bit 5, gfx takes kiq's bit 7, wait is bit 9;
++	 * modes and IB kinds named.
++	 */
++	BUILD_BUG_ON(FI_LATE != 5 || FI_SKIP != 6 || FI_GFX != 7 ||
++		     FI_CP != 8 || FI_WAIT != 9);
++	BUILD_BUG_ON(CSP_NFLAGS > 16 || ARRAY_SIZE(csp_flag_name) != CSP_NFLAGS);
++	BUILD_BUG_ON(ARRAY_SIZE(csp_mode_name) != CSP_OBSERVE_CONTROL + 1);
++	BUILD_BUG_ON(ARRAY_SIZE(csp_ib_name) != CSP_IB_GR + 1);
++}
++
++void cyan_skillfish_policy_debugfs_init(struct smu_context *smu)
++{
++	struct dentry *root = adev_to_drm(smu->adev)->primary->debugfs_root;
++
++	csp_check_words();
++
++	mutex_lock(&csp.mutex);
++	if (csp.smu) {
++		/* One device, one binding: a second call gets no files. */
++		mutex_unlock(&csp.mutex);
++		return;
++	}
++	csp.smu = smu;
++	csp.adev = smu->adev;
++	INIT_DELAYED_WORK(&csp.work, csp_work_fn);
++	mutex_unlock(&csp.mutex);
++
++	debugfs_create_file("amdgpu_smu_clock_policy", 0600, root, smu,
++			    &csp_mode_fops);
++	debugfs_create_file("amdgpu_smu_clock_policy_samples", 0400, root, smu,
++			    &csp_samples_fops);
++}
++
++/*
++ * Suspend (system or runtime), GPU reset and hardware fini: the work is
++ * cancelled, the entity ended and the mode set to fixed, no register
++ * written (the block is going down; its state is lost). An IB still
++ * outstanding keeps its references until the next fixed, entry or
++ * software fini.
++ */
++void cyan_skillfish_policy_stop(struct smu_context *smu)
++{
++	mutex_lock(&csp.mutex);
++	if (csp.smu == smu) {
++		if (csp.mode != CSP_FIXED) {
++			cancel_delayed_work_sync(&csp.work);
++			csp.mode = CSP_FIXED;
++			csp.exit_pending = false;
++			csp.stops++;
++		}
++		csp_entity_put();
++	}
++	mutex_unlock(&csp.mutex);
++}
++
++/*
++ * Software fini: stopped, the outstanding IB's fence reference and
++ * runtime-PM reference dropped (the device is down: no GFXOFF request),
++ * the ring and the buffer freed, the device unbound.
++ */
++void cyan_skillfish_policy_fini(struct smu_context *smu)
++{
++	struct csp_rec *ring;
++	bool unreg = false;
++
++	cyan_skillfish_policy_stop(smu);
++	mutex_lock(&csp.mutex);
++	if (csp.smu == smu) {
++		if (csp.out.f) {
++			dma_fence_put(csp.out.f);
++			csp.out.f = NULL;
++			pm_runtime_put_noidle(smu->adev->dev);
++		}
++		spin_lock(&csp.lock);
++		ring = csp.ring;
++		csp.ring = NULL;
++		spin_unlock(&csp.lock);
++		vfree(ring);
++		/* The device is down here: no copy can still land. */
++		amdgpu_bo_free_kernel(&csp.buf_bo, &csp.buf_gpu,
++				      (void **)&csp.buf_cpu);
++		csp.smu = NULL;
++		csp.adev = NULL;
++		unreg = csp.nb_registered;
++		csp.nb_registered = false;
++	}
++	mutex_unlock(&csp.mutex);
++
++	/* Outside csp.mutex: the notifier takes it under the chain's lock. */
++	if (unreg)
++		unregister_reboot_notifier(&csp.reboot_nb);
++}
++
++#else
++
++void cyan_skillfish_policy_debugfs_init(struct smu_context *smu)
++{
++}
++
++void cyan_skillfish_policy_stop(struct smu_context *smu)
++{
++}
++
++void cyan_skillfish_policy_fini(struct smu_context *smu)
++{
++}
++
++#endif
+diff --git a/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_ppt.c b/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_ppt.c
+--- a/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_ppt.c
++++ b/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_ppt.c
+@@ -716,4 +716,5 @@ void cyan_skillfish_debugfs_init(struct smu_context *smu)
+ 	debugfs_create_file("amdgpu_smu_gfxclk_query", 0444, root, smu,
+ 			    &cyan_skillfish_gfxclk_query_fops);
+ #endif
++	cyan_skillfish_policy_debugfs_init(smu);
+ }
+diff --git a/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_ppt.h b/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_ppt.h
+--- a/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_ppt.h
++++ b/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_ppt.h
+@@ -26,5 +26,8 @@
+ 
+ extern void cyan_skillfish_set_ppt_funcs(struct smu_context *smu);
+ extern void cyan_skillfish_debugfs_init(struct smu_context *smu);
++extern void cyan_skillfish_policy_debugfs_init(struct smu_context *smu);
++extern void cyan_skillfish_policy_stop(struct smu_context *smu);
++extern void cyan_skillfish_policy_fini(struct smu_context *smu);
+ 
+ #endif

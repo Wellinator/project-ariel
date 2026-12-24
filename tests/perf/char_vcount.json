@@ -1,0 +1,21 @@
+{
+  "blobs": {
+    "alu_aco_clock": {
+      "sha256": "352b39834720168ecbf90abed68e99ffce4a2c6f3812a58260da8238cf1366d7",
+      "valu_fixed": 39,
+      "valu_per_iter": 22
+    },
+    "lds_aco_clock": {
+      "sha256": "650ffd07c3e70c5ddca15099e82d8af65450b7429401601a91b3e330cc31cf13",
+      "valu_fixed": 17,
+      "valu_per_iter": 14
+    },
+    "mem_aco_clock": {
+      "sha256": "e872a930d5ec74e2c93701f7e06909e25bb6bba488552f6fdaaa298014483ea2",
+      "valu_fixed": 11,
+      "valu_per_iter": 6
+    }
+  },
+  "format": "ariel-vcount-1",
+  "source": "tests/perf/aco/<name>.bin, llvm-mc gfx1013 wave64 (char_judge.py --vcount-write)"
+}

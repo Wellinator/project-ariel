@@ -1,0 +1,78 @@
+# Part II, step B: a compute shader extracted from a PS5 title, run through the SDK (no screen, no sudo)
+#
+# The shader files are not deployed (private/ never leaves the PC in the package): they are copied
+# by hand to ~/ariel-lab/private/gameA/ on the board (scp), from
+# `tools/ps5scan/ps5scan.py shaders --extract private/work/gameA/eboot-shaders`.
+# gameA-0351 is the title's buffer copy (8 user SGPRs: destination V#, source V#; 64 threads; wave64).
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+# See tests/plans/hello.tests for the mode definitions.
+#
+#!exit 0 = ok
+#!exit 1 = setup error, header refused
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = data wrong (or the control did not see a missing dispatch)
+#!exit 5 = guard corrupted: the shader wrote out of bounds
+#!exit 124 = runner timeout
+
+agc-load            | gfx-ok | 30 | ./tests/agc/agc_cs --hdr "$HOME/ariel-lab/private/gameA/0351-t0.hdr" --code "$HOME/ariel-lab/private/gameA/0351-t0.code" |
+agc-copy-control    | gfx-ok | 30 | ./tests/agc/agc_cs --hdr "$HOME/ariel-lab/private/gameA/0351-t0.hdr" --code "$HOME/ariel-lab/private/gameA/0351-t0.code" --copy 1048576 --no-dispatch |
+agc-copy-64         | gfx-ok | 30 | ./tests/agc/agc_cs --hdr "$HOME/ariel-lab/private/gameA/0351-t0.hdr" --code "$HOME/ariel-lab/private/gameA/0351-t0.code" --copy 64 |
+agc-copy-1m         | gfx-ok | 30 | ./tests/agc/agc_cs --hdr "$HOME/ariel-lab/private/gameA/0351-t0.hdr" --code "$HOME/ariel-lab/private/gameA/0351-t0.code" --copy 1048576 |
+
+# The resource table in memory (user SGPRs s[0:1] = its address). gameA-0248: at +0x40 a 64-bit
+# offset from the table to the buffer, at +0x78 the count (the V#'s NUM_RECORDS: the bound), writes
+# 0xFFFFFFFF. gameA-0021: offset at +0x38, count at +0x74 (a compare: the bound), writes 0.
+agc-fill-0248-control | gfx-ok | 30 | ./tests/agc/agc_cs --hdr "$HOME/ariel-lab/private/gameA/0248-t0.hdr" --code "$HOME/ariel-lab/private/gameA/0248-t0.code" --fill 65536 --count 40001 --value 0xFFFFFFFF --rel-at 0x40 --count-at 0x78 --no-dispatch |
+agc-fill-0248         | gfx-ok | 30 | ./tests/agc/agc_cs --hdr "$HOME/ariel-lab/private/gameA/0248-t0.hdr" --code "$HOME/ariel-lab/private/gameA/0248-t0.code" --fill 65536 --count 40001 --value 0xFFFFFFFF --rel-at 0x40 --count-at 0x78 |
+agc-fill-0021-control | gfx-ok | 30 | ./tests/agc/agc_cs --hdr "$HOME/ariel-lab/private/gameA/0021-t0.hdr" --code "$HOME/ariel-lab/private/gameA/0021-t0.code" --fill 65536 --count 40001 --value 0 --rel-at 0x38 --count-at 0x74 --no-dispatch |
+agc-fill-0021         | gfx-ok | 30 | ./tests/agc/agc_cs --hdr "$HOME/ariel-lab/private/gameA/0021-t0.hdr" --code "$HOME/ariel-lab/private/gameA/0021-t0.code" --fill 65536 --count 40001 --value 0 --rel-at 0x38 --count-at 0x74 |
+
+# gameA-0379: an exclusive prefix sum per 256-thread workgroup, in place (4 wave64 waves: LDS,
+# s_barrier, DPP row_shr, v_permlanex16, v_readlane); the buffer's V# at +0 of the table.
+agc-scan-0379-control | gfx-ok | 30 | ./tests/agc/agc_cs --hdr "$HOME/ariel-lab/private/gameA/0379-t0.hdr" --code "$HOME/ariel-lab/private/gameA/0379-t0.code" --scan 262144 --vsharp-at 0 --no-dispatch |
+agc-scan-0379         | gfx-ok | 30 | ./tests/agc/agc_cs --hdr "$HOME/ariel-lab/private/gameA/0379-t0.hdr" --code "$HOME/ariel-lab/private/gameA/0379-t0.code" --scan 262144 --vsharp-at 0 |
+
+# Part III (libSceAgc sceAgcCbDispatch): the DISPATCH_DIRECT as a console writes it (no SHADER_TYPE
+# bit, initiator (modifier & 0xa038) | 0x41); the no-dispatch controls above are what shows the
+# checks see a shader that did not run.
+agc-copy-1m-console   | gfx-ok | 30 | ./tests/agc/agc_cs --hdr "$HOME/ariel-lab/private/gameA/0351-t0.hdr" --code "$HOME/ariel-lab/private/gameA/0351-t0.code" --copy 1048576 --console-dispatch |
+# libSceAgcDriver sceAgcDriverSubmitDcb: title A's first dispatch (this shader) never finished in its
+# own buffer (20261108-073332-system). The copy with each of the title's differences alone: its V#
+# dword 3 (RESOURCE_LEVEL 0), its COMPUTE_TMPRING_SIZE 0x500. Either may hang the ring (a reset).
+agc-copy-1m-word3     | gfx-ok | 30 | ./tests/agc/agc_cs --hdr "$HOME/ariel-lab/private/gameA/0351-t0.hdr" --code "$HOME/ariel-lab/private/gameA/0351-t0.code" --copy 1048576 --console-dispatch --vsharp-word3 0x00014204 |
+agc-copy-1m-tmpring   | gfx-ok | 30 | ./tests/agc/agc_cs --hdr "$HOME/ariel-lab/private/gameA/0351-t0.hdr" --code "$HOME/ariel-lab/private/gameA/0351-t0.code" --copy 1048576 --console-dispatch --tmpring 0x500 |
+agc-copy-1m-resetq    | gfx-ok | 30 | ./tests/agc/agc_cs --hdr "$HOME/ariel-lab/private/gameA/0351-t0.hdr" --code "$HOME/ariel-lab/private/gameA/0351-t0.code" --copy 1048576 --console-dispatch --reset-queue |
+agc-copy-1m-markerpop | gfx-ok | 30 | ./tests/agc/agc_cs --hdr "$HOME/ariel-lab/private/gameA/0351-t0.hdr" --code "$HOME/ariel-lab/private/gameA/0351-t0.code" --copy 1048576 --console-dispatch --marker-pop |
+agc-copy-1m-titlesync | gfx-ok | 30 | ./tests/agc/agc_cs --hdr "$HOME/ariel-lab/private/gameA/0351-t0.hdr" --code "$HOME/ariel-lab/private/gameA/0351-t0.code" --copy 1048576 --console-dispatch --title-sync |
+agc-copy-1m-label     | gfx-ok | 30 | ./tests/agc/agc_cs --hdr "$HOME/ariel-lab/private/gameA/0351-t0.hdr" --code "$HOME/ariel-lab/private/gameA/0351-t0.code" --copy 1048576 --console-dispatch --label-write |
+agc-copy-1m-label-control | gfx-ok | 30 | ./tests/agc/agc_cs --hdr "$HOME/ariel-lab/private/gameA/0351-t0.hdr" --code "$HOME/ariel-lab/private/gameA/0351-t0.code" --copy 1048576 --console-dispatch --label-control |
+agc-copy-1m-odd-ib | gfx-ok | 30 | ./tests/agc/agc_cs --hdr "$HOME/ariel-lab/private/gameA/0351-t0.hdr" --code "$HOME/ariel-lab/private/gameA/0351-t0.code" --copy 1048576 --console-dispatch --odd-ib |
+agc-copy-1m-odd-ib-control | gfx-ok | 30 | ./tests/agc/agc_cs --hdr "$HOME/ariel-lab/private/gameA/0351-t0.hdr" --code "$HOME/ariel-lab/private/gameA/0351-t0.code" --copy 1048576 --console-dispatch --odd-ib-control |
+agc-scan-0379-console | gfx-ok | 30 | ./tests/agc/agc_cs --hdr "$HOME/ariel-lab/private/gameA/0379-t0.hdr" --code "$HOME/ariel-lab/private/gameA/0379-t0.code" --scan 262144 --vsharp-at 0 --console-dispatch |
+
+# The title's blit: its NGG vertex shader (gameA-0519: a full-screen strip from the vertex id) and
+# its pixel shader (gameA-0542: uv = pos * scale + bias from 8 constants, a 2D sample, 32-bit RGBA
+# out), drawn through the SDK into a linear R8G8B8A8 target; every pixel judged against its texel.
+# The SDK blobs tests/graphics/tri_vs_ps5v.asb / tri_fs.asb are only templates for the device's registers.
+agc-blit-control-nodraw | gfx-ok | 30 | ./tests/agc/agc_draw --vs "$HOME/ariel-lab/private/gameA/0519-t2.hdr" "$HOME/ariel-lab/private/gameA/0519-t2.code" --ps "$HOME/ariel-lab/private/gameA/0542-t1.hdr" "$HOME/ariel-lab/private/gameA/0542-t1.code" --template-vs tests/graphics/tri_vs_ps5v.asb --template-ps tests/graphics/tri_fs.asb --control no-draw |
+agc-blit-control-scale2 | gfx-ok | 30 | ./tests/agc/agc_draw --vs "$HOME/ariel-lab/private/gameA/0519-t2.hdr" "$HOME/ariel-lab/private/gameA/0519-t2.code" --ps "$HOME/ariel-lab/private/gameA/0542-t1.hdr" "$HOME/ariel-lab/private/gameA/0542-t1.code" --template-vs tests/graphics/tri_vs_ps5v.asb --template-ps tests/graphics/tri_fs.asb --control scale2 |
+agc-blit                | gfx-ok | 30 | ./tests/agc/agc_draw --vs "$HOME/ariel-lab/private/gameA/0519-t2.hdr" "$HOME/ariel-lab/private/gameA/0519-t2.code" --ps "$HOME/ariel-lab/private/gameA/0542-t1.hdr" "$HOME/ariel-lab/private/gameA/0542-t1.code" --template-vs tests/graphics/tri_vs_ps5v.asb --template-ps tests/graphics/tri_fs.asb |
+agc-blit-1080p          | gfx-ok | 30 | ./tests/agc/agc_draw --vs "$HOME/ariel-lab/private/gameA/0519-t2.hdr" "$HOME/ariel-lab/private/gameA/0519-t2.code" --ps "$HOME/ariel-lab/private/gameA/0542-t1.hdr" "$HOME/ariel-lab/private/gameA/0542-t1.code" --template-vs tests/graphics/tri_vs_ps5v.asb --template-ps tests/graphics/tri_fs.asb --size 1920x1080 |
+# The same blit with a real image as the texture (gameA-art: the title's own key art, scaled to
+# 1920x1080 and centered in 2560x1080 on the PC, copied by hand; private/ only), the screen's size.
+agc-blit-art            | gfx-ok | 30 | ./tests/agc/agc_draw --vs "$HOME/ariel-lab/private/gameA/0519-t2.hdr" "$HOME/ariel-lab/private/gameA/0519-t2.code" --ps "$HOME/ariel-lab/private/gameA/0542-t1.hdr" "$HOME/ariel-lab/private/gameA/0542-t1.code" --template-vs tests/graphics/tri_vs_ps5v.asb --template-ps tests/graphics/tri_fs.asb --size 2560x1080 --image "$HOME/ariel-lab/private/gameA/art-2560x1080.rgba" |
+# The title's own primitive-state specials instead of the SDK's (AnyPS5's sceAgcCreatePrimState
+# copies them from the header unchanged): GE_CNTL 0x8040 alone, then VGT_SHADER_STAGES_EN
+# 0x02002000 (no ES_EN, no MAX_PRIMGRP_IN_WAVE) alone, then both. A hang shows as exit 2.
+agc-blit-prim-ge        | gfx-ok | 30 | ./tests/agc/agc_draw --vs "$HOME/ariel-lab/private/gameA/0519-t2.hdr" "$HOME/ariel-lab/private/gameA/0519-t2.code" --ps "$HOME/ariel-lab/private/gameA/0542-t1.hdr" "$HOME/ariel-lab/private/gameA/0542-t1.code" --template-vs tests/graphics/tri_vs_ps5v.asb --template-ps tests/graphics/tri_fs.asb --size 1920x1080 --prim title-ge |
+agc-blit-prim-stages    | gfx-ok | 30 | ./tests/agc/agc_draw --vs "$HOME/ariel-lab/private/gameA/0519-t2.hdr" "$HOME/ariel-lab/private/gameA/0519-t2.code" --ps "$HOME/ariel-lab/private/gameA/0542-t1.hdr" "$HOME/ariel-lab/private/gameA/0542-t1.code" --template-vs tests/graphics/tri_vs_ps5v.asb --template-ps tests/graphics/tri_fs.asb --size 1920x1080 --prim title-stages |
+agc-blit-prim-title     | gfx-ok | 30 | ./tests/agc/agc_draw --vs "$HOME/ariel-lab/private/gameA/0519-t2.hdr" "$HOME/ariel-lab/private/gameA/0519-t2.code" --ps "$HOME/ariel-lab/private/gameA/0542-t1.hdr" "$HOME/ariel-lab/private/gameA/0542-t1.code" --template-vs tests/graphics/tri_vs_ps5v.asb --template-ps tests/graphics/tri_fs.asb --size 1920x1080 --prim title |
+
+# Part III step 6 (tests/agc/scanout): the format modifiers the board's display engine takes for XR24 (plane
+# properties, no master, no screen), before a title's tiled DCC display buffers become KMS
+# framebuffers. The control asks for a FourCC no plane lists: zero modifiers must come back.
+scanout-formats-control | gfx-ok | 20 | ./tests/agc/scanout --formats --control unknown-format |
+scanout-formats         | gfx-ok | 20 | ./tests/agc/scanout --formats |
+# the overlay plane's ARGB8888 modifiers (sdk/PROPOSAL-overlay-plane.md: the frame-rate counter's format)
+scanout-formats-argb    | gfx-ok | 20 | ./tests/agc/scanout --formats --format AR24 |

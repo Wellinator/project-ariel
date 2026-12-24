@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: MIT
+// Project Ariel - Phase 4: shared memory (LDS) and barriers across waves, GLSL side (ACO).
+// The OpenCL C twin is lds_cl.cl (LLVM); the CPU reference is lds_ref.h.
+//
+// Argument block (12 bytes): { u64 dst; u32 seed; }. Workgroup: 256 threads = 4 wave64.
+// LDS_WORDS (multiple of 256, power of two) sets the shared array: 256 (1 KiB) or 8192 (32 KiB).
+//   1. every element s[i] = hash(wg * LDS_WORDS + i + seed); thread l writes i = l, l+256, ...
+//   2. barrier; thread l folds acc = acc * 31 + s[(i + 64) & (LDS_WORDS - 1)] over its i:
+//      elements written by the NEXT wave (64 threads later), so the barrier must really order
+//      the waves' LDS accesses;
+//   3. barrier; s[l] = acc; barrier; tree reduction of s[0..255], a barrier per level;
+//   4. dst[wg * 256 + l] = acc ^ s[0].
+// Every value depends on the workgroup, so workgroups overlapping in LDS (LDS_SIZE too small)
+// or a missing barrier give wrong results.
+//
+// -DARIEL_CLOCK: the power track's LDS load (S7, research/bc250-power-characterization.md 5.1;
+// tests/perf/README/lds.md, "S7: the clocked LDS and memory loads"), in S3b's interface (alu.comp
+// -DARIEL_CLOCK): the 32-byte block { u64 dst; u32 iters; u32 seed; float a; u32 pad; u64 rec; } in
+// s0..s7 (a and pad unused), one wave64 per workgroup (64x1x1), LDS_WORDS 64. Steps 1 and 2 above,
+// one element per thread, become one round of a loop of iters rounds (round j: element j * 64 + l
+// of the workgroup's sequence): s[l] = hash(...), barrier, acc = acc * 31 + s[(l + 1) & 63] (the
+// word of the next lane), barrier. The clock sensor's two reads before and after that loop and the
+// 64-byte record per workgroup are alu.comp's (s_memtime, s_memrealtime; ACO's selection cited
+// there):
+//   { 0xC1C70A1C, wg, iters, 0, m0 lo, m0 hi, r0 lo, r0 hi, m1 lo, m1 hi, r1 lo, r1 hi, 0, 0, 0, 0 }
+// then dst[wg * 64 + l] = acc. The loop must stay one loop of iters rounds, not unrolled, with no
+// VALU FMA and the reads outside it (tests/perf/clock_kernel_static.py).
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#ifdef ARIEL_CLOCK
+#extension GL_ARB_shader_clock : require
+#extension GL_EXT_shader_realtime_clock : require
+#extension GL_KHR_shader_subgroup_basic : require
+#undef LDS_WORDS
+#define LDS_WORDS 64
+#endif
+#ifndef LDS_WORDS
+#define LDS_WORDS 256
+#endif
+
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer U32s { uint v[]; };
+#ifdef ARIEL_CLOCK
+layout(local_size_x = 64) in;
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer Rec { uvec4 v[]; };
+layout(push_constant, std430) uniform Args { uint64_t dst; uint iters; uint seed; float a; uint pad; uint64_t rec; } args;
+#else
+layout(local_size_x = 256) in;
+layout(push_constant, std430) uniform Args { uint64_t dst; uint seed; } args;
+#endif
+
+shared uint s[LDS_WORDS];
+
+// the mixer is lowbias32 of github.com/skeeto/hash-prospector (Unlicense)
+uint hash(uint x)
+{
+	x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
+	return x;
+}
+
+#ifdef ARIEL_CLOCK
+void main()
+{
+	uint l = gl_LocalInvocationID.x, wg = gl_WorkGroupID.x;
+	uint acc = 0u;
+	uvec2 m0 = clock2x32ARB();
+	uvec2 r0 = clockRealtime2x32EXT();
+	for (uint j = 0u; j < args.iters; j++) {
+		s[l] = hash(wg * 0x10000u + j * 64u + l + args.seed);
+		barrier();
+		acc = acc * 31u + s[(l + 1u) & uint(LDS_WORDS - 1)];
+		barrier();
+	}
+	uvec2 m1 = clock2x32ARB();
+	uvec2 r1 = clockRealtime2x32EXT();
+	U32s(args.dst).v[wg * 64u + l] = acc;
+	if (subgroupElect()) {
+		Rec rr = Rec(args.rec);
+		uint b = wg * 4u;
+		rr.v[b + 0u] = uvec4(0xC1C70A1Cu, wg, args.iters, 0u);
+		rr.v[b + 1u] = uvec4(m0, r0);
+		rr.v[b + 2u] = uvec4(m1, r1);
+		rr.v[b + 3u] = uvec4(0u);
+	}
+}
+#else
+void main()
+{
+	uint l = gl_LocalInvocationID.x, wg = gl_WorkGroupID.x;
+	for (uint i = l; i < uint(LDS_WORDS); i += 256u)
+		s[i] = hash(wg * uint(LDS_WORDS) + i + args.seed);
+	barrier();
+	uint acc = 0u;
+	for (uint i = l; i < uint(LDS_WORDS); i += 256u)
+		acc = acc * 31u + s[(i + 64u) & uint(LDS_WORDS - 1)];
+	barrier();
+	s[l] = acc;
+	barrier();
+	for (uint st = 128u; st > 0u; st >>= 1) {
+		if (l < st)
+			s[l] += s[l + st];
+		barrier();
+	}
+	U32s(args.dst).v[wg * 256u + l] = acc ^ s[0];
+}
+#endif

@@ -1,0 +1,26 @@
+# Phase 2, step 5: which WGP / SIMD ran each wave (tests/compute/hwid.s, hand-written, new on the GPU).
+# PHYSICAL ACCESS TO THE BOARD ONLY. No screen, no sudo.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+# Order: CPU-only blob checks, control without dispatch, one workgroup without the
+# busy wait, then 240 workgroups (10 per WGP), then 2400 with a longer busy wait.
+#
+#!exit 0 = ok
+#!exit 1 = setup error or blob refused (nothing dispatched)
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = records missing or wrong (or the no-dispatch control missed it)
+#!exit 4 = a wave reported a WGP the kernel says is inactive, or a workgroup spanned WGPs (decode wrong)
+#!exit 5 = guard corrupted: the shader wrote out of bounds
+#!exit 124 = runner timeout
+
+hwid-selftest       | gfx-ok | 30 | ./tests/compute/hwid_selftest |
+hwid-parse-w1       | gfx-ok | 30 | ./tests/compute/blob_test --generic tests/compute/hwid_w1_cu.asb |
+hwid-parse-w4       | gfx-ok | 30 | ./tests/compute/blob_test --generic tests/compute/hwid_w4_cu.asb |
+hwid-parse-w4-wgp   | gfx-ok | 30 | ./tests/compute/blob_test --generic tests/compute/hwid_w4_wgp.asb |
+hwid-no-dispatch    | gfx-ok | 30 | ./tests/compute/hwid_test --blob tests/compute/hwid_w1_cu.asb --groups 240 --iters 2 --no-dispatch |
+hwid-one            | gfx-ok | 30 | ./tests/compute/hwid_test --blob tests/compute/hwid_w1_cu.asb --groups 1 --spin 0 --iters 1 |
+hwid-w1-cu          | gfx-ok | 60 | ./tests/compute/hwid_test --blob tests/compute/hwid_w1_cu.asb --groups 240 --spin 2000 --iters 5 |
+hwid-w4-cu          | gfx-ok | 60 | ./tests/compute/hwid_test --blob tests/compute/hwid_w4_cu.asb --groups 240 --spin 2000 --iters 5 |
+hwid-w4-wgp         | gfx-ok | 60 | ./tests/compute/hwid_test --blob tests/compute/hwid_w4_wgp.asb --groups 240 --spin 2000 --iters 5 |
+hwid-w4-cu-many     | gfx-ok | 60 | ./tests/compute/hwid_test --blob tests/compute/hwid_w4_cu.asb --groups 2400 --spin 20000 --iters 3 |
+hwid-w4-wgp-many    | gfx-ok | 60 | ./tests/compute/hwid_test --blob tests/compute/hwid_w4_wgp.asb --groups 2400 --spin 20000 --iters 3 |

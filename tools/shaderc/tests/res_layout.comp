@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: MIT
+// Project Ariel - ariel-shaderc regression: RADV's set layout with arrays and both alignments.
+// Bindings: 0 SSBO, 1 texture2D[2], 3 UBO[2], 5 sampler. The last binding (a sampler) has
+// alignment 16, so the 32-aligned images go first: tex[2] @0 (2 x 64), then SSBO @128, UBO[2] @144,
+// sampler @176; 192 bytes. The texture index comes from a push constant (uniform, dynamic).
+#version 460
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) buffer Dst { vec4 v[]; } dst;
+layout(set = 0, binding = 1) uniform texture2D tex[2];
+layout(std140, set = 0, binding = 3) uniform Params { vec4 scale; } params[2];
+layout(set = 0, binding = 5) uniform sampler smp;
+layout(push_constant) uniform Args { uint which; } args;
+void main()
+{
+	uint i = gl_WorkGroupID.x * 64u + gl_LocalInvocationID.x;
+	vec4 c = textureLod(sampler2D(tex[args.which], smp), vec2(0.5), 0.0);
+	dst.v[i] = c * params[0].scale + params[1].scale;
+}

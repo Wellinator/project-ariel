@@ -1,0 +1,23 @@
+#!/bin/sh
+# ArielOS: the network interface the init asks DHCP on.
+#
+#   net-pick [up|carrier] [NETDIR]
+#
+# up       prints every physical Ethernet interface, one per line (the init brings them up)
+# carrier  prints the first one with a link, or nothing
+# NETDIR   defaults to /sys/class/net (the offline test passes a fake tree)
+#
+# Physical Ethernet = type 1 (ARPHRD_ETHER, include/uapi/linux/if_arp.h) with a "device" link
+# (a bus device behind it). The board's second boot (2026-11-12) picked sit0, the kernel's
+# IPv6-in-IPv4 tunnel (type 776, ARPHRD_SIT; CONFIG_IPV6_SIT=y), whose carrier reads 1 at once,
+# while the RTL8168h's link came up 3 s after it was brought up.
+what="${1:-carrier}"
+dir="${2:-/sys/class/net}"
+for i in "$dir"/*; do
+    [ "$(cat "$i/type" 2>/dev/null)" = 1 ] && [ -e "$i/device" ] || continue
+    case "$what" in
+        up) echo "${i##*/}" ;;
+        carrier) [ "$(cat "$i/carrier" 2>/dev/null)" = 1 ] && { echo "${i##*/}"; exit 0; } ;;
+    esac
+done
+exit 0

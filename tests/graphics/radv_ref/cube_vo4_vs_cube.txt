@@ -1,0 +1,3 @@
+# ../../tests/graphics/radv_ref/cube -> ../../tests/graphics/radv_ref/cube_vo4: 1 registers differ at draw 1
+SPI_SHADER_USER_DATA_VS_3            0x0b13c  0x00000000 -> 0x00000004
+# other packets: the same 13 (opcode sequence)

@@ -1,0 +1,23 @@
+# Phase 4 / Phase 7: audio with 2 periods under GPU load (the open TODO "2 periods had no underrun
+# on an idle session: measure under load before lowering the default of 4"). gfx-ok: the session
+# stays up, because its seat ACL is what lets the user open the PCM node (with the session stopped
+# tone got "Permission denied": 20261106-124222-phase4-final). Nothing is heard: --volume 0 sends
+# silence through the same port, period size and ring, so the underruns count the same
+# (shell/tone.c counts them from the port, not from the samples). The device is taken from
+# PipeWire with pw-reserve (shell/with_audio_device.sh).
+#
+#   audio-idle-n2  control for the comparison: 30 s, 2 periods, no load (idle before: 0 underruns,
+#                  20261106-072208-phase7-audio)
+#   audio-load-n2  the same 30 s while overdraw max 64 (1920x1080, the heaviest fill load) runs
+#   audio-load-n4  the default of 4 periods under the same load
+# Underruns recorded, not judged (--max-underruns any): the measurement.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error (device busy, port refused)
+#!exit 124 = runner timeout
+
+audio-idle-n2 | gfx-ok | 90  | ARIEL_AUDIO_DEVICE=0,3 ARIEL_AUDIO_PERIODS=2 bash ./shell/with_audio_device.sh ./shell/tone --pattern both --seconds 30 --volume 0 --max-underruns any |
+audio-load-n2 | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --frames 3000 > "$ARIEL_TESTS_DIR/audio-load-n2.gpu.log" 2>&1 & sleep 1; ARIEL_AUDIO_DEVICE=0,3 ARIEL_AUDIO_PERIODS=2 bash ./shell/with_audio_device.sh ./shell/tone --pattern both --seconds 30 --volume 0 --max-underruns any; r=$?; wait; tail -4 "$ARIEL_TESTS_DIR/audio-load-n2.gpu.log"; exit $r |
+audio-load-n4 | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --frames 3000 > "$ARIEL_TESTS_DIR/audio-load-n4.gpu.log" 2>&1 & sleep 1; ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh ./shell/tone --pattern both --seconds 30 --volume 0 --max-underruns any; r=$?; wait; tail -4 "$ARIEL_TESTS_DIR/audio-load-n4.gpu.log"; exit $r |

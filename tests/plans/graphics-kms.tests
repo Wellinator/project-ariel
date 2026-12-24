@@ -1,0 +1,34 @@
+# Phase 3 step 1, part 4: the triangle on screen (needs the screen and sudo)
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+# See tests/plans/hello.tests for the mode definitions. Every test here is "kms": the runner stops the
+# graphical session once, counts down (--lead / ARIEL_KMS_LEAD) before each test so a single
+# shared monitor can be switched, and restores the session at the end.
+#
+# tests/graphics/tri_kms.c: the draw of tests/plans/graphics.tests into two XRGB8888 scanout buffers (as
+# B8G8R8A8_UNORM color targets), flipped on vblank. The verdict does NOT depend on watching: every
+# pixel of the first and last frames, a spot check of every frame before its flip, flip events and
+# drmModeGetCrtc decide it. The control (no draw) runs first: it shows a plain dark gray screen.
+#
+#!exit 0 = ok (or, for the control, the checks saw the missing triangle)
+#!exit 1 = setup error (open device, display, scanout buffers, shader blob, submit)
+#!exit 2 = GPU fence did not signal: likely GPU hang (graphics state)
+#!exit 3 = pixels wrong (or the control not detected)
+#!exit 4 = scanout check failed: our framebuffer was not the one on the CRTC
+#!exit 9 = a flip event never arrived
+#!exit 124 = runner timeout
+
+tri-kms-no-draw | kms | 50 | sudo ./tests/graphics/tri_kms --control no-draw --seconds 8 |
+tri-kms         | kms | 70 | sudo ./tests/graphics/tri_kms --seconds 30 | For ~30 s: a YELLOW triangle (point down) sliding slowly left and right over a dark gray background, with clean edges and no flicker?
+# Phase 3 step 5d: the cube of tests/plans/graphics.tests (cube_test) rotating on screen (tests/graphics/cube_kms.c):
+# frame 0 and the last frame checked in every judged pixel against cube_ref.h, every frame
+# spot-checked before its flip (the center of every checker cell of the visible faces + a 5x5
+# grid). The control (no draw) runs first: a plain dark gray screen.
+cube-kms-no-draw | kms | 50 | sudo ./tests/graphics/cube_kms --control no-draw --seconds 8 |
+cube-kms        | kms | 70 | sudo ./tests/graphics/cube_kms --seconds 30 | For ~30 s: a cube turning slowly over a dark gray background, each face a 4x4 checker of two colors (six different face pairs), solid faces (no inner faces showing), clean edges, no flicker?
+# Pictures of the two samples (tests/graphics/frame_dump.h): the same programs with ARIEL_FRAME_DUMP set write
+# the frame they just checked, before its flip, at the seconds asked (linear B8G8R8A8, the titles'
+# frames.txt format); tools/ariel.py downloads the dir to private/frames/<run id>/ and makes PNGs
+# (tools/texc/frames_png.sh). The verdict is the one above; the dumped frames flip one vblank late.
+tri-kms-shot  | kms | 40 | rm -rf "$HOME/ariel-lab/private/frames/tri-kms-shot" && mkdir -p "$HOME/ariel-lab/private/frames/tri-kms-shot" && ARIEL_FRAME_DUMP="$HOME/ariel-lab/private/frames/tri-kms-shot" ARIEL_FRAME_DUMP_AT=2,4,6 sudo --preserve-env=ARIEL_FRAME_DUMP,ARIEL_FRAME_DUMP_AT ./tests/graphics/tri_kms --seconds 8 |
+cube-kms-shot | kms | 40 | rm -rf "$HOME/ariel-lab/private/frames/cube-kms-shot" && mkdir -p "$HOME/ariel-lab/private/frames/cube-kms-shot" && ARIEL_FRAME_DUMP="$HOME/ariel-lab/private/frames/cube-kms-shot" ARIEL_FRAME_DUMP_AT=2,4,6 sudo --preserve-env=ARIEL_FRAME_DUMP,ARIEL_FRAME_DUMP_AT ./tests/graphics/cube_kms --seconds 8 |

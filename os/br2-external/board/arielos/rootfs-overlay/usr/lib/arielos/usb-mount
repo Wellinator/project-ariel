@@ -1,0 +1,177 @@
+#!/bin/sh
+# ArielOS: a USB drive's file system mounted read only at /mnt/usb<N> when it arrives, detached
+# when it leaves (sdk/PROPOSAL-usb-sftp.md 2A). The launcher scans /mnt/usb<N> by
+# ShadowMountPlus's roots (shell/launcher/register.h, 3A).
+#
+# Called by mdev (etc/mdev.conf) with ACTION (add / remove) and MDEV (the node: sdb, sdb1). mdev
+# runs its commands one at a time and waits for each (system(), busybox 1.37.0
+# util-linux/mdev.c:801-808), so two calls never overlap.
+#   - Never the system disk: its name in /run/ariel/system-disk (the init's step 2a), and any
+#     partition labelled ARIELBOOT or ARIEL-DATA. Never an NVMe device (nvme*). One exception:
+#     the system disk's ARIEL-GAMES (a live disk's exFAT games partition) is mounted as a drive,
+#     at /mnt/usb7.
+#   - A disk with partitions: its partitions are mounted, not the disk. A disk with no table
+#     (a file system on the whole disk) is mounted itself.
+#   - exFAT, then FAT, then NTFS (ntfs3); each driver refuses what is not its own, so anything
+#     else (ext4) is never mounted.
+#   - Read only, nosuid, nodev, UTF-8 names. Not noexec: ariel-run maps a title's code from it.
+#     Read only writes nothing to the drive, so a pull at any time loses nothing (a FAT volume is
+#     marked dirty only by a read-write mount, fs/fat/inode.c:675-677, 1838).
+#   - At the first free /mnt/usb0 .. /mnt/usb7, in arrival order (the system disk's ARIEL-GAMES
+#     always at /mnt/usb7); the slot is kept in
+#     /run/ariel/usb/<node> for the removal, which detaches the mount (umount -l: a title still
+#     running from it loses its files) and removes the folder.
+#   - The label and the type from util-linux's blkid (2.40.4), "-o value -s <tag>": the value as
+#     the volume holds it (misc-utils/blkid.c:321-323); its default output escapes '"' and '\'
+#     and writes a byte >= 128 as "M-" (:131-142, 342), which would mangle a UTF-8 label.
+# The reading state for the launcher's USB sign (sdk/PROPOSAL-usb-state.md 1A): one file per slot,
+# /run/ariel/usb/slot<N>, four lines: the phase (SEEN when the slot is picked, MOUNTING before the
+# first mount, then MOUNTED or FAILED), the name (the volume label, else "USB drive <N+1>"), the
+# reason (FAILED only: "not exFAT, FAT or NTFS") and the arrival's token (a fresh random UUID read
+# at SEEN, /proc/sys/kernel/random/uuid: a new one each read, Linux 6.18 drivers/char/random.c:
+# 1628-1652, 1701-1703), so the launcher tells a drive swapped into the same slot between two of
+# its reads from the one before. Each write is a new file renamed over the old one (mv within one
+# folder: rename(2)), so a reader sees a whole file or none, never half of one; a write that fails
+# logs a line and leaves no temporary file. The removal deletes it. A drive that failed is
+# recorded as "failed <N>" in /run/ariel/usb/<node> (never a bare number: usb-write takes a record
+# holding N as that slot's node), so its removal deletes its slot file; another drive taking that
+# slot first forgets the record, and the file is then the other drive's. The slot files' names
+# cannot clash with a node's (sd* only, above).
+# No slot file for a partition (not a whole disk) whose type blkid does not know (a GPT disk's
+# Microsoft reserved partition) or that is a swap area ("swap", "swsuspend": util-linux
+# libblkid/src/superblocks/swap.c:143, 166): no drive to read there, so no sign and no "Couldn't
+# read" for it; its mount is still tried and logged as before (one that mounts after all writes
+# MOUNTED, the slot claimed then). A whole disk, or a partition of any
+# other type (ext4), gets its FAILED.
+# Each call leaves one "ARIEL-USB:" line in /run/ariel/init.log (in ARIEL/boot.log at the init's
+# next save) and on the serial line.
+LOG=/run/ariel/init.log
+REC=/run/ariel/usb
+MNT=/mnt
+MOUNTS=/proc/mounts
+SYS=/sys/class/block
+SYSDISK=/run/ariel/system-disk
+UNREADY=/run/ariel/games-unready
+TOKEN=/proc/sys/kernel/random/uuid
+say() {
+    echo "ARIEL-USB: $*" >> "$LOG"
+    ( echo "ARIEL-USB: $*" > /dev/ttyS0 ) 2>/dev/null &
+}
+# slot <phase> [reason]: /run/ariel/usb/slot<n>, whole (a temporary file, then mv); none when quiet
+slot() {
+    [ -z "$quiet" ] || return 0
+    printf '%s\n%s\n%s\n%s\n' "$1" "$name" "${2:-}" "$token" > "$REC/.slot$n" && mv -f "$REC/.slot$n" "$REC/slot$n" && return 0
+    rm -f "$REC/.slot$n"
+    say "$dev: slot$n not written ($1), the launcher's state of it is stale"
+}
+dev="${MDEV##*/}"
+case "$dev" in
+    # The board's NVMe SSD (Bazzite's disk, sdk/PROPOSAL-nvme-games.md) is never mounted here.
+    # etc/mdev.conf hands only sd* to this script; this line holds even if that rule widens.
+    nvme*) say "$dev: an NVMe device, never mounted here"; exit 0 ;;
+    sd*) ;;
+    *) exit 0 ;;
+esac
+mkdir -p "$REC"
+
+case "$ACTION" in
+add)
+    part=""
+    if [ -f "$SYS/$dev/partition" ]; then
+        part=1
+        disk="$(basename "$(readlink -f "$SYS/$dev/..")")"
+    else
+        disk="$dev"
+        for p in "$SYS/$dev/$dev"*; do
+            [ -e "$p" ] && { say "$dev: a disk with partitions, its partitions are tried"; exit 0; }
+        done
+    fi
+    label="$(blkid -o value -s LABEL "/dev/$dev" 2>/dev/null)"
+    type="$(blkid -o value -s TYPE "/dev/$dev" 2>/dev/null)"
+    sys=""
+    if [ "$disk" = "$(cat "$SYSDISK" 2>/dev/null)" ]; then
+        # The live disk's games partition (sdk/PROPOSAL-ssd-install.md, point 1) is mounted by
+        # these rules, like a drive; not before the bring-up's live layout is final
+        # (usr/lib/arielos/live-layout writes /run/ariel/games-unready until then).
+        if [ "$label" = ARIEL-GAMES ] && [ ! -e "$UNREADY" ]; then
+            sys=", the system disk's games partition"
+        else
+            say "$dev: the system disk ($disk), skipped"
+            exit 0
+        fi
+    elif [ "$label" = ARIELBOOT ] || [ "$label" = ARIEL-DATA ]; then
+        say "$dev: the system disk ($disk), skipped"
+        exit 0
+    fi
+    if [ -n "$sys" ]; then
+        # A fixed slot, the last: the live disk's games partition is found at one path whatever
+        # the drives' arrival order, and the drives keep /mnt/usb0 upward.
+        n=7
+        if grep -q " $MNT/usb$n " "$MOUNTS"; then
+            say "$dev: /mnt/usb7 already taken, the system disk's games partition not mounted"
+            exit 0
+        fi
+    else
+        n=0
+        while [ "$n" -lt 8 ] && grep -q " $MNT/usb$n " "$MOUNTS"; do n=$((n + 1)); done
+        if [ "$n" -ge 8 ]; then
+            say "$dev: no free /mnt/usb0..7, not mounted"
+            exit 0
+        fi
+    fi
+    # A partition of no known type or a swap area: no slot file (the header).
+    quiet=""
+    case "$type" in "" | swap | swsuspend) [ -n "$part" ] && quiet=1 ;; esac
+    # The slot is this drive's now: a drive that failed in it is forgotten (its removal must not
+    # delete this drive's file). A quiet partition claims it only if it mounts after all (blkid
+    # read no type, the mount found one): then it writes MOUNTED like any drive.
+    claim() {
+        for f in "$REC"/sd*; do
+            [ -f "$f" ] && [ "$(cat "$f")" = "failed $n" ] && rm -f "$f"
+        done
+    }
+    [ -n "$quiet" ] || claim
+    name="${label:-USB drive $((n + 1))}"
+    token="$(cat "$TOKEN" 2>/dev/null)"
+    token="${token:-$dev-$$}"
+    slot SEEN
+    mp="$MNT/usb$n"
+    mkdir -p "$mp"
+    slot MOUNTING
+    for t in exfat vfat ntfs3; do
+        case "$t" in
+            vfat) o=utf8 ;;
+            *) o=iocharset=utf8 ;;
+        esac
+        if mount -t "$t" -o "ro,nosuid,nodev,$o" "/dev/$dev" "$mp" 2>/dev/null; then
+            echo "$n" > "$REC/$dev"
+            [ -z "$quiet" ] || { claim; quiet=""; }
+            slot MOUNTED
+            say "$dev: $t at $mp, read only$sys"
+            exit 0
+        fi
+    done
+    rmdir "$mp" 2>/dev/null
+    [ -n "$quiet" ] || echo "failed $n" > "$REC/$dev"
+    slot FAILED "not exFAT, FAT or NTFS"
+    say "$dev: not exFAT, FAT or NTFS, not mounted"
+    ;;
+remove)
+    [ -f "$REC/$dev" ] || exit 0
+    n="$(cat "$REC/$dev")"
+    rm -f "$REC/$dev"
+    case "$n" in
+        "failed "*)
+            n="${n#failed }"
+            rm -f "$REC/slot$n"
+            say "$dev: removed, it was not mounted"
+            exit 0
+            ;;
+    esac
+    umount -l "$MNT/usb$n" 2>/dev/null
+    rmdir "$MNT/usb$n" 2>/dev/null
+    rm -f "$REC/slot$n"
+    say "$dev: removed, /mnt/usb$n detached"
+    ;;
+esac
+exit 0

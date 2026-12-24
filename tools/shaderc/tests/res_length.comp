@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: MIT
+// Project Ariel - ariel-shaderc regression: a runtime array's length(): ACO reads NUM_RECORDS from the descriptor, as for RADV.
+#version 460
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) buffer Dst { uint v[]; } dst;
+void main()
+{
+	dst.v[gl_LocalInvocationID.x] = uint(dst.v.length());
+}

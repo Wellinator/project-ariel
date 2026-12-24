@@ -1,0 +1,79 @@
+# Phase 5: the smoke run of tests/plans/radv-final.tests. The same lines (generated together), gfx-ok
+# (render node, no screen, no sudo, may run remotely) with the clock on auto: it proves that every
+# case of the closing plan runs, judges and writes the CSV compare.py reads. No time is read from
+# it; compare.py on its CSVs only shows the table's form (with the auto clock the ALU control is
+# expected to refuse, exit 3).
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error, blob refused, no Vulkan device, telemetry missing
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = pixels, images or results wrong
+#!exit 4 = timestamps not written or out of order
+#!exit 5 = guard corrupted: the shader wrote out of bounds
+#!exit 7 = thermal cutoff (edge >= 85 C)
+#!exit 124 = runner timeout
+
+ariel-alu-a             | gfx-ok | 120 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 100 --ts both --csv "$ARIEL_TESTS_DIR/ariel-alu-a.csv" |
+vkm-alu-a               | gfx-ok | 120 | ./tools/radv-compare/vkwork alu --arith split --groups 4096 --iters 4096 --reps 100 --csv "$ARIEL_TESTS_DIR/vkm-alu-a.csv" |
+ariel-od-opaque-16-a    | gfx-ok | 120 | ./tests/perf/overdraw --mode opaque --layers 16 --clock auto --csv "$ARIEL_TESTS_DIR/ariel-od-opaque-16-a.csv" |
+vkm-od-opaque-16-a      | gfx-ok | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode opaque --layers 16 --clock auto --csv "$ARIEL_TESTS_DIR/vkm-od-opaque-16-a.csv" |
+vks-od-opaque-16-a      | gfx-ok | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode opaque --layers 16 --clock auto --csv "$ARIEL_TESTS_DIR/vks-od-opaque-16-a.csv" |
+ariel-od-opaque-64-a    | gfx-ok | 120 | ./tests/perf/overdraw --mode opaque --layers 64 --clock auto --csv "$ARIEL_TESTS_DIR/ariel-od-opaque-64-a.csv" |
+vkm-od-opaque-64-a      | gfx-ok | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode opaque --layers 64 --clock auto --csv "$ARIEL_TESTS_DIR/vkm-od-opaque-64-a.csv" |
+vks-od-opaque-64-a      | gfx-ok | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode opaque --layers 64 --clock auto --csv "$ARIEL_TESTS_DIR/vks-od-opaque-64-a.csv" |
+ariel-od-max-16-a       | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --clock auto --csv "$ARIEL_TESTS_DIR/ariel-od-max-16-a.csv" |
+vkm-od-max-16-a         | gfx-ok | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode max --layers 16 --clock auto --csv "$ARIEL_TESTS_DIR/vkm-od-max-16-a.csv" |
+vks-od-max-16-a         | gfx-ok | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode max --layers 16 --clock auto --csv "$ARIEL_TESTS_DIR/vks-od-max-16-a.csv" |
+ariel-od-max-64-a       | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --clock auto --csv "$ARIEL_TESTS_DIR/ariel-od-max-64-a.csv" --tele-csv "$ARIEL_TESTS_DIR/ariel-od-max-64-a.tele.csv" |
+ariel-od-max1-64-a      | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --in-flight 1 --layer-ts --clock auto --csv "$ARIEL_TESTS_DIR/ariel-od-max1-64-a.csv" |
+vkm-od-max-64-a         | gfx-ok | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode max --layers 64 --clock auto --csv "$ARIEL_TESTS_DIR/vkm-od-max-64-a.csv" --tele-csv "$ARIEL_TESTS_DIR/vkm-od-max-64-a.tele.csv" |
+vks-od-max-64-a         | gfx-ok | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode max --layers 64 --clock auto --csv "$ARIEL_TESTS_DIR/vks-od-max-64-a.csv" --tele-csv "$ARIEL_TESTS_DIR/vks-od-max-64-a.tele.csv" |
+ariel-cu-inst-4096-a    | gfx-ok | 120 | ./tests/perf/cubes --mode inst --instances 4096 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/ariel-cu-inst-4096-a.csv" |
+ariel-rvs-cu-inst-4096-a| gfx-ok | 120 | ./tests/perf/cubes --mode inst --instances 4096 --frames 300 --vs tests/perf/cube_inst_vs_radv.asb --clock auto --csv "$ARIEL_TESTS_DIR/ariel-rvs-cu-inst-4096-a.csv" |
+vkm-cu-inst-4096-a      | gfx-ok | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork cubes --tiling linear --mode inst --instances 4096 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/vkm-cu-inst-4096-a.csv" |
+vks-cu-inst-4096-a      | gfx-ok | 120 | ./tools/radv-compare/vkwork cubes --tiling optimal --mode inst --instances 4096 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/vks-cu-inst-4096-a.csv" |
+ariel-cu-draws-4096-a   | gfx-ok | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/ariel-cu-draws-4096-a.csv" |
+ariel-rvs-cu-draws-4096-a| gfx-ok | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 300 --vs tests/perf/cube_inst_vs_radv.asb --clock auto --csv "$ARIEL_TESTS_DIR/ariel-rvs-cu-draws-4096-a.csv" |
+vkm-cu-draws-4096-a     | gfx-ok | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork cubes --tiling linear --mode draws --instances 4096 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/vkm-cu-draws-4096-a.csv" |
+vks-cu-draws-4096-a     | gfx-ok | 120 | ./tools/radv-compare/vkwork cubes --tiling optimal --mode draws --instances 4096 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/vks-cu-draws-4096-a.csv" |
+ariel-cu-inst-16384-a   | gfx-ok | 180 | ./tests/perf/cubes --mode inst --instances 16384 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/ariel-cu-inst-16384-a.csv" |
+ariel-rvs-cu-inst-16384-a| gfx-ok | 180 | ./tests/perf/cubes --mode inst --instances 16384 --frames 300 --vs tests/perf/cube_inst_vs_radv.asb --clock auto --csv "$ARIEL_TESTS_DIR/ariel-rvs-cu-inst-16384-a.csv" |
+vkm-cu-inst-16384-a     | gfx-ok | 180 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork cubes --tiling linear --mode inst --instances 16384 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/vkm-cu-inst-16384-a.csv" |
+vks-cu-inst-16384-a     | gfx-ok | 180 | ./tools/radv-compare/vkwork cubes --tiling optimal --mode inst --instances 16384 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/vks-cu-inst-16384-a.csv" |
+ariel-cu-draws-16384-a  | gfx-ok | 180 | ./tests/perf/cubes --mode draws --instances 16384 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/ariel-cu-draws-16384-a.csv" --tele-csv "$ARIEL_TESTS_DIR/ariel-cu-draws-16384-a.tele.csv" |
+ariel-rvs-cu-draws-16384-a| gfx-ok | 180 | ./tests/perf/cubes --mode draws --instances 16384 --frames 300 --vs tests/perf/cube_inst_vs_radv.asb --clock auto --csv "$ARIEL_TESTS_DIR/ariel-rvs-cu-draws-16384-a.csv" --tele-csv "$ARIEL_TESTS_DIR/ariel-rvs-cu-draws-16384-a.tele.csv" |
+vkm-cu-draws-16384-a    | gfx-ok | 180 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork cubes --tiling linear --mode draws --instances 16384 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/vkm-cu-draws-16384-a.csv" --tele-csv "$ARIEL_TESTS_DIR/vkm-cu-draws-16384-a.tele.csv" |
+vks-cu-draws-16384-a    | gfx-ok | 180 | ./tools/radv-compare/vkwork cubes --tiling optimal --mode draws --instances 16384 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/vks-cu-draws-16384-a.csv" --tele-csv "$ARIEL_TESTS_DIR/vks-cu-draws-16384-a.tele.csv" |
+vkm-alu-b               | gfx-ok | 120 | ./tools/radv-compare/vkwork alu --arith split --groups 4096 --iters 4096 --reps 100 --csv "$ARIEL_TESTS_DIR/vkm-alu-b.csv" |
+ariel-alu-b             | gfx-ok | 120 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 100 --ts both --csv "$ARIEL_TESTS_DIR/ariel-alu-b.csv" |
+vks-od-opaque-16-b      | gfx-ok | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode opaque --layers 16 --clock auto --csv "$ARIEL_TESTS_DIR/vks-od-opaque-16-b.csv" |
+vkm-od-opaque-16-b      | gfx-ok | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode opaque --layers 16 --clock auto --csv "$ARIEL_TESTS_DIR/vkm-od-opaque-16-b.csv" |
+ariel-od-opaque-16-b    | gfx-ok | 120 | ./tests/perf/overdraw --mode opaque --layers 16 --clock auto --csv "$ARIEL_TESTS_DIR/ariel-od-opaque-16-b.csv" |
+vks-od-opaque-64-b      | gfx-ok | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode opaque --layers 64 --clock auto --csv "$ARIEL_TESTS_DIR/vks-od-opaque-64-b.csv" |
+vkm-od-opaque-64-b      | gfx-ok | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode opaque --layers 64 --clock auto --csv "$ARIEL_TESTS_DIR/vkm-od-opaque-64-b.csv" |
+ariel-od-opaque-64-b    | gfx-ok | 120 | ./tests/perf/overdraw --mode opaque --layers 64 --clock auto --csv "$ARIEL_TESTS_DIR/ariel-od-opaque-64-b.csv" |
+vks-od-max-16-b         | gfx-ok | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode max --layers 16 --clock auto --csv "$ARIEL_TESTS_DIR/vks-od-max-16-b.csv" |
+vkm-od-max-16-b         | gfx-ok | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode max --layers 16 --clock auto --csv "$ARIEL_TESTS_DIR/vkm-od-max-16-b.csv" |
+ariel-od-max-16-b       | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --clock auto --csv "$ARIEL_TESTS_DIR/ariel-od-max-16-b.csv" |
+vks-od-max-64-b         | gfx-ok | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode max --layers 64 --clock auto --csv "$ARIEL_TESTS_DIR/vks-od-max-64-b.csv" --tele-csv "$ARIEL_TESTS_DIR/vks-od-max-64-b.tele.csv" |
+vkm-od-max-64-b         | gfx-ok | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode max --layers 64 --clock auto --csv "$ARIEL_TESTS_DIR/vkm-od-max-64-b.csv" --tele-csv "$ARIEL_TESTS_DIR/vkm-od-max-64-b.tele.csv" |
+ariel-od-max-64-b       | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --clock auto --csv "$ARIEL_TESTS_DIR/ariel-od-max-64-b.csv" --tele-csv "$ARIEL_TESTS_DIR/ariel-od-max-64-b.tele.csv" |
+ariel-od-max1-64-b      | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --in-flight 1 --layer-ts --clock auto --csv "$ARIEL_TESTS_DIR/ariel-od-max1-64-b.csv" |
+vks-cu-inst-4096-b      | gfx-ok | 120 | ./tools/radv-compare/vkwork cubes --tiling optimal --mode inst --instances 4096 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/vks-cu-inst-4096-b.csv" |
+vkm-cu-inst-4096-b      | gfx-ok | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork cubes --tiling linear --mode inst --instances 4096 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/vkm-cu-inst-4096-b.csv" |
+ariel-rvs-cu-inst-4096-b| gfx-ok | 120 | ./tests/perf/cubes --mode inst --instances 4096 --frames 300 --vs tests/perf/cube_inst_vs_radv.asb --clock auto --csv "$ARIEL_TESTS_DIR/ariel-rvs-cu-inst-4096-b.csv" |
+ariel-cu-inst-4096-b    | gfx-ok | 120 | ./tests/perf/cubes --mode inst --instances 4096 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/ariel-cu-inst-4096-b.csv" |
+vks-cu-draws-4096-b     | gfx-ok | 120 | ./tools/radv-compare/vkwork cubes --tiling optimal --mode draws --instances 4096 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/vks-cu-draws-4096-b.csv" |
+vkm-cu-draws-4096-b     | gfx-ok | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork cubes --tiling linear --mode draws --instances 4096 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/vkm-cu-draws-4096-b.csv" |
+ariel-rvs-cu-draws-4096-b| gfx-ok | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 300 --vs tests/perf/cube_inst_vs_radv.asb --clock auto --csv "$ARIEL_TESTS_DIR/ariel-rvs-cu-draws-4096-b.csv" |
+ariel-cu-draws-4096-b   | gfx-ok | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/ariel-cu-draws-4096-b.csv" |
+vks-cu-inst-16384-b     | gfx-ok | 180 | ./tools/radv-compare/vkwork cubes --tiling optimal --mode inst --instances 16384 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/vks-cu-inst-16384-b.csv" |
+vkm-cu-inst-16384-b     | gfx-ok | 180 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork cubes --tiling linear --mode inst --instances 16384 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/vkm-cu-inst-16384-b.csv" |
+ariel-rvs-cu-inst-16384-b| gfx-ok | 180 | ./tests/perf/cubes --mode inst --instances 16384 --frames 300 --vs tests/perf/cube_inst_vs_radv.asb --clock auto --csv "$ARIEL_TESTS_DIR/ariel-rvs-cu-inst-16384-b.csv" |
+ariel-cu-inst-16384-b   | gfx-ok | 180 | ./tests/perf/cubes --mode inst --instances 16384 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/ariel-cu-inst-16384-b.csv" |
+vks-cu-draws-16384-b    | gfx-ok | 180 | ./tools/radv-compare/vkwork cubes --tiling optimal --mode draws --instances 16384 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/vks-cu-draws-16384-b.csv" --tele-csv "$ARIEL_TESTS_DIR/vks-cu-draws-16384-b.tele.csv" |
+vkm-cu-draws-16384-b    | gfx-ok | 180 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork cubes --tiling linear --mode draws --instances 16384 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/vkm-cu-draws-16384-b.csv" --tele-csv "$ARIEL_TESTS_DIR/vkm-cu-draws-16384-b.tele.csv" |
+ariel-rvs-cu-draws-16384-b| gfx-ok | 180 | ./tests/perf/cubes --mode draws --instances 16384 --frames 300 --vs tests/perf/cube_inst_vs_radv.asb --clock auto --csv "$ARIEL_TESTS_DIR/ariel-rvs-cu-draws-16384-b.csv" --tele-csv "$ARIEL_TESTS_DIR/ariel-rvs-cu-draws-16384-b.tele.csv" |
+ariel-cu-draws-16384-b  | gfx-ok | 180 | ./tests/perf/cubes --mode draws --instances 16384 --frames 300 --clock auto --csv "$ARIEL_TESTS_DIR/ariel-cu-draws-16384-b.csv" --tele-csv "$ARIEL_TESTS_DIR/ariel-cu-draws-16384-b.tele.csv" |

@@ -1,0 +1,50 @@
+# Phase 5, step 2a: the full-screen overdraw through Vulkan on the board's RADV
+# (tools/radv-compare/vkwork.c `overdraw`, sdk/PROPOSAL-radv-compare.md). gfx-ok: render node, no screen, no
+# sudo, may run remotely. Clock auto here: only the judging is read; the numbers come from the
+# locked closing plan.
+#
+# tests/perf/overdraw's scene and model (tests/perf/overdraw_scene.h): K triangles over the whole
+# 1920x1080 R8G8B8A8_UNORM target, each layer in its own color, opaque or MAX; the judged frame's
+# every pixel against tests/graphics/blend_ref.h (0 LSB where exact, 1 where rounded), then 300 timed
+# frames, 2 in flight, TOP / BOTTOM. The pixel shader is tests/graphics/tri.frag; the VS tools/radv-compare/od.vert
+# (tri.vert with its positions at push-constant offset 16).
+#
+# Two configurations (option 2A):
+#   m-*  matched: LINEAR target (no DCC), RADV_DEBUG=nohiz,nonggc (no HTILE, NGG passthrough)
+#   s-*  as shipped: OPTIMAL target (RADV: DCC, 64KB_R_X), RADV's defaults (NGG culling)
+# Both clear with loadOp CLEAR (RADV: a clear draw on the linear target, a DCC fast clear by two
+# compute dispatches on the optimal one; tools/radv-compare/radv_ref/od_*).
+#   *-skip-last  control: K-1 layers drawn, the check must see it (exit 0 then)
+#   s-cutoff     the cutoff under load: --cutoff 30 must stop the run with exit 7
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok (or the control seen)
+#!exit 1 = setup error, no Vulkan device, telemetry missing
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = pixels wrong, the control missed, or the model refused
+#!exit 4 = timestamps not written or out of order
+#!exit 7 = thermal cutoff
+#!exit 124 = runner timeout
+
+m-opaque-1      | gfx-ok | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode opaque --layers 1 --csv "$ARIEL_TESTS_DIR/m-opaque-1.csv" |
+m-max-1         | gfx-ok | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode max --layers 1 --csv "$ARIEL_TESTS_DIR/m-max-1.csv" |
+m-opaque-4      | gfx-ok | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode opaque --layers 4 --csv "$ARIEL_TESTS_DIR/m-opaque-4.csv" |
+m-max-4         | gfx-ok | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode max --layers 4 --csv "$ARIEL_TESTS_DIR/m-max-4.csv" |
+m-opaque-16     | gfx-ok | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode opaque --layers 16 --csv "$ARIEL_TESTS_DIR/m-opaque-16.csv" |
+m-max-16        | gfx-ok | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode max --layers 16 --csv "$ARIEL_TESTS_DIR/m-max-16.csv" |
+m-opaque-64     | gfx-ok | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode opaque --layers 64 --csv "$ARIEL_TESTS_DIR/m-opaque-64.csv" |
+m-max-64        | gfx-ok | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode max --layers 64 --csv "$ARIEL_TESTS_DIR/m-max-64.csv" --tele-csv "$ARIEL_TESTS_DIR/m-max-64.tele.csv" |
+m-opaque-skip   | gfx-ok | 60  | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode opaque --layers 16 --control skip-last |
+m-max-skip      | gfx-ok | 60  | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode max --layers 16 --control skip-last |
+s-opaque-1      | gfx-ok | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode opaque --layers 1 --csv "$ARIEL_TESTS_DIR/s-opaque-1.csv" |
+s-max-1         | gfx-ok | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode max --layers 1 --csv "$ARIEL_TESTS_DIR/s-max-1.csv" |
+s-opaque-4      | gfx-ok | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode opaque --layers 4 --csv "$ARIEL_TESTS_DIR/s-opaque-4.csv" |
+s-max-4         | gfx-ok | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode max --layers 4 --csv "$ARIEL_TESTS_DIR/s-max-4.csv" |
+s-opaque-16     | gfx-ok | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode opaque --layers 16 --csv "$ARIEL_TESTS_DIR/s-opaque-16.csv" |
+s-max-16        | gfx-ok | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode max --layers 16 --csv "$ARIEL_TESTS_DIR/s-max-16.csv" |
+s-opaque-64     | gfx-ok | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode opaque --layers 64 --csv "$ARIEL_TESTS_DIR/s-opaque-64.csv" |
+s-max-64        | gfx-ok | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode max --layers 64 --csv "$ARIEL_TESTS_DIR/s-max-64.csv" --tele-csv "$ARIEL_TESTS_DIR/s-max-64.tele.csv" |
+s-opaque-skip   | gfx-ok | 60  | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode opaque --layers 16 --control skip-last |
+s-max-skip      | gfx-ok | 60  | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode max --layers 16 --control skip-last |
+s-cutoff        | gfx-ok | 60  | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode max --layers 64 --frames 3000 --cutoff 30; test $? -eq 7 |

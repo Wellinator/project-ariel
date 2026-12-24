@@ -1,0 +1,3 @@
+# Fedora 44's release tree, downloaded and hashed 2026-11-13; the two fonts in it match
+# tools/fontc/Makefile's pins (REGSHA, SEMISHA).
+sha256  d1806cb29ab8f30a91ed34dbfd84ac0e886c9962cce2815855b70132678152c1  google-noto-sans-fonts-20251201-2.fc44.noarch.rpm

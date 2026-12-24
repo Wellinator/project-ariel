@@ -1,0 +1,25 @@
+# Phase 1 test plan
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+# See tests/plans/hello.tests for the mode definitions. These tests do not touch
+# the screen and need no sudo: they run with the graphical session active.
+#
+#!exit 0 = ok
+#!exit 1 = setup error (open device, heap creation, submit)
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = buffer contents wrong (or cached-GTT coherency problem)
+#!exit 5 = GPU wrote outside a sub-allocated buffer (guard corrupted)
+#!exit 6 = sub-allocation alignment violated
+#!exit 7 = user-space fence never seen by the CPU
+#!exit 8 = command recorder wrote past its buffer
+#!exit 124 = runner timeout
+
+heap-listed       | gfx-ok | 60 | ./tests/core/heap_test |
+heap-always-valid | gfx-ok | 60 | ./tests/core/heap_test --always-valid |
+cmdbuf-sync       | gfx-ok | 60 | ./tests/core/cmdbuf_test |
+cmdbuf-listed     | gfx-ok | 60 | ./tests/core/cmdbuf_test --listed |
+cmdbuf-no-flush   | gfx-ok | 60 | ./tests/core/cmdbuf_test --no-flush |
+ring-1            | gfx-ok | 60 | ./tests/core/ring_test --in-flight 1 |
+ring-2            | gfx-ok | 60 | ./tests/core/ring_test --in-flight 2 |
+ring-3            | gfx-ok | 60 | ./tests/core/ring_test --in-flight 3 |
+ring-unsafe       | gfx-ok | 60 | ./tests/core/ring_test --in-flight 2 --unsafe |

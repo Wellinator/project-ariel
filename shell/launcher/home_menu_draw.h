@@ -1,0 +1,602 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Project Ariel - the launcher: the Home menu's drawing over a running title. THE UI TRACK'S FILE
+ * (sdk/PROPOSAL-home-menu-over-title.md 5A; DESIGN.md "Home menu"; the prototype
+ * shell/design/home.html ?run=1&hmenu=1, .hmenu, hmLayout()).
+ *
+ * The contract (the SDK / system track keeps it; a change is asked in next_prompt.md):
+ *   home_menu_draw(c, m, th, now)
+ *     c     launcher/canvas.h in its 8-bit mode (c->px8, ARGB8888 premultiplied) over a
+ *           full-screen layer in system memory at the mode's size (c->w x c->h; the design grid
+ *           is UI_GRID_W x UI_GRID_H, fitted and centred: layout.h ui_grid_h, hmd_grid_of; as the
+ *           launcher's own screens), cleared to transparent by the caller; the font is the
+ *           launcher's atlas. The HUD's thread draws it and writes the layer into the buffer the
+ *           overlay plane scans out, the HUD composed under the menu (launcher/hud_live.h; no
+ *           commit while a title runs)
+ *     m     the menu's state (launcher/home_menu.h): view, focus, answer, hud, opacity, size, corner, rate_cap
+ *           and cap_row (the frame-rate cap's row exists), title, since_ns;
+ *           where (HM_OVER_TITLE, or HM_OVER_HOME: the launcher's Home under it, the title kept
+ *           open behind; then the launcher writes the layer into its own overlay, riding on its
+ *           next flip, sdk/PROPOSAL-home-with-title-open.md 3A) and direct (the question asked
+ *           by Options on the open title's tile, no rows behind it). Never changed here: the
+ *           rules are the system's
+ *     th    the user's theme (launcher/layout.h ui_themes)
+ *     now   the clock of since_ns (CLOCK_MONOTONIC ns), for the transitions
+ *   returns the ns until the drawing changes by itself (a transition still running), 0 when it
+ *   stands still until the state changes. The thread draws it again then (and on every state
+ *   change); each drawing writes the whole screen (cost on the board not measured yet: the
+ *   launcher prints the longest).
+ *   With m->view == HM_CLOSED the menu draws nothing (the HUD, launcher/hud_draw.h, has its own
+ *   canvas and corner, and shows under the menu's veil).
+ *   What is under the plane is the title's own picture, untouched: everything drawn here is
+ *   composed over it by the display (premultiplied alpha; alpha 0 shows the title).
+ *
+ * The drawing (2026-11-19, step (i)): Settings' three columns over the title, at Settings' own
+ * sizes (launcher/layout.h SET_*, the same constants launcher/home.h settings_scene draws with):
+ *   - the veil: deep at 72 % over the whole screen (.hmenu .veil);
+ *   - the wordmark at (96, 52) (.brand; launcher/brand.h, baked on the CPU with the atlas's 4 x 4
+ *     samples) and the title's name at (268, 56) in Body, ink, cut to 1180 px
+ *     (.hm-name);
+ *   - the rail with one category, "This title", current (the line token, ink): the system has the
+ *     M3 actions only, so Sound, Controller, User and Power are not shown (the author, 2026-11-19);
+ *   - the rows from (520, 176), 720 x 72, radius 18, glass, 8 apart, Close title 24 further
+ *     (.srow.apart): Resume, Performance HUD (its level as the value), HUD opacity (its step, "80 %";
+ *     added 2026-12-18, the author), HUD size ("Medium") and HUD position ("Top left"; both added
+ *     2026-12-19, the author), Frame rate cap ("Off", "30 fps", "20 fps" at 60 Hz: launcher/rate_cap_text.h
+ *     from the mode's refresh, mode_hz; added 2026-12-19, the author; only when the row exists, hm_row_on, the
+ *     rows under it moving up into its place), Close title ("Asks first");
+ *     the focused row in the focus colour with the ground's ink and the ring (outline 4 px, 6 px
+ *     out: radius 28 outside, 24 inside);
+ *   - the question in place of the rows (.hm-q: Title at (548, 182)), then Keep playing and Close
+ *     title from y 244;
+ *   - the panel at (1288, 176), 536 x 640, radius 28, glass with a 1 px line edge: the focused
+ *     row's name in Title, what it does in Label dim, the source line at its foot;
+ *   - the hint row at y 964, right-aligned at 1824: Back, then the confirm action, in the
+ *     launcher's prompts (a 48 px disc in glass-strong with a 1 px line ring, the button's shape).
+ *   The frame-rate cap's labels need the mode's refresh: home_menu_draw_hz() (the launcher's, set before the
+ *   drawing thread starts; 0 not known: 60 Hz's labels). Its panel says what the row does, not the Options menu's
+ *   warning (the author, 2026-12-19: the note is the Options foot's only), and has no source line (a launcher value,
+ *   as the HUD opacity's).
+ * The bell (sdk/PROPOSAL-notifications.md 6A, step 5; the author, 2026-12-23: the list behind a bell with a counter,
+ * not a row; only with the launcher's store, m->nstore not NULL): this menu has no power button, so the bell takes
+ * the place the launcher's screens give it, the top right (layout.h UI_BELL_X, UI_STATUS_Y; Ariel's choice): the 48 px
+ * disc in glass with the 24 px bell (icons.h ICON_BELL, sampled 4 x 4 a pixel here as the atlas bakes it) in ink;
+ * focused (Up from the first row) or its panel open: the disc in the focus colour, the icon in the ground's, the
+ * focused row losing its fill and ring; its counter as on the launcher's screens (launcher/notif_panel.h
+ * nlp_badge: the unseen count, "9+" past 9, none at 0; an ink pill with the digits in the ground's colour). The panel
+ * of the focused bell says what it holds. Cross opens the bell's panel (HM_LIST), laid out by
+ * launcher/notif_panel.h exactly as on the launcher's screens (launcher/notif_list_draw.h paints the same layout with
+ * GPU quads): the menu's glass-strong with its 1 px line, 22 px corners, the items 14 px, the focused one filled; the
+ * rows and the side panel are not drawn under it (the CPU's flat glass would let them show through; Ariel's choice),
+ * the head, the rail and the bell stay. The hints: Delete (Square) on a notification and on the opened one, Back, the
+ * confirm's verb. It opens at once, as the rest of this menu.
+ * Not drawn yet (said in shell/README.md, step (i)): the status pill, the time played, the
+ * panel's picture of the title (the HUD's thread has no title art), the Home hint (no Home glyph
+ * in the launcher yet), the glass's blur, and the 260 ms opening (the veil's fade, the columns'
+ * 16 px rise): the menu switches at once, as with reduced motion.
+ */
+#ifndef ARIEL_LAUNCHER_HOME_MENU_DRAW_H
+#define ARIEL_LAUNCHER_HOME_MENU_DRAW_H
+
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "brand.h"
+#include "canvas.h"
+#include "home_menu.h"
+#include "icons.h"
+#include "layout.h"
+#include "notif_panel.h"
+#include "page_shapes.h"
+#include "prompt.h"
+#include "rate_cap_text.h"
+
+#define HMD_NAME_X      268     /* .hmenu .hm-name: left 268px, top 56px, max-width 1180px, Body */
+#define HMD_NAME_Y      56
+#define HMD_NAME_W      1180
+#define HMD_APART       24      /* .hmenu .srow.apart: margin-top 24px */
+#define HMD_Q_PAD_TOP   6       /* .hmenu .hm-q: padding 6px 28px 14px, Title */
+#define HMD_Q_PAD_BOT   14
+#define HMD_RING_OUT_R  28.0f   /* .srow.focused: radius 18 + outline-offset 6 + outline 4 */
+#define HMD_ROW_R       18.0f   /* .srow, .scat: border-radius 18px */
+#define HMD_PREV_R      28.0f   /* .sprev: border-radius var(--r-ring) 28px */
+#define HMD_NOTE_MAX    8
+
+static const char HMD_CAT[] = "This title";
+static const char HMD_ASKS[] = "Asks first";
+
+/* What each row does (the panel's Label text; home.html HM[0] for Resume and Close title). */
+static const char *const hmd_notes[HM_ROWS] = {
+	"Back to the title where it is. It kept running behind this menu; the system tells it the menu is over it, "
+	"and the title decides whether to pause.",
+	"The frame rate over the title, in the corner HUD position sets: Off, FPS, FPS + frame time, or Graph. Left "
+	"and right change it; the next titles keep it.",
+	"How solid the HUD is over the title, from 100 % down to 20 %; the low steps let the picture show through and "
+	"are hard to read over a bright scene. Left and right change it; the next titles keep it.",
+	"How large the HUD is over the title: Large, Medium or Small, each with its own type. Left and right change it; "
+	"the next titles keep it.",
+	"Which corner of the screen the HUD sits in: top left, top right, bottom left or bottom right. Left and right "
+	"change it; the next titles keep it.",
+	"The most pictures a second this title shows: Off, or one every second or third refresh of the screen. It "
+	"changes at the title's next picture. Left and right change it; this title keeps it.",
+	"Ends the title. What it has not saved is lost: saving is the title's own job.",
+};
+static const char *const hmd_row_names[HM_ROWS] = { "Resume", "Performance HUD", HUDO_LABEL, HUDS_LABEL, HUDP_LABEL,
+                                                      RCAP_LABEL, "Close title" };
+/* The focused bell's panel (Ariel's words) */
+#define HMD_BELL_NOTE   "The system's notifications, the newest first, with Do Not Disturb at their head. Select opens " \
+	"them: open one, delete it with Square, or all of them from Options. The number counts those not seen yet."
+
+/* The mode's refresh the frame-rate cap's labels come from (Hz; 0: not known, 60 Hz's labels): set by the launcher
+ * once it knows its mode, before the HUD's thread draws (a plain value, written before that thread starts). */
+static double hmd_mode_hz;
+static inline void home_menu_draw_hz(double hz) { hmd_mode_hz = hz; }
+static const char *const hmd_answers[HM_ANSWERS] = { "Keep playing", "Close title" };
+static const char HMD_SRC[] = "Set by the SDK and the launcher";   /* launcher/settings.h set_src_text[SET_SRC_SDK] */
+
+static inline struct cv_rgba hmd_tok(struct ui_tok t, float a)
+{
+	return (struct cv_rgba){ (t.rgb >> 16 & 0xff) / 255.0f, (t.rgb >> 8 & 0xff) / 255.0f, (t.rgb & 0xff) / 255.0f,
+	                         a * t.a100 / 100.0f };
+}
+
+/* The design grid on the screen: px = ox + v * h / 1080 (the launcher's S() and grid_ox()), h the grid's height
+ * (layout.h ui_grid_h); y from the grid's top, the canvas's oy putting it on the screen (ui_grid_oy). */
+struct hmd_grid { int ox; unsigned h; };
+static inline struct hmd_grid hmd_grid_of(unsigned w, unsigned h)
+{
+	return (struct hmd_grid){ ui_grid_ox(w, h), ui_grid_h(w, h) };
+}
+static inline int hmd_s(const struct hmd_grid *g, int v) { return (int)((long)v * (long)g->h / 1080); }
+static inline int hmd_x(const struct hmd_grid *g, int v) { return g->ox + hmd_s(g, v); }
+
+/* A rounded rectangle given in the grid: fill, and a 1 px edge inside it when edge is set. */
+static inline void hmd_box(struct canvas *c, const struct hmd_grid *g, int x, int y, int w, int h, float r,
+                           const struct cv_rgba *fill, const struct cv_rgba *edge)
+{
+	const int x0 = hmd_x(g, x), y0 = hmd_s(g, y);
+	cv_panel(c, x0, y0, (unsigned)(hmd_x(g, x + w) - x0), (unsigned)(hmd_s(g, y + h) - y0),
+	         r * (float)g->h / 1080.0f, fill, edge);
+}
+
+/* The focus ring around a row at (x, y), w x h (grid): outline PS_SROW_RING_W px, SET_RING_OFF px out. */
+static inline void hmd_ring(struct canvas *c, const struct hmd_grid *g, int x, int y, int w, int h,
+                            const struct cv_rgba *col)
+{
+	const int o = SET_RING_OFF + PS_SROW_RING_W;
+	const int x0 = hmd_x(g, x - o), y0 = hmd_s(g, y - o), x1 = hmd_x(g, x + w + o), y1 = hmd_s(g, y + h + o);
+	const float k = (float)g->h / 1080.0f, rw = PS_SROW_RING_W * k;
+	const float ro = HMD_RING_OUT_R * k, W = (float)(x1 - x0), H = (float)(y1 - y0);
+	for (int j = y0; j < y1; j++)
+		for (int i = x0; i < x1; i++) {
+			const float px = (float)(i - x0) + 0.5f, py = (float)(j - y0) + 0.5f;
+			const float cov = cv_rrect_cov(px, py, 0, 0, W, H, ro) -
+			                  cv_rrect_cov(px, py, rw, rw, W - 2 * rw, H - 2 * rw, ro - rw);
+			cv_blend(c, i, j, col, cov);
+		}
+}
+
+/* s cut to max_w px in a style, ending in "..." when cut (launcher/home.h fit_text). */
+static inline void hmd_fit(const struct ui_font *f, unsigned st, const char *s, int max_w, char *out, size_t n)
+{
+	snprintf(out, n, "%s", s);
+	if (cv_tw(f, st, out) <= max_w)
+		return;
+	size_t k = strlen(out);
+	while (k > 0) {
+		do
+			k--;
+		while (k > 0 && ((unsigned char)out[k] & 0xc0) == 0x80);
+		char t[256];
+		snprintf(t, sizeof t, "%.*s...", (int)k, out);
+		if (cv_tw(f, st, t) <= max_w || !k) {
+			snprintf(out, n, "%.*s", (int)n - 1, t);
+			return;
+		}
+	}
+}
+
+/* s broken into lines of at most max_w px at spaces (launcher/home.h notice_wrap's rule). */
+static inline unsigned hmd_wrap(const struct ui_font *f, unsigned st, const char *s, int max_w, char out[][200],
+                                unsigned max_lines)
+{
+	unsigned n = 0;
+	while (*s && n < max_lines) {
+		size_t best = 0, i = 0;
+		for (;;) {
+			while (s[i] && s[i] != ' ')
+				i++;
+			char t[200];
+			snprintf(t, sizeof t, "%.*s", (int)i, s);
+			if (best && cv_tw(f, st, t) > max_w)
+				break;
+			best = i;
+			if (!s[i])
+				break;
+			i++;
+		}
+		snprintf(out[n++], 200, "%.*s", (int)best, s);
+		s += best;
+		while (*s == ' ')
+			s++;
+	}
+	return n;
+}
+
+/* The wordmark at (BRAND_BOX_X, BRAND_BOX_Y): the strokes in ink, the dot in the focus colour, baked
+ * at the screen's height on each drawing (launcher/brand.h: the strokes' region over the dot's; no
+ * cache, so the two callers, the HUD's thread and the launcher's loop, share no state). */
+static inline void hmd_brand(struct canvas *c, const struct hmd_grid *g, const struct cv_rgba *ink,
+                             const struct cv_rgba *dot)
+{
+	const unsigned bw = brand_w(g->h), bh = brand_h(g->h);
+	uint8_t *bake = calloc((size_t)bw * (2 * bh + 1), 4);
+	if (!bake || brand_bake(bake, bw, 0, 0, g->h, BRAND_STROKE / 2)) {
+		free(bake);
+		return;
+	}
+	const int x0 = hmd_x(g, BRAND_BOX_X), y0 = hmd_s(g, BRAND_BOX_Y);
+	for (unsigned r = 0; r < 2; r++)
+		for (unsigned y = 0; y < bh; y++)
+			for (unsigned x = 0; x < bw; x++) {
+				const uint8_t a = bake[((size_t)(r * (bh + 1) + y) * bw + x) * 4 + 3];
+				if (a)
+					cv_blend(c, x0 + (int)x, y0 + (int)y, r ? dot : ink, a / 255.0f);
+			}
+	free(bake);
+}
+
+/* A row at grid y: label left, value right (NULL: none), the focus fill and ring when on. */
+static inline void hmd_row(struct canvas *c, const struct hmd_grid *g, int y, const char *label, const char *value,
+                           bool on, const struct cv_rgba *glass, const struct cv_rgba *focus,
+                           const struct cv_rgba *ink, const struct cv_rgba *dim, const struct cv_rgba *ground)
+{
+	const struct ui_font *f = c->font;
+	const int row_h = 2 * SET_ROW_PAD_Y + (int)ui_styles[UI_BODY].line;
+	hmd_box(c, g, SET_ROWS_X, y, SET_ROW_W, row_h, HMD_ROW_R, on ? focus : glass, NULL);
+	if (on)
+		hmd_ring(c, g, SET_ROWS_X, y, SET_ROW_W, row_h, focus);
+	const int base = hmd_s(g, ui_baseline(f, UI_BODY, y + SET_ROW_PAD_Y));
+	cv_text(c, UI_BODY, hmd_x(g, SET_ROWS_X + SET_ROW_PAD_X), base, label, on ? ground : ink);
+	if (value && *value) {
+		char v[200];
+		hmd_fit(f, UI_BODY, value,
+		        hmd_s(g, SET_ROW_W - 2 * SET_ROW_PAD_X - SET_ROW_VGAP) - cv_tw(f, UI_BODY, label), v, sizeof v);
+		cv_text(c, UI_BODY, hmd_x(g, SET_ROWS_X + SET_ROW_W - SET_ROW_PAD_X) - cv_tw(f, UI_BODY, v), base, v,
+		        on ? ground : dim);
+	}
+}
+
+/* The rows' grid tops (the menu, every row there): 8 apart, Close title 24 further. */
+static inline int hmd_row_y(unsigned i)
+{
+	const int row_h = 2 * SET_ROW_PAD_Y + (int)ui_styles[UI_BODY].line;
+	return SET_ROWS_Y + (int)i * (row_h + SET_GAP) + (i == HM_ROW_CLOSE ? HMD_APART : 0);
+}
+
+/* Row i's grid top in this menu: the place of the i-th row that exists (a row that does not exist takes no place). */
+static inline int hmd_row_top(const struct home_menu *m, unsigned i)
+{
+	unsigned k = 0;
+	for (unsigned r = 0; r < i; r++)
+		k += hm_row_on(m, r);
+	const int row_h = 2 * SET_ROW_PAD_Y + (int)ui_styles[UI_BODY].line;
+	return SET_ROWS_Y + (int)k * (row_h + SET_GAP) + (i == HM_ROW_CLOSE ? HMD_APART : 0);
+}
+
+/* Row i's value (NULL: none): the HUD's level, opacity, size and corner, the frame-rate cap, Close title's "Asks
+ * first". buf holds the formatted ones. */
+static inline const char *hmd_row_value(const struct home_menu *m, unsigned i, char *buf, size_t n)
+{
+	switch (i) {
+	case HM_ROW_HUD:
+		return hm_hud_names[m->hud < HM_HUD_LEVELS ? m->hud : 0];
+	case HM_ROW_HUD_OPACITY:
+		hudo_text(m->opacity, buf, n);
+		return buf;
+	case HM_ROW_HUD_SIZE:
+		hudset_text(HUDSET_SIZE, m->size, buf, n);
+		return buf;
+	case HM_ROW_HUD_POSITION:
+		hudset_text(HUDSET_POSITION, m->corner, buf, n);
+		return buf;
+	case HM_ROW_RATE_CAP:
+		rcap_text(m->rate_cap, hmd_mode_hz, buf, n);
+		return buf;
+	case HM_ROW_CLOSE:
+		return HMD_ASKS;
+	default:
+		return NULL;
+	}
+}
+
+/* The question's tops (grid): its line, then the answers. */
+static inline int hmd_q_top(void) { return SET_ROWS_Y + HMD_Q_PAD_TOP; }
+static inline int hmd_answer_y(unsigned i)
+{
+	const int row_h = 2 * SET_ROW_PAD_Y + (int)ui_styles[UI_BODY].line;
+	const int q_h = HMD_Q_PAD_TOP + (int)ui_styles[UI_TITLE].line + HMD_Q_PAD_BOT;
+	return SET_ROWS_Y + q_h + SET_GAP + (int)i * (row_h + SET_GAP);
+}
+
+/* The hint row (launcher/home.h hint_row and hint_draw): right-aligned at the right margin, each
+ * prompt a 48 px disc (glass-strong) with its 1 px ring (line), the button's shape centred in it,
+ * the verb 14 px after; 40 px between hints. */
+struct hmd_hint { enum prompt_act act; const char *verb; };
+
+/* The row's grid x of each prompt's box and verb, laid out from the right margin leftwards. */
+static inline void hmd_hint_row(const struct ui_font *f, const struct hmd_hint *hs, unsigned n, int *box_x, int *verb_x)
+{
+	int x = UI_GRID_W - UI_EDGE;
+	for (unsigned i = n; i-- > 0;) {
+		verb_x[i] = x - cv_tw(f, UI_LABEL, hs[i].verb);
+		box_x[i] = verb_x[i] - PROMPT_GAP - UI_PAD_PROMPT;
+		x = box_x[i] - PROMPT_HINT_GAP;
+	}
+}
+
+/* The menu's two hints for a state: Back, then the confirm action (home.html hmLayout: #hm-back, #hm-hint). The
+ * notification list's up to three (hmd_list_hints: Delete first). */
+enum { HMD_NHINTS = 2, HMD_HINTS_MAX = 3 };
+static inline void hmd_hint_verbs(const struct home_menu *m, struct hmd_hint hs[HMD_NHINTS])
+{
+	const bool home = m->where == HM_OVER_HOME;
+	hs[0] = (struct hmd_hint){ PROMPT_BACK, "Back" };
+	hs[1] = (struct hmd_hint){ PROMPT_OK, "Select" };
+	if (m->view == HM_ASK) {
+		hs[1].verb = m->answer == HM_ANS_KEEP ? "Keep playing" : "Close";
+		return;
+	}
+	const unsigned fr = m->focus < HM_ROWS ? m->focus : 0;
+	hs[0].verb = home ? "Back" : "Back to the title";
+	if (m->bell) {
+		hs[1].verb = "Select";
+		return;
+	}
+	hs[1].verb = fr == HM_ROW_RESUME ? "Resume" : fr == HM_ROW_HUD || fr == HM_ROW_HUD_OPACITY || fr == HM_ROW_HUD_SIZE ||
+	            fr == HM_ROW_HUD_POSITION || fr == HM_ROW_RATE_CAP ? "Change" : "Select";
+}
+
+/* The notification list's hints (HM_LIST; launcher/notif_list_draw.h nld_hints has the same): Delete (Square) on a
+ * notification, Back, the confirm's verb. Their count. */
+static inline unsigned hmd_list_hints(const struct nl_view *v, struct hmd_hint hs[HMD_HINTS_MAX])
+{
+	unsigned n = 0;
+	const bool on_one = v->at == NL_LIST && v->sel > 0, open = v->at == NL_OPEN;
+	if (on_one || open)
+		hs[n++] = (struct hmd_hint){ PROMPT_DEL, "Delete" };
+	hs[n++] = (struct hmd_hint){ PROMPT_BACK, "Back" };
+	if (v->at == NL_LIST)
+		hs[n++] = (struct hmd_hint){ PROMPT_OK, v->sel ? "Open" : "Change" };
+	else if (v->at == NL_MENU)
+		hs[n++] = (struct hmd_hint){ PROMPT_OK, "Select" };
+	else if (v->at == NL_ASK)
+		hs[n++] = (struct hmd_hint){ PROMPT_OK, v->asel ? NL_DEL_ANSWER : NL_KEEP };
+	return n;
+}
+
+/* A button's shape (launcher/prompt.h: the atlas's geometry and samples) in the size px box at grid (bx, by). */
+static inline void hmd_shape(struct canvas *c, const struct hmd_grid *g, enum prompt_shape shape, int bx, int by, int size,
+                             const struct cv_rgba *col)
+{
+	const int x0 = hmd_x(g, bx), y0 = hmd_s(g, by);
+	const double k = (double)size * g->h / 1080.0 / PROMPT_VIEW;
+	const int side = (int)ceil(k * PROMPT_VIEW);
+	for (int y = 0; y < side; y++)
+		for (int x = 0; x < side; x++)
+			cv_blend(c, x0 + x, y0 + y, col, prompt_shape_cover(shape, x, y, k) / 16.0f);
+}
+
+static inline void hmd_hints(struct canvas *c, const struct hmd_grid *g, const struct hmd_hint *hs, unsigned n,
+                             const struct ui_theme *th)
+{
+	const struct ui_font *f = c->font;
+	const struct cv_rgba disc = hmd_tok(th->glass_strong, 1.0f), line = hmd_tok(th->line, 1.0f),
+	                     ink = hmd_tok(th->ink, 1.0f);
+	const int base = hmd_s(g, ui_baseline(f, UI_LABEL, ui_centre_top(UI_LABEL, UI_HINT_Y, UI_PAD_PROMPT)));
+	int box_x[HMD_HINTS_MAX], verb_x[HMD_HINTS_MAX];
+	n = n < HMD_HINTS_MAX ? n : HMD_HINTS_MAX;
+	hmd_hint_row(f, hs, n, box_x, verb_x);
+	for (unsigned i = 0; i < n; i++) {
+		hmd_box(c, g, box_x[i], UI_HINT_Y, UI_PAD_PROMPT, UI_PAD_PROMPT, UI_PAD_PROMPT / 2.0f, &disc, &line);
+		hmd_shape(c, g, prompt_shapes[hs[i].act], box_x[i] + PROMPT_SHAPE_AT, UI_HINT_Y + PROMPT_SHAPE_AT, PROMPT_VIEW, &ink);
+		cv_text(c, UI_LABEL, hmd_x(g, verb_x[i]), base, hs[i].verb, &ink);
+	}
+}
+
+/* The panel: a heading, what it does, the source line (none for HUD opacity, size and position: launcher-only values,
+ * shown without a source in Settings too; the author, 2026-12-18; none for the frame-rate cap, the same). */
+static inline void hmd_panel(struct canvas *c, const struct hmd_grid *g, const char *head, const char *note,
+                             const struct ui_theme *th, bool src)
+{
+	const struct ui_font *f = c->font;
+	const struct cv_rgba glass = hmd_tok(th->glass, 1.0f), line = hmd_tok(th->line, 1.0f),
+	                     ink = hmd_tok(th->ink, 1.0f), dim = hmd_tok(th->dim, 1.0f);
+	hmd_box(c, g, SET_PREV_X, SET_PREV_Y, SET_PREV_W, SET_PREV_H, HMD_PREV_R, &glass, &line);
+	const int text_x = SET_PREV_X + SET_PREV_BORDER + SET_PREV_PAD, title_top = SET_PREV_Y + SET_PREV_BORDER + SET_PREV_PAD;
+	cv_text(c, UI_TITLE, hmd_x(g, text_x), hmd_s(g, ui_baseline(f, UI_TITLE, title_top)), head, &ink);
+	char lines[HMD_NOTE_MAX][200];
+	const int note_top = title_top + (int)ui_styles[UI_TITLE].line + SET_NOTE_GAP;
+	const unsigned n = hmd_wrap(f, UI_LABEL, note, hmd_s(g, SET_PREV_W - 2 * (SET_PREV_BORDER + SET_PREV_PAD)), lines,
+	                            HMD_NOTE_MAX);
+	for (unsigned k = 0; k < n; k++)
+		cv_text(c, UI_LABEL, hmd_x(g, text_x),
+		        hmd_s(g, ui_baseline(f, UI_LABEL, note_top + (int)k * (int)ui_styles[UI_LABEL].line)), lines[k], &dim);
+	if (!src)
+		return;
+	/* the source: the SDK's, a dot in ink (.src-sdk i) */
+	const int src_top = SET_PREV_Y + SET_PREV_H - SET_PREV_BORDER - SET_SRC_BOT - (int)ui_styles[UI_LABEL].line;
+	hmd_box(c, g, text_x, src_top + ((int)ui_styles[UI_LABEL].line - PS_DOT_D) / 2, PS_DOT_D, PS_DOT_D, PS_DOT_D / 2.0f,
+	        &ink, NULL);
+	cv_text(c, UI_LABEL, hmd_x(g, text_x + PS_DOT_D + SET_SRC_GAP), hmd_s(g, ui_baseline(f, UI_LABEL, src_top)),
+	        HMD_SRC, &dim);
+}
+
+/* ---- the bell and its panel (HM_LIST; launcher/notif_panel.h) ---- */
+
+/* The bell's icon (icons.h ICON_BELL) px square at screen (x, y), 4 x 4 samples a pixel (the atlas's), in col */
+static inline void hmd_icon(struct canvas *c, unsigned k, int x, int y, unsigned px, const struct cv_rgba *col)
+{
+	enum { N = 4 };
+	for (unsigned j = 0; j < px; j++)
+		for (unsigned i = 0; i < px; i++) {
+			unsigned in = 0;
+			for (unsigned q = 0; q < N; q++)
+				for (unsigned p = 0; p < N; p++)
+					in += (unsigned)icon_inside(k, (i + (2 * p + 1) / (2.0 * N)) * ICON_VIEW / px,
+					                            (j + (2 * q + 1) / (2.0 * N)) * ICON_VIEW / px);
+			if (in)
+				cv_blend(c, x + (int)i, y + (int)j, col, (float)((255u * in + N * N / 2) / (N * N)) / 255.0f);
+		}
+}
+
+/* The bell (on: focused or its panel open) and its counter (unseen: the view's) */
+static inline void hmd_bell(struct canvas *c, const struct hmd_grid *g, bool on, unsigned unseen,
+                            const struct ui_theme *th)
+{
+	const struct ui_font *f = c->font;
+	const struct cv_rgba glass = hmd_tok(th->glass, 1.0f), ink = hmd_tok(th->ink, 1.0f),
+	                     ground = hmd_tok(th->ground, 1.0f), focus = hmd_tok(th->has_focus ? th->focus : th->ink, 1.0f);
+	hmd_box(c, g, UI_BELL_X, UI_STATUS_Y, UI_PWR_D, UI_PWR_D, UI_PWR_D / 2.0f, on ? &focus : &glass, NULL);
+	const int ix = UI_BELL_X + (UI_PWR_D - UI_PWR_ICON) / 2, iy = UI_STATUS_Y + (UI_PWR_D - UI_PWR_ICON) / 2;
+	hmd_icon(c, ICON_BELL, hmd_x(g, ix), hmd_s(g, iy), icon_px(g->h), on ? &ground : &ink);
+	char t[16];
+	nlp_badge_text(unseen, t, sizeof t);
+	int bx, bw;
+	nlp_badge(f, unseen, g->h, &bx, &bw);
+	if (!bw)
+		return;
+	int by, bh;
+	nlp_badge_rows(g->h, &by, &bh);
+	cv_panel(c, g->ox + bx, by, (unsigned)bw, (unsigned)bh, (float)bh / 2.0f, &ink, NULL);
+	int pen, base;
+	nlp_badge_pen(f, t, g->ox + bx, bw, by, bh, &pen, &base);
+	cv_text(c, UI_LABEL, pen, base, t, &ground);
+}
+
+/* The bell's panel for view v (launcher/notif_panel.h nlp_layout, as launcher/notif_list_draw.h nlp_scene paints it) */
+static inline void hmd_nlp(struct canvas *c, const struct hmd_grid *g, const struct nl_view *v, const struct ui_theme *th)
+{
+	const struct ui_font *f = c->font;
+	const struct cv_rgba strong = hmd_tok(th->glass_strong, 1.0f), line = hmd_tok(th->line, 1.0f),
+	                     ink = hmd_tok(th->ink, 1.0f), dim = hmd_tok(th->dim, 1.0f), ground = hmd_tok(th->ground, 1.0f),
+	                     focus = hmd_tok(th->has_focus ? th->focus : th->ink, 1.0f);
+	static struct nlp_lay l;        /* the HUD thread's only caller: one at a time */
+	nlp_layout(f, v, g->h, &l);
+	hmd_box(c, g, l.x, l.y, l.w, l.h, PS_MENU_D / 2.0f, &strong, &line);
+	const int px = UI_PMENU_IT_PAD_X, tx = hmd_x(g, l.it_x + px);
+	for (unsigned k = 0; k < l.nq; k++)
+		cv_text(c, UI_LABEL, tx, hmd_s(g, ui_baseline(f, UI_LABEL, l.q_y + (int)k * (int)ui_styles[UI_LABEL].line)), l.q[k],
+		        &dim);
+	if (l.open) {
+		cv_text(c, UI_BODY, tx, hmd_s(g, ui_baseline(f, UI_BODY, l.head_y)), l.head, &ink);
+		cv_text(c, UI_LABEL, tx, hmd_s(g, ui_baseline(f, UI_LABEL, l.facts_y)), l.facts, &dim);
+		for (unsigned k = 0; k < l.nmsg; k++)
+			cv_text(c, UI_BODY, tx, hmd_s(g, ui_baseline(f, UI_BODY, l.msg_y + (int)k * (int)ui_styles[UI_BODY].line)),
+			        l.msg[k], &ink);
+	}
+	const int right = hmd_x(g, l.it_x + l.it_w - px);
+	for (unsigned k = 0; k < l.nit; k++) {
+		const struct nlp_item *it = &l.it[k];
+		const int iy = l.it_y[k], base = hmd_s(g, ui_baseline(f, UI_BODY, iy + UI_PMENU_IT_PAD_Y));
+		if (it->on)
+			hmd_box(c, g, l.it_x, iy, l.it_w, l.it_h, PS_MENU_IT_D / 2.0f, &focus, NULL);
+		const struct cv_rgba *tc = it->on ? &ground : it->dim ? &dim : &ink, *vc = it->on ? &ground : &dim;
+		if (it->note) {
+			if (it->dot)
+				hmd_box(c, g, l.it_x + px, iy + (l.it_h - NLP_DOT_D) / 2, NLP_DOT_D, NLP_DOT_D, NLP_DOT_D / 2.0f,
+				        it->on ? &ground : &ink, NULL);
+			cv_text(c, UI_BODY, hmd_x(g, l.it_x + px + NLP_DOT_D + NLP_MARK_GAP), base, it->text, tc);
+			cv_text(c, UI_BODY, right - cv_tw(f, UI_BODY, it->src), base, it->src, vc);
+		} else {
+			cv_text(c, UI_BODY, tx, base, it->text, tc);
+			if (it->value[0])
+				cv_text(c, UI_BODY, right - cv_tw(f, UI_BODY, it->value), base, it->value, vc);
+		}
+	}
+	for (unsigned k = 0; k < l.nfoot; k++)
+		cv_text(c, UI_LABEL, tx, hmd_s(g, ui_baseline(f, UI_LABEL, l.foot_y + (int)k * (int)ui_styles[UI_LABEL].line)),
+		        l.foot[k], &dim);
+}
+
+static inline uint64_t home_menu_draw(struct canvas *c, const struct home_menu *m, const struct ui_theme *th,
+                                      uint64_t now)
+{
+	(void)now;
+	if (m->view == HM_CLOSED)
+		return 0;
+	const struct ui_font *f = c->font;
+	const struct hmd_grid g = hmd_grid_of(c->w, c->h);
+	const struct cv_rgba veil = hmd_tok(th->deep, 0.72f), ink = hmd_tok(th->ink, 1.0f), dim = hmd_tok(th->dim, 1.0f),
+	                     glass = hmd_tok(th->glass, 1.0f), line = hmd_tok(th->line, 1.0f),
+	                     ground = hmd_tok(th->ground, 1.0f),
+	                     focus = hmd_tok(th->has_focus ? th->focus : th->ink, 1.0f);
+	const bool home = m->where == HM_OVER_HOME;
+	cv_fill(c, 0, 0, (int)c->w, (int)c->h, &veil);
+	const int oy0 = c->oy;
+	c->oy = oy0 + ui_grid_oy(c->w, c->h);   /* the rest in the grid, at its place on the screen (layout.h) */
+
+	/* the head: the wordmark, the title's name */
+	hmd_brand(c, &g, &ink, &focus);
+	char s[256];
+	hmd_fit(f, UI_BODY, m->title, hmd_s(&g, HMD_NAME_W), s, sizeof s);
+	cv_text(c, UI_BODY, hmd_x(&g, HMD_NAME_X), hmd_s(&g, ui_baseline(f, UI_BODY, HMD_NAME_Y)), s, &ink);
+
+	/* the rail: this title's category, current */
+	const int cat_h = 2 * SET_CAT_PAD_Y + (int)ui_styles[UI_BODY].line;
+	hmd_box(c, &g, SET_RAIL_X, SET_RAIL_Y, SET_RAIL_W, cat_h, HMD_ROW_R, &line, NULL);
+	cv_text(c, UI_BODY, hmd_x(&g, SET_RAIL_X + SET_CAT_PAD_X),
+	        hmd_s(&g, ui_baseline(f, UI_BODY, SET_RAIL_Y + SET_CAT_PAD_Y)), HMD_CAT, &ink);
+
+	/* the bell (with the launcher's store), the panel it opens */
+	const bool bell = m->nstore != NULL && m->view != HM_ASK;
+	if (bell)
+		hmd_bell(c, &g, m->bell || m->view == HM_LIST, m->nlv.unseen, th);
+	if (m->view == HM_LIST) {
+		hmd_nlp(c, &g, &m->nlv, th);
+		struct hmd_hint hs[HMD_HINTS_MAX];
+		hmd_hints(c, &g, hs, hmd_list_hints(&m->nlv, hs), th);
+		c->oy = oy0;
+		return 0;
+	}
+	if (m->view == HM_ASK) {
+		snprintf(s, sizeof s, "Close %s?", m->title);
+		char q[256];
+		hmd_fit(f, UI_TITLE, s, hmd_s(&g, SET_ROW_W - 2 * SET_ROW_PAD_X), q, sizeof q);
+		cv_text(c, UI_TITLE, hmd_x(&g, SET_ROWS_X + SET_ROW_PAD_X), hmd_s(&g, ui_baseline(f, UI_TITLE, hmd_q_top())), q,
+		        &ink);
+		for (unsigned i = 0; i < HM_ANSWERS; i++)
+			hmd_row(c, &g, hmd_answer_y(i), hmd_answers[i], NULL, i == m->answer, &glass, &focus, &ink, &dim, &ground);
+		const bool keep = m->answer == HM_ANS_KEEP;
+		hmd_panel(c, &g, hmd_answers[keep ? HM_ANS_KEEP : HM_ANS_CLOSE],
+		          keep ? (home ? "The title stays open behind Home, nothing closed." : "Back to the title, nothing closed.")
+		               : hmd_notes[HM_ROW_CLOSE],
+		          th, true);
+	} else {
+		for (unsigned i = 0; i < HM_ROWS; i++) {
+			if (!hm_row_on(m, i))
+				continue;
+			char v[32];
+			hmd_row(c, &g, hmd_row_top(m, i), hmd_row_names[i], hmd_row_value(m, i, v, sizeof v),
+			        i == m->focus && !(bell && m->bell), &glass, &focus, &ink, &dim, &ground);
+		}
+		const unsigned fr = m->focus < HM_ROWS && hm_row_on(m, m->focus) ? m->focus : 0;
+		if (bell && m->bell)
+			hmd_panel(c, &g, NLP_BELL_NAME, HMD_BELL_NOTE, th, false);
+		else
+			hmd_panel(c, &g, hmd_row_names[fr],
+			          fr == HM_ROW_RESUME && home ? "Back to the title where it was. It stayed open behind Home."
+			                                      : hmd_notes[fr],
+			          th, fr != HM_ROW_HUD_OPACITY && fr != HM_ROW_HUD_SIZE && fr != HM_ROW_HUD_POSITION &&
+			              fr != HM_ROW_RATE_CAP);
+	}
+	struct hmd_hint hs[HMD_NHINTS];
+	hmd_hint_verbs(m, hs);
+	hmd_hints(c, &g, hs, HMD_NHINTS, th);
+	c->oy = oy0;
+	return 0;
+}
+
+#endif

@@ -1,0 +1,9 @@
+config BR2_PACKAGE_ARIEL_GAMECONTROLLERDB
+	bool "ariel-gamecontrollerdb"
+	help
+	  SDL's community controller database (mdqinc/SDL_GameControllerDB,
+	  pinned by commit), trimmed to its Linux USB entries: the lines
+	  whose GUID starts 03000000 and whose platform is Linux, as text,
+	  installed as /usr/share/arielos/pads/gamecontrollerdb.txt. The
+	  input runtime reads it when a pad it does not know is plugged
+	  (sdk/PROPOSAL-sdl-pads.md, 2A). zlib licence.

@@ -1,0 +1,34 @@
+# Part III: one address for the CPU and the GPU, the PS5's unified memory (no screen, no sudo)
+#
+# tests/loader/same_va maps memory at one chosen address on both sides and has the GPU copy and signal
+# through that address (tests/loader/same_va.c). The addresses span the Linux user space a native title
+# could hold: 4 MiB (a classic ELF base), 2 GiB (below 4 GiB), 8 GiB (near the SDK's own heaps),
+# 1 TiB, and the top of the 47-bit user space.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+# See tests/plans/hello.tests for the mode definitions.
+#
+#!exit 0 = ok
+#!exit 1 = setup error
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = data wrong (or the control did not see the missing work)
+#!exit 6 = the address refused (CPU or GPU mapping): a finding about that address
+#!exit 124 = runner timeout
+
+va-control-nosubmit | gfx-ok | 30 | ./tests/loader/same_va --kind gtt --va 0x10000000000 --control no-submit |
+va-gtt-1t           | gfx-ok | 30 | ./tests/loader/same_va --kind gtt --va 0x10000000000 |
+va-vram-1t          | gfx-ok | 30 | ./tests/loader/same_va --kind vram --va 0x10000000000 |
+va-user-1t          | gfx-ok | 30 | ./tests/loader/same_va --kind userptr --va 0x10000000000 |
+va-gtt-4m           | gfx-ok | 30 | ./tests/loader/same_va --kind gtt --va 0x400000 |
+va-user-4m          | gfx-ok | 30 | ./tests/loader/same_va --kind userptr --va 0x400000 |
+va-gtt-2g           | gfx-ok | 30 | ./tests/loader/same_va --kind gtt --va 0x80000000 |
+va-gtt-8g           | gfx-ok | 30 | ./tests/loader/same_va --kind gtt --va 0x200000000 |
+va-gtt-top          | gfx-ok | 30 | ./tests/loader/same_va --kind gtt --va 0x7ff000000000 |
+va-vram-top         | gfx-ok | 30 | ./tests/loader/same_va --kind vram --va 0x7ff000000000 |
+va-user-top         | gfx-ok | 30 | ./tests/loader/same_va --kind userptr --va 0x7ff000000000 |
+va-vram-64m         | gfx-ok | 30 | ./tests/loader/same_va --kind vram --va 0x10000000000 --size 0x4000000 |
+# The title's TLS in the loader's own static TLS block (sdk/PROPOSAL-title-loader.md, option 3A):
+# %fs:0 is the thread pointer and the executable's only TLS block ends there, in every thread.
+# The control puts 4 KiB of other TLS after the block; the check must see it moved. CPU only.
+tls-layout          | gfx-ok | 30 | ./tests/loader/tls_layout |
+tls-layout-control  | gfx-ok | 30 | ./tests/loader/tls_layout_control |

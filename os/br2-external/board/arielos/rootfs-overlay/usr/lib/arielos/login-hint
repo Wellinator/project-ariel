@@ -1,0 +1,13 @@
+#!/bin/sh
+# ArielOS: how to log in, for the screen's address line (the bring-up's last step and the udhcpc
+# hook):  login-hint <address>
+# The default login (etc/arielos-login: "<user> <password>", the one place of both; post-build.sh
+# makes the account from it) answers by password only while ARIEL/authorized_keys on the boot
+# partition holds no key; with a key the bring-up starts dropbear with password logins off, and
+# the line names no password.
+read -r user pass < /etc/arielos-login
+if grep -q '^ssh-\|^ecdsa-' /run/ariel/authorized_keys 2>/dev/null; then
+    echo "ssh $user@$1"
+else
+    echo "ssh $user@$1   password $pass"
+fi

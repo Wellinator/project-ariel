@@ -1,0 +1,28 @@
+# Phase 1 step 4 test plan: KMS page flips on vblank (needs the screen and sudo)
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+# See tests/plans/hello.tests for the mode definitions. Every test here is "kms": the
+# runner stops the graphical session once, counts down (--lead / ARIEL_KMS_LEAD)
+# before each test so a single shared monitor can be switched, and restores the
+# session at the end.
+#
+# What the screen shows: a slow color cycle (one full turn every 6 s, no
+# flashing) with a white vertical bar moving left to right, 8 px per frame.
+# Tearing would show as a horizontally broken bar; a missed vblank as a hitch.
+# The pass/fail verdict does NOT depend on watching: flip events, vblank
+# sequence numbers, pixel spot-checks and drmModeGetCrtc decide it.
+#
+#!exit 0 = ok
+#!exit 1 = setup error (open device, heap/scanout buffers, modeset, BO list), or a heap allocation inside the loop
+#!exit 2 = GPU fence did not signal: likely GPU hang
+#!exit 3 = pixel spot-check failed: a buffer was not completely rendered when flipped
+#!exit 4 = scanout check failed: our framebuffer was not the one on the CRTC
+#!exit 9 = a flip event never arrived (or events out of order)
+#!exit 10 = missed vblanks (or, in the stall control, missed vblanks not detected)
+#!exit 124 = runner timeout
+
+flip-triple | kms | 100 | sudo ./tests/core/flip_test --buffers 3 --seconds 60 | For ~60 s: smooth color cycle with a white bar sweeping left to right, never broken or jumping?
+flip-double | kms | 100 | sudo ./tests/core/flip_test --buffers 2 --seconds 60 | Same for ~60 s with double buffering: smooth, bar never broken?
+flip-stall  | kms | 50  | sudo ./tests/core/flip_test --buffers 3 --seconds 15 --stall-every 60 --stall-ms 40 | CONTROL (15 s): did the bar visibly hitch about once per second?
+# Experimental, last on purpose: scanout from an always-valid VRAM heap, no BO list.
+flip-heap   | kms | 50  | sudo ./tests/core/flip_test --buffers 3 --seconds 15 --heap-fb | Heap scanout (15 s): same smooth cycle and bar as the first test?

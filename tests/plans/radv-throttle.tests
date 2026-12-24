@@ -1,0 +1,66 @@
+# Phase 5 follow-up: is it the context roll, or the CP being held? (tools/radv-compare/README/max-layer-roll.md, "The MAX layer
+# and the context roll"). 20261106-223959-phase5-roll (smoke): with a roll before every layer the
+# layers are fast (138 us at auto clock) exactly while the CP is held waiting for a context, and slow
+# (162) for the last 7 layers of each frame, once the CP has moved on; without rolls, slow after the
+# first 3. tests/perf/overdraw --throttle K holds the CP without a roll: a fence after every layer and a
+# WAIT_REG_MEM before layer i on layer i - K's fence (at most K layers in flight). K in 1 2 4 7 8 16.
+# If K = 7 gives the rolls' rate, the roll helps by holding the CP; if no K does, the roll itself does.
+# --in-flight 1 removes the frame overlap for the completion profiles (--layer-ts).
+# Every case judges its frame first. Per layer = (P(64) - P(16)) / 48, the p50 bottom-to-bottom periods.
+# gfx-ok, clock auto: the smoke of tests/plans/radv-throttle-1000.tests (every case runs and judges);
+# its times are indicative only.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error, blob refused
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = pixels wrong
+#!exit 4 = timestamps not written or out of order
+#!exit 6 = a calibration repetition outside 1 % of R: the clock is not in the locked state
+#!exit 7 = thermal cutoff
+
+max-none-16-a           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep none --clock "auto" --csv "$ARIEL_TESTS_DIR/max-none-16-a.csv" |
+max-none-64-a           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep none --clock "auto" --csv "$ARIEL_TESTS_DIR/max-none-64-a.csv" |
+max-ctx-16-a            | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --clock "auto" --csv "$ARIEL_TESTS_DIR/max-ctx-16-a.csv" |
+max-ctx-64-a            | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --clock "auto" --csv "$ARIEL_TESTS_DIR/max-ctx-64-a.csv" |
+max-thr1-16-a           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --throttle 1 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr1-16-a.csv" |
+max-thr1-64-a           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --throttle 1 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr1-64-a.csv" |
+max-thr2-16-a           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --throttle 2 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr2-16-a.csv" |
+max-thr2-64-a           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --throttle 2 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr2-64-a.csv" |
+max-thr4-16-a           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --throttle 4 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr4-16-a.csv" |
+max-thr4-64-a           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --throttle 4 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr4-64-a.csv" |
+max-thr7-16-a           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --throttle 7 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr7-16-a.csv" |
+max-thr7-64-a           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --throttle 7 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr7-64-a.csv" |
+max-thr8-16-a           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --throttle 8 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr8-16-a.csv" |
+max-thr8-64-a           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --throttle 8 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr8-64-a.csv" |
+max-thr16-16-a          | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --throttle 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr16-16-a.csv" |
+max-thr16-64-a          | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --throttle 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr16-64-a.csv" |
+max-none-ts-if1-16-a    | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep none --layer-ts --in-flight 1 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-none-ts-if1-16-a.csv" |
+max-none-ts-if1-64-a    | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep none --layer-ts --in-flight 1 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-none-ts-if1-64-a.csv" |
+max-ctx-ts-if1-16-a     | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --layer-ts --in-flight 1 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-ctx-ts-if1-16-a.csv" |
+max-ctx-ts-if1-64-a     | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --layer-ts --in-flight 1 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-ctx-ts-if1-64-a.csv" |
+max-thr7-ts-if1-16-a    | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --throttle 7 --layer-ts --in-flight 1 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr7-ts-if1-16-a.csv" |
+max-thr7-ts-if1-64-a    | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --throttle 7 --layer-ts --in-flight 1 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr7-ts-if1-64-a.csv" |
+max-thr7-ts-if1-16-b    | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --throttle 7 --layer-ts --in-flight 1 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr7-ts-if1-16-b.csv" |
+max-thr7-ts-if1-64-b    | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --throttle 7 --layer-ts --in-flight 1 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr7-ts-if1-64-b.csv" |
+max-ctx-ts-if1-16-b     | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --layer-ts --in-flight 1 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-ctx-ts-if1-16-b.csv" |
+max-ctx-ts-if1-64-b     | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --layer-ts --in-flight 1 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-ctx-ts-if1-64-b.csv" |
+max-none-ts-if1-16-b    | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep none --layer-ts --in-flight 1 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-none-ts-if1-16-b.csv" |
+max-none-ts-if1-64-b    | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep none --layer-ts --in-flight 1 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-none-ts-if1-64-b.csv" |
+max-thr16-16-b          | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --throttle 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr16-16-b.csv" |
+max-thr16-64-b          | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --throttle 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr16-64-b.csv" |
+max-thr8-16-b           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --throttle 8 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr8-16-b.csv" |
+max-thr8-64-b           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --throttle 8 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr8-64-b.csv" |
+max-thr7-16-b           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --throttle 7 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr7-16-b.csv" |
+max-thr7-64-b           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --throttle 7 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr7-64-b.csv" |
+max-thr4-16-b           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --throttle 4 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr4-16-b.csv" |
+max-thr4-64-b           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --throttle 4 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr4-64-b.csv" |
+max-thr2-16-b           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --throttle 2 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr2-16-b.csv" |
+max-thr2-64-b           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --throttle 2 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr2-64-b.csv" |
+max-thr1-16-b           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --throttle 1 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr1-16-b.csv" |
+max-thr1-64-b           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --throttle 1 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-thr1-64-b.csv" |
+max-ctx-16-b            | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --clock "auto" --csv "$ARIEL_TESTS_DIR/max-ctx-16-b.csv" |
+max-ctx-64-b            | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --clock "auto" --csv "$ARIEL_TESTS_DIR/max-ctx-64-b.csv" |
+max-none-16-b           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep none --clock "auto" --csv "$ARIEL_TESTS_DIR/max-none-16-b.csv" |
+max-none-64-b           | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep none --clock "auto" --csv "$ARIEL_TESTS_DIR/max-none-64-b.csv" |

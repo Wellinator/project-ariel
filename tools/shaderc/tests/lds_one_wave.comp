@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: MIT
+// Project Ariel - ariel-shaderc regression: shared memory in a one-wave workgroup (256 bytes of LDS;
+// the barrier needs no s_barrier with a single wave).
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer U32s { uint v[]; };
+layout(local_size_x = 64) in;
+layout(push_constant, std430) uniform Args { uint64_t dst; } args;
+shared uint s[64];
+void main()
+{
+	uint l = gl_LocalInvocationID.x;
+	s[l] = l * 3u;
+	barrier();
+	U32s(args.dst).v[gl_WorkGroupID.x * 64u + l] = s[63u - l];
+}

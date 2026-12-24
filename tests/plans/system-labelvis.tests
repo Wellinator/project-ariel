@@ -1,0 +1,63 @@
+# Title F's cross-queue wait: does a GPU WRITE_DATA through the GL2 (dst_sel TC_L2, the title's
+# sceAgcDcbWriteData(.., 0x4, 0, label, .., 2, 0, 1)), made by a graphics job still waiting on the
+# GPU, reach a CPU read of the label; and does a job on another queue make it reach it?
+# (TODO/part3-title-f.md, "The cross-queue wait of the twelfth run"; sdk/PROPOSAL-compute-queue/
+# amendment-2.md, its facts table's "Not observed" row.)
+#
+# Mode gfx-ok: no screen, no sudo, no draw, no shader. One case per run (the board's
+# one-test-at-a-time rule); each line below is its own command, about 6 s each. Every iteration
+# hands over one small graphics buffer whose only GPU wait is on a gate label with the mapping of
+# Ariel's gate labels (AMDGPU_VM_MTYPE_UC, system/libs/agc_submit_gpu.c:121-134), which the CP is
+# known to see; the CPU opens it about 200 ms later. Every other path opens it too: ariel_stop, a
+# watchdog after 1.5 s closed, signal handlers, atexit (the probe's header). A warm-up opens the
+# gate shape at once first; were the open not seen, the run ends there (exit 3) or at Ariel's 2 s
+# stop (exit 7) with the job left for the kernel's 10 s ring timeout.
+# The first runs are the controls: `labelvis-uc`, then `labelvis-end`; `labelvis-l2` stands only
+# with both PASS on the same image.
+#
+# label_vis_probe (system/label_vis_probe.c; its packet words and judge checked by
+# `label_vis_probe --selftest` in `make -C system check`). 20 iterations per run; each prints an
+# [iter] line (VISIBLE / HIDDEN / INVALID, the times), then a summary.
+# Pre-registered:
+#   uc     VISIBLE 20/20 (control: the title's packet into a UC label; the probe sees a write a
+#          waiting job made)
+#   end    VISIBLE 20/20 (control: no gate; the label holds 0x63 once the job's fence is reached)
+#   l2     HIDDEN 20/20 (the hypothesis: the write stays dirty in the GL2 while the job waits)
+#   l2wb   VISIBLE after the compute hand-over (ACQUIRE_MEM GL2_WB on queue 0x20)
+#   l2job  not pre-registered: a compute job with no flush of its own (Ariel's compute preamble
+#          and the kernel's fence write the GL2 back anyway, read not measured)
+#   mem, bypass  not pre-registered: dst_sel 5 with policy 0 / policy 3 (BYPASS)
+#   l2vm   VISIBLE after amendment 3's write-back job handed to COMPUTE ring 0 from a second VM
+#          (the render node opened again: its own DRM file, device handle, context and IB, no BO
+#          shared with the writer), its fence seen before the open (inference: one GL2 per device)
+#   l2vmblk  as l2vm while the title VM has an extra job blocked behind the waiting graphics job
+#          (a graphics IB X behind the gate on Ariel's context, a compute job B on the title VM's
+#          own second context depending on X's fence); B must read 0 at the open and 1 after it,
+#          else the iteration is INVALID. Run l2vm first; l2vmblk stands only with l2vm judged.
+#          Both print "[probe] case ...: the second VM's write-back finished before the open in k
+#          of n": a HIDDEN iteration with it finished means a write-back from another VM does not
+#          show the write; without it, the job was held until the open.
+# Expected in each log first: "[probe] warm-up: graphics S seen ... E before the open 0, E seen ...
+# after the CPU opened the gate" and Ariel's "[waits] the graphics queue's buffer #N: a wait on
+# memory after the buffer's first packet that sets or uses register state (W2-a) stays on the GPU".
+# Last line: "[probe] verdict: PASS ...". An l2 run PASSes with HIDDEN or VISIBLE alike: its
+# summary line "VISIBLE v, HIDDEN h" is the answer.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+# See tests/plans/hello.tests for the mode definitions.
+#
+#!exit 0 = every iteration judged (a control: and VISIBLE every time)
+#!exit 1 = setup error (device, memory, the UC mapping, usage)
+#!exit 3 = a check failed ([bad] lines: the warm-up, an INVALID iteration, a control not VISIBLE, the watchdog)
+#!exit 7 = a stop by name ([stop]: the walk, or a fence not reached in 2 s)
+#!exit 124 = runner timeout
+
+labelvis-uc              | gfx-ok | 60 | ./system/label_vis_probe uc |
+labelvis-end             | gfx-ok | 60 | ./system/label_vis_probe end |
+labelvis-l2              | gfx-ok | 60 | ./system/label_vis_probe l2 |
+labelvis-l2wb            | gfx-ok | 60 | ./system/label_vis_probe l2wb |
+labelvis-l2job           | gfx-ok | 60 | ./system/label_vis_probe l2job |
+labelvis-mem             | gfx-ok | 60 | ./system/label_vis_probe mem |
+labelvis-bypass          | gfx-ok | 60 | ./system/label_vis_probe bypass |
+labelvis-l2vm            | gfx-ok | 60 | ./system/label_vis_probe l2vm |
+labelvis-l2vmblk         | gfx-ok | 60 | ./system/label_vis_probe l2vmblk |

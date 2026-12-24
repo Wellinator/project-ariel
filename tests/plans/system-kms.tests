@@ -1,0 +1,81 @@
+# Part III step 6 (sdk/PROPOSAL-agc-runtime.md 4A and amendment 1): title A on the real display
+# (needs the screen and sudo; run by the author in their own window). "kms": the runner stops the
+# graphical session once, counts down (--lead / ARIEL_KMS_LEAD) before the test so the shared monitor
+# can be switched, and restores the session at the end.
+#
+#   run-a-screen   ariel-run --display: the title's three 1920x1080 display buffers become KMS
+#                  framebuffers of its own direct memory (SW_64KB_R_X, XBGR8888), the system keeps the
+#                  connector's own mode (2560x1080) with them at x 320 on the primary plane, each
+#                  flip of the title goes to the screen on vblank,
+#                  and before each one the submission decompresses the buffer's DCC in place (the
+#                  CB's DCC_DECOMPRESS pass). 120 s, then the run ends itself with its summary. The
+#                  verdict is the author's answer: no reference image of the title exists.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok (the run ended itself after --run-for)
+#!exit 1 = setup error, file or format refused
+#!exit 3 = a check failed
+#!exit 5 = the title's entry returned
+#!exit 8 = a fault in the title's code (SIGSEGV / SIGILL / SIGBUS)
+#!exit 124 = runner timeout
+
+run-a-screen | kms | 150 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./system/ariel-run --until-trap --run-for 120 --display --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameA/title" | For about 120 s (the title shows black for its first ~20-40 s): did the game's own picture appear on the screen (a coherent image such as a logo, a loading or a title screen, not noise, stripes or blocks), with normal colors, centered with black bars left and right, and no blank of the monitor when it starts?
+
+# run-a-play: the title on the screen with the author at the controller, with no time limit: past the
+# title screen into the game, to find what the title calls next. The run ends by itself at the first
+# import Ariel does not provide ([trap], exit 0), or when the author holds the PS button for 2 s (the
+# system's button, never the title's: the summary, exit 0). --log: the full log goes to
+# run-a-play.full.log beside this test's log; the author's terminal shows a status line every 10 s
+# (flips, command buffers, files opened and the last one, pad bits seen) and the end of the run.
+# --fps: the flips shown in each second on the overlay plane, top left in the black bar
+# (sdk/PROPOSAL-overlay-plane.md).
+run-a-play   | kms | 3600 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./system/ariel-run --until-trap --display --fps --log "$ARIEL_TESTS_DIR/run-a-play.full.log" --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameA/title" | Play as long as you like (start a game, move around, open menus; hold PS 2 s to end). Did the game answer the controller without freezing, until the run ended, and did a counter "NN fps" stay at the top left of the black bar, following the game?
+
+# run-b-play: run-a-play for title B (the 2D title), the same options and its own full log
+# (run-b-play.full.log). Title B's folder on the board needs its data next to eboot.bin.
+run-b-play   | kms | 3600 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./system/ariel-run --until-trap --display --fps --log "$ARIEL_TESTS_DIR/run-b-play.full.log" --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameB/title" | Play as long as you like (hold PS 2 s to end). Did a picture of the game appear, and did it answer the controller without freezing until the run ended?
+
+# run-b-audio: run-b-play with ARIEL_AUDIO_TRACE=10 (system/libs/audio_trace.h), for the muted
+# effects (TODO, "The author's play of title B", finding 1): per 10 s, the blocks not silent and
+# the peak of every AudioOut port (B opens a pad speaker port, type 4, when a pad is there) and of
+# the Ngs2 render buffer. The author plays a level where effects were muted, the pad connected.
+run-b-audio  | kms | 3600 | ARIEL_AUDIO_TRACE=10 ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE,ARIEL_AUDIO_TRACE ./system/ariel-run --until-trap --display --log "$ARIEL_TESTS_DIR/run-b-audio.full.log" --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameB/title" | Play a level for 2 minutes or more, where you heard effects missing (hold PS 2 s to end). Which effects were missing this time, and about when?
+
+# run-b-scene: run-b-play with both dumps on, for the flickering squares on the walls (TODO, "The
+# author's play of title B", finding 3). From 60 s to 240 s, every 15 s: one frame of the screen
+# (ARIEL_FRAME_DUMP_AT; system/libs/videoout.c) and the two submissions made first at that second
+# (ARIEL_SUBMIT_DUMP_SECONDS, two frames in a row; system/libs/agc_dump.c), all into
+# ~/ariel-lab/private/frames/run-b-scene, which tools/ariel.py brings to private/frames/<run id>/
+# with the frames as PNGs. The author plays into a level and stays where the squares show, past 240 s.
+# No --fps: with it, B (3840x2160 buffers scaled on the primary plane) stopped at buffer #51, about
+# the first flip that carries the counter (20261110-203213-system-kms; TODO, finding 2).
+run-b-scene  | kms | 3600 | rm -rf "$HOME/ariel-lab/private/frames/run-b-scene" && mkdir -p "$HOME/ariel-lab/private/frames/run-b-scene" && ARIEL_FRAME_DUMP="$HOME/ariel-lab/private/frames/run-b-scene" ARIEL_FRAME_DUMP_AT=60,75,90,105,120,135,150,165,180,195,210,225,240 ARIEL_SUBMIT_DUMP="$HOME/ariel-lab/private/frames/run-b-scene" ARIEL_SUBMIT_DUMP_SECONDS=60,75,90,105,120,135,150,165,180,195,210,225,240 ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE,ARIEL_FRAME_DUMP,ARIEL_FRAME_DUMP_AT,ARIEL_SUBMIT_DUMP,ARIEL_SUBMIT_DUMP_SECONDS ./system/ariel-run --until-trap --display --log "$ARIEL_TESTS_DIR/run-b-scene.full.log" --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameB/title" | Go into a level as fast as you can and stay where the flickering squares show on the walls until past 4 minutes (hold PS 2 s to end). Did the squares show in this run, and from about which minute and second?
+# run-b-burst: is the flicker in the rendered buffer or only on the screen? At 120, 180 and 240 s,
+# 8 flipped buffers in a row each (ARIEL_FRAME_DUMP_BURST; system/libs/videoout.c), each written
+# right after its flip, while it is on the screen; the two submissions first in those seconds
+# beside them. tools/ariel.py brings them to private/frames/<run id>/run-b-burst/ and prints
+# frame_blocks' numbers (tools/texc/frame_blocks.c): regions that go A -> B -> A between flips. 24
+# frames of 3840x2160 are about 800 MB on the board. A burst holds the flip worker while it writes,
+# so the title runs slower for a moment at those times. The author stands where the fog crosses the
+# floor (where the squares show) from before 2 minutes until past 4.
+run-b-burst  | kms | 3600 | rm -rf "$HOME/ariel-lab/private/frames/run-b-burst" && mkdir -p "$HOME/ariel-lab/private/frames/run-b-burst" && ARIEL_FRAME_DUMP="$HOME/ariel-lab/private/frames/run-b-burst" ARIEL_FRAME_DUMP_AT=120,180,240 ARIEL_FRAME_DUMP_BURST=8 ARIEL_SUBMIT_DUMP="$HOME/ariel-lab/private/frames/run-b-burst" ARIEL_SUBMIT_DUMP_SECONDS=120,180,240 ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE,ARIEL_FRAME_DUMP,ARIEL_FRAME_DUMP_AT,ARIEL_FRAME_DUMP_BURST,ARIEL_SUBMIT_DUMP,ARIEL_SUBMIT_DUMP_SECONDS ./system/ariel-run --until-trap --display --log "$ARIEL_TESTS_DIR/run-b-burst.full.log" --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameB/title" | Go into a level and stand where the fog makes the squares, from before 2 minutes until past 4 (hold PS 2 s to end). Did the squares show at 2, 3 and 4 minutes?
+# run-b-burst-htile-off: the same bursts with a diagnosis key (ARIEL_DIAG_HTILE,
+# system/libs/agc_submit.c; NOT the console's way). "off" clears DB_Z_INFO.TILE_SURFACE_ENABLE in
+# the title's register arrays (the DB ignores HTILE: the title's HTILE clears no longer clear
+# depth, so other damage is expected). No submission dumps (frames only). The "pipe-aligned"
+# variant (RADV's DB_HTILE_SURFACE in the preamble, 20261111-134930-system-kms: no square) is
+# retired: the system writes the internal register defaults after its preamble, DB_HTILE_SURFACE
+# 0x00040000 for title B (sdk/PROPOSAL-htile-surface.md 2B); run-b-burst above, with no key, is
+# the screen check of that value.
+run-b-burst-htile-off | kms | 3600 | rm -rf "$HOME/ariel-lab/private/frames/run-b-burst-htile-off" && mkdir -p "$HOME/ariel-lab/private/frames/run-b-burst-htile-off" && ARIEL_DIAG_HTILE=off ARIEL_FRAME_DUMP="$HOME/ariel-lab/private/frames/run-b-burst-htile-off" ARIEL_FRAME_DUMP_AT=120,180,240 ARIEL_FRAME_DUMP_BURST=8 ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE,ARIEL_DIAG_HTILE,ARIEL_FRAME_DUMP,ARIEL_FRAME_DUMP_AT,ARIEL_FRAME_DUMP_BURST ./system/ariel-run --until-trap --display --log "$ARIEL_TESTS_DIR/run-b-burst-htile-off.full.log" --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameB/title" | Go into the same level and stand where the fog makes the squares, from before 2 minutes until past 4 (hold PS 2 s to end). Did the squares show at all in this run? Anything else look wrong (depth, missing objects)?
+
+# run-b-away: the monitor going away and back (sdk/PROPOSAL-display-hotplug.md A). Title B on the
+# screen; the author switches the shared monitor to the other input for about 10 s and back. The
+# title keeps running: expected in the full log "[videoout] the screen: away (no flip event in N ms"
+# or "(connector N disconnected" and then "[videoout] the screen: back after N ms", the summary's
+# "the screen away 1 time(s)", and the picture again on return. The back line's "the modeset N ms"
+# is recorded (review C1: above 2 s it would stop the run at the rendering wait). drm.debug=0x4 for
+# this case only if
+# the author agrees (question 3 of the proposal, open).
+run-b-away   | kms | 600 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./system/ariel-run --until-trap --display --log "$ARIEL_TESTS_DIR/run-b-away.full.log" --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameB/title" | Once the game shows, switch the monitor to the other input for about 10 s, then back (hold PS 2 s to end). Did the picture come back, and did the sound go on meanwhile?

@@ -1,0 +1,563 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Project Ariel <ariel@invalid>
+Date: Sat, 12 Dec 2026 00:00:00 +0000
+Subject: [PATCH] drm/amdgpu/gfx10: ariel_wgp_mask, choose Cyan Skillfish's
+ active WGPs before cu_info is read
+
+Add the module parameter amdgpu.ariel_wgp_mask (charp, 0444, default
+empty). On GC 10.1.3 only (Cyan Skillfish, the BC-250), and not under
+SR-IOV, it sets the active WGPs of every shader array (SA) during the
+GFX hardware init, so cu_info, AMDGPU_INFO and user space agree from
+the first open. Empty writes nothing: the function returns before any
+register access. Other GC versions ignore the parameter.
+
+Format: four hex masks "m0,m1,m2,m3" for SE0.SA0, SE0.SA1, SE1.SA0,
+SE1.SA1 ("0x" optional, kstrtou32 base 16, each token at most 11
+characters), bit w = WGP w = cu_bitmap CU bits 2w and 2w + 1 (the
+decoding of gfx_v10_0_get_cu_active_bitmap_per_sh(),
+gfx_v10_0.c:10104-10120). Any pattern in 0x01-0x1f is accepted,
+non-consecutive ones included, and WGPs active from the factory may be
+switched off, so a defective WGP can be left out. Refused with one
+dev_warn and no write: a parse error, fewer or more than four masks, a
+mask above 0x1f, a mask of 0 (an SA with no WGP is refused because it
+was never tested on this chip), masks with no WGP in common (the
+always-on mask, their AND, would be 0), a layout other than 2 SE x 2 SA
+x 10 CU
+(max_shader_engines, max_sh_per_se, max_cu_per_sh). The parsed masks
+and the total CU count are logged. "0x1f,0x0f,0x1f,0x0f" is 36 CUs
+(9 WGPs per SE), "0x1f,0x1f,0x1f,0x1f" 40. BUILD_BUG_ONs pin the field
+masks and shifts below.
+
+Registers (gc_10_1_0_offset.h, gc_10_1_0_sh_mask.h, included by
+gfx_v10_0.c:35-36), per SA selected with gfx_v10_0_select_se_sh() under
+adev->grbm_idx_mutex, then back to broadcast:
+- CC_GC_SHADER_ARRAY_CONFIG, 0x100f base 0 (offset.h:2341-2342):
+  INACTIVE_WGPS [31:16], mask 0xFFFF0000 shift 0x10
+  (sh_mask.h:7092-7094) = 0xffff & ~mask, other bits as read. This
+  is the register gfx_v10_0_get_wgp_active_bitmap_per_sh() reads as
+  efuse_setting (gfx_v10_0.c:10084-10102).
+- SPI_PG_ENABLE_STATIC_WGP_MASK, 0x1277 base 0 (offset.h:2673-2674):
+  WGP_MASK [15:0], mask 0xFFFF shift 0 (sh_mask.h:8678-8680) = mask,
+  other bits as read. No amdgpu code references it.
+- RLC_PG_ALWAYS_ON_WGP_MASK, 0x4c53 base 1 (offset.h:9413-9414):
+  AON_WGP_MASK [31:0], mask 0xFFFFFFFF shift 0 (sh_mask.h:33647-33649)
+  = the AND of the four masks. Written and read once at broadcast;
+  whether it is banked is unknown.
+- RLC_MAX_PG_WGP, 0x4c54 base 1 (offset.h:9415-9416): read and logged
+  only, never written.
+Not written: GC_USER_SHADER_ARRAY_CONFIG (amdgpu.disable_cu keeps it),
+RLC_MAX_PG_WGP, GCRD_SA_TARGETS_DISABLE and UTCL1_UTCL0_INVREQ_DISABLE.
+
+Board history (Project Ariel, research/bc250-cu-count/board-results.md):
+- 2026-12-12, the first form (a count, amdgpu.ariel_cu_count=36, all
+  of CC, SPI and RLC_MAX_PG_WGP written in constants_init()): CC read
+  back per SA as written (0xffe00000 / 0xfff00000) and RLC_MAX_PG_WGP
+  0xc -> 0x12 stuck, but SPI read back 0x0000ffff in all 4 SAs (wanted
+  0x1f / 0x0f), so it was restored and active_cu_number stayed 24.
+  Probes through debugfs amdgpu_regs, RLC running, GPU idle: SPI
+  se0sa0 written 0x1f reads 0x1f while the other SAs stay 0x7 (SPI is
+  per SA); RLC_MAX_PG_WGP 0x12 leaves SPI at 0x7.
+- The second form (SPI after the RLC start, CC and RLC_MAX_PG_WGP =
+  18 before get_cu_info) booted twice at 36 CUs: "active,
+  active_cu_number 36", Ariel's per-WGP health test 18 WGPs, 0 wrong
+  at 1000 and 2000 MHz.
+- The author decided on 2026-12-12 that the user chooses which WGPs
+  are on (a defective one must be switchable off, factory ones
+  included); titles choose only a count. Hence the masks.
+- The third form (masks, RLC_MAX_PG_WGP = the WGP total) with
+  0x17,0x0f,0x1d,0x0f, 0x17,0x0f,0x17,0x0f and 0x0f,0x0f,0x0f,0x0f (32
+  CUs, RLC_MAX_PG_WGP 16) reached active_cu_number 32 with every
+  register as written, then the boot's first PPSMC_MSG_RequestGfxclk
+  (1000) never completed ("SMU: I'm not done with your previous
+  command: SMN_C2PMSG_66:0x0000000E SMN_C2PMSG_82:0x000003E8"), every
+  later SMU access failed, and only a power cycle recovered.
+
+The power-gating registers are those of the community's live tool
+(WinnieLV bc250-cu-live-manager, facts only, no code taken), which the
+author reports worked on this board at 40 CUs: it writes SPI per SA and
+RLC_PG_ALWAYS_ON_WGP_MASK once at broadcast, and never writes
+RLC_MAX_PG_WGP. The tool sets the AON mask to the OR of the row masks;
+that is proven only where OR equals AND (its 40 CUs, every SA 0x1f).
+Here it is their AND: the stock AON 0x3 is a subset of every SA's
+active set (0x7), and Van Gogh's SMU code reads the register as one
+per-SA pattern repeated in every SA, counting hweight32(AON) times the
+SAs and refusing an AON larger than the active WGPs
+(pm/swsmu/smu11/vangogh_ppt.c:2240-2250). With 0x1f,0x0f,0x1f,0x0f the
+OR 0x1f would mark WGP 4 of each SA 1 always on while CC and SPI
+disable it; the AND is 0x0f (0x05 for 0x17,0x0f,0x1d,0x0f, 0x1f for
+40). The tool also writes CC = 0 (every WGP active) after the driver
+has built cu_info. Here CC = 0xffff & ~mask instead, because
+get_cu_info() derives cu_info from CC: CC = 0 would make cu_info report
+5 WGPs in every SA (40 CUs) whatever the masks, and the WGPs outside the
+masks would be marked active in CC while not enabled in SPI. Whether
+the firmware treats the two CC forms the same is not known.
+
+Step 1, gfx_v10_0_ariel_set_wgp_mask(). gfx_v10_0_constants_init()
+(gfx_v10_0.c:5339) is the only caller of gfx_v10_0_get_cu_info()
+(:5348), which reads CC and GC_USER per SA (:10122-10180). The call
+sits between gfx_v10_0_setup_rb() (:5347) and get_cu_info().
+constants_init() runs from gfx_v10_0_hw_init() (:7511), before
+gfx_v10_0_rlc_resume() (:7513) and the CP's start. The first step 1 of
+a device reads CC, SPI, RLC_PG_ALWAYS_ON_WGP_MASK and RLC_MAX_PG_WGP
+before any write and keeps them as the fused values for every later
+hw_init of that device: never cleared, the only restore target, and
+the base of the wanted values (a GPU reset, or a failed hw_init
+retried, may leave the written state, and a re-read would take it for
+the fused one). A later step 1 that finds CC and the AON mask already
+equal to the wanted values logs it. It writes CC per SA and
+RLC_PG_ALWAYS_ON_WGP_MASK, not SPI; it reads everything back and logs
+one line per register, read at this init -> after, for se0sa0 se0sa1
+se1sa0 se1sa1. A CC that differs in any SA, or an AON mask that
+differs, gets a dev_warn naming the register and SA, "did not stick",
+and CC and AON go back to the fused values, read again and logged:
+cu_info keeps the fused count. Otherwise step 2 is armed.
+
+Step 2, gfx_v10_0_ariel_finish_wgp_mask(), at the end of hw_init(),
+after rlc_resume() and cp_resume() (:7526-7535), only when step 1
+stuck: it reads the registers per SA ("as the RLC left it"), writes the
+wanted SPI mask per SA if any SA differs, reads everything back and
+logs it. If any SA's SPI still differs, or CC or the AON mask changed
+since step 1, CC and AON go back to the fused values and SPI to the
+value the RLC left (read at the start of step 2, not the pre-RLC read;
+both SPI values are logged), everything is read and logged, and
+cu_info is rebuilt with gfx_v10_0_get_cu_info() so it reports the
+fused count; the resulting active_cu_number is logged either way. The
+fused record is per device pointer: a driver unbind and rebind with the
+written state still in the registers would record it as fused (not
+handled); so would a warm reboot that kept the GC register state (a
+known limit).
+
+Calling get_cu_info() a second time (6.18.62, read 2026-12-11): it
+takes adev->grbm_idx_mutex itself (:10134-10173), so step 2 calls it
+with the mutex released; it does no memset but rewrites every field it
+filled the first time: bitmap[0][se][sa] and ao_cu_bitmap[se][sa] for
+the same SE/SA loop (no SA is skipped on 10.1.3, the skip is for 10.3.x
+only, :10138-10146), number, ao_cu_mask, simd_per_cu; the fields set by
+discovery (wave_front_size, lds_size, ...) are not touched. It re-parses
+amdgpu.disable_cu and rewrites GC_USER only when that mask is non-zero,
+as the first call does. Nothing between the two calls reads cu_info:
+in gfx_v10_0.c only get_cu_info() references adev->gfx.cu_info (the
+CSB / clear state of rlc_resume() and the MQDs of cp_resume() do not;
+the compute MQD's static thread masks are 0xffffffff, :6924-6927); its
+readers are the AMDGPU_INFO ioctl (amdgpu_kms.c:972-987) and the init
+log (amdgpu_device.c:4859-4864), which runs after hw_init. KFD, the
+other consumer, is not built in ArielOS (CONFIG_HSA_AMD not set).
+
+Every hw_init repeats both steps: hw_init() runs at boot, and
+gfx_v10_0_resume() is hw_init() (:7584-7587), which
+amdgpu_device_ip_resume_phase2() calls on resume and on a full GPU
+reset (amdgpu_device.c:4124, :4199, :6060). On resume or reset an
+AMDGPU_INFO query racing with step 2's rebuild could read a mixed
+cu_info; it is a restore path only.
+
+Expected before (the board, stock 6.18.62, 24 CUs, read 2026-12-11
+through debugfs amdgpu_regs, every SA the same): CC 0xfff80000,
+GC_USER 0, SPI 0x00000007, GCRD 0, UTCL1 0, RLC_PG_ALWAYS_ON_WGP_MASK
+0x3, RLC_MAX_PG_WGP 0x0c; dmesg "SE 2, SH per SE 2, CU per SH 10,
+active_cu_number 24" (amdgpu_device.c:4860). Expected after, for
+"0x1f,0x0f,0x1f,0x0f": CC 0xffe00000 / 0xfff00000 (SA 0 / SA 1), SPI
+0x1f / 0x0f, RLC_PG_ALWAYS_ON_WGP_MASK 0x0f, RLC_MAX_PG_WGP 0x0c as
+read.
+
+Open, for the board: whether this form boots at 36 and with a gap
+without hanging the SMU, whether the extra WGPs run waves (Ariel's
+per-WGP health test), and what RLC_MAX_PG_WGP holds when nobody writes
+it. Rewrites after hw_init are not watched. cu_info's ao_cu_mask packs
+a byte per SA (gfx_v10_0.c:10168), so a 10-CU SA spills into the next
+byte; ao_cu_bitmap stays right.
+
+Enable with amdgpu.ariel_wgp_mask=0x1f,0x0f,0x1f,0x0f (36 CUs) on the
+kernel command line.
+
+Project Ariel: research/bc250-cu-count/facts.md (sections 1, 2, 5),
+research/bc250-cu-count/proposal.md (option 1A), power track S11.
+---
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu.h b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu.h
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
+@@ -188,6 +188,7 @@ extern int amdgpu_vm_fault_stop;
+ extern int amdgpu_vm_debug;
+ extern int amdgpu_vm_update_mode;
+ extern int amdgpu_vm_unmap_explicit_sync;
++extern char *amdgpu_ariel_wgp_mask;
+ extern int amdgpu_exp_hw_support;
+ extern int amdgpu_dc;
+ extern int amdgpu_sched_jobs;
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+@@ -172,6 +172,7 @@ int amdgpu_vm_block_size = -1;
+ int amdgpu_vm_fault_stop;
+ int amdgpu_vm_update_mode = -1;
+ int amdgpu_vm_unmap_explicit_sync;
++char *amdgpu_ariel_wgp_mask;
+ int amdgpu_exp_hw_support;
+ int amdgpu_dc = -1;
+ int amdgpu_sched_jobs = 32;
+@@ -485,6 +486,22 @@ MODULE_PARM_DESC(vm_unmap_explicit_sync,
+ module_param_named(vm_unmap_explicit_sync, amdgpu_vm_unmap_explicit_sync, int, 0444);
+ 
+ /**
++ * DOC: ariel_wgp_mask (charp)
++ * Choose the active WGPs of a GC 10.1.3 GPU (the BC-250) during its hardware init (boot,
++ * resume, GPU reset): four hex masks "m0,m1,m2,m3" for SE0.SA0, SE0.SA1, SE1.SA0, SE1.SA1,
++ * bit w = WGP w = CUs 2w and 2w + 1, 0x01-0x1f each, any pattern. "0x1f,0x0f,0x1f,0x0f" is
++ * 36 CUs. Empty (the default) writes nothing. A parse error, a mask of 0 or above 0x1f,
++ * fewer or more than four masks, or masks with no WGP in common is refused with a warning.
++ * Other GPUs ignore it. CC and RLC_PG_ALWAYS_ON_WGP_MASK (the AND of the masks) are written
++ * before cu_info is built, the SPI WGP mask at the end of the hardware init, after the RLC
++ * started; RLC_MAX_PG_WGP is not written. If any register does not read back as written, CC
++ * and RLC_PG_ALWAYS_ON_WGP_MASK go back to the values read at the first init (the fused
++ * ones), SPI to the value the RLC left, and cu_info is rebuilt: the fused count stays.
++ */
++MODULE_PARM_DESC(ariel_wgp_mask, "Active WGPs on GC 10.1.3, hex masks se0sa0,se0sa1,se1sa0,se1sa1 (empty = fused, no write (default))");
++module_param_named(ariel_wgp_mask, amdgpu_ariel_wgp_mask, charp, 0444);
++
++/**
+  * DOC: exp_hw_support (int)
+  * Enable experimental hw support (1 = enable). The default is 0 (disabled).
+  */
+diff --git a/drivers/gpu/drm/amd/amdgpu/gfx_v10_0.c b/drivers/gpu/drm/amd/amdgpu/gfx_v10_0.c
+--- a/drivers/gpu/drm/amd/amdgpu/gfx_v10_0.c
++++ b/drivers/gpu/drm/amd/amdgpu/gfx_v10_0.c
+@@ -5336,6 +5336,321 @@ static void gfx_v10_0_get_tcc_info(struc
+ 		(REG_GET_FIELD(tcc_disable, CGTS_TCC_DISABLE, HI_TCC_DISABLE) << 16);
+ }
+ 
++/*
++ * amdgpu.ariel_wgp_mask on GC 10.1.3: 2 SEs x 2 SAs x 5 WGPs (max_cu_per_sh 10), one 5-bit
++ * mask of active WGPs per SA (bit w = CUs 2w and 2w + 1). Two steps: CC and
++ * RLC_PG_ALWAYS_ON_WGP_MASK in constants_init(), before get_cu_info(); SPI at the end of
++ * hw_init(), after the RLC started (written before it, SPI read back 0xffff).
++ * RLC_MAX_PG_WGP is read and logged only.
++ */
++#define ARIEL_CU_NUM_SE		2
++#define ARIEL_CU_NUM_SA		2
++#define ARIEL_CU_NUM_SA_ALL	(ARIEL_CU_NUM_SE * ARIEL_CU_NUM_SA)
++#define ARIEL_WGP_PER_SA	5
++#define ARIEL_WGP_MASK_MAX	((1U << ARIEL_WGP_PER_SA) - 1)
++
++/* Per SA in the order se0sa0 se0sa1 se1sa0 se1sa1. */
++struct gfx_v10_0_ariel_cu_regs {
++	u32 cc[ARIEL_CU_NUM_SA_ALL];	/* CC_GC_SHADER_ARRAY_CONFIG */
++	u32 spi[ARIEL_CU_NUM_SA_ALL];	/* SPI_PG_ENABLE_STATIC_WGP_MASK */
++	u32 aon;			/* RLC_PG_ALWAYS_ON_WGP_MASK, at broadcast */
++	u32 pg;				/* RLC_MAX_PG_WGP, at broadcast, never written */
++};
++
++/*
++ * fused: the four registers (CC, SPI, AON, MAX_PG) as read by the first step 1 of adev,
++ * before any write; kept across hw_inits (a GPU reset may keep the written state) and the
++ * only restore target.
++ * pending: step 1 of this hw_init stuck, step 2 has the wanted values.
++ */
++static struct {
++	struct amdgpu_device *adev;
++	struct gfx_v10_0_ariel_cu_regs fused;
++	bool pending;
++	u32 cu_count;
++	struct gfx_v10_0_ariel_cu_regs want;
++} gfx_v10_0_ariel_cu;
++
++/*
++ * "m0,m1,m2,m3", four hex masks (0x optional) for se0sa0 se0sa1 se1sa0 se1sa1. Returns 0,
++ * or -EINVAL for a parse error, fewer or more than four masks.
++ */
++static int gfx_v10_0_ariel_parse_wgp_mask(const char *s, u32 *masks)
++{
++	const char *end;
++	char tok[12];
++	size_t len;
++	int n;
++
++	for (n = 0; n < ARIEL_CU_NUM_SA_ALL; n++) {
++		end = strchrnul(s, ',');
++		len = end - s;
++		if (!len || len >= sizeof(tok))
++			return -EINVAL;
++		memcpy(tok, s, len);
++		tok[len] = '\0';
++		if (kstrtou32(tok, 16, &masks[n]))
++			return -EINVAL;
++		if (n < ARIEL_CU_NUM_SA_ALL - 1) {
++			if (*end != ',')
++				return -EINVAL;
++			s = end + 1;
++		} else if (*end) {
++			return -EINVAL;
++		}
++	}
++	return 0;
++}
++
++/* Callers hold grbm_idx_mutex; both leave GRBM_GFX_INDEX at broadcast. */
++static void gfx_v10_0_ariel_read_cu_regs(struct amdgpu_device *adev,
++					 struct gfx_v10_0_ariel_cu_regs *r)
++{
++	int n;
++
++	for (n = 0; n < ARIEL_CU_NUM_SA_ALL; n++) {
++		gfx_v10_0_select_se_sh(adev, n / ARIEL_CU_NUM_SA, n % ARIEL_CU_NUM_SA,
++				       0xffffffff, 0);
++		r->cc[n] = RREG32_SOC15(GC, 0, mmCC_GC_SHADER_ARRAY_CONFIG);
++		r->spi[n] = RREG32_SOC15(GC, 0, mmSPI_PG_ENABLE_STATIC_WGP_MASK);
++	}
++	gfx_v10_0_select_se_sh(adev, 0xffffffff, 0xffffffff, 0xffffffff, 0);
++	/* Read (and AON written) at broadcast; whether they are banked is unknown. */
++	r->aon = RREG32_SOC15(GC, 0, mmRLC_PG_ALWAYS_ON_WGP_MASK);
++	r->pg = RREG32_SOC15(GC, 0, mmRLC_MAX_PG_WGP);
++}
++
++static void gfx_v10_0_ariel_write_cu_regs(struct amdgpu_device *adev,
++					  const struct gfx_v10_0_ariel_cu_regs *r,
++					  bool cc_aon, bool spi)
++{
++	int n;
++
++	for (n = 0; n < ARIEL_CU_NUM_SA_ALL; n++) {
++		gfx_v10_0_select_se_sh(adev, n / ARIEL_CU_NUM_SA, n % ARIEL_CU_NUM_SA,
++				       0xffffffff, 0);
++		if (cc_aon)
++			WREG32_SOC15(GC, 0, mmCC_GC_SHADER_ARRAY_CONFIG, r->cc[n]);
++		if (spi)
++			WREG32_SOC15(GC, 0, mmSPI_PG_ENABLE_STATIC_WGP_MASK, r->spi[n]);
++	}
++	gfx_v10_0_select_se_sh(adev, 0xffffffff, 0xffffffff, 0xffffffff, 0);
++	if (cc_aon)
++		WREG32_SOC15(GC, 0, mmRLC_PG_ALWAYS_ON_WGP_MASK, r->aon);
++}
++
++/*
++ * One dev_warn per register (and SA) that differs: CC, RLC_PG_ALWAYS_ON_WGP_MASK and,
++ * with spi, SPI. RLC_MAX_PG_WGP is not judged.
++ */
++static bool gfx_v10_0_ariel_cu_regs_match(struct amdgpu_device *adev, const char *when,
++					  const struct gfx_v10_0_ariel_cu_regs *want,
++					  const struct gfx_v10_0_ariel_cu_regs *got, bool spi)
++{
++	bool match = true;
++	int n;
++
++	for (n = 0; n < ARIEL_CU_NUM_SA_ALL; n++) {
++		if (got->cc[n] != want->cc[n]) {
++			dev_warn(adev->dev, "ariel_wgp_mask: %s: CC_GC_SHADER_ARRAY_CONFIG se%dsa%d expected 0x%08x, reads 0x%08x\n",
++				 when, n / ARIEL_CU_NUM_SA, n % ARIEL_CU_NUM_SA,
++				 want->cc[n], got->cc[n]);
++			match = false;
++		}
++		if (spi && got->spi[n] != want->spi[n]) {
++			dev_warn(adev->dev, "ariel_wgp_mask: %s: SPI_PG_ENABLE_STATIC_WGP_MASK se%dsa%d expected 0x%08x, reads 0x%08x\n",
++				 when, n / ARIEL_CU_NUM_SA, n % ARIEL_CU_NUM_SA,
++				 want->spi[n], got->spi[n]);
++			match = false;
++		}
++	}
++	if (got->aon != want->aon) {
++		dev_warn(adev->dev, "ariel_wgp_mask: %s: RLC_PG_ALWAYS_ON_WGP_MASK expected 0x%08x, reads 0x%08x\n",
++			 when, want->aon, got->aon);
++		match = false;
++	}
++	return match;
++}
++
++/* One line per register: a -> b for se0sa0 se0sa1 se1sa0 se1sa1. */
++static void gfx_v10_0_ariel_log_cu_regs(struct amdgpu_device *adev, const char *what,
++					const struct gfx_v10_0_ariel_cu_regs *a,
++					const struct gfx_v10_0_ariel_cu_regs *b)
++{
++	dev_info(adev->dev, "ariel_wgp_mask: %s: CC_GC_SHADER_ARRAY_CONFIG 0x%08x->0x%08x 0x%08x->0x%08x 0x%08x->0x%08x 0x%08x->0x%08x\n",
++		 what, a->cc[0], b->cc[0], a->cc[1], b->cc[1],
++		 a->cc[2], b->cc[2], a->cc[3], b->cc[3]);
++	dev_info(adev->dev, "ariel_wgp_mask: %s: SPI_PG_ENABLE_STATIC_WGP_MASK 0x%08x->0x%08x 0x%08x->0x%08x 0x%08x->0x%08x 0x%08x->0x%08x\n",
++		 what, a->spi[0], b->spi[0], a->spi[1], b->spi[1],
++		 a->spi[2], b->spi[2], a->spi[3], b->spi[3]);
++	dev_info(adev->dev, "ariel_wgp_mask: %s: RLC_PG_ALWAYS_ON_WGP_MASK 0x%08x->0x%08x\n",
++		 what, a->aon, b->aon);
++	dev_info(adev->dev, "ariel_wgp_mask: %s: RLC_MAX_PG_WGP (not written) 0x%08x->0x%08x\n",
++		 what, a->pg, b->pg);
++}
++
++/* Step 1, in constants_init() before get_cu_info(): CC per SA, RLC_PG_ALWAYS_ON_WGP_MASK. */
++static void gfx_v10_0_ariel_set_wgp_mask(struct amdgpu_device *adev)
++{
++	const char *param = amdgpu_ariel_wgp_mask;
++	const struct gfx_v10_0_ariel_cu_regs *fused = &gfx_v10_0_ariel_cu.fused;
++	struct gfx_v10_0_ariel_cu_regs now, want, rb;
++	u32 masks[ARIEL_CU_NUM_SA_ALL];
++	bool first = false, kept = true;
++	u32 wgps = 0, aon = ARIEL_WGP_MASK_MAX;
++	int n;
++
++	/* gc_10_1_0_sh_mask.h: the fields this code writes. */
++	BUILD_BUG_ON(CC_GC_SHADER_ARRAY_CONFIG__INACTIVE_WGPS_MASK != 0xFFFF0000L ||
++		     CC_GC_SHADER_ARRAY_CONFIG__INACTIVE_WGPS__SHIFT != 16);
++	BUILD_BUG_ON(SPI_PG_ENABLE_STATIC_WGP_MASK__WGP_MASK_MASK != 0xFFFFL ||
++		     SPI_PG_ENABLE_STATIC_WGP_MASK__WGP_MASK__SHIFT != 0);
++	BUILD_BUG_ON(RLC_PG_ALWAYS_ON_WGP_MASK__AON_WGP_MASK_MASK != 0xFFFFFFFFL ||
++		     RLC_PG_ALWAYS_ON_WGP_MASK__AON_WGP_MASK__SHIFT != 0);
++
++	if (gfx_v10_0_ariel_cu.adev == adev)
++		gfx_v10_0_ariel_cu.pending = false;
++	if (!param || !*param || amdgpu_sriov_vf(adev) ||
++	    amdgpu_ip_version(adev, GC_HWIP, 0) != IP_VERSION(10, 1, 3))
++		return;
++	if (gfx_v10_0_ariel_parse_wgp_mask(param, masks)) {
++		dev_warn(adev->dev, "ariel_wgp_mask \"%s\" refused (four hex masks m0,m1,m2,m3), no write\n",
++			 param);
++		return;
++	}
++	for (n = 0; n < ARIEL_CU_NUM_SA_ALL; n++) {
++		/* An SA with no WGP is refused: untested on this chip. */
++		if (!masks[n] || masks[n] > ARIEL_WGP_MASK_MAX) {
++			dev_warn(adev->dev, "ariel_wgp_mask \"%s\" refused (se%dsa%d mask 0x%x, 0x01-0x1f), no write\n",
++				 param, n / ARIEL_CU_NUM_SA, n % ARIEL_CU_NUM_SA, masks[n]);
++			return;
++		}
++		wgps += hweight32(masks[n]);
++		aon &= masks[n];
++	}
++	/* The always-on mask is one per-SA pattern repeated in every SA: their AND. */
++	if (!aon) {
++		dev_warn(adev->dev, "ariel_wgp_mask \"%s\" refused (no WGP active in every SA, the always-on mask would be 0), no write\n",
++			 param);
++		return;
++	}
++	if (adev->gfx.config.max_shader_engines != ARIEL_CU_NUM_SE ||
++	    adev->gfx.config.max_sh_per_se != ARIEL_CU_NUM_SA ||
++	    adev->gfx.config.max_cu_per_sh != 2 * ARIEL_WGP_PER_SA) {
++		dev_warn(adev->dev, "ariel_wgp_mask: layout %u SE x %u SA x %u CU is not 2 x 2 x 10, no write\n",
++			 adev->gfx.config.max_shader_engines,
++			 adev->gfx.config.max_sh_per_se, adev->gfx.config.max_cu_per_sh);
++		return;
++	}
++	dev_info(adev->dev, "ariel_wgp_mask: se0sa0 0x%02x se0sa1 0x%02x se1sa0 0x%02x se1sa1 0x%02x, %u WGPs, %u CUs, always-on 0x%02x\n",
++		 masks[0], masks[1], masks[2], masks[3], wgps, 2 * wgps, aon);
++
++	mutex_lock(&adev->grbm_idx_mutex);
++	gfx_v10_0_ariel_read_cu_regs(adev, &now);
++	if (gfx_v10_0_ariel_cu.adev != adev) {
++		/* First step 1 of this device: nothing written yet, the fused values. */
++		gfx_v10_0_ariel_cu.adev = adev;
++		gfx_v10_0_ariel_cu.fused = now;
++		first = true;
++	}
++	for (n = 0; n < ARIEL_CU_NUM_SA_ALL; n++) {
++		want.cc[n] = REG_SET_FIELD(fused->cc[n], CC_GC_SHADER_ARRAY_CONFIG,
++					   INACTIVE_WGPS, 0xffff & ~masks[n]);
++		want.spi[n] = REG_SET_FIELD(fused->spi[n], SPI_PG_ENABLE_STATIC_WGP_MASK,
++					    WGP_MASK, masks[n]);
++		if (now.cc[n] != want.cc[n])
++			kept = false;
++	}
++	/*
++	 * The WGPs kept powered, one pattern for every SA (vangogh_ppt.c counts it times the
++	 * SAs): the WGPs active in all four masks (AON_WGP_MASK, all 32 bits).
++	 */
++	want.aon = REG_SET_FIELD(fused->aon, RLC_PG_ALWAYS_ON_WGP_MASK, AON_WGP_MASK, aon);
++	want.pg = fused->pg;
++	if (now.aon != want.aon)
++		kept = false;
++	gfx_v10_0_ariel_write_cu_regs(adev, &want, true, false);
++	gfx_v10_0_ariel_read_cu_regs(adev, &rb);
++	mutex_unlock(&adev->grbm_idx_mutex);
++
++	if (first)
++		dev_info(adev->dev, "ariel_wgp_mask: first init, the values read are kept as the fused values\n");
++	else if (kept)
++		dev_info(adev->dev, "ariel_wgp_mask: CC and RLC_PG_ALWAYS_ON_WGP_MASK already hold the wanted values at this init (kept since the last one); restores use the fused values read at the first\n");
++	/* SPI is not written here; its line shows whether it changes by itself. */
++	gfx_v10_0_ariel_log_cu_regs(adev, "read at this init -> read back", &now, &rb);
++	if (gfx_v10_0_ariel_cu_regs_match(adev, "write", &want, &rb, false)) {
++		gfx_v10_0_ariel_cu.cu_count = 2 * wgps;
++		gfx_v10_0_ariel_cu.want = want;
++		gfx_v10_0_ariel_cu.pending = true;
++		return;
++	}
++
++	/* CC or AON did not stick: both back to the fused values, cu_info keeps that count. */
++	dev_warn(adev->dev, "ariel_wgp_mask did not stick, restoring CC and RLC_PG_ALWAYS_ON_WGP_MASK to the fused values\n");
++	mutex_lock(&adev->grbm_idx_mutex);
++	gfx_v10_0_ariel_write_cu_regs(adev, fused, true, false);
++	gfx_v10_0_ariel_read_cu_regs(adev, &rb);
++	mutex_unlock(&adev->grbm_idx_mutex);
++	gfx_v10_0_ariel_log_cu_regs(adev, "after restore, fused -> now", fused, &rb);
++	gfx_v10_0_ariel_cu_regs_match(adev, "restore", fused, &rb, false);
++}
++
++/*
++ * Step 2, at the end of hw_init() after rlc_resume() and cp_resume(), only when step 1
++ * stuck: SPI per SA, then CC, AON and SPI checked together. On any difference CC and AON
++ * go back to the fused values, SPI to the value the RLC left, and cu_info is rebuilt.
++ */
++static void gfx_v10_0_ariel_finish_wgp_mask(struct amdgpu_device *adev)
++{
++	const struct gfx_v10_0_ariel_cu_regs *fused = &gfx_v10_0_ariel_cu.fused;
++	struct gfx_v10_0_ariel_cu_regs left, back, rb;
++	bool spi_ok = true;
++	int n;
++
++	if (gfx_v10_0_ariel_cu.adev != adev || !gfx_v10_0_ariel_cu.pending)
++		return;
++	gfx_v10_0_ariel_cu.pending = false;
++
++	mutex_lock(&adev->grbm_idx_mutex);
++	gfx_v10_0_ariel_read_cu_regs(adev, &left);
++	for (n = 0; n < ARIEL_CU_NUM_SA_ALL; n++)
++		if (left.spi[n] != gfx_v10_0_ariel_cu.want.spi[n])
++			spi_ok = false;
++	if (!spi_ok)
++		gfx_v10_0_ariel_write_cu_regs(adev, &gfx_v10_0_ariel_cu.want, false, true);
++	gfx_v10_0_ariel_read_cu_regs(adev, &rb);
++	mutex_unlock(&adev->grbm_idx_mutex);
++
++	gfx_v10_0_ariel_log_cu_regs(adev,
++				    "after RLC start: as the RLC left it -> after the SPI write",
++				    &left, &rb);
++	if (gfx_v10_0_ariel_cu_regs_match(adev, "after RLC start", &gfx_v10_0_ariel_cu.want,
++					  &rb, true)) {
++		dev_info(adev->dev, "ariel_wgp_mask: active, %u CUs wanted, active_cu_number %u\n",
++			 gfx_v10_0_ariel_cu.cu_count, adev->gfx.cu_info.number);
++		return;
++	}
++
++	/* CC and AON: the fused values; SPI: what the RLC left, not the pre-RLC read. */
++	back = *fused;
++	memcpy(back.spi, left.spi, sizeof(back.spi));
++	dev_warn(adev->dev, "ariel_wgp_mask did not stick after the RLC start, restoring CC and RLC_PG_ALWAYS_ON_WGP_MASK to the fused values, SPI to the RLC's\n");
++	dev_info(adev->dev, "ariel_wgp_mask: SPI_PG_ENABLE_STATIC_WGP_MASK before the RLC start 0x%08x 0x%08x 0x%08x 0x%08x, as the RLC left it 0x%08x 0x%08x 0x%08x 0x%08x\n",
++		 fused->spi[0], fused->spi[1], fused->spi[2], fused->spi[3],
++		 left.spi[0], left.spi[1], left.spi[2], left.spi[3]);
++	mutex_lock(&adev->grbm_idx_mutex);
++	gfx_v10_0_ariel_write_cu_regs(adev, &back, true, true);
++	gfx_v10_0_ariel_read_cu_regs(adev, &rb);
++	mutex_unlock(&adev->grbm_idx_mutex);
++	gfx_v10_0_ariel_log_cu_regs(adev, "after restore, target -> now", &back, &rb);
++	gfx_v10_0_ariel_cu_regs_match(adev, "restore", &back, &rb, true);
++	/* get_cu_info() takes grbm_idx_mutex itself and rewrites every field it filled. */
++	gfx_v10_0_get_cu_info(adev, &adev->gfx.cu_info);
++	dev_warn(adev->dev, "ariel_wgp_mask: cu_info rebuilt, active_cu_number %u\n",
++		 adev->gfx.cu_info.number);
++}
++
+ static void gfx_v10_0_constants_init(struct amdgpu_device *adev)
+ {
+ 	u32 tmp;
+@@ -5345,6 +5660,8 @@ static void gfx_v10_0_constants_init(str
+ 		WREG32_FIELD15(GC, 0, GRBM_CNTL, READ_TIMEOUT, 0xff);
+ 
+ 	gfx_v10_0_setup_rb(adev);
++	/* Before cu_info reads CC / GC_USER; constants_init runs at every hw_init. */
++	gfx_v10_0_ariel_set_wgp_mask(adev);
+ 	gfx_v10_0_get_cu_info(adev, &adev->gfx.cu_info);
+ 	gfx_v10_0_get_tcc_info(adev);
+ 	adev->gfx.config.pa_sc_tile_steering_override =
+@@ -7533,6 +7850,9 @@ static int gfx_v10_0_hw_init(struct amdg
+ 	if (amdgpu_ip_version(adev, GC_HWIP, 0) >= IP_VERSION(10, 3, 0) && !amdgpu_sriov_vf(adev))
+ 		gfx_v10_3_set_power_brake_sequence(adev);
+ 
++	/* ariel_wgp_mask step 2: SPI after the RLC started; may restore and rebuild cu_info. */
++	gfx_v10_0_ariel_finish_wgp_mask(adev);
++
+ 	return r;
+ }
+ 

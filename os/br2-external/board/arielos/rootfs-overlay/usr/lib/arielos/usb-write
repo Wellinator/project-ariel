@@ -1,0 +1,239 @@
+#!/bin/sh
+# ArielOS: a USB drive made writable for one copy, and read only again (sdk/PROPOSAL-usb-sftp.md,
+# Amendment 1; sdk/PROPOSAL-title-copy.md step 1b). The write helper for a drive of ariel_copy
+# (shell/ariel_copy.c, --usb-write) and of ariel_report (shell/ariel_report.c, --usb-write; the
+# error report's zip, sdk/PROPOSAL-error-reports.md step 3): "usb-write <N> begin", the writes to
+# /mnt/usb<N>, "usb-write <N> end". Exit 0: done; any other code: refused, the reason on stderr
+# (each caller sends this program's stdout to /dev/null; ariel_copy ends "io 0 usb-write <N>
+# begin: exit <k>", ariel_report says "usb-write <N> begin: exit <k>").
+#
+# usb-mount mounts each drive read only (ro,nosuid,nodev, its UTF-8 option) at /mnt/usb<N> and
+# keeps the slot in /run/ariel/usb/<node> ("N", or "failed N" for a drive no driver mounted; the
+# launcher's slot files /run/ariel/usb/slot<N> beside them). This helper only remounts that mount:
+#   begin: busybox "mount -o remount,rw /mnt/usb<N>" takes the entry from /proc/mounts (no mtab in
+#     the image) and keeps its options, the new ones appended so the last ro/rw wins (busybox
+#     1.37.0 util-linux/mount.c:2382-2386, 2524-2525, 592-645; .config:726). exFAT refuses a
+#     remount whose iocharset/uid/gid/fmask/dmask differ and prints them all in /proc/mounts, so
+#     the carried options match (fs/exfat/super.c:116-150, 771-787); FAT ignores a remount's
+#     options, only ro/rw acts (fs/fat/inode.c:1166-1168).
+#   end: "mount -o remount,ro". No sync first: it waits for every drive there is, and both drivers
+#     sync this one and clear its dirty mark on the way to read only (fs/exfat/super.c:751-763, written while the sb is still rw: fs/super.c:
+#     1079-1088; fs/fat/inode.c:807-824). sync alone never clears it: neither has sync_fs
+#     (fs/exfat/super.c:207-216; fs/fat/inode.c:935-944). Going read only fails with EBUSY while a
+#     file is open for writing (fs/super.c:1063-1069; fs/namespace.c:713-734).
+#
+# begin refuses (exit 1) unless:
+#   - N is 0..7, /mnt/usb<N> is mounted from /dev/<node>, and usb-mount's record
+#     /run/ariel/usb/<node> (an sd* record, not a slot file) holds exactly N ("failed N" never
+#     matches; a folder mounted by hand is never written);
+#   - its type is exfat or vfat. ntfs3 could be remounted read-write (fs/ntfs3/super.c:416-453),
+#     so NTFS, and anything else, is refused here (the proposal's 2A: NTFS is never written);
+#   - it is read only now (/proc/mounts' first option, fs/proc_namespace.c:123);
+#   - the drive is not marked dirty (U2A): Linux keeps a mark found at mount and never clears it
+#     (exFAT: vol_flags_persistent, fs/exfat/super.c:512; FAT: sbi->dirty, fs/fat/inode.c:
+#     1742-1746, 683-687), so such a drive is refused for writes until a PC checks it. Read from
+#     the boot sector past the page cache, the field the driver reads at mount:
+#       exFAT: vol_flags (__le16 at byte 106: struct boot_sector, fs/exfat/exfat_raw.h:90-103,
+#         3 + 8 + 53 + 8 + 8 + 4 * 6 + 2 bytes before it), VOLUME_DIRTY 0x0002 (exfat_raw.h:17);
+#       FAT: fat_length (__le16 at byte 22, include/uapi/linux/msdos_fs.h:108-119) 0 means FAT32
+#         (fs/fat/inode.c:1671-1676); the state byte (msdos_fs.h:129, 152) is then at byte 65
+#         (fat32: 36 + 4 + 2 + 2 + 4 + 2 + 2 + 12 + 1), else at byte 37 (fat16: 36 + 1);
+#         FAT_STATE_DIRTY 0x01 (msdos_fs.h:88);
+#   - no other copy is open (U1A): the record in STATE names its owner (the caller's pid, the
+#     ariel_copy or ariel_report that forked this program). An owner still alive
+#     (/proc/<pid>/comm "ariel_copy" or "ariel_report", the two writers) is refused, the refusal
+#     naming its program; a dead owner's copy (any other comm: the pid gone or reused) is closed
+#     first (remounted read only) and then taken over, refused if that close fails. A drive that
+#     stopped answering holds that remount for as long as it does (state D: nothing ends it): after
+#     CLOSE_S seconds it is left to end by itself, its record moved to STATE.<slot>, so the other
+#     drives can be written; its own slot is refused until it is read only again or gone.
+#     A record is compared and changed under LOCK (flock(2), held for that alone, never over a
+#     remount): two of this program can be at work, an end left behind among them.
+# Then the remount, and /proc/mounts must say rw.
+#
+# end refuses when no copy is open for N. It removes only the record it read at its start (slot,
+# node and owner the same), at STATE or, set aside meanwhile, at STATE.<slot>: while it waited for
+# its drive its ariel_copy may have been killed and another drive's copy opened.
+# A drive pulled meanwhile (usb-mount's removal detaches
+# the mount; the disk is dead and new I/O fails at once, block/genhd.c:640-679, blk-core.c:
+# 324-366): the record removed, exit 1 "the drive is gone", so a copy that thought it ended ok
+# reports io. A remount that fails on a drive still there: a loud line (stderr and the kernel log,
+# ARIEL-USB:), exit 1, the record kept (the next begin tries to close it again, U1A); one pulled
+# while the remount waited is "the drive is gone" too. After the remount, /proc/mounts must say ro and the boot sector's dirty mark must be clear.
+#
+# PID 1 unmounts /mnt/usb0..7 at a shutdown (os/init/init.c:552-555), so a power-off during a
+# copy leaves the drive clean. A pull during a write leaves it marked dirty (the proposal's U3).
+# Each call leaves one "ARIEL-USB:" line in /run/ariel/init.log, as usb-mount does.
+LOG=/run/ariel/init.log
+REC=/run/ariel/usb
+STATE=/run/ariel/usb-write
+BS=/run/ariel/usb-write.bs.$$
+LOCK=/run/ariel/usb-write.lock
+CLOSE_S=10
+
+say() {
+    echo "ARIEL-USB: $*" >> "$LOG" 2>/dev/null
+    ( echo "ARIEL-USB: $*" > /dev/ttyS0 ) 2>/dev/null &
+}
+refuse() { echo "usb-write: $*" >&2; say "usb-write $n $what refused: $*"; exit 1; }
+loud() {
+    echo "usb-write: FAIL $*" >&2
+    echo "ARIEL-USB: usb-write FAIL $*" > /dev/kmsg 2>/dev/null
+    say "usb-write $n $what FAIL $*"
+}
+# "<source> <type> <ro|rw>" of /mnt/usb<$1>, from /proc/mounts (the last entry of that point)
+mnt() { awk -v m="/mnt/usb$1" '$2 == m { split($4, o, ","); print $1 " " $3 " " o[1] }' /proc/mounts | tail -1; }
+# the node usb-mount recorded for slot $1 (empty when none); only the node records (sd*), not the slot files
+rec_node() {
+    for f in "$REC"/sd*; do
+        [ -f "$f" ] && [ "$(cat "$f")" = "$1" ] && { echo "${f##*/}"; return; }
+    done
+}
+# 0 when the boot sector of /dev/$1 (type $2) carries the driver's dirty mark; 2 when unreadable
+dirty() {
+    rm -f "$BS"
+    dd if="/dev/$1" of="$BS" bs=4096 count=1 iflag=direct 2>/dev/null &&
+        [ "$(wc -c < "$BS")" = 4096 ] || { rm -f "$BS"; return 2; }
+    case "$2" in
+        exfat) v=$(( 0x$(od -A n -t x1 -j 106 -N 1 "$BS" | tr -d ' \n') & 2 )) ;;
+        vfat)
+            fl="$(od -A n -t x2 -j 22 -N 2 "$BS" | tr -d ' \n')"
+            at=37; [ $((0x$fl)) = 0 ] && at=65
+            v=$(( 0x$(od -A n -t x1 -j "$at" -N 1 "$BS" | tr -d ' \n') & 1 )) ;;
+        *) rm -f "$BS"; return 2 ;;
+    esac
+    rm -f "$BS"
+    [ "$v" != 0 ]
+}
+# remount /mnt/usb<$1> read only; 0 when /proc/mounts says ro after it
+close_ro() {
+    mount -o remount,ro "/mnt/usb$1" 2>/dev/null
+    set -- $(mnt "$1")
+    [ "$3" = ro ]
+}
+
+# close_ro of a copy whose owner is gone, waited for CLOSE_S seconds; 2: it still waits for its drive
+close_left() {
+    close_ro "$1" > /dev/null 2>&1 &
+    left=$!; k=0
+    while kill -0 "$left" 2>/dev/null; do
+        [ "$k" -ge "$CLOSE_S" ] && return 2
+        k=$((k + 1)); sleep 1
+    done
+    wait "$left"
+}
+# 0: /mnt/usb<$1> (node $2) is not the drive that was open, or is not there any more
+gone() {
+    node_was="$2"
+    set -- $(mnt "$1") "$(rec_node "$1")"
+    [ "$#" -lt 4 ] || [ "$1" != "/dev/$node_was" ] || [ "$4" != "$node_was" ]
+}
+
+# "<slot> <node> <owner>" of the record at $1 (empty when none)
+rec() { [ -d "$1" ] && echo "$(cat "$1/slot" 2>/dev/null) $(cat "$1/node" 2>/dev/null) $(cat "$1/owner" 2>/dev/null)"; }
+# the record $1 (rec's words) removed wherever it is now, another one never
+rec_drop() {
+    ( flock 9
+      for d in "$STATE" "$STATE.${1%% *}"; do
+          [ "$(rec "$d")" != "$1" ] || { rm -rf "$d"; break; }
+      done ) 9> "$LOCK"
+}
+
+n="$1"; what="$2"
+[ "$(id -u)" = 0 ] || refuse "not root"
+case "$n" in [0-7]) ;; *) refuse "no drive '$n' (0..7)" ;; esac
+case "$what" in begin|end) ;; *) refuse "usage: usb-write <0..7> begin|end" ;; esac
+
+case "$what" in
+begin)
+    # U1A: one open copy at a time; a dead owner's copy closed and taken over
+    was="$(flock "$LOCK" true; rec "$STATE")"      # after the lock: never one half written
+    if [ -n "$was" ]; then
+        on="${was%% *}"; owner="${was##* }"; node_was="${was#* }"; node_was="${node_was% *}"
+        oc="$(cat "/proc/$owner/comm" 2>/dev/null)"
+        case "$oc" in
+            ariel_copy|ariel_report)
+                [ -n "$owner" ] && refuse "a copy is already open on /mnt/usb$on ($oc $owner)" ;;
+        esac
+        set -- $(mnt "$on")
+        if [ -n "$1" ] && [ "$1" = "/dev/$node_was" ] && [ "$3" = rw ]; then
+            close_left "$on"
+            case $? in
+                0) ;;
+                2)  ( flock 9
+                      [ "$(rec "$STATE")" != "$was" ] || { rm -rf "$STATE.$on"; mv "$STATE" "$STATE.$on"; } ) 9> "$LOCK"
+                    say "usb-write $n begin: /mnt/usb$on does not answer: left to close by itself" ;;
+                *) loud "/mnt/usb$on left read-write by a copy that is gone could not be made read only"; exit 1 ;;
+            esac
+        fi
+        if [ "$(rec "$STATE")" = "$was" ]; then
+            say "usb-write $n begin: the copy on /mnt/usb$on (owner ${owner:-?} gone) closed"
+            rec_drop "$was"
+        fi
+    fi
+    if [ -d "$STATE.$n" ]; then
+        set -- $(mnt "$n")
+        [ "$1" = "/dev/$(cat "$STATE.$n/node" 2>/dev/null)" ] && [ "$3" = rw ] &&
+            refuse "/mnt/usb$n does not answer: its last copy is still being closed"
+        rec_drop "$(rec "$STATE.$n")"
+    fi
+    set -- $(mnt "$n")
+    [ -n "$1" ] || refuse "/mnt/usb$n is not mounted"
+    src="$1"; type="$2"; mode="$3"
+    node="$(rec_node "$n")"
+    [ -n "$node" ] && [ "$src" = "/dev/$node" ] ||
+        refuse "/mnt/usb$n ($src) is not a drive usb-mount mounted"
+    case "$type" in
+        exfat|vfat) ;;
+        *) refuse "/mnt/usb$n is $type: only exFAT and FAT are written" ;;
+    esac
+    [ "$mode" = ro ] || refuse "/mnt/usb$n is already read-write"
+    dirty "$node" "$type"
+    case $? in
+        0) refuse "/mnt/usb$n ($node) is marked dirty: check the drive on a PC first" ;;
+        2) refuse "/dev/$node: its boot sector could not be read" ;;
+    esac
+    ( flock 9
+      mkdir "$STATE" 2>/dev/null &&
+          { echo "$n" > "$STATE/slot"; echo "$node" > "$STATE/node"; echo "$PPID" > "$STATE/owner"; } ) 9> "$LOCK" ||
+        refuse "a copy is being opened ($STATE)"
+    mount -o remount,rw "/mnt/usb$n" 2>/dev/null
+    set -- $(mnt "$n")
+    if [ "$3" != rw ] || [ "$1" != "/dev/$node" ]; then
+        rec_drop "$n $node $PPID"
+        refuse "/mnt/usb$n: the remount read-write failed"
+    fi
+    say "usb-write $n begin: $type /dev/$node read-write"
+    ;;
+end)
+    was="$(flock "$LOCK" true; rec "$STATE")"
+    [ -n "$was" ] && [ "${was%% *}" = "$n" ] || refuse "no copy is open on /mnt/usb$n"
+    node="${was#* }"; node="${node% *}"
+    set -- $(mnt "$n")
+    if [ "$1" != "/dev/$node" ] || [ "$(rec_node "$n")" != "$node" ]; then
+        rec_drop "$was"
+        echo "usb-write: /mnt/usb$n: the drive is gone ($node)" >&2
+        say "usb-write $n end: the drive is gone ($node)"
+        exit 1
+    fi
+    type="$2"
+    if ! close_ro "$n"; then
+        if gone "$n" "$node"; then      # pulled while the remount waited for it
+            rec_drop "$was"
+            echo "usb-write: /mnt/usb$n: the drive is gone ($node)" >&2
+            say "usb-write $n end: the drive is gone ($node)"
+            exit 1
+        fi
+        loud "/mnt/usb$n ($node) could not be made read only"
+        exit 1
+    fi
+    rec_drop "$was"
+    dirty "$node" "$type"
+    case $? in
+        0) loud "/mnt/usb$n ($node) read only, but its dirty mark is still set"; exit 1 ;;
+        2) loud "/dev/$node: its boot sector could not be read after the copy"; exit 1 ;;
+    esac
+    say "usb-write $n end: $type /dev/$node read only, clean"
+    ;;
+esac
+exit 0

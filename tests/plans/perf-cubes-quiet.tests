@@ -1,0 +1,39 @@
+# Phase 4, the cubes workload with the GPU to itself: the graphical (Steam) session stopped AND the
+# clock locked at 1000 MHz. The author runs it in their own window (sudo: the session and the
+# clock); nothing is shown on the screen (the cases are `kms` only so that the runner stops the
+# session; the monitor can stay on the dev PC, no visual question).
+#
+# Why: with the session running, every 16.6 ms the workload's GPU sits idle 1.26-1.43 ms before
+# its frames, at 1, 2, 3 or 4 frames in flight alike (20261106-115538-phase4-cubes-floor; the
+# session's steamwebhelper and Xwayland use the gfx engine, fdinfo). Expected here: no such
+# bursts ([spikes] "idle" near 0, idle before a top far below 1 ms), the period p99 close to its
+# p50. The control is the gfx-ok run above (session up): it shows the bursts.
+#
+# Also the clean numbers: calib first and last (tests/perf/calib.h, exit 6), the floor split at
+# 1000 MHz (--phase-ts: color fill, depth clear, the rest), the draw cost at 4096 and 16,384.
+#
+# After the run: /etc/oberon-config.yaml byte for byte what it was (sha256
+# 4fac53f39d13b5ef14c437c9c0b27e8f027915052144032b29f5988c8c3358e6), oberon-governor active,
+# /var/lib/ariel-clock/ empty, the graphical session back.
+#
+#!clock 1000
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error, blob refused, telemetry missing for the cutoff
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = pixels or images wrong; ALU results not bit-exact
+#!exit 4 = a frame's timestamps not written or out of order
+#!exit 6 = a calibration repetition outside 1 % of R: the clock is not in the locked state
+#!exit 7 = thermal cutoff (edge >= 85 C)
+#!exit 124 = runner timeout
+
+calib             | kms | 60  | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 60 --expect-us 18181.4 --tolerance 1 |
+q-phase-inst-4096 | kms | 120 | ./tests/perf/cubes --mode inst --instances 4096 --frames 600 --phase-ts --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/q-phase-inst-4096.csv" |
+q-phase-draws-4096| kms | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 600 --phase-ts --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/q-phase-draws-4096.csv" |
+q-inst-16384      | kms | 120 | ./tests/perf/cubes --mode inst --instances 16384 --frames 600 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/q-inst-16384.csv" |
+q-draws-16384     | kms | 180 | ./tests/perf/cubes --mode draws --instances 16384 --frames 600 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/q-draws-16384.csv" |
+q-flight-1        | kms | 120 | ./tests/perf/cubes --mode inst --instances 4096 --frames 600 --in-flight 1 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/q-flight-1.csv" |
+q-flight-4        | kms | 120 | ./tests/perf/cubes --mode inst --instances 4096 --frames 600 --in-flight 4 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/q-flight-4.csv" |
+calib-after       | kms | 60  | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 30 --expect-us 18181.4 --tolerance 1 |

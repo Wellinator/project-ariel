@@ -1,0 +1,14 @@
+# HTILE on screen (sdk/PROPOSAL-htile.md step 3): the cube of graphics-kms.tests, its depth target with
+# a DEPTH_ONLY HTILE (RADV's mode for a depth buffer that is never sampled), fast-cleared to 1.0
+# every frame (tests/graphics/cube_kms.c --htile). Frame 0 and the last frame checked in every judged pixel,
+# every frame spot-checked before its flip, as cube-kms. Screen + sudo: run by the author.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = pixels wrong (frame 0, the last frame or a spot check)
+#!exit 124 = runner timeout
+
+cube-kms-ht     | kms | 70 | sudo ./tests/graphics/cube_kms --htile depth-only --seconds 30 | For ~30 s: a cube turning slowly over a dark gray background, each face a 4x4 checker of two colors (six different face pairs), solid faces (no inner faces showing), clean edges, no flicker?

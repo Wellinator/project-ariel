@@ -1,0 +1,4 @@
+[cfg] alu: 4096 workgroups x 64 threads = 262144 threads, 4096 loop iterations, 1 repetitions, a = 0x1.6fc2a2p-1, expected arithmetic split, check NONE (--no-check), timestamps TOP/BOTTOM (RADV's form)
+[mem] destination + guard: 1114112 bytes, memory type 3 (heap 1) device-local host-visible coherent
+[info] 1 repetitions recorded and submitted, NOT judged and NOT timed (--no-check)
+[end] exit code 0

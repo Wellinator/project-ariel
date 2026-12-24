@@ -1,0 +1,23 @@
+# A title's compute queue as a KFD user-mode PM4 queue (system/kfd_probe.c,
+# sdk/PROPOSAL-compute-queue/proposal.md, Concretely 2)
+#
+# ONLY WITH THE AUTHOR AT THE BOARD. It needs no screen and no sudo (mode gfx-ok), but its first
+# run, 20261112-091725-system, HUNG THE BOARD: AMDKFD_IOC_CREATE_QUEUE of the second queue
+# answered EIO, then the board left the network and needed a power cycle. It lives in its own
+# plan so that no run of tests/plans/system.tests reaches it.
+#
+# Steps: ACQUIRE_VM on Ariel's render node, graphics before (control) and after, two queues on
+# render-node BOs, isolation (control: one queue holds its second buffer), phase 4's ALU and LDS
+# kernels on the graphics ring and on a queue compared word for word (control: another seed
+# differs).
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+# See tests/plans/hello.tests for the mode definitions.
+#
+#!attended a KFD queue creation hung the board (20261112-091725-system)
+#!exit 0 = every step answered yes
+#!exit 1 = setup error (device, heaps, blobs)
+#!exit 3 = a step answered no (named in the output)
+#!exit 4 = a wait timed out (graphics fence or a queue)
+
+kfd-probe | gfx-ok | 60 | ./system/kfd_probe tests/perf/alu_aco.asb tests/perf/lds_aco.asb |

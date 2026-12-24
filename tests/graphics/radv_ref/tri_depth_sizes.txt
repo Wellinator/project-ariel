@@ -1,0 +1,10 @@
+[depth] D32_SFLOAT 2560x1080 optimal, 11796480 bytes, alignment 65536
+[depth] D16_UNORM 2560x1080 optimal, 5898240 bytes, alignment 65536
+[depth] D32_SFLOAT 1000x600 optimal, 2621440 bytes, alignment 65536
+[depth] D16_UNORM 1000x600 optimal, 1310720 bytes, alignment 65536
+[depth] D32_SFLOAT 129x129 optimal, 262144 bytes, alignment 65536
+[depth] D16_UNORM 129x129 optimal, 131072 bytes, alignment 65536
+[depth] D32_SFLOAT 64x64 optimal, 65536 bytes, alignment 65536
+[depth] D16_UNORM 64x64 optimal, 65536 bytes, alignment 65536
+[depth] D32_SFLOAT 1x1 optimal, 65536 bytes, alignment 65536
+[depth] D16_UNORM 1x1 optimal, 65536 bytes, alignment 65536

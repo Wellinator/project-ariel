@@ -1,0 +1,32 @@
+# Phase 7, sdk/PROPOSAL-audio.md step 2: a tone through the SDK's audio out port on the
+# board's only sound device, the monitor on DP-1 (hw:0,3; docs/BOARD-FACTS/sound-titles-image.md, "Sound
+# devices"). gfx-ok: no screen, no sudo (the seat user's uaccess ACL gives the PCM node); the
+# device is taken from PipeWire for each case with pw-reserve (shell/with_audio_device.sh).
+# The author listens at the monitor and answers, so the author runs this plan in their own
+# window. Amplitude -12 dBFS; check the monitor's volume first.
+#
+#   audio-lr      440 Hz: 2 s left only, 2 s right only, then 60 s on both; 4 periods. Judged:
+#                 the device's rate within 0.1 % of 48000 over the 60 s (derivation in
+#                 shell/tone.c), no underrun. The ear: left, then right, then both, no click.
+#   audio-n2      the same 60 s on both with 2 periods (10.7 ms of buffer). Underruns recorded,
+#                 not judged (the measurement of point 4); the rate judged only if there were
+#                 none (the PREPARE after an underrun sets hw_ptr back to 0).
+#   audio-float   10 s of a float mono port at 660 Hz (conversion and mono to both channels).
+#   audio-stall   the underrun control: 20 s, the program stops feeding the port for 100 ms
+#                 halfway. Expected: at least 1 underrun counted and the output carrying on to
+#                 the end (the rate printed, not judged); the ear: one gap.
+#   audio-mute    the ear's control: 10 s at volume 0. Expected: nothing heard.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!attended the author listens at the monitor and answers
+#!exit 0 = the judged numbers right
+#!exit 1 = setup error (device busy or missing, reservation not acquired)
+#!exit 3 = a judged number wrong (rate, underruns)
+#!exit 124 = runner timeout
+
+audio-lr    | gfx-ok | 120 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh ./shell/tone --pattern lr --seconds 60 | A tone on the LEFT only, then on the RIGHT only, then on both for a minute, with no click or gap?
+audio-n2    | gfx-ok | 120 | ARIEL_AUDIO_DEVICE=0,3 ARIEL_AUDIO_PERIODS=2 bash ./shell/with_audio_device.sh ./shell/tone --pattern both --seconds 60 --max-underruns any |
+audio-float | gfx-ok | 60  | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh ./shell/tone --pattern both --seconds 10 --hz 660 --format float-mono | A higher tone on both sides for 10 s, steady?
+audio-stall | gfx-ok | 60  | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh ./shell/tone --pattern both --seconds 20 --stall-ms 100 --min-underruns 1 --max-underruns any | One short gap in the middle of the 20 s tone?
+audio-mute  | gfx-ok | 60  | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh ./shell/tone --pattern both --seconds 10 --volume 0 | Silence: nothing heard for these 10 s?

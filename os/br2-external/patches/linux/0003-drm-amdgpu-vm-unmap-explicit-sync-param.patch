@@ -1,0 +1,115 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Project Ariel <ariel@invalid>
+Date: Tue, 1 Dec 2026 00:00:00 +0000
+Subject: [PATCH] drm/amdgpu: vm_unmap_explicit_sync, clear freed mappings
+ without syncing to the VM's own submissions
+
+Add the module parameter amdgpu.vm_unmap_explicit_sync (int, 0444,
+default 0). With 1, amdgpu_vm_clear_freed() syncs to the root page
+directory's reservation with AMDGPU_SYNC_EXPLICIT instead of
+AMDGPU_SYNC_EQ_OWNER. The default keeps upstream's behaviour.
+
+In the default mode the clear of a VM's freed mappings waits for every
+command submission of the same VM. On a console-model process, which
+orders its own GPU work and remaps memory while that work runs, this
+makes a cycle: a running graphics job waits on a label that a compute
+job writes; the compute job is held behind the page-table update of the
+next map (every CS depends on vm->last_update); that update runs on the
+VM's one SDMA entity behind the clear; and the clear waits for the
+graphics job. Nothing in the submissions can break it. It was proven on
+the board on 2026-12-01 with system/vm_unmap_probe on the stock 6.18.62
+image: unmap + map held the compute job until the CPU released the
+graphics wait, while unmap only and no unmap did not.
+
+AMDGPU_SYNC_EXPLICIT still syncs to moves, the fences whose owner is
+AMDGPU_FENCE_OWNER_UNDEFINED (amdgpu_sync_test_fence(),
+amdgpu_sync.c:182-229). It skips the VM's own submissions, and also the
+fences of other amdgpu devices that EQ_OWNER kept (amdgpu_sync.c:216-220),
+which is irrelevant on a single GPU.
+
+The guarantee given up: the parameter is global, for every DRM client on
+the system. With the default, amdgpu_gem_object_close() adds the clear's
+fence to a freed BO's reservation (amdgpu_gem.c:343-350), and that fence
+waits for the VM's jobs. With 1 it does not, so the memory of a BO that a
+running job uses without listing it can be reused while that job still
+writes to it through stale translations.
+
+With 1 the process orders its unmaps after its own GPU work that still
+uses the range. A GPU access to a range already cleared is a VM fault or
+a stale access: on a graphics VM the clear does not flush the TLB. The
+flush fence exists only with vm->need_tlb_fence (amdgpu_vm.c:1085), set
+only for user queues (amdgpu_vm.c:2603) or a compute VM
+(amdgpu_vm.c:2742); otherwise the VMID is flushed when the next job grabs
+it, so a job still running may keep reaching the old pages through cached
+translations.
+
+Project Ariel is covered: its BOs are VM_ALWAYS_VALID or listed in the
+submission (system/libs/agc_submit_gpu.c, sdk/src/display.c), and the
+host pages of its flexible userptr ranges are kept in a quarantine until
+the submissions handed over before the removal have finished.
+
+Project Ariel: sdk/PROPOSAL-vm-unmap-sync/proposal.md, options 1A and
+2A (the parameter set on the image's built-in command line).
+---
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu.h b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu.h
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
+@@ -187,6 +187,7 @@ extern int amdgpu_vm_fragment_size;
+ extern int amdgpu_vm_fault_stop;
+ extern int amdgpu_vm_debug;
+ extern int amdgpu_vm_update_mode;
++extern int amdgpu_vm_unmap_explicit_sync;
+ extern int amdgpu_exp_hw_support;
+ extern int amdgpu_dc;
+ extern int amdgpu_sched_jobs;
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+@@ -171,6 +171,7 @@ int amdgpu_vm_fragment_size = -1;
+ int amdgpu_vm_block_size = -1;
+ int amdgpu_vm_fault_stop;
+ int amdgpu_vm_update_mode = -1;
++int amdgpu_vm_unmap_explicit_sync;
+ int amdgpu_exp_hw_support;
+ int amdgpu_dc = -1;
+ int amdgpu_sched_jobs = 32;
+@@ -469,6 +470,20 @@ module_param_named(vm_fault_stop, amdgpu_vm_fault_stop, int, 0444);
+ MODULE_PARM_DESC(vm_update_mode, "VM update using CPU (0 = never (default except for large BAR(LB)), 1 = Graphics only, 2 = Compute only (default for LB), 3 = Both");
+ module_param_named(vm_update_mode, amdgpu_vm_update_mode, int, 0444);
+ 
++/**
++ * DOC: vm_unmap_explicit_sync (int)
++ * Clear the page-table entries of a VM's freed mappings without waiting for the command
++ * submissions of the same VM (1), or only after all of them (0, the default, as upstream).
++ * Moves are waited for in both modes. The parameter is global, for every DRM client. With 1 a
++ * freed BO no longer gets the clear's fence that waits for the VM's jobs, so the memory of a
++ * BO that a running job uses without listing it can be reused while that job still writes to
++ * it. User space orders its unmaps after its own GPU work that still uses the range; a GPU
++ * access to a range already cleared is a VM fault or a stale access (a graphics VM's TLB is
++ * flushed when the next job grabs the VMID, not by the clear).
++ */
++MODULE_PARM_DESC(vm_unmap_explicit_sync, "Clear freed mappings without syncing to the VM's own submissions (0 = sync (default), 1 = explicit)");
++module_param_named(vm_unmap_explicit_sync, amdgpu_vm_unmap_explicit_sync, int, 0444);
++
+ /**
+  * DOC: exp_hw_support (int)
+  * Enable experimental hw support (1 = enable). The default is 0 (disabled).
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_vm.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_vm.c
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_vm.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_vm.c
+@@ -1567,11 +1567,13 @@ int amdgpu_vm_clear_freed(struct amdgpu_device *adev,
+ 
+ 	/*
+ 	 * Implicitly sync to command submissions in the same VM before
+-	 * unmapping.
++	 * unmapping, unless the process orders its unmaps itself
++	 * (vm_unmap_explicit_sync); moves are waited for in both modes.
+ 	 */
+ 	amdgpu_sync_create(&sync);
+ 	r = amdgpu_sync_resv(adev, &sync, vm->root.bo->tbo.base.resv,
+-			     AMDGPU_SYNC_EQ_OWNER, vm);
++			     amdgpu_vm_unmap_explicit_sync ?
++			     AMDGPU_SYNC_EXPLICIT : AMDGPU_SYNC_EQ_OWNER, vm);
+ 	if (r)
+ 		goto error_free;
+ 

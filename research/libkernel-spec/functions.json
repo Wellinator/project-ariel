@@ -1,0 +1,2695 @@
+[
+ {
+  "nid": "tB59hFLH3SA",
+  "name": "_sceLibcInternalForceTlsDestructor",
+  "library": "libSceLibcInternalExt",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "qBS714-Jr3g",
+  "name": "_sceLibcInternalThreadAtexit",
+  "library": "libSceLibcInternalExt",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "OQ-dzhlnM28",
+  "name": "_sceLibcInternalThreadDtors",
+  "library": "libSceLibcInternalExt",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "EHsF2i9FXPM",
+  "name": "sceLibcInternalBacktraceForGame",
+  "library": "libSceLibcInternalExt",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "al3JzFI9MQ0",
+  "name": "sceLibcInternalHeapErrorReportForGame",
+  "library": "libSceLibcInternalExt",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "NWtTN10cJzE",
+  "name": null,
+  "library": "libSceLibcInternalExt",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "3e+4Iv7IJ8U",
+  "name": "accept",
+  "library": "libScePosix",
+  "titles": [
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "KuOmgKoqCdY",
+  "name": "bind",
+  "library": "libScePosix",
+  "titles": [
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "lLMT9vJAck0",
+  "name": "clock_gettime",
+  "library": "libScePosix",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "bY-PO6JhzhQ",
+  "name": "close",
+  "library": "libScePosix",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "XVL8So3QJUk",
+  "name": "connect",
+  "library": "libScePosix",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "8nY19bKoiZk",
+  "name": "fcntl",
+  "library": "libScePosix",
+  "titles": [
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "TXFFFiNldU8",
+  "name": "getpeername",
+  "library": "libScePosix",
+  "titles": [
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "HoLVWNanBBc",
+  "name": "getpid",
+  "library": "libScePosix",
+  "titles": [
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "RenI1lL1WFk",
+  "name": "getsockname",
+  "library": "libScePosix",
+  "titles": [
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "n88vx3C5nW8",
+  "name": "gettimeofday",
+  "library": "libScePosix",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "4n51s0zEf0c",
+  "name": "inet_pton",
+  "library": "libScePosix",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "pxnCmagrtao",
+  "name": "listen",
+  "library": "libScePosix",
+  "titles": [
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "JGMio+21L4c",
+  "name": "mkdir",
+  "library": "libScePosix",
+  "titles": [
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "wuCroIGjt2g",
+  "name": "open",
+  "library": "libScePosix",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "mkx2fVhNMsg",
+  "name": "pthread_cond_broadcast",
+  "library": "libScePosix",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "0TyVk4MSLt0",
+  "name": "pthread_cond_init",
+  "library": "libScePosix",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "2MOy+rUfuhQ",
+  "name": "pthread_cond_signal",
+  "library": "libScePosix",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "27bAgiJmOh0",
+  "name": "pthread_cond_timedwait",
+  "library": "libScePosix",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "Op8TBGY5KHg",
+  "name": "pthread_cond_wait",
+  "library": "libScePosix",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "OxhIB8LB-PQ",
+  "name": "pthread_create",
+  "library": "libScePosix",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "7Xl257M4VNI",
+  "name": "pthread_equal",
+  "library": "libScePosix",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "0-KXaS70xy4",
+  "name": "pthread_getspecific",
+  "library": "libScePosix",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "h9CcP3J0oVM",
+  "name": "pthread_join",
+  "library": "libScePosix",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "mqULNdimTn0",
+  "name": "pthread_key_create",
+  "library": "libScePosix",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "ltCfaGr2JGE",
+  "name": "pthread_mutex_destroy",
+  "library": "libScePosix",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "ttHNfU+qDBU",
+  "name": "pthread_mutex_init",
+  "library": "libScePosix",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "7H0iTOciTLo",
+  "name": "pthread_mutex_lock",
+  "library": "libScePosix",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "2Z+PpY6CaJg",
+  "name": "pthread_mutex_unlock",
+  "library": "libScePosix",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "HF7lK46xzjY",
+  "name": "pthread_mutexattr_destroy",
+  "library": "libScePosix",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "dQHWEsJtoE4",
+  "name": "pthread_mutexattr_init",
+  "library": "libScePosix",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "5txKfcMUAok",
+  "name": "pthread_mutexattr_setprotocol",
+  "library": "libScePosix",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "mDmgMOGVUqg",
+  "name": "pthread_mutexattr_settype",
+  "library": "libScePosix",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "EotR8a3ASf4",
+  "name": "pthread_self",
+  "library": "libScePosix",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "WrOLvHU0yQM",
+  "name": "pthread_setspecific",
+  "library": "libScePosix",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "AqBioC2vF3I",
+  "name": "read",
+  "library": "libScePosix",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "Ez8xjo9UF4E",
+  "name": "recv",
+  "library": "libScePosix",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "lUk6wrGXyMw",
+  "name": "recvfrom",
+  "library": "libScePosix",
+  "titles": [
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "NN01qLRhiqU",
+  "name": "rename",
+  "library": "libScePosix",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "6XG4B33N09g",
+  "name": "sched_yield",
+  "library": "libScePosix",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "T8fER+tIGgk",
+  "name": "select",
+  "library": "libScePosix",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "fZOeZIOEmLw",
+  "name": "send",
+  "library": "libScePosix",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "oBr313PppNE",
+  "name": "sendto",
+  "library": "libScePosix",
+  "titles": [
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "fFxGkxF2bVo",
+  "name": "setsockopt",
+  "library": "libScePosix",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "TUuiYS2kE8s",
+  "name": "shutdown",
+  "library": "libScePosix",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "TU-d9PfIHPM",
+  "name": "socket",
+  "library": "libScePosix",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "E6ao34wPw+U",
+  "name": "stat",
+  "library": "libScePosix",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "6BpEZuDT7YI",
+  "name": null,
+  "library": "libScePosix",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "RXXqi4CtF8w",
+  "name": null,
+  "library": "libScePosix",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "4fU5yvOkVG4",
+  "name": "sceSysmoduleGetModuleInfoForUnwind",
+  "library": "libSceSysmodule",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "fMP5NHUOaMk",
+  "name": "sceSysmoduleIsLoaded",
+  "library": "libSceSysmodule",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "g8cM39EUZ6o",
+  "name": "sceSysmoduleLoadModule",
+  "library": "libSceSysmodule",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "eR2bZFAAU0Q",
+  "name": "sceSysmoduleUnloadModule",
+  "library": "libSceSysmodule",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "Fjc4-n1+y2g",
+  "name": "__elf_phdr_match_addr",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "9BcDykPmo1I",
+  "name": "__error",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "djxxOmW6-aw",
+  "name": "__progname",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "kbw4UHHSYy0",
+  "name": "__pthread_cxa_finalize",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "f7uOxY9mM1U",
+  "name": "__stack_chk_guard",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "vNe1w4diLCs",
+  "name": "__tls_get_addr",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "NNtFaKJbPt0",
+  "name": "_close",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "6Z83sYWFlA8",
+  "name": "_exit",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "NhpspxdjEKU",
+  "name": "_nanosleep",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "6c3rCVE-fTU",
+  "name": "_open",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "DRuBt2pvICk",
+  "name": "_read",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "8OnWXlgQlvo",
+  "name": "_sceKernelRtldThreadAtexitDecrement",
+  "library": "libkernel",
+  "titles": [
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "Tz4RNUCBbGI",
+  "name": "_sceKernelRtldThreadAtexitIncrement",
+  "library": "libkernel",
+  "titles": [
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "6xVpy0Fdq+I",
+  "name": "_sigprocmask",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "FxVZqBAA7ks",
+  "name": "_write",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "hHlZQUnlxSM",
+  "name": "getrusage",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "Oy6IpwgtYOk",
+  "name": "lseek",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "yS8U2TGCe1A",
+  "name": "nanosleep",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "c7ZnT7V1B98",
+  "name": "rmdir",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "WDszmSbWuDk",
+  "name": "sceKernelAddUserEventEdge",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "rTXw65xmLIA",
+  "name": "sceKernelAllocateDirectMemory",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "B+vc2AO2Zrc",
+  "name": "sceKernelAllocateMainDirectMemory",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "gEpBkcwxUjw",
+  "name": "sceKernelAprResolveFilepathsToIdsAndFileSizes",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "ASoW5WE-UPo",
+  "name": "sceKernelAprSubmitCommandBufferAndGetResult",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "rqwFKI4PAiM",
+  "name": "sceKernelAprWaitCommandBuffer",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "PZku4ZrXJqg",
+  "name": "sceKernelCancelEventFlag",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "hwVSPCmp5tM",
+  "name": "sceKernelCheckedReleaseDirectMemory",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "fgIsQ10xYVA",
+  "name": "sceKernelChmod",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "QBi7HCK03hw",
+  "name": "sceKernelClockGettime",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "UK2Tl2DWUns",
+  "name": "sceKernelClose",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "0NTHN1NKONI",
+  "name": "sceKernelConvertLocaltimeToUtc",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "-o5uEDpN+oY",
+  "name": "sceKernelConvertUtcToLocaltime",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "D0OdFMjp46I",
+  "name": "sceKernelCreateEqueue",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "BpFoboUJoZU",
+  "name": "sceKernelCreateEventFlag",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "188x57JYp0g",
+  "name": "sceKernelCreateSema",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "OMDRKKAZ8I4",
+  "name": "sceKernelDebugRaiseException",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "zE-wXIZjLoM",
+  "name": "sceKernelDebugRaiseExceptionOnReleaseMode",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "cfwBSQyr5Ys",
+  "name": "sceKernelDebugWriteCppExceptionInfo",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "jpFjmgAC5AE",
+  "name": "sceKernelDeleteEqueue",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "R1Jvn8bSCW8",
+  "name": "sceKernelDeleteSema",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "LJDwdSNTnDg",
+  "name": "sceKernelDeleteUserEvent",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "BHouLQzh0X0",
+  "name": "sceKernelDirectMemoryQuery",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "LwG8g3niqwA",
+  "name": "sceKernelDlsym",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "UtszJWHrDcA",
+  "name": "sceKernelFchmod",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "kBwCPsYX-m4",
+  "name": "sceKernelFstat",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "fTx66l5iWIA",
+  "name": "sceKernelFsync",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "VW3TVZiM4-E",
+  "name": "sceKernelFtruncate",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "pO96TwzOm5E",
+  "name": "sceKernelGetDirectMemorySize",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "23CPPI1tyBY",
+  "name": "sceKernelGetEventFilter",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "mJ7aghmgvfc",
+  "name": "sceKernelGetEventId",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "RpQJJVKTiFM",
+  "name": "sceKernelGetModuleInfoForUnwind",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "f7KBOafysXo",
+  "name": "sceKernelGetModuleInfoFromAddr",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "NH6xARDOVv8",
+  "name": "sceKernelGetOperationMode",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "959qrazPIrg",
+  "name": "sceKernelGetProcParam",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "4J2sUJmuHZQ",
+  "name": "sceKernelGetProcessTime",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "fgxnMeTNUtY",
+  "name": "sceKernelGetProcessTimeCounter",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "BNowx2l588E",
+  "name": "sceKernelGetProcessTimeCounterFrequency",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "py6L8jiVAN8",
+  "name": "sceKernelGetSanitizerMallocReplaceExternal",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "bnZxYgAFeA0",
+  "name": "sceKernelGetSanitizerNewReplaceExternal",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "j2AIqSqJP0w",
+  "name": "sceKernelGetdents",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "ejekcaNQNq0",
+  "name": "sceKernelGettimeofday",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "-YTW+qXc3CQ",
+  "name": "sceKernelInternalMemoryGetModuleSegmentInfo",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "jh+8XiK4LeE",
+  "name": "sceKernelIsAddressSanitizerEnabled",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "yDBwVAolDgg",
+  "name": "sceKernelIsStack",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "tU5e3f9gSiU",
+  "name": "sceKernelIsTrinityMode",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "wzvqT4UqKX8",
+  "name": "sceKernelLoadStartModule",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "oib76F-12fk",
+  "name": "sceKernelLseek",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "L-Q3LEjIbgA",
+  "name": "sceKernelMapDirectMemory",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "NcaWUxfMNIQ",
+  "name": "sceKernelMapNamedDirectMemory",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "mL8NDH86iQI",
+  "name": "sceKernelMapNamedFlexibleMemory",
+  "library": "libkernel",
+  "titles": [
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "4h6F1LLbTiw",
+  "name": "sceKernelMapNamedFlexibleMemoryInternal",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "1-LFLmRFxxM",
+  "name": "sceKernelMkdir",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "3k6kx-zOOSQ",
+  "name": "sceKernelMlock",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "vSMAm3cxYTY",
+  "name": "sceKernelMprotect",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "cQke9UuBQOk",
+  "name": "sceKernelMunmap",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "QvsZxomvUHs",
+  "name": "sceKernelNanosleep",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "1G3lF1Gg1k8",
+  "name": "sceKernelOpen",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "+r3rMFwItV4",
+  "name": "sceKernelPread",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "nKWi-N2HBV4",
+  "name": "sceKernelPwrite",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "Cg4srZ6TKbU",
+  "name": "sceKernelRead",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "MBuItvba6z8",
+  "name": "sceKernelReleaseDirectMemory",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "52NcYU9+lEo",
+  "name": "sceKernelRename",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "7oxv3PPCumo",
+  "name": "sceKernelReserveVirtualRange",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "naInUjYt3so",
+  "name": "sceKernelRmdir",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "IOnSvHzqu6A",
+  "name": "sceKernelSetEventFlag",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "ca7v6Cxulzs",
+  "name": "sceKernelSetGPO",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "DGMG3JshrZU",
+  "name": "sceKernelSetVirtualRangeName",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "4czppHBiriw",
+  "name": "sceKernelSignalSema",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "eV9wAD2riIA",
+  "name": "sceKernelStat",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "QKd0qM58Qes",
+  "name": "sceKernelStopUnloadModule",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "Hc4CaR6JBL0",
+  "name": "sceKernelSyncOnAddressWait",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "B2n8aDorSH4",
+  "name": "sceKernelSyncOnAddressWait32",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "PZQhiiLXRFs",
+  "name": "sceKernelSyncOnAddressWait64",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "q2y-wDIVWZA",
+  "name": "sceKernelSyncOnAddressWake",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "F6e0kwo4cnk",
+  "name": "sceKernelTriggerUserEvent",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "WlyEA-sLDf0",
+  "name": "sceKernelTruncate",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "AUXVxWeJU-A",
+  "name": "sceKernelUnlink",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "1jfXLRVzisc",
+  "name": "sceKernelUsleep",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "0Cq8ipKr9n0",
+  "name": "sceKernelUtimes",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "Xjoosiw+XPI",
+  "name": "sceKernelUuidCreate",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "rVjRvHJ0X6c",
+  "name": "sceKernelVirtualQuery",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "fzyMKs9kim0",
+  "name": "sceKernelWaitEqueue",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "JTvBflhYazQ",
+  "name": "sceKernelWaitEventFlag",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "Zxa0VhQVTsk",
+  "name": "sceKernelWaitSema",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "4wSze92BhLI",
+  "name": "sceKernelWrite",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "62KCwEMmzcM",
+  "name": "scePthreadAttrDestroy",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "x1X76arYMxU",
+  "name": "scePthreadAttrGet",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "8+s5BzZjxSg",
+  "name": "scePthreadAttrGetaffinity",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "JaRMy+QcpeU",
+  "name": "scePthreadAttrGetdetachstate",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "FXPWHNk8Of0",
+  "name": "scePthreadAttrGetschedparam",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "nsYoNRywwNg",
+  "name": "scePthreadAttrInit",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "3qxgM4ezETA",
+  "name": "scePthreadAttrSetaffinity",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "-Wreprtu0Qs",
+  "name": "scePthreadAttrSetdetachstate",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "eXbUSpEaTsA",
+  "name": "scePthreadAttrSetinheritsched",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "DzES9hQF4f4",
+  "name": "scePthreadAttrSetschedparam",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "4+h9EzwKF4I",
+  "name": "scePthreadAttrSetschedpolicy",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "UTXzJbWhhTE",
+  "name": "scePthreadAttrSetstacksize",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "JGgj7Uvrl+A",
+  "name": "scePthreadCondBroadcast",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "g+PZd2hiacg",
+  "name": "scePthreadCondDestroy",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "2Tb92quprl0",
+  "name": "scePthreadCondInit",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "kDh-NfxgMtE",
+  "name": "scePthreadCondSignal",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "BmMjYxmew1w",
+  "name": "scePthreadCondTimedwait",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "WKAXJ4XBPQ4",
+  "name": "scePthreadCondWait",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "6UgtwV+0zb4",
+  "name": "scePthreadCreate",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "4qGrR6eoP9Y",
+  "name": "scePthreadDetach",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "3PtV6p3QNX4",
+  "name": "scePthreadEqual",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "3kg7rT0NQIs",
+  "name": "scePthreadExit",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "How7B8Oet6k",
+  "name": "scePthreadGetname",
+  "library": "libkernel",
+  "titles": [
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "P41kTWUS3EI",
+  "name": "scePthreadGetschedparam",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "eoht7mQOCmo",
+  "name": "scePthreadGetspecific",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "onNY9Byn-W8",
+  "name": "scePthreadJoin",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "geDaqgH9lTg",
+  "name": "scePthreadKeyCreate",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "PrdHuuDekhY",
+  "name": "scePthreadKeyDelete",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "2Of0f+3mhhE",
+  "name": "scePthreadMutexDestroy",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "cmo1RIYva9o",
+  "name": "scePthreadMutexInit",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "9UK1vLZQft4",
+  "name": "scePthreadMutexLock",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "IafI2PxcPnQ",
+  "name": "scePthreadMutexTimedlock",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "upoVrzMHFeE",
+  "name": "scePthreadMutexTrylock",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "tn3VlD0hG60",
+  "name": "scePthreadMutexUnlock",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "smWEktiyyG0",
+  "name": "scePthreadMutexattrDestroy",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "F8bUHwAG284",
+  "name": "scePthreadMutexattrInit",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "1FGvU0i9saQ",
+  "name": "scePthreadMutexattrSetprotocol",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "iMp8QpE+XO4",
+  "name": "scePthreadMutexattrSettype",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "14bOACANTBo",
+  "name": "scePthreadOnce",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "GBUY7ywdULE",
+  "name": "scePthreadRename",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "BB+kb08Tl9A",
+  "name": "scePthreadRwlockDestroy",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "6ULAa0fq4jA",
+  "name": "scePthreadRwlockInit",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "Ox9i0c7L5w0",
+  "name": "scePthreadRwlockRdlock",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "iPtZRWICjrM",
+  "name": "scePthreadRwlockTimedrdlock",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "adh--6nIqTk",
+  "name": "scePthreadRwlockTimedwrlock",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "XD3mDeybCnk",
+  "name": "scePthreadRwlockTryrdlock",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "bIHoZCTomsI",
+  "name": "scePthreadRwlockTrywrlock",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "+L98PIbGttk",
+  "name": "scePthreadRwlockUnlock",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "mqdNorrB+gI",
+  "name": "scePthreadRwlockWrlock",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "aI+OeCz8xrQ",
+  "name": "scePthreadSelf",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "bt3CTBKmGyI",
+  "name": "scePthreadSetaffinity",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "W0Hpm2X0uPE",
+  "name": "scePthreadSetprio",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "oIRFTjoILbg",
+  "name": "scePthreadSetschedparam",
+  "library": "libkernel",
+  "titles": [
+   "A"
+  ],
+  "importers": [
+   "executable"
+  ]
+ },
+ {
+  "nid": "+BzXYkqYeLE",
+  "name": "scePthreadSetspecific",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "T72hz6ffq08",
+  "name": "scePthreadYield",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "VADc3MNQ3cM",
+  "name": "signal",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "VAzswvTOCzI",
+  "name": "unlink",
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "EgmLo6EWgso",
+  "name": null,
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "Ou3iL1abvng",
+  "name": null,
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "executable",
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "WhCc1w3EhSI",
+  "name": null,
+  "library": "libkernel",
+  "titles": [
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "crb5j7mkk1c",
+  "name": null,
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "iGjsr1WAtI0",
+  "name": null,
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "p5EcQeEeJAE",
+  "name": null,
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "pB-yGZ2nQ9o",
+  "name": null,
+  "library": "libkernel",
+  "titles": [
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "rNhWz+lvOMU",
+  "name": null,
+  "library": "libkernel",
+  "titles": [
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ },
+ {
+  "nid": "sIlRvQqsN2Y",
+  "name": null,
+  "library": "libkernel",
+  "titles": [
+   "A",
+   "B"
+  ],
+  "importers": [
+   "libc.prx"
+  ]
+ }
+]

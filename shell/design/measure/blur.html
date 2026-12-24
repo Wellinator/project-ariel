@@ -1,0 +1,15 @@
+<!doctype html>
+<!-- The backdrop's blur alone, for shell/ui_layout_test section 19, captured by brand.ps1 -Page blur into
+     blur-1920.png: home.html's .bg and .bg img framing (inset -8 %, 116 %, object-fit cover) over Aurora's ground,
+     with the filter's blur(8px) only, opaque, no .depth or .scrim. The full stack (backdrop.html) is dark (the art
+     at .5 brightness and .42 opacity), so a wrong radius moves it by a few levels only; here by the art's full range.
+     The picture is backdrop-src.png, a synthetic test picture. -->
+<html><head><meta charset="utf-8"><title>Blur reference</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; background: #07141C; overflow: hidden; }
+.bg { position: fixed; inset: 0; overflow: hidden; background: #07141C; }
+.bg img { position: absolute; inset: -8%; width: 116%; height: 116%; object-fit: cover; filter: blur(8px); }
+</style></head><body>
+<div class="bg"><img src="backdrop-src.png" alt=""></div>
+</body></html>

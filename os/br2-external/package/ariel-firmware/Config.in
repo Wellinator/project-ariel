@@ -1,0 +1,12 @@
+config BR2_PACKAGE_ARIEL_FIRMWARE
+	bool "ariel-firmware"
+	depends on BR2_LINUX_KERNEL
+	help
+	  The Cyan Skillfish (BC-250) amdgpu firmware: exactly the files
+	  the pinned kernel names, copied from linux-firmware into
+	  /lib/firmware/amdgpu (os/kernel/amdgpu-firmware.sh), and the
+	  firmware r8169 names for the board's RTL8168h
+	  (os/kernel/nic-firmware.sh).
+
+comment "ariel-firmware needs the Linux kernel"
+	depends on !BR2_LINUX_KERNEL

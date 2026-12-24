@@ -1,0 +1,76 @@
+#version 450
+// SPDX-License-Identifier: MIT
+// Project Ariel - the blurred backdrop on the GPU, pass 1 of 2 (launcher/backdrop.h, "the blurred backdrop";
+// launcher/ui_gpu.h ui_gpu_record_blur): down and across. Each value of the scratch copy (the reduced copy's columns
+// cx .. cx + cw - 1, rows cy .. cy + ch - 1) is the kernel (the spec's three box blurs as one, back_geom_of) along the
+// reduced copy's row, zero outside it; each reduced value the title's frame's step x step block (the screen and the
+// 116 % box's margin, RGBA8 in the backdrop texture, linear rows), premultiplied (the frame is opaque: the colour
+// sums, and the alpha the share of the block inside the frame), times 1 / step^2. Stored as 16 bits a channel
+// (BACK_Q: v 65535 + 0.5, truncated, v clamped to [0, 1]). The same operations, in the same order, as
+// back_blur_block and back_blur_across, the CPU's reference.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) readonly buffer Src { uint px[]; } src;    // the backdrop texture, a pixel a word
+layout(set = 0, binding = 1) writeonly buffer Dst { uvec2 v[]; } dst;   // the scratch copy, cw x ch, 4 x 16 bits
+layout(set = 0, binding = 2) readonly buffer Par {                      // launcher/backdrop.h struct back_blur_par
+	float k[64];
+	vec4 ms[3];
+	vec4 mh[3];
+	vec4 ground;
+	vec4 water;
+	vec4 deep;
+	vec4 look;      // brightness, opacity, .depth's water alpha, its deep alpha
+	vec4 geo;       // 1 / step^2, 1 / step, 1 with .scrim, 1 / h
+} p;
+layout(push_constant) uniform Args {
+	uint fw, fh;    // the frame
+	uint pitch;     // the texture's row, pixels
+	uint base;      // the frame's first pixel in the texture
+	uint lw;        // the reduced copy's width
+	uint step;
+	uint r;         // the kernel's reach: 2 r + 1 taps, k[t] at offset t - r
+	uint cx, cy;    // the scratch copy's first column and row in the reduced copy
+	uint cw, ch;    // its size
+} a;
+
+vec4 block(uint i, uint j)
+{
+	vec4 s = vec4(0.0);
+	for (uint b = 0u; b < a.step; b++) {
+		uint y = j * a.step + b;
+		if (y >= a.fh)
+			break;
+		for (uint c = 0u; c < a.step; c++) {
+			uint x = i * a.step + c;
+			if (x >= a.fw)
+				break;
+			uint q = src.px[a.base + y * a.pitch + x];
+			s.r += float(q & 255u) * (1.0 / 255.0);
+			s.g += float((q >> 8) & 255u) * (1.0 / 255.0);
+			s.b += float((q >> 16) & 255u) * (1.0 / 255.0);
+			s.a += 1.0;
+		}
+	}
+	return s * p.geo.x;
+}
+
+uint q16(float v)
+{
+	return uint((v < 0.0 ? 0.0 : v > 1.0 ? 1.0 : v) * 65535.0 + 0.5);
+}
+
+void main()
+{
+	uvec2 id = gl_GlobalInvocationID.xy;
+	if (id.x >= a.cw || id.y >= a.ch)
+		return;
+	int i = int(a.cx + id.x);
+	uint j = a.cy + id.y;
+	vec4 s = vec4(0.0);
+	for (uint t = 0u; t <= 2u * a.r; t++) {
+		int jj = i + int(t) - int(a.r);
+		if (jj < 0 || jj >= int(a.lw))
+			continue;
+		s += p.k[t] * block(uint(jj), j);
+	}
+	dst.v[id.y * a.cw + id.x] = uvec2(q16(s.r) | (q16(s.g) << 16), q16(s.b) | (q16(s.a) << 16));
+}

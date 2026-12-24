@@ -1,0 +1,55 @@
+# A title's compute queues (sdk/PROPOSAL-compute-queue/proposal.md: option 1B, Concretely 7;
+# sdk/PROPOSAL-compute-queue/amendment-1.md, F3 A, Concretely 5): the probe with compared output, then title C
+#
+# ONLY WITH THE AUTHOR AT THE BOARD. It needs no screen and no sudo (mode gfx-ok), but with 1B each
+# title queue is an amdgpu context on the kernel's compute ring: the queues Mesa turns off on this
+# board ("GFX1013 is known to have broken compute queue", mesa ac_gpu_info.c:486-489; wrong
+# results, no hang reported there), on the same MEC whose KFD queue creation hung the board
+# (20261112-091725-system, tests/plans/system-kfd.tests). It lives apart so that no run of
+# tests/plans/system.tests reaches a compute queue.
+#
+# The path: 1B, the only one. The graphics-ring fallback (amendment 1, F1 A) was built beside it
+# until this plan's probe decided (F2 A): on 2026-11-13 (20261113-133922-system-cq) both paths gave
+# 128 checks, 0 bad, so 1B stayed and the fallback was removed (docs/DECISIONS.md).
+#
+# probe-compute (system/cq_probe.c; its buffers walked offline by test_agc_submit, its judges
+# checked by `cq_probe --selftest` in `make -C system check`): the title's path, the buffers
+# written with Ariel's libSceAgc into direct memory and handed over with SubmitDcb (the graphics
+# ring, the reference) and SubmitAcb on queue 0x20 (1B).
+#   1. tests/compute's fill and fill_cl at 1, 64 and 16384 workgroups x 5 values: "[probe] ... compute 0 of
+#      N words differ (none)", the reference holding the value in every word, the guards intact;
+#      control: "[probe] control: the value changed on the compute side only is a difference in all
+#      4096 words".
+#   2. "[probe] waits: release k at G, copy k at T (+n ticks)": four T non-zero, strictly
+#      increasing, T >= G; control: "[probe] control: four copies into one address fail the judge".
+#   Last line: "[probe] 1B: N checks, 0 bad".
+#
+# run-c: title C. Expected in the log: per queue "an amdgpu context of its own on compute ring 0",
+# each buffer "done", and for the first four buffers of each queue the four COPY_DATA values (C's
+# GPU clock calibration: not 0). A queue that does not finish stops after 2 s naming its waits.
+#
+# ACCEPTANCE (course review R1, sdk/PROPOSAL-compute-queue/amendment-1.md amendment 1, F3 A): "buffer done"
+# judges nothing, Mesa's defect on this chip is a wrong result without a hang. 1B holds while
+# 1. the probe's compute outputs equal the graphics ring's word for word (phase2 fill and fill_cl,
+#    three sizes, five argument values, guards intact), its control seen (one argument changed on
+#    one side gives a difference);
+# 2. four WAIT_REG_MEM + COPY_DATA timestamps into four DISTINCT addresses read non-zero, strictly
+#    increasing, each not before its graphics release's timestamp (control: one address leaves one
+#    value);
+# 3. run-c reaches the same next stop (2026-11-13: sceAgcDcbJump). run-c alone is not acceptance.
+# What it judges: two shaders, three sizes, the wait / copy order; not the queue in general.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+# See tests/plans/hello.tests for the mode definitions.
+#
+#!attended the kernel's compute queues, broken on this chip (see above)
+#!exit 0 = probe: all checks held, controls seen; run-c: ended at a trap, a stop or --run-for
+#!exit 1 = setup error, file or format refused
+#!exit 3 = probe: a check failed or a control was not seen ([bad] lines)
+#!exit 5 = the title's entry returned
+#!exit 7 = probe: a stop by name ([stop]: the walk, a cut or a fence not reached in 2 s)
+#!exit 8 = a fault in the title's code (SIGSEGV / SIGILL / SIGBUS)
+#!exit 124 = runner timeout
+
+probe-compute            | gfx-ok | 60 | ./system/cq_probe |
+run-c                    | gfx-ok | 60 | ./system/ariel-run --until-trap --run-for 45 --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameC/title" |

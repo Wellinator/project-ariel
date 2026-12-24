@@ -1,0 +1,112 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Project Ariel <ariel@invalid>
+Date: Wed, 23 Dec 2026 00:00:00 +0000
+Subject: [PATCH] drm/amdgpu/gmc10: ariel_ps5_apertures, the PS5's flat LDS and
+ private apertures on Cyan Skillfish
+
+Add the module parameter amdgpu.ariel_ps5_apertures (int, 0444,
+default 0). With 1, on GC 10.1.3 only (Cyan Skillfish, the BC-250) and
+not under SR-IOV, gmc_v10_0_early_init() sets shared_aperture_start =
+0x8000000000000000 and private_aperture_start = 0x7000000000000000; the
+ends stay start + 4 GiB - 1, as upstream computes them. One dev_info
+line logs both starts when it applies. 0, any other value, another GC
+version or SR-IOV keep upstream's 0x2000000000000000 and
+0x1000000000000000.
+
+Nothing else changes. On GC 10 the only reader of these fields is
+gfx_v10_0_constants_init(): for every gfxhub VMID 1..first_kfd_vmid-1
+it writes SH_MEM_BASES with PRIVATE_BASE = private_aperture_start >> 48
+and SHARED_BASE = shared_aperture_start >> 48 (SH_MEM_BASES 0x10aa base
+0, PRIVATE_BASE [15:0], SHARED_BASE [31:16]: gc_10_1_0_offset.h,
+gc_10_1_0_sh_mask.h). It runs from every GFX hardware init: boot,
+resume and a full GPU reset. KFD's VMIDs keep their own bases (KFD is
+not built in ArielOS).
+
+Why: a PS5 shader may hard-code the apertures. Project Ariel measured
+on the BC-250 (2026-12-23) that a graphics VMID reads src_shared_base
+0x2000000000000000 and src_private_base 0x1000000000000000, and that a
+flat_store_dword with address high dword 0x80000000, the form a PS5
+title's ray-tracing shader uses for its LDS stack (0x70000000 for its
+overflow to private memory), never finished: the ring timed out and
+the GPU had to be reset.
+
+The new bases lie inside the GPU VA hole [0x0000800000000000,
+0xffff800000000000) (amdgpu_gmc.h), which GEM_VA refuses, as upstream's
+do, so no buffer can be mapped there and a global access with a valid
+VA never falls into them. The kernel's own VAs (CSA, SEQ64, the trap
+area) are at the top of the space, sign-extended to 0xffff...
+(amdgpu_vm.h), outside both.
+
+Project Ariel: sdk/PROPOSAL-ps5-apertures.md (option A, approved
+2026-12-23); the image passes ariel_ps5_apertures=1 to modprobe unless
+the data partition holds /system_data/priv/arielos/ps5-apertures-off.
+---
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu.h b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu.h
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu.h
+@@ -189,6 +189,7 @@ extern int amdgpu_vm_debug;
+ extern int amdgpu_vm_update_mode;
+ extern int amdgpu_vm_unmap_explicit_sync;
+ extern char *amdgpu_ariel_wgp_mask;
++extern int amdgpu_ariel_ps5_apertures;
+ extern int amdgpu_exp_hw_support;
+ extern int amdgpu_dc;
+ extern int amdgpu_sched_jobs;
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_drv.c
+@@ -173,6 +173,7 @@ int amdgpu_vm_fault_stop;
+ int amdgpu_vm_update_mode = -1;
+ int amdgpu_vm_unmap_explicit_sync;
+ char *amdgpu_ariel_wgp_mask;
++int amdgpu_ariel_ps5_apertures;
+ int amdgpu_exp_hw_support;
+ int amdgpu_dc = -1;
+ int amdgpu_sched_jobs = 32;
+@@ -502,6 +503,18 @@ MODULE_PARM_DESC(ariel_wgp_mask, "Active
+ module_param_named(ariel_wgp_mask, amdgpu_ariel_wgp_mask, charp, 0444);
+ 
+ /**
++ * DOC: ariel_ps5_apertures (int)
++ * Place the flat LDS (shared) and private apertures of a GC 10.1.3 GPU (the BC-250) where the
++ * PS5 has them (1): shared 0x8000000000000000, private 0x7000000000000000, 4 GiB each, so a
++ * shader that hard-codes the PS5's addresses reaches LDS and scratch. 0 (the default) keeps
++ * upstream's 0x2000000000000000 and 0x1000000000000000. Every graphics VMID of the device gets
++ * the same bases (SH_MEM_BASES, written by the GFX hardware init). Other GPUs, and SR-IOV,
++ * ignore it.
++ */
++MODULE_PARM_DESC(ariel_ps5_apertures, "On GC 10.1.3, flat shared/private apertures at 0x8000/0x7000 << 48 (0 = 0x2000/0x1000 << 48 (default), 1 = PS5)");
++module_param_named(ariel_ps5_apertures, amdgpu_ariel_ps5_apertures, int, 0444);
++
++/**
+  * DOC: exp_hw_support (int)
+  * Enable experimental hw support (1 = enable). The default is 0 (disabled).
+  */
+diff --git a/drivers/gpu/drm/amd/amdgpu/gmc_v10_0.c b/drivers/gpu/drm/amd/amdgpu/gmc_v10_0.c
+--- a/drivers/gpu/drm/amd/amdgpu/gmc_v10_0.c
++++ b/drivers/gpu/drm/amd/amdgpu/gmc_v10_0.c
+@@ -636,9 +636,23 @@ static int gmc_v10_0_early_init(struct a
+ 	gmc_v10_0_set_umc_funcs(adev);
+ 
+ 	adev->gmc.shared_aperture_start = 0x2000000000000000ULL;
++	adev->gmc.private_aperture_start = 0x1000000000000000ULL;
++	/*
++	 * amdgpu.ariel_ps5_apertures: the PS5's bases on GC 10.1.3. Both lie in
++	 * the VA hole (amdgpu_gmc.h), so no BO can be mapped there, as with
++	 * upstream's; SH_MEM_BASES takes the high 16 bits of each start
++	 * (gfx_v10_0_constants_init()).
++	 */
++	if (amdgpu_ariel_ps5_apertures == 1 && !amdgpu_sriov_vf(adev) &&
++	    amdgpu_ip_version(adev, GC_HWIP, 0) == IP_VERSION(10, 1, 3)) {
++		adev->gmc.shared_aperture_start = 0x8000000000000000ULL;
++		adev->gmc.private_aperture_start = 0x7000000000000000ULL;
++		dev_info(adev->dev, "ariel_ps5_apertures: shared aperture 0x%016llx, private aperture 0x%016llx, 4 GiB each\n",
++			 adev->gmc.shared_aperture_start,
++			 adev->gmc.private_aperture_start);
++	}
+ 	adev->gmc.shared_aperture_end =
+ 		adev->gmc.shared_aperture_start + (4ULL << 30) - 1;
+-	adev->gmc.private_aperture_start = 0x1000000000000000ULL;
+ 	adev->gmc.private_aperture_end =
+ 		adev->gmc.private_aperture_start + (4ULL << 30) - 1;
+ 	adev->gmc.noretry_flags = AMDGPU_VM_NORETRY_FLAGS_TF;

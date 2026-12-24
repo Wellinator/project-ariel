@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: MIT
+# Publishes site/ (the download page) to GitHub Pages when it changes on main, and again when a
+# release is published or edited: the page reads the builds from the GitHub API in the visitor's
+# browser, but the Compatibility tab reads compatibility.json from the site itself, merged here from
+# every release's own compatibility.json, the newest line per title winning (release asset downloads
+# carry no CORS header, so a browser cannot read them from GitHub). docs/SITE.md, "Publishing". Needs Settings > Pages > Source: GitHub Actions.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", ".github/workflows/pages.yml"]
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - name: The compatibility list, merged from every release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Each release may attach a compatibility.json with the titles tested on that build only;
+          # for each title the newest release's line wins (docs/SITE.md, "Compatibility").
+          mkdir -p "$RUNNER_TEMP/compat"
+          gh api --paginate "repos/${{ github.repository }}/releases?per_page=100" \
+            --jq '.[] | select(.draft | not) | [.tag_name, .published_at, ([.assets[] | select(.name == "compatibility.json") | .url][0] // "")] | @tsv' \
+            > "$RUNNER_TEMP/compat/releases.tsv"
+          while IFS=$'\t' read -r tag published url; do
+            [ -n "$url" ] || continue
+            gh api -H "Accept: application/octet-stream" "$url" > "$RUNNER_TEMP/compat/$published.$tag.json"
+          done < "$RUNNER_TEMP/compat/releases.tsv"
+          python3 - "$RUNNER_TEMP/compat" site/compatibility.json <<'PY'
+          import json, os, sys
+          folder, out = sys.argv[1], sys.argv[2]
+          files = sorted(f for f in os.listdir(folder) if f.endswith(".json"))  # oldest first (ISO dates)
+          titles = {}
+          for f in files:
+              published, tag = f[:-5].split(".", 1)
+              try:
+                  data = json.load(open(os.path.join(folder, f), encoding="utf-8"))
+              except ValueError as e:
+                  print(f"::warning::{tag}: compatibility.json is not JSON ({e}); skipped")
+                  continue
+              for t in data.get("titles", []):
+                  if not t.get("title") or t.get("level") not in ("playable", "ingame", "menu", "nothing"):
+                      print(f"::warning::{tag}: a title line without a name or a known level; skipped")
+                      continue
+                  key = (t.get("id") or t["title"]).strip().lower()
+                  t.setdefault("build", data.get("build") or tag)
+                  t.setdefault("tested", data.get("tested") or published[:10])
+                  titles[key] = t
+          if titles:
+              json.dump({"titles": list(titles.values())}, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+              print(f"{len(titles)} titles from {len(files)} releases")
+          else:
+              print("No release carries compatibility.json yet: the tab says the list comes with the next build.")
+          PY
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

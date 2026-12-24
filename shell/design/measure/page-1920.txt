@@ -1,0 +1,76 @@
+# Edg/157.0.4341.60; shell/design/measure/page.mjs: the title page opening and closing: v-lib, v-title, the tabs (opacity, visibility), each .rise (translate y, top)
+rise tp-logo tp-facts tp-acts
+rest open lib 1.000000 visible title 0.000000 hidden tabs 1.000000 visible rise tp-logo 16.000000 316.0000 tp-facts 16.000000 564.0000 tp-acts 16.000000 656.0000
+change open 6 transitions: tabs glass t32 opacity 220+0, v-lib opacity 220+0, v-title opacity 220+0, tp-logo transform 360+100, tp-facts transform 360+100, tp-acts transform 360+100
+t open 0 lib 1.000000 hidden title 0.000000 visible tabs 1.000000 hidden rise tp-logo 16.000000 316.0000 tp-facts 16.000000 564.0000 tp-acts 16.000000 656.0000
+t open 10 lib 0.816145 hidden title 0.183855 visible tabs 0.816145 hidden rise tp-logo 16.000000 316.0000 tp-facts 16.000000 564.0000 tp-acts 16.000000 656.0000
+t open 20 lib 0.637020 hidden title 0.362981 visible tabs 0.637020 hidden rise tp-logo 16.000000 316.0000 tp-facts 16.000000 564.0000 tp-acts 16.000000 656.0000
+t open 30 lib 0.480207 hidden title 0.519793 visible tabs 0.480207 hidden rise tp-logo 16.000000 316.0000 tp-facts 16.000000 564.0000 tp-acts 16.000000 656.0000
+t open 40 lib 0.357655 hidden title 0.642345 visible tabs 0.357655 hidden rise tp-logo 16.000000 316.0000 tp-facts 16.000000 564.0000 tp-acts 16.000000 656.0000
+t open 50 lib 0.267834 hidden title 0.732166 visible tabs 0.267834 hidden rise tp-logo 16.000000 316.0000 tp-facts 16.000000 564.0000 tp-acts 16.000000 656.0000
+t open 60 lib 0.202748 hidden title 0.797252 visible tabs 0.202748 hidden rise tp-logo 16.000000 316.0000 tp-facts 16.000000 564.0000 tp-acts 16.000000 656.0000
+t open 70 lib 0.154927 hidden title 0.845073 visible tabs 0.154927 hidden rise tp-logo 16.000000 316.0000 tp-facts 16.000000 564.0000 tp-acts 16.000000 656.0000
+t open 80 lib 0.119082 hidden title 0.880918 visible tabs 0.119082 hidden rise tp-logo 16.000000 316.0000 tp-facts 16.000000 564.0000 tp-acts 16.000000 656.0000
+t open 90 lib 0.091717 hidden title 0.908283 visible tabs 0.091717 hidden rise tp-logo 16.000000 316.0000 tp-facts 16.000000 564.0000 tp-acts 16.000000 656.0000
+t open 100 lib 0.070517 hidden title 0.929483 visible tabs 0.070517 hidden rise tp-logo 16.000000 316.0000 tp-facts 16.000000 564.0000 tp-acts 16.000000 656.0000
+t open 110 lib 0.053921 hidden title 0.946079 visible tabs 0.053921 hidden rise tp-logo 14.206200 314.2062 tp-facts 14.206200 562.2062 tp-acts 14.206200 654.2062
+t open 120 lib 0.040840 hidden title 0.959160 visible tabs 0.040840 hidden rise tp-logo 12.405800 312.4059 tp-facts 12.405800 560.4058 tp-acts 12.405800 652.4058
+t open 130 lib 0.030500 hidden title 0.969500 visible tabs 0.030500 hidden rise tp-logo 10.653100 310.6531 tp-facts 10.653100 558.6531 tp-acts 10.653100 650.6531
+t open 140 lib 0.022334 hidden title 0.977666 visible tabs 0.022334 hidden rise tp-logo 9.016840 309.0168 tp-facts 9.016840 557.0168 tp-acts 9.016840 649.0168
+t open 150 lib 0.015919 hidden title 0.984081 visible tabs 0.015919 hidden rise tp-logo 7.559310 307.5593 tp-facts 7.559310 555.5593 tp-acts 7.559310 647.5593
+t open 160 lib 0.010931 hidden title 0.989069 visible tabs 0.010931 hidden rise tp-logo 6.312970 306.3130 tp-facts 6.312970 554.3130 tp-acts 6.312970 646.3130
+t open 170 lib 0.007120 hidden title 0.992880 visible tabs 0.007120 hidden rise tp-logo 5.275640 305.2756 tp-facts 5.275640 553.2756 tp-acts 5.275640 645.2756
+t open 180 lib 0.004287 hidden title 0.995713 visible tabs 0.004287 hidden rise tp-logo 4.422990 304.4230 tp-facts 4.422990 552.4230 tp-acts 4.422990 644.4230
+t open 190 lib 0.002275 hidden title 0.997725 visible tabs 0.002275 hidden rise tp-logo 3.723450 303.7234 tp-facts 3.723450 551.7234 tp-acts 3.723450 643.7234
+t open 200 lib 0.000956 hidden title 0.999044 visible tabs 0.000956 hidden rise tp-logo 3.147160 303.1472 tp-facts 3.147160 551.1472 tp-acts 3.147160 643.1472
+t open 210 lib 0.000227 hidden title 0.999773 visible tabs 0.000227 hidden rise tp-logo 2.669150 302.6692 tp-facts 2.669150 550.6691 tp-acts 2.669150 642.6691
+t open 220 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 2.269610 302.2696 tp-facts 2.269610 550.2696 tp-acts 2.269610 642.2696
+t open 230 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 1.933200 301.9332 tp-facts 1.933200 549.9332 tp-acts 1.933200 641.9332
+t open 240 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 1.648020 301.6480 tp-facts 1.648020 549.6480 tp-acts 1.648020 641.6480
+t open 250 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 1.404880 301.4049 tp-facts 1.404880 549.4049 tp-acts 1.404880 641.4049
+t open 260 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 1.196550 301.1966 tp-facts 1.196550 549.1965 tp-acts 1.196550 641.1965
+t open 270 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 1.017350 301.0174 tp-facts 1.017350 549.0173 tp-acts 1.017350 641.0173
+t open 280 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 0.862729 300.8627 tp-facts 0.862729 548.8627 tp-acts 0.862729 640.8627
+t open 290 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 0.729021 300.7290 tp-facts 0.729021 548.7290 tp-acts 0.729021 640.7290
+t open 300 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 0.613244 300.6133 tp-facts 0.613244 548.6132 tp-acts 0.613244 640.6132
+t open 310 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 0.512943 300.5129 tp-facts 0.512943 548.5129 tp-acts 0.512943 640.5129
+t open 320 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 0.426084 300.4261 tp-facts 0.426084 548.4261 tp-acts 0.426084 640.4261
+t open 330 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 0.350967 300.3510 tp-facts 0.350967 548.3510 tp-acts 0.350967 640.3510
+t open 340 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 0.286156 300.2862 tp-facts 0.286156 548.2861 tp-acts 0.286156 640.2861
+t open 350 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 0.230438 300.2304 tp-facts 0.230438 548.2304 tp-acts 0.230438 640.2304
+t open 360 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 0.182773 300.1828 tp-facts 0.182773 548.1828 tp-acts 0.182773 640.1828
+t open 370 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 0.142269 300.1423 tp-facts 0.142269 548.1423 tp-acts 0.142269 640.1423
+t open 380 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 0.108156 300.1082 tp-facts 0.108156 548.1082 tp-acts 0.108156 640.1082
+t open 390 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 0.079764 300.0798 tp-facts 0.079764 548.0798 tp-acts 0.079764 640.0798
+t open 400 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 0.056508 300.0565 tp-facts 0.056508 548.0565 tp-acts 0.056508 640.0565
+t open 410 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 0.037878 300.0379 tp-facts 0.037878 548.0379 tp-acts 0.037878 640.0379
+t open 420 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 0.023421 300.0234 tp-facts 0.023421 548.0234 tp-acts 0.023421 640.0234
+t open 430 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 0.012739 300.0127 tp-facts 0.012739 548.0128 tp-acts 0.012739 640.0128
+t open 440 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 0.005480 300.0055 tp-facts 0.005480 548.0055 tp-acts 0.005480 640.0055
+t open 450 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 0.001327 300.0013 tp-facts 0.001327 548.0013 tp-acts 0.001327 640.0013
+t open 460 lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 0.000000 300.0000 tp-facts 0.000000 548.0000 tp-acts 0.000000 640.0000
+rest close lib 0.000000 hidden title 1.000000 visible tabs 0.000000 hidden rise tp-logo 0.000000 300.0000 tp-facts 0.000000 548.0000 tp-acts 0.000000 640.0000
+change close 6 transitions: tabs glass t32 opacity 220+0, v-lib opacity 220+0, v-title opacity 220+0, tp-logo transform 360+100, tp-facts transform 360+100, tp-acts transform 360+100
+t close 0 lib 0.000000 visible title 1.000000 hidden tabs 0.000000 visible rise tp-logo 0.000000 300.0000 tp-facts 0.000000 548.0000 tp-acts 0.000000 640.0000
+t close 10 lib 0.183855 visible title 0.816145 hidden tabs 0.183855 visible rise tp-logo 0.000000 300.0000 tp-facts 0.000000 548.0000 tp-acts 0.000000 640.0000
+t close 20 lib 0.362981 visible title 0.637020 hidden tabs 0.362981 visible rise tp-logo 0.000000 300.0000 tp-facts 0.000000 548.0000 tp-acts 0.000000 640.0000
+t close 30 lib 0.519793 visible title 0.480207 hidden tabs 0.519793 visible rise tp-logo 0.000000 300.0000 tp-facts 0.000000 548.0000 tp-acts 0.000000 640.0000
+t close 40 lib 0.642345 visible title 0.357655 hidden tabs 0.642345 visible rise tp-logo 0.000000 300.0000 tp-facts 0.000000 548.0000 tp-acts 0.000000 640.0000
+t close 50 lib 0.732166 visible title 0.267834 hidden tabs 0.732166 visible rise tp-logo 0.000000 300.0000 tp-facts 0.000000 548.0000 tp-acts 0.000000 640.0000
+t close 60 lib 0.797252 visible title 0.202748 hidden tabs 0.797252 visible rise tp-logo 0.000000 300.0000 tp-facts 0.000000 548.0000 tp-acts 0.000000 640.0000
+t close 70 lib 0.845073 visible title 0.154927 hidden tabs 0.845073 visible rise tp-logo 0.000000 300.0000 tp-facts 0.000000 548.0000 tp-acts 0.000000 640.0000
+t close 80 lib 0.880918 visible title 0.119082 hidden tabs 0.880918 visible rise tp-logo 0.000000 300.0000 tp-facts 0.000000 548.0000 tp-acts 0.000000 640.0000
+t close 90 lib 0.908283 visible title 0.091717 hidden tabs 0.908283 visible rise tp-logo 0.000000 300.0000 tp-facts 0.000000 548.0000 tp-acts 0.000000 640.0000
+t close 100 lib 0.929483 visible title 0.070517 hidden tabs 0.929483 visible rise tp-logo 0.000000 300.0000 tp-facts 0.000000 548.0000 tp-acts 0.000000 640.0000
+t close 110 lib 0.946079 visible title 0.053921 hidden tabs 0.946079 visible rise tp-logo 1.793760 301.7938 tp-facts 1.793760 549.7938 tp-acts 1.793760 641.7938
+t close 120 lib 0.959160 visible title 0.040840 hidden tabs 0.959160 visible rise tp-logo 3.594160 303.5941 tp-facts 3.594160 551.5942 tp-acts 3.594160 643.5942
+t close 130 lib 0.969500 visible title 0.030500 hidden tabs 0.969500 visible rise tp-logo 5.346920 305.3469 tp-facts 5.346920 553.3469 tp-acts 5.346920 645.3469
+t close 140 lib 0.977666 visible title 0.022334 hidden tabs 0.977666 visible rise tp-logo 6.983160 306.9832 tp-facts 6.983160 554.9832 tp-acts 6.983160 646.9832
+t close 150 lib 0.984081 visible title 0.015919 hidden tabs 0.984081 visible rise tp-logo 8.440690 308.4407 tp-facts 8.440690 556.4407 tp-acts 8.440690 648.4407
+t close 160 lib 0.989069 visible title 0.010931 hidden tabs 0.989069 visible rise tp-logo 9.687030 309.6870 tp-facts 9.687030 557.6870 tp-acts 9.687030 649.6870
+t close 170 lib 0.992880 visible title 0.007120 hidden tabs 0.992880 visible rise tp-logo 10.724400 310.7244 tp-facts 10.724400 558.7244 tp-acts 10.724400 650.7244
+t close 180 lib 0.995713 visible title 0.004287 hidden tabs 0.995713 visible rise tp-logo 11.577000 311.5770 tp-facts 11.577000 559.5770 tp-acts 11.577000 651.5770
+t close 190 lib 0.997725 visible title 0.002275 hidden tabs 0.997725 visible rise tp-logo 12.276500 312.2766 tp-facts 12.276500 560.2766 tp-acts 12.276500 652.2766
+t close 200 lib 0.999044 visible title 0.000956 hidden tabs 0.999044 visible rise tp-logo 12.852800 312.8528 tp-facts 12.852800 560.8528 tp-acts 12.852800 652.8528
+t close 210 lib 0.999773 visible title 0.000227 hidden tabs 0.999773 visible rise tp-logo 13.330900 313.3308 tp-facts 13.330900 561.3309 tp-acts 13.330900 653.3309
+t close 220 lib 1.000000 visible title 0.000000 hidden tabs 1.000000 visible rise tp-logo 13.730400 313.7304 tp-facts 13.730400 561.7304 tp-acts 13.730400 653.7304

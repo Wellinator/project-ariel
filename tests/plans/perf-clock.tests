@@ -1,0 +1,38 @@
+# Phase 4, sdk/PROPOSAL-telemetry.md step 2: the GPU clock owned by the system, at 1000 MHz.
+# sudo (the runner locks the governor's range before the first case and restores it on every
+# exit: tools/remote/ariel-clock.sh), no screen. The author runs it in their own window (the
+# sudo password); remote is fine.
+#
+# 1000 MHz is the lower bound of the governor's own range and the slow state the board already
+# takes by itself under auto. 2000 MHz (the BC-250 Control Center's "Extreme") is refused by
+# ariel-clock.sh's ceiling and is only for a session with the author at the board
+# (docs/DECISIONS.md, 2026-11-06).
+#
+# The reference R = 18181.4 us: the p50 of the first locked run (20261106-093255-phase4-clock,
+# calib-ref; tests/perf/README/timestamps-telemetry-clock.md). Rule (tests/perf/calib.h): EVERY repetition within 1 % of R, else
+# exit 6. The two locked runs spread -0.03 % / +0.04 %; the fast state is about R / 2.
+#
+#   clock-status   a record: the range in effect (1000-1000) and the saved configuration
+#   calib          the calibration, judged: the ALU kernel (alu_aco.asb, 4096 x 4096, 60
+#                  repetitions) with --expect-us 18181.4 --tolerance 1, beside
+#                  tools/gpu_metrics.py (power and temperature, read from the log)
+#   calib-control  control: the same kernel judged against R / 2 = 9090.7 us (the 2 GHz state):
+#                  it MUST fail with exit 6; the case passes only then (10 repetitions)
+#
+# After the run: /etc/oberon-config.yaml must be byte for byte what it was (sha256
+# 4fac53f39d13b5ef14c437c9c0b27e8f027915052144032b29f5988c8c3358e6, checked over ssh, the file
+# is world-readable), oberon-governor active, /var/lib/ariel-clock/ empty.
+#
+#!clock 1000
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error, blob refused (calib-control: the control was not seen)
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = ALU results not bit-exact
+#!exit 6 = a repetition outside 1 % of R: the clock is not in the locked state
+
+clock-status  | gfx-ok | 20 | sudo bash tools/remote/ariel-clock.sh status |
+calib         | gfx-ok | 60 | python3 -I tools/gpu_metrics.py --seconds 5 & sleep 1; ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 60 --expect-us 18181.4 --tolerance 1; r=$?; wait; exit $r |
+calib-control | gfx-ok | 30 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 10 --expect-us 9090.7 --tolerance 1; test $? -eq 6 |

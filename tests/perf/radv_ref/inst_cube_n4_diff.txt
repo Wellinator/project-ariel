@@ -1,0 +1,2 @@
+# ../../tests/perf/radv_ref/inst_cube_n1 -> ../../tests/perf/radv_ref/inst_cube_n4: 0 registers differ at draw 1
+# other packets: the same 13 (opcode sequence)

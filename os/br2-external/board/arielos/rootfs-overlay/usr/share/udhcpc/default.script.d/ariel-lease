@@ -1,0 +1,16 @@
+#!/bin/sh
+# ArielOS: a DHCP lease shown on the screen, the serial line and the init's log. Run by busybox
+# udhcpc's default.script (Buildroot's package/busybox/udhcpc.script runs every executable in
+# default.script.d with the action) after it has configured the address. The init waits for a
+# lease only 5 x 2 s, then udhcpc goes on in the background (-b); without this hook a lease that
+# came later never reached the screen (the first board boot, 2026-11-10).
+[ "$1" = bound ] || exit 0
+t="$(cut -d' ' -f1 /proc/uptime)"
+line="ARIEL-LEASE: bound $interface $ip [t=${t}s]"
+addr="ArielOS $(cat /etc/arielos-version)   address $ip   $(sh /usr/lib/arielos/login-hint "$ip")"
+for l in "$line" "$addr"; do
+    echo "$l" >> /run/ariel/init.log
+    ( echo "$l" > /dev/ttyS0 ) 2>/dev/null &   # the board's ttyS0 close waits 30 s (the init's say)
+    echo "$l" > /dev/tty1 2>/dev/null
+done
+exit 0

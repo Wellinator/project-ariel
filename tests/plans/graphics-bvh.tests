@@ -1,0 +1,44 @@
+# Does the BC-250's gfx1013 execute image_bvh_intersect_ray as Mesa and LLVM define it? May hang the GPU.
+#
+# Mesa 26.2.6 src/amd/common/ac_gpu_info.c:340-341: "GFX1013 is GFX10 plus ray tracing instructions"
+# (has_image_bvh_intersect_ray on CHIP_GFX1013); never measured on this board. A PS5 title (title F)
+# with ray tracing on stalled the GPU (both rings reset by the kernel, the board survived) in a
+# window of compute dispatches whose programs were not captured: this plan answers only the hardware
+# question, not the title's.
+#
+# tests/graphics/bvh_test.c (its header cites every value): one wave64 compute dispatch, a tiny BVH
+# in RADV's gfx10.3 layout (a box32 root with a triangle child, a box child and two empty slots; a
+# triangle node), six rays with known answers, RADV's GFX10 descriptor
+# { 0x00000000, 0x80000000, 0xffffffff, 0x810003ff }. The instruction, 32-bit node pointer, no a16,
+# one contiguous address range (no NSA, as ACO below GFX10_3):
+#   image_bvh_intersect_ray v[16:19], v[4:14], s[4:7]   = 0xf1989f01 0x00011004 (MIMG opcode 0xe6;
+#   llvm-mc -mcpu=gfx1013 assembles it, -mcpu=gfx1012 refuses it)
+# Box rays are judged bit for bit (child ids, nearest first, then 0xffffffff); triangle rays through
+# t = d0/d1, I = d2/d1, J = d3/d1, tolerance 1e-4 (derivation in the program's header).
+#   bvh-ctl-copy    --control copy: the same shader with the instruction skipped stores each ray
+#                   record's first 4 dwords. Must pass first: the dispatch, loads, stores and
+#                   readback work, so a later difference belongs to the instruction.
+#   bvh-ray         the instruction on every lane
+#     exit 0  gfx1013 executes it and every lane matches the reference
+#     exit 3  it executes but differs (the log has each lane's dwords and the reference)
+#     exit 2, or the SSH connection drops: the wave did not finish (a GPU hang)
+#     exit 1  setup error (blob refused, BVH not below 2^35): nothing ran
+#   bvh-ctl-moved   --control moved: the GPU's copy of the BVH has the triangle and child 0's box
+#                   moved +3 in x, the reference not: rays 0, 1 and 3 must differ. Exit 0 = the
+#                   checks saw the planted defect; 3 = not seen. Judged only after bvh-ray.
+# One case per command, the kernel log read after each; a ring timeout or reset ends the sequence.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+# See tests/plans/hello.tests for the mode definitions.
+#
+#!attended image_bvh_intersect_ray never ran on this board: a dispatch may hang the GPU (announced; smart plug)
+#!exit 0 = ok, or for a control the checks saw the planted defect
+#!exit 1 = setup error (nothing ran on the GPU)
+#!exit 2 = fence did not signal: the wave did not finish (a GPU hang)
+#!exit 3 = the results differ from the reference, or a control not detected
+#!exit 5 = guard corrupted: a write outside the output
+#!exit 124 = runner timeout
+
+bvh-ctl-copy  | gfx-ok | 60 | ./tests/graphics/bvh_test --blob tests/graphics/bvh_ray.asb --control copy |
+bvh-ray       | gfx-ok | 60 | ./tests/graphics/bvh_test --blob tests/graphics/bvh_ray.asb |
+bvh-ctl-moved | gfx-ok | 60 | ./tests/graphics/bvh_test --blob tests/graphics/bvh_ray.asb --control moved |

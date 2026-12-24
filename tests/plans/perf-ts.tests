@@ -1,0 +1,30 @@
+# Phase 4, sdk/PROPOSAL-telemetry.md step 3: one dispatch timed both ways in the same repetition
+# (alu_test --ts both, tests/perf/ts_pair.h). gfx-ok: no screen, no sudo, may run remotely.
+#
+# Per repetition: f0 = flushed timestamp, top = ariel_cmd_write_timestamp(TOP), the ALU dispatch,
+# bottom = ariel_cmd_write_timestamp(BOTTOM), CS_PARTIAL_FLUSH, f1 = flushed timestamp.
+# Judged: the results bit-exact, and every repetition's order (ts_pair.h: all four written,
+# top < bottom <= f1, f0 < f1; exit 4). Reported, not judged: RADV's interval (bottom - top),
+# the flushing form's extra (f1 - f0 - (bottom - top)), the ratio, top - f0. The ratio is taken
+# inside one repetition, so the clock state (auto: 1000 or 2000 MHz) cancels and no lock is needed.
+#
+#   ts-nd     control, no dispatch: the result check MUST fail every repetition (exit 0 then);
+#             RADV's interval with nothing between top and bottom
+#   ts-one    1 workgroup x 1 iteration: the fixed costs dominate
+#   ts-small  96 workgroups x 256 iterations, every thread checked
+#   ts-full   4096 x 4096 (the calibration kernel), 1024 sampled threads checked
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error, blob refused, or not the ALU kernel's interface (nothing dispatched)
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = results not bit-exact (or the no-dispatch control missed it)
+#!exit 4 = a repetition's timestamps out of order
+#!exit 5 = guard corrupted: the shader wrote out of bounds
+#!exit 124 = runner timeout
+
+ts-nd    | gfx-ok | 30  | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 24 --iters 64 --reps 50 --no-dispatch --ts both |
+ts-one   | gfx-ok | 30  | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 1 --iters 1 --reps 200 --ts both |
+ts-small | gfx-ok | 60  | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 96 --iters 256 --reps 200 --ts both |
+ts-full  | gfx-ok | 120 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 50 --ts both |

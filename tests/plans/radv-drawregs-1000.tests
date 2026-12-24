@@ -1,0 +1,55 @@
+# Phase 5 follow-up: where the draw cost goes (tools/radv-compare/README/draw-cost.md, "Where the draw cost goes").
+# Ariel's draw costs 43-44 ns against RADV's 27-28 (20261106-144312-phase5-final); Ariel rewrites
+# VGT_PRIMITIVE_TYPE (uconfig) and VGT_GS_OUT_PRIM_TYPE (a context register) before every draw with
+# unchanged values, RADV does not (Mesa ac_cmdbuf_opt_set_ctx_reg(): a context register only when
+# its value changes, each write marking a context roll). tests/perf/cubes --draw-regs writes, in draws
+# 2..N, the named registers again (the first draw is the SDK's). Since sdk/PROPOSAL-prim-state.md
+# (2026-11-06) the SDK's draw is the draw alone: default = the SDK, none = the same bytes (the
+# control: equal to default), both = the SDK's draw before the change (the old cost), prim, gsout.
+# Before the change (20261106-161649-phase5-drawregs-1000) default and both were the same bytes.
+# Every case judges first (checks 1-3: the small grid per pixel, one draw = N draws bit for bit).
+# Locked 1000 MHz, the graphical session stopped (`kms` only for that; nothing on the screen): the
+# author runs it (sudo). The gfx-ok twin tests/plans/radv-drawregs.tests ran as the smoke
+# (20261106-155255-phase5-drawregs, PASS 24/24, but not readable: on the auto clock the control
+# "both" differed from "default", 17-21 against 43 ns, the clock changing state between cases).
+# calib / calib-after prove the clock (exit 6). Per draw = (draws - inst) / N; the control: none
+# equal to default within 3x the repeat spread (before the SDK change: both).
+#
+#!clock 1000
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error, blob refused
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = pixels or images wrong
+#!exit 4 = timestamps not written or out of order
+#!exit 6 = a calibration repetition outside 1 % of R: the clock is not in the locked state
+#!exit 7 = thermal cutoff
+
+calib           | kms | 60  | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 60 --expect-us 18181.4 --tolerance 1 |
+inst-4096-a       | kms | 120 | ./tests/perf/cubes --mode inst --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/inst-4096-a.csv" |
+default-4096-a    | kms | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/default-4096-a.csv" |
+both-4096-a       | kms | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --draw-regs both --csv "$ARIEL_TESTS_DIR/both-4096-a.csv" |
+prim-4096-a       | kms | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --draw-regs prim --csv "$ARIEL_TESTS_DIR/prim-4096-a.csv" |
+gsout-4096-a      | kms | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --draw-regs gsout --csv "$ARIEL_TESTS_DIR/gsout-4096-a.csv" |
+none-4096-a       | kms | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --draw-regs none --csv "$ARIEL_TESTS_DIR/none-4096-a.csv" |
+inst-16384-a      | kms | 120 | ./tests/perf/cubes --mode inst --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/inst-16384-a.csv" |
+default-16384-a   | kms | 120 | ./tests/perf/cubes --mode draws --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/default-16384-a.csv" |
+both-16384-a      | kms | 120 | ./tests/perf/cubes --mode draws --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --draw-regs both --csv "$ARIEL_TESTS_DIR/both-16384-a.csv" |
+prim-16384-a      | kms | 120 | ./tests/perf/cubes --mode draws --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --draw-regs prim --csv "$ARIEL_TESTS_DIR/prim-16384-a.csv" |
+gsout-16384-a     | kms | 120 | ./tests/perf/cubes --mode draws --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --draw-regs gsout --csv "$ARIEL_TESTS_DIR/gsout-16384-a.csv" |
+none-16384-a      | kms | 120 | ./tests/perf/cubes --mode draws --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --draw-regs none --csv "$ARIEL_TESTS_DIR/none-16384-a.csv" |
+none-4096-b       | kms | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --draw-regs none --csv "$ARIEL_TESTS_DIR/none-4096-b.csv" |
+gsout-4096-b      | kms | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --draw-regs gsout --csv "$ARIEL_TESTS_DIR/gsout-4096-b.csv" |
+prim-4096-b       | kms | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --draw-regs prim --csv "$ARIEL_TESTS_DIR/prim-4096-b.csv" |
+both-4096-b       | kms | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --draw-regs both --csv "$ARIEL_TESTS_DIR/both-4096-b.csv" |
+default-4096-b    | kms | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/default-4096-b.csv" |
+inst-4096-b       | kms | 120 | ./tests/perf/cubes --mode inst --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/inst-4096-b.csv" |
+none-16384-b      | kms | 120 | ./tests/perf/cubes --mode draws --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --draw-regs none --csv "$ARIEL_TESTS_DIR/none-16384-b.csv" |
+gsout-16384-b     | kms | 120 | ./tests/perf/cubes --mode draws --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --draw-regs gsout --csv "$ARIEL_TESTS_DIR/gsout-16384-b.csv" |
+prim-16384-b      | kms | 120 | ./tests/perf/cubes --mode draws --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --draw-regs prim --csv "$ARIEL_TESTS_DIR/prim-16384-b.csv" |
+both-16384-b      | kms | 120 | ./tests/perf/cubes --mode draws --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --draw-regs both --csv "$ARIEL_TESTS_DIR/both-16384-b.csv" |
+default-16384-b   | kms | 120 | ./tests/perf/cubes --mode draws --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/default-16384-b.csv" |
+inst-16384-b      | kms | 120 | ./tests/perf/cubes --mode inst --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/inst-16384-b.csv" |
+calib-after     | kms | 60  | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 30 --expect-us 18181.4 --tolerance 1 |

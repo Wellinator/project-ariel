@@ -1,0 +1,6 @@
+# ../../tests/perf/radv_ref/inst_cube_n1 -> ../../tests/perf/radv_ref/inst_attr_n1000: 4 registers differ at draw 1
+SPI_SHADER_PGM_RSRC2_GS              0x0b22c  0x00000008 -> 0x0003000a   USER_SGPR 4 -> 5; ES_VGPR_COMP_CNT 0 -> 3
+SPI_SHADER_USER_DATA_GS_2            0x0b238  0x00041000 -> 0x00000000
+SPI_SHADER_USER_DATA_GS_3            0x0b23c  0x00000000 -> 0x00041000
+SPI_SHADER_USER_DATA_GS_4            0x0b240  unset -> 0x00000000
+# other packets: the same 13 (opcode sequence)

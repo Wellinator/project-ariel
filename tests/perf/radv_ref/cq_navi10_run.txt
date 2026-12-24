@@ -1,0 +1,3 @@
+[queue] compute-only family 1 (flags 0xe)
+[ok] one empty command buffer submitted on the compute queue (dumpibs output on stderr)
+[end] exit code 0

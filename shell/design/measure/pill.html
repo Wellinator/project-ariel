@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- The top bar's pills of shell/design/home.html (.tabs, .tab.current, .status), for shell/ui_layout_test,
+     captured by brand.ps1 -Page pill into pill-1920.png.
+     Row 1 (y 100), white on black: each kind alone, 200 px wide, with the prototype's radius (--r-pill): the bar
+     (64 tall) at x 96, the tab (52) at x 396, the status pill (48) at x 696.
+     Rows 2 to 4: the bar itself in Aurora, Mono and Art-led on each theme's ground, each row 160 px tall from
+     y 300 (.tabs at its own left 360 / top 48 in the row, .status at right 96 / top 50), the prototype's rules
+     copied verbatim. The text is transparent: it sizes the boxes, the launcher's text is judged apart. The
+     glass is the token's flat colour: the prototype's backdrop-filter (blur and saturate) is not drawn by the
+     launcher yet (DESIGN.md, Backdrop; a later step), so it is not in the reference either. -->
+<html><head><meta charset="utf-8"><title>Pill reference</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600&display=block">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 1920px; height: 1080px; background: #000; overflow: hidden; }
+body { font-family: "Noto Sans", sans-serif; font-weight: 400; -webkit-font-smoothing: antialiased; }
+:root { --r-pill: 999px; }
+.lay { position: absolute; top: 100px; width: 200px; background: #fff; border-radius: var(--r-pill); }
+.lay.kbar { left: 96px; height: 64px; } .lay.ktab { left: 396px; height: 52px; } .lay.kstatus { left: 696px; height: 48px; }
+
+[data-palette="aurora"] {
+  --ground: #07141C; --glass: rgba(10, 36, 48, .50); --glass-strong: rgba(10, 36, 48, .74);
+  --ink: #EAF7F5; --dim: #93B7BA; --line: rgba(160, 255, 235, .12); }
+[data-palette="mono"] {
+  --ground: #101113; --glass: rgba(32, 33, 37, .55); --glass-strong: rgba(32, 33, 37, .78);
+  --ink: #F5F5F6; --dim: #A6A7AD; --line: rgba(255, 255, 255, .10); }
+[data-palette="art"] {
+  --ground: #0C0F14; --glass: rgba(20, 25, 34, .52); --glass-strong: rgba(20, 25, 34, .74);
+  --ink: #F3F5F8; --dim: #A9B2C0; --line: rgba(255, 255, 255, .10); }
+.row { position: absolute; left: 0; width: 1920px; height: 160px; background: var(--ground); color: transparent; }
+.row.aurora { top: 300px; } .row.mono { top: 460px; } .row.art { top: 620px; }
+.abs { position: absolute; }
+.t28 { font-size: 28px; line-height: 36px; }
+.t32 { font-size: 32px; line-height: 40px; }
+.glass { background: var(--glass); }
+/* home.html's rules, verbatim */
+.tabs { position: absolute; left: 360px; top: 48px; display: flex; gap: 8px; padding: 6px; border-radius: var(--r-pill); }
+.tab { padding: 6px 28px; border-radius: var(--r-pill); color: var(--dim); transition: background 180ms, color 180ms; }
+.tab.current { background: var(--line); color: var(--ink); }
+.status { right: 96px; top: 50px; padding: 6px 24px; border-radius: var(--r-pill); display: flex; align-items: center; white-space: nowrap; }
+.row .tab, .row .status { color: transparent; }
+</style></head><body>
+<div class="lay kbar"></div><div class="lay ktab"></div><div class="lay kstatus"></div>
+<div class="row aurora" data-palette="aurora">
+  <div class="tabs glass t32"><div class="tab current">Home</div><div class="tab">Library</div><div class="tab">Settings</div></div>
+  <div class="abs status glass t28"><span class="stx">21:40</span></div></div>
+<div class="row mono" data-palette="mono">
+  <div class="tabs glass t32"><div class="tab current">Home</div><div class="tab">Library</div><div class="tab">Settings</div></div>
+  <div class="abs status glass t28"><span class="stx">21:40</span></div></div>
+<div class="row art" data-palette="art">
+  <div class="tabs glass t32"><div class="tab current">Home</div><div class="tab">Library</div><div class="tab">Settings</div></div>
+  <div class="abs status glass t28"><span class="stx">21:40</span></div></div>
+</body></html>

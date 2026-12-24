@@ -1,0 +1,713 @@
+bank	key	type_name	key_source	tables	pair	register	offset	value	class	source	initial_ctx	reason
+0	0x00a779b7	CxHtileStencilControl1	name+kyty	v10p,v11p	0	DB_SRESULTS_COMPARE_STATE1	0x2b1	0x00000000	kyty	Kyty Graphics.cpp:854	-	-
+0	0x00a77ae0	CxHtileStencilControl0	name+kyty	v10p,v11p	0	DB_SRESULTS_COMPARE_STATE0	0x2b0	0x00000000	kyty	Kyty Graphics.cpp:853	-	-
+0	0x01396b11	CxDepthEqaaControl	name+kyty	v10p,v11p	0	DB_EQAA	0x201	0x00000000	kyty	Kyty Graphics.cpp:848	-	-
+0	0x033f1eff	CxFsrRecursions	name+kyty	v10p,v11p	0	CONTEXT_RESERVED_REG0	0xdb	0x00000000	choice	gc_10_3_0_offset.h:5616	-	Kyty names a placeholder only and no AMD header has the register: value 0 (Kyty) sent to a reserved register
+0	0x033f1eff	CxFsrRecursions	name+kyty	v10p,v11p	1	CONTEXT_RESERVED_REG0	0xdb	0x00000000	choice	gc_10_3_0_offset.h:5616	-	Kyty names a placeholder only and no AMD header has the register: value 0 (Kyty) sent to a reserved register
+0	0x05bb3bc6	CxPolygonOffsetFront	name+kyty	v10p,v11p	0	PA_SU_POLY_OFFSET_FRONT_SCALE	0x2e0	0x00000000	kyty	Kyty Graphics.cpp:996	-	-
+0	0x05bb3bc6	CxPolygonOffsetFront	name+kyty	v10p,v11p	1	PA_SU_POLY_OFFSET_FRONT_OFFSET	0x2e1	0x00000000	kyty	Kyty Graphics.cpp:997	-	-
+0	0x078d7060	CxWindowScissor	name+kyty	v10p,v11p	0	PA_SC_WINDOW_SCISSOR_TL	0x81	0x80000000	kyty	Kyty Graphics.cpp:1057	-	-
+0	0x078d7060	CxWindowScissor	name+kyty	v10p,v11p	1	PA_SC_WINDOW_SCISSOR_BR	0x82	0x40004000	kyty	Kyty Graphics.cpp:1058	-	-
+0	0x09afddaf	CxViewportTransformControl	name+kyty	v10p,v11p	0	PA_CL_VTE_CNTL	0x206	0x0000043f	kyty	Kyty Graphics.cpp:861	-	-
+0	0x0b177b43	CxScreenScissor	name+kyty	v10p,v11p	0	PA_SC_SCREEN_SCISSOR_TL	0xc	0x00000000	kyty	Kyty Graphics.cpp:1028	-	-
+0	0x0b177b43	CxScreenScissor	name+kyty	v10p,v11p	1	PA_SC_SCREEN_SCISSOR_BR	0xd	0x40004000	kyty	Kyty Graphics.cpp:1029	-	-
+0	0x0bc65da4	CxShaderOutputMask	name+kyty	v10p,v11p	0	CB_SHADER_MASK	0x8f	0x00000000	kyty	Kyty Graphics.cpp:843	yes	-
+0	0x0c06f17c	CxStencilOpControl	name+kyty	v10p,v11p	0	DB_STENCIL_CONTROL	0x10b	0x00000000	kyty	Kyty Graphics.cpp:857	-	-
+0	0x0ec09f6e	CxPaStereoOffset	name+kyty	v10p,v11p	0	PA_STATE_STEREO_X	0x211	0x00000000	kyty	Kyty Graphics.cpp:872	-	-
+0	0x144832fb	CxVertexQuantizationControl	name+kyty	v10p,v11p	0	PA_SU_VTX_CNTL	0x2f9	0x0000002d	kyty	Kyty Graphics.cpp:882	-	-
+0	0x15051fa3	CxPsShaderRateControl	name+kyty	v10p,v11p	0	PA_SC_MODE_CNTL_1	0x293	0x760201bc	choice	Mesa vulkan/radv_cmd_buffer.c:4647-4654	-	RADV's word for one sample: WALK_ALIGN8_PRIM_FITS_ST, WALK_FENCE_ENABLE, WALK_FENCE_SIZE 3 (every chip but those of 2 tile pipes; this one has 16), SUPERTILE_ and TILE_WALK_ORDER_ENABLE, MULTI_SHADER_ENGINE_PRIM_DISCARD_ENABLE, the two FORCE_EOV bits, OUT_OF_ORDER_WATER_MARK 7. State bits left 0: PS_ITER_SAMPLE (sample shading), OUT_OF_ORDER_PRIMITIVE_ENABLE (a pipeline proved order-independent). The SDK's draws run it (sdk/src/draw.c); Kyty 0
+0	0x1b1658df	CxVgtGsOnchipCntl	name+titles	v10i,v11i	0	VGT_GS_ONCHIP_CNTL	0x291	0x00000000	clear	clearstate_gfx10.h:668	-	the clear state
+0	0x1b917652	CxPaScFsrEnable	name+kyty	v10p,v11p	0	CONTEXT_RESERVED_REG0	0xdb	0x00000000	choice	gc_10_3_0_offset.h:5616	-	Kyty names a placeholder only and no AMD header has the register: value 0 (Kyty) sent to a reserved register
+0	0x1eb8d73a	CxScanModeControl	name+kyty	v10p,v11p	0	PA_SC_MODE_CNTL_0	0x292	0x00000002	kyty	Kyty Graphics.cpp:868	yes	-
+0	0x1f2d8149	CxClipRectangle	name+kyty	v10p,v11p	0	PA_SC_CLIPRECT_0_TL	0x84	0x00000000	kyty	Kyty Graphics.cpp:931	-	-
+0	0x1f2d8149	CxClipRectangle	name+kyty	v10p,v11p	1	PA_SC_CLIPRECT_0_BR	0x85	0x20002000	kyty	Kyty Graphics.cpp:932	yes	-
+0	0x1f2d8149	CxClipRectangle	name+kyty	v10p,v11p	2	PA_SC_CLIPRECT_1_TL	0x86	0x00000000	kyty	Kyty Graphics.cpp:931	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5815)
+0	0x1f2d8149	CxClipRectangle	name+kyty	v10p,v11p	3	PA_SC_CLIPRECT_1_BR	0x87	0x20002000	kyty	Kyty Graphics.cpp:932	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:5817)
+0	0x1f2d8149	CxClipRectangle	name+kyty	v10p,v11p	4	PA_SC_CLIPRECT_2_TL	0x88	0x00000000	kyty	Kyty Graphics.cpp:931	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5819)
+0	0x1f2d8149	CxClipRectangle	name+kyty	v10p,v11p	5	PA_SC_CLIPRECT_2_BR	0x89	0x20002000	kyty	Kyty Graphics.cpp:932	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:5821)
+0	0x1f2d8149	CxClipRectangle	name+kyty	v10p,v11p	6	PA_SC_CLIPRECT_3_TL	0x8a	0x00000000	kyty	Kyty Graphics.cpp:931	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5823)
+0	0x1f2d8149	CxClipRectangle	name+kyty	v10p,v11p	7	PA_SC_CLIPRECT_3_BR	0x8b	0x20002000	kyty	Kyty Graphics.cpp:932	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:5825)
+0	0x25c70d9c	CxClipControl	name+kyty	v10p,v11p	0	PA_CL_CLIP_CNTL	0x204	0x00000000	kyty	Kyty Graphics.cpp:859	yes	-
+0	0x26ae2080	CxVrsCenterLocation	name+titles	v11p	0	CONTEXT_RESERVED_REG0	0xdb	0x00000000	choice	gc_10_3_0_offset.h:5616	-	variable rate shading, a GFX10.3 register the gfx1013 (gc_10_1) headers lack; 0, no rate change
+0	0x2e418b83	CxPolygonOffsetZFormat	name+kyty	v10p,v11p	0	PA_SU_POLY_OFFSET_DB_FMT_CNTL	0x2de	0x000001e9	kyty	Kyty Graphics.cpp:879	yes	-
+0	0x34a7d6d3	CxPaStereoCntl	name+kyty	v10p,v11p	0	PA_STEREO_CNTL	0x210	0x00000000	kyty	Kyty Graphics.cpp:873	-	-
+0	0x3548f523	CxPsShaderSampleExclusionMask	name+kyty	v10p,v11p	0	PS_SHADER_SAMPLE_EXCLUSION_MASK	0x6	0x00000000	kyty	Kyty Graphics.cpp:850	-	-
+0	0x367d63cf	CxAaSampleCount	name+kyty	v10p,v11p	0	PA_SC_AA_CONFIG	0x2f8	0x00000000	kyty	Kyty Graphics.cpp:862	-	-
+0	0x381c673c	CxVrsControl	name+titles	v11p	0	CONTEXT_RESERVED_REG0	0xdb	0x00000000	choice	gc_10_3_0_offset.h:5616	-	variable rate shading, a GFX10.3 register the gfx1013 (gc_10_1) headers lack; 0, no rate change
+0	0x3881201e	CxObjectIdMode	name+kyty	v10p,v11p	0	PA_CL_OBJPRIM_ID_CNTL	0x20d	0x00000000	kyty	Kyty Graphics.cpp:860	-	-
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	0	CB_COLOR0_BASE	0x318	0x00000000	kyty	Kyty Graphics.cpp:1008	-	-
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	1	CB_COLOR0_VIEW	0x31b	0x00000000	kyty	Kyty Graphics.cpp:1009	-	-
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	2	CB_COLOR0_INFO	0x31c	0x00000000	kyty	Kyty Graphics.cpp:1010	-	-
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	3	CB_COLOR0_ATTRIB	0x31d	0x00000000	kyty	Kyty Graphics.cpp:1011	-	-
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	4	CB_COLOR0_DCC_CONTROL	0x31e	0x00000048	kyty	Kyty Graphics.cpp:1012	-	-
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	5	CB_COLOR0_CMASK	0x31f	0x00000000	kyty	Kyty Graphics.cpp:1013	-	-
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	6	CB_COLOR0_FMASK	0x321	0x00000000	kyty	Kyty Graphics.cpp:1014	-	-
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	7	CB_COLOR0_CLEAR_WORD0	0x323	0x00000000	kyty	Kyty Graphics.cpp:1015	-	-
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	8	CB_COLOR0_CLEAR_WORD1	0x324	0x00000000	kyty	Kyty Graphics.cpp:1016	-	-
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	9	CB_COLOR0_DCC_BASE	0x325	0x00000000	kyty	Kyty Graphics.cpp:1017	-	-
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	10	CB_COLOR0_BASE_EXT	0x390	0x00000000	kyty	Kyty Graphics.cpp:1018	-	-
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	11	CB_COLOR0_CMASK_BASE_EXT	0x398	0x00000000	kyty	Kyty Graphics.cpp:1019	-	-
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	12	CB_COLOR0_FMASK_BASE_EXT	0x3a0	0x00000000	kyty	Kyty Graphics.cpp:1020	-	-
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	13	CB_COLOR0_DCC_BASE_EXT	0x3a8	0x00000000	kyty	Kyty Graphics.cpp:1021	-	-
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	14	CB_COLOR0_ATTRIB2	0x3b0	0x00000000	kyty	Kyty Graphics.cpp:1022	-	-
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	15	CB_COLOR0_ATTRIB3	0x3b8	0x0cc6c000	choice	Mesa common/ac_descriptors.c:1330,1523-1525; Mesa common/ac_surface.c:2304-2308	-	Kyty COLOR_SW_MODE 27 (64KB_R_X) plus what RADV sets for every GFX10 target: RESOURCE_LEVEL 1, CMASK_PIPE_ALIGNED 1, FMASK_SW_MODE = COLOR_SW_MODE & ~3 = 24 (64KB_Z_X). 0, as each image's own: RESOURCE_TYPE and MIP0_DEPTH, which the title sets, and DCC_PIPE_ALIGNED (no DCC here)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	16	CB_COLOR1_BASE	0x327	0x00000000	kyty	Kyty Graphics.cpp:1008	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6717)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	17	CB_COLOR1_VIEW	0x32a	0x00000000	kyty	Kyty Graphics.cpp:1009	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6723)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	18	CB_COLOR1_INFO	0x32b	0x00000000	kyty	Kyty Graphics.cpp:1010	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6725)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	19	CB_COLOR1_ATTRIB	0x32c	0x00000000	kyty	Kyty Graphics.cpp:1011	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6727)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	20	CB_COLOR1_DCC_CONTROL	0x32d	0x00000048	kyty	Kyty Graphics.cpp:1012	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6729)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	21	CB_COLOR1_CMASK	0x32e	0x00000000	kyty	Kyty Graphics.cpp:1013	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6731)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	22	CB_COLOR1_FMASK	0x330	0x00000000	kyty	Kyty Graphics.cpp:1014	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6735)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	23	CB_COLOR1_CLEAR_WORD0	0x332	0x00000000	kyty	Kyty Graphics.cpp:1015	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6739)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	24	CB_COLOR1_CLEAR_WORD1	0x333	0x00000000	kyty	Kyty Graphics.cpp:1016	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6741)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	25	CB_COLOR1_DCC_BASE	0x334	0x00000000	kyty	Kyty Graphics.cpp:1017	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6743)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	26	CB_COLOR1_BASE_EXT	0x391	0x00000000	kyty	Kyty Graphics.cpp:1018	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6915)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	27	CB_COLOR1_CMASK_BASE_EXT	0x399	0x00000000	kyty	Kyty Graphics.cpp:1019	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6931)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	28	CB_COLOR1_FMASK_BASE_EXT	0x3a1	0x00000000	kyty	Kyty Graphics.cpp:1020	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6947)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	29	CB_COLOR1_DCC_BASE_EXT	0x3a9	0x00000000	kyty	Kyty Graphics.cpp:1021	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6963)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	30	CB_COLOR1_ATTRIB2	0x3b1	0x00000000	kyty	Kyty Graphics.cpp:1022	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6979)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	31	CB_COLOR1_ATTRIB3	0x3b9	0x0cc6c000	choice	Mesa common/ac_descriptors.c:1330,1523-1525; Mesa common/ac_surface.c:2304-2308	-	Kyty COLOR_SW_MODE 27 (64KB_R_X) plus what RADV sets for every GFX10 target: RESOURCE_LEVEL 1, CMASK_PIPE_ALIGNED 1, FMASK_SW_MODE = COLOR_SW_MODE & ~3 = 24 (64KB_Z_X). 0, as each image's own: RESOURCE_TYPE and MIP0_DEPTH, which the title sets, and DCC_PIPE_ALIGNED (no DCC here)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	32	CB_COLOR2_BASE	0x336	0x00000000	kyty	Kyty Graphics.cpp:1008	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6745)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	33	CB_COLOR2_VIEW	0x339	0x00000000	kyty	Kyty Graphics.cpp:1009	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6751)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	34	CB_COLOR2_INFO	0x33a	0x00000000	kyty	Kyty Graphics.cpp:1010	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6753)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	35	CB_COLOR2_ATTRIB	0x33b	0x00000000	kyty	Kyty Graphics.cpp:1011	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6755)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	36	CB_COLOR2_DCC_CONTROL	0x33c	0x00000048	kyty	Kyty Graphics.cpp:1012	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6757)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	37	CB_COLOR2_CMASK	0x33d	0x00000000	kyty	Kyty Graphics.cpp:1013	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6759)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	38	CB_COLOR2_FMASK	0x33f	0x00000000	kyty	Kyty Graphics.cpp:1014	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6763)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	39	CB_COLOR2_CLEAR_WORD0	0x341	0x00000000	kyty	Kyty Graphics.cpp:1015	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6767)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	40	CB_COLOR2_CLEAR_WORD1	0x342	0x00000000	kyty	Kyty Graphics.cpp:1016	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6769)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	41	CB_COLOR2_DCC_BASE	0x343	0x00000000	kyty	Kyty Graphics.cpp:1017	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6771)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	42	CB_COLOR2_BASE_EXT	0x392	0x00000000	kyty	Kyty Graphics.cpp:1018	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6917)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	43	CB_COLOR2_CMASK_BASE_EXT	0x39a	0x00000000	kyty	Kyty Graphics.cpp:1019	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6933)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	44	CB_COLOR2_FMASK_BASE_EXT	0x3a2	0x00000000	kyty	Kyty Graphics.cpp:1020	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6949)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	45	CB_COLOR2_DCC_BASE_EXT	0x3aa	0x00000000	kyty	Kyty Graphics.cpp:1021	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6965)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	46	CB_COLOR2_ATTRIB2	0x3b2	0x00000000	kyty	Kyty Graphics.cpp:1022	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6981)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	47	CB_COLOR2_ATTRIB3	0x3ba	0x0cc6c000	choice	Mesa common/ac_descriptors.c:1330,1523-1525; Mesa common/ac_surface.c:2304-2308	-	Kyty COLOR_SW_MODE 27 (64KB_R_X) plus what RADV sets for every GFX10 target: RESOURCE_LEVEL 1, CMASK_PIPE_ALIGNED 1, FMASK_SW_MODE = COLOR_SW_MODE & ~3 = 24 (64KB_Z_X). 0, as each image's own: RESOURCE_TYPE and MIP0_DEPTH, which the title sets, and DCC_PIPE_ALIGNED (no DCC here)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	48	CB_COLOR3_BASE	0x345	0x00000000	kyty	Kyty Graphics.cpp:1008	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6773)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	49	CB_COLOR3_VIEW	0x348	0x00000000	kyty	Kyty Graphics.cpp:1009	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6779)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	50	CB_COLOR3_INFO	0x349	0x00000000	kyty	Kyty Graphics.cpp:1010	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6781)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	51	CB_COLOR3_ATTRIB	0x34a	0x00000000	kyty	Kyty Graphics.cpp:1011	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6783)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	52	CB_COLOR3_DCC_CONTROL	0x34b	0x00000048	kyty	Kyty Graphics.cpp:1012	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6785)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	53	CB_COLOR3_CMASK	0x34c	0x00000000	kyty	Kyty Graphics.cpp:1013	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6787)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	54	CB_COLOR3_FMASK	0x34e	0x00000000	kyty	Kyty Graphics.cpp:1014	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6791)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	55	CB_COLOR3_CLEAR_WORD0	0x350	0x00000000	kyty	Kyty Graphics.cpp:1015	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6795)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	56	CB_COLOR3_CLEAR_WORD1	0x351	0x00000000	kyty	Kyty Graphics.cpp:1016	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6797)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	57	CB_COLOR3_DCC_BASE	0x352	0x00000000	kyty	Kyty Graphics.cpp:1017	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6799)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	58	CB_COLOR3_BASE_EXT	0x393	0x00000000	kyty	Kyty Graphics.cpp:1018	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6919)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	59	CB_COLOR3_CMASK_BASE_EXT	0x39b	0x00000000	kyty	Kyty Graphics.cpp:1019	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6935)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	60	CB_COLOR3_FMASK_BASE_EXT	0x3a3	0x00000000	kyty	Kyty Graphics.cpp:1020	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6951)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	61	CB_COLOR3_DCC_BASE_EXT	0x3ab	0x00000000	kyty	Kyty Graphics.cpp:1021	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6967)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	62	CB_COLOR3_ATTRIB2	0x3b3	0x00000000	kyty	Kyty Graphics.cpp:1022	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6983)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	63	CB_COLOR3_ATTRIB3	0x3bb	0x0cc6c000	choice	Mesa common/ac_descriptors.c:1330,1523-1525; Mesa common/ac_surface.c:2304-2308	-	Kyty COLOR_SW_MODE 27 (64KB_R_X) plus what RADV sets for every GFX10 target: RESOURCE_LEVEL 1, CMASK_PIPE_ALIGNED 1, FMASK_SW_MODE = COLOR_SW_MODE & ~3 = 24 (64KB_Z_X). 0, as each image's own: RESOURCE_TYPE and MIP0_DEPTH, which the title sets, and DCC_PIPE_ALIGNED (no DCC here)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	64	CB_COLOR4_BASE	0x354	0x00000000	kyty	Kyty Graphics.cpp:1008	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6801)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	65	CB_COLOR4_VIEW	0x357	0x00000000	kyty	Kyty Graphics.cpp:1009	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6807)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	66	CB_COLOR4_INFO	0x358	0x00000000	kyty	Kyty Graphics.cpp:1010	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6809)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	67	CB_COLOR4_ATTRIB	0x359	0x00000000	kyty	Kyty Graphics.cpp:1011	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6811)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	68	CB_COLOR4_DCC_CONTROL	0x35a	0x00000048	kyty	Kyty Graphics.cpp:1012	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6813)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	69	CB_COLOR4_CMASK	0x35b	0x00000000	kyty	Kyty Graphics.cpp:1013	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6815)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	70	CB_COLOR4_FMASK	0x35d	0x00000000	kyty	Kyty Graphics.cpp:1014	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6819)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	71	CB_COLOR4_CLEAR_WORD0	0x35f	0x00000000	kyty	Kyty Graphics.cpp:1015	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6823)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	72	CB_COLOR4_CLEAR_WORD1	0x360	0x00000000	kyty	Kyty Graphics.cpp:1016	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6825)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	73	CB_COLOR4_DCC_BASE	0x361	0x00000000	kyty	Kyty Graphics.cpp:1017	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6827)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	74	CB_COLOR4_BASE_EXT	0x394	0x00000000	kyty	Kyty Graphics.cpp:1018	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6921)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	75	CB_COLOR4_CMASK_BASE_EXT	0x39c	0x00000000	kyty	Kyty Graphics.cpp:1019	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6937)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	76	CB_COLOR4_FMASK_BASE_EXT	0x3a4	0x00000000	kyty	Kyty Graphics.cpp:1020	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6953)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	77	CB_COLOR4_DCC_BASE_EXT	0x3ac	0x00000000	kyty	Kyty Graphics.cpp:1021	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6969)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	78	CB_COLOR4_ATTRIB2	0x3b4	0x00000000	kyty	Kyty Graphics.cpp:1022	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6985)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	79	CB_COLOR4_ATTRIB3	0x3bc	0x0cc6c000	choice	Mesa common/ac_descriptors.c:1330,1523-1525; Mesa common/ac_surface.c:2304-2308	-	Kyty COLOR_SW_MODE 27 (64KB_R_X) plus what RADV sets for every GFX10 target: RESOURCE_LEVEL 1, CMASK_PIPE_ALIGNED 1, FMASK_SW_MODE = COLOR_SW_MODE & ~3 = 24 (64KB_Z_X). 0, as each image's own: RESOURCE_TYPE and MIP0_DEPTH, which the title sets, and DCC_PIPE_ALIGNED (no DCC here)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	80	CB_COLOR5_BASE	0x363	0x00000000	kyty	Kyty Graphics.cpp:1008	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6829)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	81	CB_COLOR5_VIEW	0x366	0x00000000	kyty	Kyty Graphics.cpp:1009	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6835)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	82	CB_COLOR5_INFO	0x367	0x00000000	kyty	Kyty Graphics.cpp:1010	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6837)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	83	CB_COLOR5_ATTRIB	0x368	0x00000000	kyty	Kyty Graphics.cpp:1011	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6839)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	84	CB_COLOR5_DCC_CONTROL	0x369	0x00000048	kyty	Kyty Graphics.cpp:1012	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6841)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	85	CB_COLOR5_CMASK	0x36a	0x00000000	kyty	Kyty Graphics.cpp:1013	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6843)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	86	CB_COLOR5_FMASK	0x36c	0x00000000	kyty	Kyty Graphics.cpp:1014	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6847)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	87	CB_COLOR5_CLEAR_WORD0	0x36e	0x00000000	kyty	Kyty Graphics.cpp:1015	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6851)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	88	CB_COLOR5_CLEAR_WORD1	0x36f	0x00000000	kyty	Kyty Graphics.cpp:1016	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6853)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	89	CB_COLOR5_DCC_BASE	0x370	0x00000000	kyty	Kyty Graphics.cpp:1017	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6855)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	90	CB_COLOR5_BASE_EXT	0x395	0x00000000	kyty	Kyty Graphics.cpp:1018	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6923)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	91	CB_COLOR5_CMASK_BASE_EXT	0x39d	0x00000000	kyty	Kyty Graphics.cpp:1019	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6939)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	92	CB_COLOR5_FMASK_BASE_EXT	0x3a5	0x00000000	kyty	Kyty Graphics.cpp:1020	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6955)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	93	CB_COLOR5_DCC_BASE_EXT	0x3ad	0x00000000	kyty	Kyty Graphics.cpp:1021	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6971)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	94	CB_COLOR5_ATTRIB2	0x3b5	0x00000000	kyty	Kyty Graphics.cpp:1022	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6987)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	95	CB_COLOR5_ATTRIB3	0x3bd	0x0cc6c000	choice	Mesa common/ac_descriptors.c:1330,1523-1525; Mesa common/ac_surface.c:2304-2308	-	Kyty COLOR_SW_MODE 27 (64KB_R_X) plus what RADV sets for every GFX10 target: RESOURCE_LEVEL 1, CMASK_PIPE_ALIGNED 1, FMASK_SW_MODE = COLOR_SW_MODE & ~3 = 24 (64KB_Z_X). 0, as each image's own: RESOURCE_TYPE and MIP0_DEPTH, which the title sets, and DCC_PIPE_ALIGNED (no DCC here)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	96	CB_COLOR6_BASE	0x372	0x00000000	kyty	Kyty Graphics.cpp:1008	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6857)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	97	CB_COLOR6_VIEW	0x375	0x00000000	kyty	Kyty Graphics.cpp:1009	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6863)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	98	CB_COLOR6_INFO	0x376	0x00000000	kyty	Kyty Graphics.cpp:1010	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6865)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	99	CB_COLOR6_ATTRIB	0x377	0x00000000	kyty	Kyty Graphics.cpp:1011	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6867)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	100	CB_COLOR6_DCC_CONTROL	0x378	0x00000048	kyty	Kyty Graphics.cpp:1012	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6869)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	101	CB_COLOR6_CMASK	0x379	0x00000000	kyty	Kyty Graphics.cpp:1013	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6871)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	102	CB_COLOR6_FMASK	0x37b	0x00000000	kyty	Kyty Graphics.cpp:1014	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6875)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	103	CB_COLOR6_CLEAR_WORD0	0x37d	0x00000000	kyty	Kyty Graphics.cpp:1015	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6879)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	104	CB_COLOR6_CLEAR_WORD1	0x37e	0x00000000	kyty	Kyty Graphics.cpp:1016	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6881)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	105	CB_COLOR6_DCC_BASE	0x37f	0x00000000	kyty	Kyty Graphics.cpp:1017	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6883)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	106	CB_COLOR6_BASE_EXT	0x396	0x00000000	kyty	Kyty Graphics.cpp:1018	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6925)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	107	CB_COLOR6_CMASK_BASE_EXT	0x39e	0x00000000	kyty	Kyty Graphics.cpp:1019	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6941)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	108	CB_COLOR6_FMASK_BASE_EXT	0x3a6	0x00000000	kyty	Kyty Graphics.cpp:1020	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6957)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	109	CB_COLOR6_DCC_BASE_EXT	0x3ae	0x00000000	kyty	Kyty Graphics.cpp:1021	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6973)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	110	CB_COLOR6_ATTRIB2	0x3b6	0x00000000	kyty	Kyty Graphics.cpp:1022	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6989)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	111	CB_COLOR6_ATTRIB3	0x3be	0x0cc6c000	choice	Mesa common/ac_descriptors.c:1330,1523-1525; Mesa common/ac_surface.c:2304-2308	-	Kyty COLOR_SW_MODE 27 (64KB_R_X) plus what RADV sets for every GFX10 target: RESOURCE_LEVEL 1, CMASK_PIPE_ALIGNED 1, FMASK_SW_MODE = COLOR_SW_MODE & ~3 = 24 (64KB_Z_X). 0, as each image's own: RESOURCE_TYPE and MIP0_DEPTH, which the title sets, and DCC_PIPE_ALIGNED (no DCC here)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	112	CB_COLOR7_BASE	0x381	0x00000000	kyty	Kyty Graphics.cpp:1008	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6885)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	113	CB_COLOR7_VIEW	0x384	0x00000000	kyty	Kyty Graphics.cpp:1009	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6891)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	114	CB_COLOR7_INFO	0x385	0x00000000	kyty	Kyty Graphics.cpp:1010	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6893)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	115	CB_COLOR7_ATTRIB	0x386	0x00000000	kyty	Kyty Graphics.cpp:1011	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6895)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	116	CB_COLOR7_DCC_CONTROL	0x387	0x00000048	kyty	Kyty Graphics.cpp:1012	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6897)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	117	CB_COLOR7_CMASK	0x388	0x00000000	kyty	Kyty Graphics.cpp:1013	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6899)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	118	CB_COLOR7_FMASK	0x38a	0x00000000	kyty	Kyty Graphics.cpp:1014	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6903)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	119	CB_COLOR7_CLEAR_WORD0	0x38c	0x00000000	kyty	Kyty Graphics.cpp:1015	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6907)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	120	CB_COLOR7_CLEAR_WORD1	0x38d	0x00000000	kyty	Kyty Graphics.cpp:1016	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6909)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	121	CB_COLOR7_DCC_BASE	0x38e	0x00000000	kyty	Kyty Graphics.cpp:1017	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6911)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	122	CB_COLOR7_BASE_EXT	0x397	0x00000000	kyty	Kyty Graphics.cpp:1018	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6927)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	123	CB_COLOR7_CMASK_BASE_EXT	0x39f	0x00000000	kyty	Kyty Graphics.cpp:1019	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6943)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	124	CB_COLOR7_FMASK_BASE_EXT	0x3a7	0x00000000	kyty	Kyty Graphics.cpp:1020	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6959)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	125	CB_COLOR7_DCC_BASE_EXT	0x3af	0x00000000	kyty	Kyty Graphics.cpp:1021	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6975)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	126	CB_COLOR7_ATTRIB2	0x3b7	0x00000000	kyty	Kyty Graphics.cpp:1022	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6991)
+0	0x38e92c91	CxRenderTarget	name+kyty	v10p,v11p	127	CB_COLOR7_ATTRIB3	0x3bf	0x0cc6c000	choice	Mesa common/ac_descriptors.c:1330,1523-1525; Mesa common/ac_surface.c:2304-2308	-	Kyty COLOR_SW_MODE 27 (64KB_R_X) plus what RADV sets for every GFX10 target: RESOURCE_LEVEL 1, CMASK_PIPE_ALIGNED 1, FMASK_SW_MODE = COLOR_SW_MODE & ~3 = 24 (64KB_Z_X). 0, as each image's own: RESOURCE_TYPE and MIP0_DEPTH, which the title sets, and DCC_PIPE_ALIGNED (no DCC here)
+0	0x3b77713c	CxPointMinMax	name+kyty	v10p,v11p	0	PA_SU_POINT_MINMAX	0x281	0xffff0000	kyty	Kyty Graphics.cpp:876	-	-
+0	0x40f64410	CxPointSize	name+kyty	v10p,v11p	0	PA_SU_POINT_SIZE	0x280	0x00080008	kyty	Kyty Graphics.cpp:877	-	-
+0	0x43707db8	CxClipRectangleRule	name+kyty	v10p,v11p	0	PA_SC_CLIPRECT_RULE	0x83	0x0000ffff	kyty	Kyty Graphics.cpp:863	-	-
+0	0x43fbd769	CxBlendColor	name+kyty	v10p,v11p	0	CB_BLEND_RED	0x105	0x00000000	kyty	Kyty Graphics.cpp:916	-	-
+0	0x43fbd769	CxBlendColor	name+kyty	v10p,v11p	1	CB_BLEND_GREEN	0x106	0x00000000	kyty	Kyty Graphics.cpp:918	-	-
+0	0x43fbd769	CxBlendColor	name+kyty	v10p,v11p	2	CB_BLEND_BLUE	0x107	0x00000000	kyty	Kyty Graphics.cpp:917	-	-
+0	0x43fbd769	CxBlendColor	name+kyty	v10p,v11p	3	CB_BLEND_ALPHA	0x108	0x00000000	kyty	Kyty Graphics.cpp:919	-	-
+0	0x4413c6f9	CxDepthBoundsRange	name+kyty	v10p,v11p	0	DB_DEPTH_BOUNDS_MIN	0x8	0x00000000	kyty	Kyty Graphics.cpp:938	-	-
+0	0x4413c6f9	CxDepthBoundsRange	name+kyty	v10p,v11p	1	DB_DEPTH_BOUNDS_MAX	0x9	0x00000000	kyty	Kyty Graphics.cpp:939	-	-
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	0	SPI_PS_INPUT_CNTL_0	0x191	0x00000000	kyty	Kyty Graphics.cpp:1031	-	-
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	1	SPI_PS_INPUT_CNTL_1	0x192	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6265)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	2	SPI_PS_INPUT_CNTL_2	0x193	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6267)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	3	SPI_PS_INPUT_CNTL_3	0x194	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6269)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	4	SPI_PS_INPUT_CNTL_4	0x195	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6271)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	5	SPI_PS_INPUT_CNTL_5	0x196	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6273)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	6	SPI_PS_INPUT_CNTL_6	0x197	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6275)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	7	SPI_PS_INPUT_CNTL_7	0x198	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6277)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	8	SPI_PS_INPUT_CNTL_8	0x199	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6279)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	9	SPI_PS_INPUT_CNTL_9	0x19a	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6281)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	10	SPI_PS_INPUT_CNTL_10	0x19b	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6283)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	11	SPI_PS_INPUT_CNTL_11	0x19c	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6285)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	12	SPI_PS_INPUT_CNTL_12	0x19d	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6287)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	13	SPI_PS_INPUT_CNTL_13	0x19e	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6289)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	14	SPI_PS_INPUT_CNTL_14	0x19f	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6291)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	15	SPI_PS_INPUT_CNTL_15	0x1a0	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6293)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	16	SPI_PS_INPUT_CNTL_16	0x1a1	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6295)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	17	SPI_PS_INPUT_CNTL_17	0x1a2	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6297)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	18	SPI_PS_INPUT_CNTL_18	0x1a3	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6299)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	19	SPI_PS_INPUT_CNTL_19	0x1a4	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6301)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	20	SPI_PS_INPUT_CNTL_20	0x1a5	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6303)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	21	SPI_PS_INPUT_CNTL_21	0x1a6	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6305)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	22	SPI_PS_INPUT_CNTL_22	0x1a7	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6307)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	23	SPI_PS_INPUT_CNTL_23	0x1a8	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6309)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	24	SPI_PS_INPUT_CNTL_24	0x1a9	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6311)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	25	SPI_PS_INPUT_CNTL_25	0x1aa	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6313)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	26	SPI_PS_INPUT_CNTL_26	0x1ab	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6315)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	27	SPI_PS_INPUT_CNTL_27	0x1ac	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6317)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	28	SPI_PS_INPUT_CNTL_28	0x1ad	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6319)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	29	SPI_PS_INPUT_CNTL_29	0x1ae	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6321)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	30	SPI_PS_INPUT_CNTL_30	0x1af	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6323)
+0	0x48531062	CxPsShaderUsage	name+kyty	v10p,v11p	31	SPI_PS_INPUT_CNTL_31	0x1b0	0x00000000	kyty	Kyty Graphics.cpp:1031	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6325)
+0	0x4b73ce27	CxGsMaxVertOut	name+kyty	v10p,v11p	0	VGT_GS_MAX_VERT_OUT	0x2ce	0x00000400	kyty	Kyty Graphics.cpp:885	yes	-
+0	0x5100100c	CxStencilControl	name+kyty	v10p,v11p	0	DB_STENCILREFMASK	0x10c	0x00000000	kyty	Kyty Graphics.cpp:855	yes	-
+0	0x51a1d306	CxPaClVsOutCntl	name+titles	v10i,v11i	0	PA_CL_VS_OUT_CNTL	0x207	0x00000000	clear	clearstate_gfx10.h:530	-	the clear state
+0	0x53c39964	CxDepthStencilControl	name+kyty	v10p,v11p	0	DB_DEPTH_CONTROL	0x200	0x00000000	kyty	Kyty Graphics.cpp:847	-	-
+0	0x569f7444	CxAaSampleLocations	name+kyty	v10p,v11p	0	PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y0_0	0x2fe	0x00000000	kyty	Kyty Graphics.cpp:900	-	-
+0	0x569f7444	CxAaSampleLocations	name+kyty	v10p,v11p	1	PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y0_1	0x2ff	0x00000000	kyty	Kyty Graphics.cpp:900	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6641)
+0	0x569f7444	CxAaSampleLocations	name+kyty	v10p,v11p	2	PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y0_2	0x300	0x00000000	kyty	Kyty Graphics.cpp:900	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6643)
+0	0x569f7444	CxAaSampleLocations	name+kyty	v10p,v11p	3	PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y0_3	0x301	0x00000000	kyty	Kyty Graphics.cpp:900	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6645)
+0	0x569f7444	CxAaSampleLocations	name+kyty	v10p,v11p	4	PA_SC_AA_SAMPLE_LOCS_PIXEL_X1Y0_0	0x302	0x00000000	kyty	Kyty Graphics.cpp:900	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6647)
+0	0x569f7444	CxAaSampleLocations	name+kyty	v10p,v11p	5	PA_SC_AA_SAMPLE_LOCS_PIXEL_X1Y0_1	0x303	0x00000000	kyty	Kyty Graphics.cpp:900	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6649)
+0	0x569f7444	CxAaSampleLocations	name+kyty	v10p,v11p	6	PA_SC_AA_SAMPLE_LOCS_PIXEL_X1Y0_2	0x304	0x00000000	kyty	Kyty Graphics.cpp:900	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6651)
+0	0x569f7444	CxAaSampleLocations	name+kyty	v10p,v11p	7	PA_SC_AA_SAMPLE_LOCS_PIXEL_X1Y0_3	0x305	0x00000000	kyty	Kyty Graphics.cpp:900	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6653)
+0	0x569f7444	CxAaSampleLocations	name+kyty	v10p,v11p	8	PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y1_0	0x306	0x00000000	kyty	Kyty Graphics.cpp:900	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6655)
+0	0x569f7444	CxAaSampleLocations	name+kyty	v10p,v11p	9	PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y1_1	0x307	0x00000000	kyty	Kyty Graphics.cpp:900	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6657)
+0	0x569f7444	CxAaSampleLocations	name+kyty	v10p,v11p	10	PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y1_2	0x308	0x00000000	kyty	Kyty Graphics.cpp:900	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6659)
+0	0x569f7444	CxAaSampleLocations	name+kyty	v10p,v11p	11	PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y1_3	0x309	0x00000000	kyty	Kyty Graphics.cpp:900	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6661)
+0	0x569f7444	CxAaSampleLocations	name+kyty	v10p,v11p	12	PA_SC_AA_SAMPLE_LOCS_PIXEL_X1Y1_0	0x30a	0x00000000	kyty	Kyty Graphics.cpp:900	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6663)
+0	0x569f7444	CxAaSampleLocations	name+kyty	v10p,v11p	13	PA_SC_AA_SAMPLE_LOCS_PIXEL_X1Y1_1	0x30b	0x00000000	kyty	Kyty Graphics.cpp:900	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6665)
+0	0x569f7444	CxAaSampleLocations	name+kyty	v10p,v11p	14	PA_SC_AA_SAMPLE_LOCS_PIXEL_X1Y1_2	0x30c	0x00000000	kyty	Kyty Graphics.cpp:900	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6667)
+0	0x569f7444	CxAaSampleLocations	name+kyty	v10p,v11p	15	PA_SC_AA_SAMPLE_LOCS_PIXEL_X1Y1_3	0x30d	0x00000000	kyty	Kyty Graphics.cpp:900	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6669)
+0	0x59958bba	CxStencilControlBackFace	name+kyty	v10p,v11p	0	DB_STENCILREFMASK_BF	0x10d	0x00000000	kyty	Kyty Graphics.cpp:856	yes	-
+0	0x5c6637cd	CxAaSampleMask	name+kyty	v10p,v11p	0	PA_SC_AA_MASK_X0Y0_X1Y0	0x30e	0xffffffff	kyty	Kyty Graphics.cpp:904	-	-
+0	0x5c6637cd	CxAaSampleMask	name+kyty	v10p,v11p	1	PA_SC_AA_MASK_X0Y1_X1Y1	0x30f	0xffffffff	kyty	Kyty Graphics.cpp:905	-	-
+0	0x5cc72a74	CxLineWidth	name+kyty	v10p,v11p	0	PA_SU_LINE_CNTL	0x282	0x00000008	kyty	Kyty Graphics.cpp:875	yes	-
+0	0x5f5a3e7b	CxGsOutputPrimitiveType	name+kyty	v10p,v11p	0	VGT_GS_OUT_PRIM_TYPE	0x29b	0x00000002	kyty	Kyty Graphics.cpp:886	yes	-
+0	0x5fb86ccb	CxPrimitiveIdControl	name+kyty	v10p,v11p	0	VGT_PRIMITIVEID_EN	0x2a1	0x00000000	kyty	Kyty Graphics.cpp:889	-	-
+0	0x67096014	CxDepthRenderTarget	name+kyty	v10p,v11p	0	DB_Z_INFO	0x10	0x80000180	choice	Mesa addrlib/src/gfx10/gfx10addrlib.h:82-83, gfx10addrlib.cpp:971-975	-	Kyty word plus SW_MODE 24 (64KB_Z_X), which titles keep from the default: the only depth mode of this chip, the other Z mode (VAR_Z_X) needs RB+, which addrlib gives to GFX10.3 chips alone
+0	0x67096014	CxDepthRenderTarget	name+kyty	v10p,v11p	1	DB_STENCIL_INFO	0x11	0x20000180	choice	Mesa addrlib/src/gfx10/gfx10addrlib.h:82-83, gfx10addrlib.cpp:971-975	-	Kyty word plus SW_MODE 24 (64KB_Z_X), the only depth and stencil mode of this chip, as DB_Z_INFO
+0	0x67096014	CxDepthRenderTarget	name+kyty	v10p,v11p	2	DB_Z_READ_BASE	0x12	0x00000000	kyty	Kyty Graphics.cpp:946	-	-
+0	0x67096014	CxDepthRenderTarget	name+kyty	v10p,v11p	3	DB_STENCIL_READ_BASE	0x13	0x00000000	kyty	Kyty Graphics.cpp:947	-	-
+0	0x67096014	CxDepthRenderTarget	name+kyty	v10p,v11p	4	DB_Z_WRITE_BASE	0x14	0x00000000	kyty	Kyty Graphics.cpp:948	-	-
+0	0x67096014	CxDepthRenderTarget	name+kyty	v10p,v11p	5	DB_STENCIL_WRITE_BASE	0x15	0x00000000	kyty	Kyty Graphics.cpp:949	-	-
+0	0x67096014	CxDepthRenderTarget	name+kyty	v10p,v11p	6	DB_Z_READ_BASE_HI	0x1a	0x00000000	kyty	Kyty Graphics.cpp:950	-	-
+0	0x67096014	CxDepthRenderTarget	name+kyty	v10p,v11p	7	DB_STENCIL_READ_BASE_HI	0x1b	0x00000000	kyty	Kyty Graphics.cpp:951	-	-
+0	0x67096014	CxDepthRenderTarget	name+kyty	v10p,v11p	8	DB_Z_WRITE_BASE_HI	0x1c	0x00000000	kyty	Kyty Graphics.cpp:952	-	-
+0	0x67096014	CxDepthRenderTarget	name+kyty	v10p,v11p	9	DB_STENCIL_WRITE_BASE_HI	0x1d	0x00000000	kyty	Kyty Graphics.cpp:953	-	-
+0	0x67096014	CxDepthRenderTarget	name+kyty	v10p,v11p	10	DB_HTILE_DATA_BASE_HI	0x1e	0x00000000	kyty	Kyty Graphics.cpp:954	-	-
+0	0x67096014	CxDepthRenderTarget	name+kyty	v10p,v11p	11	DB_DEPTH_VIEW	0x2	0x00000000	kyty	Kyty Graphics.cpp:955	-	-
+0	0x67096014	CxDepthRenderTarget	name+kyty	v10p,v11p	12	DB_HTILE_DATA_BASE	0x5	0x00000000	kyty	Kyty Graphics.cpp:956	-	-
+0	0x67096014	CxDepthRenderTarget	name+kyty	v10p	13	DB_DEPTH_SIZE_XY	0x7	0x00000000	kyty	Kyty Graphics.cpp:957	-	-
+0	0x67096014	CxDepthRenderTarget	name+kyty	v11p	13	DB_HTILE_SURFACE	0x2af	0x00040000	choice	Mesa common/ac_descriptors.c:1065-1066	-	PIPE_ALIGNED 1, what RADV sets for every GFX10 HTILE and titles keep from the depth target default; its FULL_CACHE 1 is left out, a matter of speed (section 11, D4); Kyty 0
+0	0x67096014	CxDepthRenderTarget	name+kyty	v10p	14	DB_DEPTH_CLEAR	0xb	0x00000000	kyty	Kyty Graphics.cpp:958	-	-
+0	0x67096014	CxDepthRenderTarget	name+kyty	v11p	14	DB_DEPTH_SIZE_XY	0x7	0x00000000	kyty	Kyty Graphics.cpp:957	-	-
+0	0x67096014	CxDepthRenderTarget	name+kyty	v10p	15	DB_STENCIL_CLEAR	0xa	0x00000000	kyty	Kyty Graphics.cpp:959	-	-
+0	0x67096014	CxDepthRenderTarget	name+kyty	v11p	15	DB_DEPTH_CLEAR	0xb	0x00000000	kyty	Kyty Graphics.cpp:958	-	-
+0	0x67096014	CxDepthRenderTarget	name+kyty	v11p	16	DB_STENCIL_CLEAR	0xa	0x00000000	kyty	Kyty Graphics.cpp:959	-	-
+0	0x69441268	CxPolygonOffsetClamp	name+kyty	v10p,v11p	0	PA_SU_POLY_OFFSET_CLAMP	0x2df	0x00000000	kyty	Kyty Graphics.cpp:878	-	-
+0	0x6cf4f543	CxPrimitiveResetIndex	name+kyty	v10p,v11p	0	VGT_MULTI_PRIM_IB_RESET_INDX	0x103	0xffffffff	kyty	Kyty Graphics.cpp:888	yes	the type name and the all-ones value are those of the primitive restart index; Kyty files the value under VGT_PRIMITIVEID_RESET
+0	0x6de4c312	CxDbShaderControl	name+kyty	v10p,v11p	0	DB_SHADER_CONTROL	0x203	0x00000000	kyty	Kyty Graphics.cpp:852	-	-
+0	0x6f104b72	CxGeMaxOutputPerSubgroup	name+kyty	v10p,v11p	0	GE_MAX_OUTPUT_PER_SUBGROUP	0x1ff	0x00000000	kyty	Kyty Graphics.cpp:858	-	-
+0	0x6f6e55a5	CxColorBufferCacheControl	name+kyty	v10p,v11p	0	CB_RMI_GL2_CACHE_CONTROL	0x104	0x00000000	kyty	Kyty Graphics.cpp:842	-	-
+0	0x700e23c3	CxGeNggSubgrpCntl	name+titles	v10i,v11i	0	GE_NGG_SUBGRP_CNTL	0x2d3	0x00000000	reset	gc_10_1_0_default.h:3308	-	the reset value
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	0	PA_CL_VPORT_XSCALE	0x10f	0x3f800000	kyty-read	Kyty Graphics.cpp:1043	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	1	PA_CL_VPORT_YSCALE	0x111	0x3f800000	kyty-read	Kyty Graphics.cpp:1044	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	2	PA_CL_VPORT_ZSCALE	0x113	0x3f800000	kyty-read	Kyty Graphics.cpp:1045	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	3	PA_CL_VPORT_XOFFSET	0x110	0x00000000	kyty	Kyty Graphics.cpp:1046	-	-
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	4	PA_CL_VPORT_YOFFSET	0x112	0x00000000	kyty	Kyty Graphics.cpp:1047	-	-
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	5	PA_CL_VPORT_ZOFFSET	0x114	0x00000000	kyty	Kyty Graphics.cpp:1048	-	-
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	6	PA_SC_VPORT_SCISSOR_0_TL	0x94	0x80000000	kyty	Kyty Graphics.cpp:1049	-	-
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	7	PA_SC_VPORT_SCISSOR_0_BR	0x95	0x40004000	kyty	Kyty Graphics.cpp:1050	-	-
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	8	PA_SC_VPORT_ZMIN_0	0xb4	0x00000000	kyty	Kyty Graphics.cpp:1051	-	-
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	9	PA_SC_VPORT_ZMAX_0	0xb5	0x00000000	kyty	Kyty Graphics.cpp:1052	yes	-
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	10	PA_CL_VPORT_XSCALE_1	0x115	0x3f800000	kyty-read	Kyty Graphics.cpp:1043	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	11	PA_CL_VPORT_YSCALE_1	0x117	0x3f800000	kyty-read	Kyty Graphics.cpp:1044	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	12	PA_CL_VPORT_ZSCALE_1	0x119	0x3f800000	kyty-read	Kyty Graphics.cpp:1045	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	13	PA_CL_VPORT_XOFFSET_1	0x116	0x00000000	kyty	Kyty Graphics.cpp:1046	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6035)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	14	PA_CL_VPORT_YOFFSET_1	0x118	0x00000000	kyty	Kyty Graphics.cpp:1047	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6039)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	15	PA_CL_VPORT_ZOFFSET_1	0x11a	0x00000000	kyty	Kyty Graphics.cpp:1048	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6043)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	16	PA_SC_VPORT_SCISSOR_1_TL	0x96	0x80000000	kyty	Kyty Graphics.cpp:1049	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5847)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	17	PA_SC_VPORT_SCISSOR_1_BR	0x97	0x40004000	kyty	Kyty Graphics.cpp:1050	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5849)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	18	PA_SC_VPORT_ZMIN_1	0xb6	0x00000000	kyty	Kyty Graphics.cpp:1051	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5911)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	19	PA_SC_VPORT_ZMAX_1	0xb7	0x00000000	kyty	Kyty Graphics.cpp:1052	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:5913)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	20	PA_CL_VPORT_XSCALE_2	0x11b	0x3f800000	kyty-read	Kyty Graphics.cpp:1043	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	21	PA_CL_VPORT_YSCALE_2	0x11d	0x3f800000	kyty-read	Kyty Graphics.cpp:1044	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	22	PA_CL_VPORT_ZSCALE_2	0x11f	0x3f800000	kyty-read	Kyty Graphics.cpp:1045	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	23	PA_CL_VPORT_XOFFSET_2	0x11c	0x00000000	kyty	Kyty Graphics.cpp:1046	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6047)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	24	PA_CL_VPORT_YOFFSET_2	0x11e	0x00000000	kyty	Kyty Graphics.cpp:1047	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6051)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	25	PA_CL_VPORT_ZOFFSET_2	0x120	0x00000000	kyty	Kyty Graphics.cpp:1048	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6055)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	26	PA_SC_VPORT_SCISSOR_2_TL	0x98	0x80000000	kyty	Kyty Graphics.cpp:1049	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5851)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	27	PA_SC_VPORT_SCISSOR_2_BR	0x99	0x40004000	kyty	Kyty Graphics.cpp:1050	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5853)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	28	PA_SC_VPORT_ZMIN_2	0xb8	0x00000000	kyty	Kyty Graphics.cpp:1051	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5915)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	29	PA_SC_VPORT_ZMAX_2	0xb9	0x00000000	kyty	Kyty Graphics.cpp:1052	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:5917)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	30	PA_CL_VPORT_XSCALE_3	0x121	0x3f800000	kyty-read	Kyty Graphics.cpp:1043	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	31	PA_CL_VPORT_YSCALE_3	0x123	0x3f800000	kyty-read	Kyty Graphics.cpp:1044	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	32	PA_CL_VPORT_ZSCALE_3	0x125	0x3f800000	kyty-read	Kyty Graphics.cpp:1045	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	33	PA_CL_VPORT_XOFFSET_3	0x122	0x00000000	kyty	Kyty Graphics.cpp:1046	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6059)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	34	PA_CL_VPORT_YOFFSET_3	0x124	0x00000000	kyty	Kyty Graphics.cpp:1047	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6063)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	35	PA_CL_VPORT_ZOFFSET_3	0x126	0x00000000	kyty	Kyty Graphics.cpp:1048	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6067)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	36	PA_SC_VPORT_SCISSOR_3_TL	0x9a	0x80000000	kyty	Kyty Graphics.cpp:1049	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5855)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	37	PA_SC_VPORT_SCISSOR_3_BR	0x9b	0x40004000	kyty	Kyty Graphics.cpp:1050	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5857)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	38	PA_SC_VPORT_ZMIN_3	0xba	0x00000000	kyty	Kyty Graphics.cpp:1051	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5919)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	39	PA_SC_VPORT_ZMAX_3	0xbb	0x00000000	kyty	Kyty Graphics.cpp:1052	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:5921)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	40	PA_CL_VPORT_XSCALE_4	0x127	0x3f800000	kyty-read	Kyty Graphics.cpp:1043	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	41	PA_CL_VPORT_YSCALE_4	0x129	0x3f800000	kyty-read	Kyty Graphics.cpp:1044	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	42	PA_CL_VPORT_ZSCALE_4	0x12b	0x3f800000	kyty-read	Kyty Graphics.cpp:1045	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	43	PA_CL_VPORT_XOFFSET_4	0x128	0x00000000	kyty	Kyty Graphics.cpp:1046	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6071)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	44	PA_CL_VPORT_YOFFSET_4	0x12a	0x00000000	kyty	Kyty Graphics.cpp:1047	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6075)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	45	PA_CL_VPORT_ZOFFSET_4	0x12c	0x00000000	kyty	Kyty Graphics.cpp:1048	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6079)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	46	PA_SC_VPORT_SCISSOR_4_TL	0x9c	0x80000000	kyty	Kyty Graphics.cpp:1049	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5859)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	47	PA_SC_VPORT_SCISSOR_4_BR	0x9d	0x40004000	kyty	Kyty Graphics.cpp:1050	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5861)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	48	PA_SC_VPORT_ZMIN_4	0xbc	0x00000000	kyty	Kyty Graphics.cpp:1051	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5923)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	49	PA_SC_VPORT_ZMAX_4	0xbd	0x00000000	kyty	Kyty Graphics.cpp:1052	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:5925)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	50	PA_CL_VPORT_XSCALE_5	0x12d	0x3f800000	kyty-read	Kyty Graphics.cpp:1043	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	51	PA_CL_VPORT_YSCALE_5	0x12f	0x3f800000	kyty-read	Kyty Graphics.cpp:1044	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	52	PA_CL_VPORT_ZSCALE_5	0x131	0x3f800000	kyty-read	Kyty Graphics.cpp:1045	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	53	PA_CL_VPORT_XOFFSET_5	0x12e	0x00000000	kyty	Kyty Graphics.cpp:1046	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6083)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	54	PA_CL_VPORT_YOFFSET_5	0x130	0x00000000	kyty	Kyty Graphics.cpp:1047	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6087)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	55	PA_CL_VPORT_ZOFFSET_5	0x132	0x00000000	kyty	Kyty Graphics.cpp:1048	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6091)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	56	PA_SC_VPORT_SCISSOR_5_TL	0x9e	0x80000000	kyty	Kyty Graphics.cpp:1049	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5863)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	57	PA_SC_VPORT_SCISSOR_5_BR	0x9f	0x40004000	kyty	Kyty Graphics.cpp:1050	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5865)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	58	PA_SC_VPORT_ZMIN_5	0xbe	0x00000000	kyty	Kyty Graphics.cpp:1051	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5927)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	59	PA_SC_VPORT_ZMAX_5	0xbf	0x00000000	kyty	Kyty Graphics.cpp:1052	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:5929)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	60	PA_CL_VPORT_XSCALE_6	0x133	0x3f800000	kyty-read	Kyty Graphics.cpp:1043	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	61	PA_CL_VPORT_YSCALE_6	0x135	0x3f800000	kyty-read	Kyty Graphics.cpp:1044	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	62	PA_CL_VPORT_ZSCALE_6	0x137	0x3f800000	kyty-read	Kyty Graphics.cpp:1045	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	63	PA_CL_VPORT_XOFFSET_6	0x134	0x00000000	kyty	Kyty Graphics.cpp:1046	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6095)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	64	PA_CL_VPORT_YOFFSET_6	0x136	0x00000000	kyty	Kyty Graphics.cpp:1047	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6099)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	65	PA_CL_VPORT_ZOFFSET_6	0x138	0x00000000	kyty	Kyty Graphics.cpp:1048	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6103)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	66	PA_SC_VPORT_SCISSOR_6_TL	0xa0	0x80000000	kyty	Kyty Graphics.cpp:1049	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5867)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	67	PA_SC_VPORT_SCISSOR_6_BR	0xa1	0x40004000	kyty	Kyty Graphics.cpp:1050	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5869)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	68	PA_SC_VPORT_ZMIN_6	0xc0	0x00000000	kyty	Kyty Graphics.cpp:1051	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5931)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	69	PA_SC_VPORT_ZMAX_6	0xc1	0x00000000	kyty	Kyty Graphics.cpp:1052	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:5933)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	70	PA_CL_VPORT_XSCALE_7	0x139	0x3f800000	kyty-read	Kyty Graphics.cpp:1043	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	71	PA_CL_VPORT_YSCALE_7	0x13b	0x3f800000	kyty-read	Kyty Graphics.cpp:1044	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	72	PA_CL_VPORT_ZSCALE_7	0x13d	0x3f800000	kyty-read	Kyty Graphics.cpp:1045	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	73	PA_CL_VPORT_XOFFSET_7	0x13a	0x00000000	kyty	Kyty Graphics.cpp:1046	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6107)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	74	PA_CL_VPORT_YOFFSET_7	0x13c	0x00000000	kyty	Kyty Graphics.cpp:1047	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6111)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	75	PA_CL_VPORT_ZOFFSET_7	0x13e	0x00000000	kyty	Kyty Graphics.cpp:1048	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6115)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	76	PA_SC_VPORT_SCISSOR_7_TL	0xa2	0x80000000	kyty	Kyty Graphics.cpp:1049	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5871)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	77	PA_SC_VPORT_SCISSOR_7_BR	0xa3	0x40004000	kyty	Kyty Graphics.cpp:1050	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5873)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	78	PA_SC_VPORT_ZMIN_7	0xc2	0x00000000	kyty	Kyty Graphics.cpp:1051	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5935)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	79	PA_SC_VPORT_ZMAX_7	0xc3	0x00000000	kyty	Kyty Graphics.cpp:1052	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:5937)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	80	PA_CL_VPORT_XSCALE_8	0x13f	0x3f800000	kyty-read	Kyty Graphics.cpp:1043	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	81	PA_CL_VPORT_YSCALE_8	0x141	0x3f800000	kyty-read	Kyty Graphics.cpp:1044	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	82	PA_CL_VPORT_ZSCALE_8	0x143	0x3f800000	kyty-read	Kyty Graphics.cpp:1045	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	83	PA_CL_VPORT_XOFFSET_8	0x140	0x00000000	kyty	Kyty Graphics.cpp:1046	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6119)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	84	PA_CL_VPORT_YOFFSET_8	0x142	0x00000000	kyty	Kyty Graphics.cpp:1047	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6123)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	85	PA_CL_VPORT_ZOFFSET_8	0x144	0x00000000	kyty	Kyty Graphics.cpp:1048	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6127)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	86	PA_SC_VPORT_SCISSOR_8_TL	0xa4	0x80000000	kyty	Kyty Graphics.cpp:1049	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5875)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	87	PA_SC_VPORT_SCISSOR_8_BR	0xa5	0x40004000	kyty	Kyty Graphics.cpp:1050	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5877)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	88	PA_SC_VPORT_ZMIN_8	0xc4	0x00000000	kyty	Kyty Graphics.cpp:1051	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5939)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	89	PA_SC_VPORT_ZMAX_8	0xc5	0x00000000	kyty	Kyty Graphics.cpp:1052	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:5941)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	90	PA_CL_VPORT_XSCALE_9	0x145	0x3f800000	kyty-read	Kyty Graphics.cpp:1043	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	91	PA_CL_VPORT_YSCALE_9	0x147	0x3f800000	kyty-read	Kyty Graphics.cpp:1044	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	92	PA_CL_VPORT_ZSCALE_9	0x149	0x3f800000	kyty-read	Kyty Graphics.cpp:1045	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	93	PA_CL_VPORT_XOFFSET_9	0x146	0x00000000	kyty	Kyty Graphics.cpp:1046	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6131)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	94	PA_CL_VPORT_YOFFSET_9	0x148	0x00000000	kyty	Kyty Graphics.cpp:1047	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6135)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	95	PA_CL_VPORT_ZOFFSET_9	0x14a	0x00000000	kyty	Kyty Graphics.cpp:1048	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6139)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	96	PA_SC_VPORT_SCISSOR_9_TL	0xa6	0x80000000	kyty	Kyty Graphics.cpp:1049	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5879)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	97	PA_SC_VPORT_SCISSOR_9_BR	0xa7	0x40004000	kyty	Kyty Graphics.cpp:1050	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5881)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	98	PA_SC_VPORT_ZMIN_9	0xc6	0x00000000	kyty	Kyty Graphics.cpp:1051	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5943)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	99	PA_SC_VPORT_ZMAX_9	0xc7	0x00000000	kyty	Kyty Graphics.cpp:1052	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:5945)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	100	PA_CL_VPORT_XSCALE_10	0x14b	0x3f800000	kyty-read	Kyty Graphics.cpp:1043	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	101	PA_CL_VPORT_YSCALE_10	0x14d	0x3f800000	kyty-read	Kyty Graphics.cpp:1044	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	102	PA_CL_VPORT_ZSCALE_10	0x14f	0x3f800000	kyty-read	Kyty Graphics.cpp:1045	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	103	PA_CL_VPORT_XOFFSET_10	0x14c	0x00000000	kyty	Kyty Graphics.cpp:1046	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6143)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	104	PA_CL_VPORT_YOFFSET_10	0x14e	0x00000000	kyty	Kyty Graphics.cpp:1047	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6147)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	105	PA_CL_VPORT_ZOFFSET_10	0x150	0x00000000	kyty	Kyty Graphics.cpp:1048	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6151)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	106	PA_SC_VPORT_SCISSOR_10_TL	0xa8	0x80000000	kyty	Kyty Graphics.cpp:1049	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5883)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	107	PA_SC_VPORT_SCISSOR_10_BR	0xa9	0x40004000	kyty	Kyty Graphics.cpp:1050	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5885)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	108	PA_SC_VPORT_ZMIN_10	0xc8	0x00000000	kyty	Kyty Graphics.cpp:1051	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5947)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	109	PA_SC_VPORT_ZMAX_10	0xc9	0x00000000	kyty	Kyty Graphics.cpp:1052	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:5949)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	110	PA_CL_VPORT_XSCALE_11	0x151	0x3f800000	kyty-read	Kyty Graphics.cpp:1043	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	111	PA_CL_VPORT_YSCALE_11	0x153	0x3f800000	kyty-read	Kyty Graphics.cpp:1044	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	112	PA_CL_VPORT_ZSCALE_11	0x155	0x3f800000	kyty-read	Kyty Graphics.cpp:1045	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	113	PA_CL_VPORT_XOFFSET_11	0x152	0x00000000	kyty	Kyty Graphics.cpp:1046	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6155)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	114	PA_CL_VPORT_YOFFSET_11	0x154	0x00000000	kyty	Kyty Graphics.cpp:1047	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6159)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	115	PA_CL_VPORT_ZOFFSET_11	0x156	0x00000000	kyty	Kyty Graphics.cpp:1048	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6163)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	116	PA_SC_VPORT_SCISSOR_11_TL	0xaa	0x80000000	kyty	Kyty Graphics.cpp:1049	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5887)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	117	PA_SC_VPORT_SCISSOR_11_BR	0xab	0x40004000	kyty	Kyty Graphics.cpp:1050	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5889)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	118	PA_SC_VPORT_ZMIN_11	0xca	0x00000000	kyty	Kyty Graphics.cpp:1051	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5951)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	119	PA_SC_VPORT_ZMAX_11	0xcb	0x00000000	kyty	Kyty Graphics.cpp:1052	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:5953)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	120	PA_CL_VPORT_XSCALE_12	0x157	0x3f800000	kyty-read	Kyty Graphics.cpp:1043	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	121	PA_CL_VPORT_YSCALE_12	0x159	0x3f800000	kyty-read	Kyty Graphics.cpp:1044	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	122	PA_CL_VPORT_ZSCALE_12	0x15b	0x3f800000	kyty-read	Kyty Graphics.cpp:1045	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	123	PA_CL_VPORT_XOFFSET_12	0x158	0x00000000	kyty	Kyty Graphics.cpp:1046	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6167)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	124	PA_CL_VPORT_YOFFSET_12	0x15a	0x00000000	kyty	Kyty Graphics.cpp:1047	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6171)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	125	PA_CL_VPORT_ZOFFSET_12	0x15c	0x00000000	kyty	Kyty Graphics.cpp:1048	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6175)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	126	PA_SC_VPORT_SCISSOR_12_TL	0xac	0x80000000	kyty	Kyty Graphics.cpp:1049	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5891)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	127	PA_SC_VPORT_SCISSOR_12_BR	0xad	0x40004000	kyty	Kyty Graphics.cpp:1050	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5893)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	128	PA_SC_VPORT_ZMIN_12	0xcc	0x00000000	kyty	Kyty Graphics.cpp:1051	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5955)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	129	PA_SC_VPORT_ZMAX_12	0xcd	0x00000000	kyty	Kyty Graphics.cpp:1052	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:5957)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	130	PA_CL_VPORT_XSCALE_13	0x15d	0x3f800000	kyty-read	Kyty Graphics.cpp:1043	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	131	PA_CL_VPORT_YSCALE_13	0x15f	0x3f800000	kyty-read	Kyty Graphics.cpp:1044	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	132	PA_CL_VPORT_ZSCALE_13	0x161	0x3f800000	kyty-read	Kyty Graphics.cpp:1045	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	133	PA_CL_VPORT_XOFFSET_13	0x15e	0x00000000	kyty	Kyty Graphics.cpp:1046	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6179)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	134	PA_CL_VPORT_YOFFSET_13	0x160	0x00000000	kyty	Kyty Graphics.cpp:1047	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6183)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	135	PA_CL_VPORT_ZOFFSET_13	0x162	0x00000000	kyty	Kyty Graphics.cpp:1048	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6187)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	136	PA_SC_VPORT_SCISSOR_13_TL	0xae	0x80000000	kyty	Kyty Graphics.cpp:1049	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5895)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	137	PA_SC_VPORT_SCISSOR_13_BR	0xaf	0x40004000	kyty	Kyty Graphics.cpp:1050	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5897)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	138	PA_SC_VPORT_ZMIN_13	0xce	0x00000000	kyty	Kyty Graphics.cpp:1051	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5959)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	139	PA_SC_VPORT_ZMAX_13	0xcf	0x00000000	kyty	Kyty Graphics.cpp:1052	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:5961)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	140	PA_CL_VPORT_XSCALE_14	0x163	0x3f800000	kyty-read	Kyty Graphics.cpp:1043	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	141	PA_CL_VPORT_YSCALE_14	0x165	0x3f800000	kyty-read	Kyty Graphics.cpp:1044	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	142	PA_CL_VPORT_ZSCALE_14	0x167	0x3f800000	kyty-read	Kyty Graphics.cpp:1045	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	143	PA_CL_VPORT_XOFFSET_14	0x164	0x00000000	kyty	Kyty Graphics.cpp:1046	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6191)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	144	PA_CL_VPORT_YOFFSET_14	0x166	0x00000000	kyty	Kyty Graphics.cpp:1047	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6195)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	145	PA_CL_VPORT_ZOFFSET_14	0x168	0x00000000	kyty	Kyty Graphics.cpp:1048	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6199)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	146	PA_SC_VPORT_SCISSOR_14_TL	0xb0	0x80000000	kyty	Kyty Graphics.cpp:1049	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5899)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	147	PA_SC_VPORT_SCISSOR_14_BR	0xb1	0x40004000	kyty	Kyty Graphics.cpp:1050	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5901)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	148	PA_SC_VPORT_ZMIN_14	0xd0	0x00000000	kyty	Kyty Graphics.cpp:1051	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5963)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	149	PA_SC_VPORT_ZMAX_14	0xd1	0x00000000	kyty	Kyty Graphics.cpp:1052	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:5965)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	150	PA_CL_VPORT_XSCALE_15	0x169	0x3f800000	kyty-read	Kyty Graphics.cpp:1043	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	151	PA_CL_VPORT_YSCALE_15	0x16b	0x3f800000	kyty-read	Kyty Graphics.cpp:1044	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	152	PA_CL_VPORT_ZSCALE_15	0x16d	0x3f800000	kyty-read	Kyty Graphics.cpp:1045	yes	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	153	PA_CL_VPORT_XOFFSET_15	0x16a	0x00000000	kyty	Kyty Graphics.cpp:1046	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6203)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	154	PA_CL_VPORT_YOFFSET_15	0x16c	0x00000000	kyty	Kyty Graphics.cpp:1047	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6207)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	155	PA_CL_VPORT_ZOFFSET_15	0x16e	0x00000000	kyty	Kyty Graphics.cpp:1048	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6211)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	156	PA_SC_VPORT_SCISSOR_15_TL	0xb2	0x80000000	kyty	Kyty Graphics.cpp:1049	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5903)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	157	PA_SC_VPORT_SCISSOR_15_BR	0xb3	0x40004000	kyty	Kyty Graphics.cpp:1050	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5905)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	158	PA_SC_VPORT_ZMIN_15	0xd2	0x00000000	kyty	Kyty Graphics.cpp:1051	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:5967)
+0	0x7690af6f	CxViewport	name+kyty	v10p,v11p	159	PA_SC_VPORT_ZMAX_15	0xd3	0x00000000	kyty	Kyty Graphics.cpp:1052	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:5969)
+0	0x7d42019a	CxDbRenderControl	name+kyty	v10p,v11p	0	DB_RENDER_CONTROL	0x0	0x00000000	kyty	Kyty Graphics.cpp:849	-	-
+0	0x853d0614	CxNop	name+kyty	v10p,v11p	0	CONTEXT_RESERVED_REG0	0xdb	0x00000000	choice	gc_10_3_0_offset.h:5616	-	Kyty CX_NOP, value 0: a register no AMD header gives a function
+0	0x88f5e915	CxFoveatedWindow	name+kyty	v10p,v11p	0	PA_SC_FOV_WINDOW_LR	0xeb	0xff00ff00	kyty	Kyty Graphics.cpp:964	-	-
+0	0x88f5e915	CxFoveatedWindow	name+kyty	v10p,v11p	1	PA_SC_FOV_WINDOW_TB	0xec	0x00000000	kyty	Kyty Graphics.cpp:965	-	-
+0	0x8e6de84b	CxVgtTfParam	name+kyty	v10p,v11p	0	VGT_TF_PARAM	0x2db	0x00000000	kyty	Kyty Graphics.cpp:893	-	-
+0	0x8f52e279	-	kyty	v10p,v11p	0	TA_BC_BASE_ADDR	0x20	0x00000000	kyty	Kyty Graphics.cpp:925	-	-
+0	0x8f52e279	-	kyty	v10p,v11p	1	TA_BC_BASE_ADDR_HI	0x21	0x00000000	kyty	Kyty Graphics.cpp:926	-	-
+0	0x8fb4edb5	CxDfsmControl	name+kyty	v8i,v10i,v11i	0	DB_DFSM_CONTROL	0xe	0x00000002	radv	Mesa common/ac_cmdbuf.c:518	-	PUNCHOUT_MODE FORCE_OFF, the preamble word; Kyty internal 0 is a placeholder
+0	0x9016faf1	CxDrawPayloadControl	name+kyty	v10p,v11p	0	VGT_DRAW_PAYLOAD_CNTL	0x2a6	0x00000000	kyty	Kyty Graphics.cpp:884	-	-
+0	0x918106bb	CxGenericScissor	name+kyty	v10p,v11p	0	PA_SC_GENERIC_SCISSOR_TL	0x90	0x80000000	kyty	Kyty Graphics.cpp:976	-	-
+0	0x918106bb	CxGenericScissor	name+kyty	v10p,v11p	1	PA_SC_GENERIC_SCISSOR_BR	0x91	0x40004000	kyty	Kyty Graphics.cpp:977	-	-
+0	0x94b1e4f7	-	kyty	v10p,v11p	0	PA_SC_HORIZ_GRID	0xea	0x00000000	kyty	Kyty Graphics.cpp:866	-	-
+0	0x94faba07	CxRenderOverrideControl	name+kyty	v10p,v11p	0	DB_RENDER_OVERRIDE	0x3	0x00000000	kyty	Kyty Graphics.cpp:1002	-	-
+0	0x94faba07	CxRenderOverrideControl	name+kyty	v10p,v11p	1	DB_RENDER_OVERRIDE2	0x4	0x00000000	kyty	Kyty Graphics.cpp:1003	-	-
+0	0x95f0e7ac	CxGuardBands	name+kyty	v10p,v11p	0	PA_CL_GB_VERT_CLIP_ADJ	0x2fa	0x3f800000	kyty-read	Kyty Graphics.cpp:982	-	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float; the clear state is 1.0 too
+0	0x95f0e7ac	CxGuardBands	name+kyty	v10p,v11p	1	PA_CL_GB_VERT_DISC_ADJ	0x2fb	0x3f800000	kyty-read	Kyty Graphics.cpp:983	-	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float; the clear state is 1.0 too
+0	0x95f0e7ac	CxGuardBands	name+kyty	v10p,v11p	2	PA_CL_GB_HORZ_CLIP_ADJ	0x2fc	0x3f800000	kyty-read	Kyty Graphics.cpp:984	-	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float; the clear state is 1.0 too
+0	0x95f0e7ac	CxGuardBands	name+kyty	v10p,v11p	3	PA_CL_GB_HORZ_DISC_ADJ	0x2fd	0x3f800000	kyty-read	Kyty Graphics.cpp:985	-	1.0: Kyty 0x4e7e0000 is the number 0x3f800000 stored as a float; the clear state is 1.0 too
+0	0x9890d9fa	CxGraphicsScratchRingSize	name+kyty	v10p,v11p	0	SPI_TMPRING_SIZE	0x1ba	0x00000000	kyty	Kyty Graphics.cpp:883	-	-
+0	0x9c51a7f1	-	kyty	v10p,v11p	0	PA_SC_RIGHT_VERT_GRID	0xe8	0x00000000	kyty	Kyty Graphics.cpp:870	-	-
+0	0x9e0feb34	CxVrsOverrideControl	name+titles	v11p	0	CONTEXT_RESERVED_REG0	0xdb	0x00000000	choice	gc_10_3_0_offset.h:5616	-	variable rate shading, a GFX10.3 register the gfx1013 (gc_10_1) headers lack; 0, no rate change
+0	0x9e5ad592	CxRenderTargetMask	name+kyty	v10p,v11p	0	CB_TARGET_MASK	0x8e	0x00000000	kyty	Kyty Graphics.cpp:844	yes	-
+0	0xa00d0c8d	CxPrimitiveSetup	name+kyty	v10p,v11p	0	PA_SU_SC_MODE_CNTL	0x205	0x00000240	kyty	Kyty Graphics.cpp:880	yes	-
+0	0xa14657c5	-	titles	v11p	0	CONTEXT_RESERVED_REG0	0xdb	0x00000000	choice	gc_10_3_0_offset.h:5616	-	key known from titles only (section 3), register and value unknown: it goes to a reserved register, where no value does anything, and 0 is the reserved register's neutral word
+0	0xa20efc70	CxWindowOffset	name+kyty	v10p,v11p	0	PA_SC_WINDOW_OFFSET	0x80	0x00000000	kyty	Kyty Graphics.cpp:871	-	-
+0	0xa6d12629	CxDualSourceBlendControl	name+titles	v10p,v11p	0	CB_BLEND0_CONTROL	0x1e0	0x20010001	kyty	Kyty Graphics.cpp:921 (key 0xef550356)	-	Kyty has no such key: the register and value are its 0xef550356 (CxBlendControl), first entry, as dual-source blending exists on target 0 only
+0	0xa7fbef3f	CxSpiVsOutConfig	name+titles	v10i,v11i	0	SPI_VS_OUT_CONFIG	0x1b1	0x00000000	clear	clearstate_gfx10.h:459	-	the clear state
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	0	PA_CL_UCP_0_X	0x16f	0x00000000	kyty	Kyty Graphics.cpp:1035	-	-
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	1	PA_CL_UCP_0_Y	0x170	0x00000000	kyty	Kyty Graphics.cpp:1036	-	-
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	2	PA_CL_UCP_0_Z	0x171	0x00000000	kyty	Kyty Graphics.cpp:1037	-	-
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	3	PA_CL_UCP_0_W	0x172	0x00000000	kyty	Kyty Graphics.cpp:1038	-	-
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	4	PA_CL_UCP_1_X	0x173	0x00000000	kyty	Kyty Graphics.cpp:1035	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6221)
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	5	PA_CL_UCP_1_Y	0x174	0x00000000	kyty	Kyty Graphics.cpp:1036	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6223)
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	6	PA_CL_UCP_1_Z	0x175	0x00000000	kyty	Kyty Graphics.cpp:1037	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6225)
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	7	PA_CL_UCP_1_W	0x176	0x00000000	kyty	Kyty Graphics.cpp:1038	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6227)
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	8	PA_CL_UCP_2_X	0x177	0x00000000	kyty	Kyty Graphics.cpp:1035	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6229)
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	9	PA_CL_UCP_2_Y	0x178	0x00000000	kyty	Kyty Graphics.cpp:1036	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6231)
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	10	PA_CL_UCP_2_Z	0x179	0x00000000	kyty	Kyty Graphics.cpp:1037	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6233)
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	11	PA_CL_UCP_2_W	0x17a	0x00000000	kyty	Kyty Graphics.cpp:1038	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6235)
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	12	PA_CL_UCP_3_X	0x17b	0x00000000	kyty	Kyty Graphics.cpp:1035	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6237)
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	13	PA_CL_UCP_3_Y	0x17c	0x00000000	kyty	Kyty Graphics.cpp:1036	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6239)
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	14	PA_CL_UCP_3_Z	0x17d	0x00000000	kyty	Kyty Graphics.cpp:1037	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6241)
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	15	PA_CL_UCP_3_W	0x17e	0x00000000	kyty	Kyty Graphics.cpp:1038	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6243)
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	16	PA_CL_UCP_4_X	0x17f	0x00000000	kyty	Kyty Graphics.cpp:1035	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6245)
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	17	PA_CL_UCP_4_Y	0x180	0x00000000	kyty	Kyty Graphics.cpp:1036	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6247)
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	18	PA_CL_UCP_4_Z	0x181	0x00000000	kyty	Kyty Graphics.cpp:1037	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6249)
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	19	PA_CL_UCP_4_W	0x182	0x00000000	kyty	Kyty Graphics.cpp:1038	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6251)
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	20	PA_CL_UCP_5_X	0x183	0x00000000	kyty	Kyty Graphics.cpp:1035	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6253)
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	21	PA_CL_UCP_5_Y	0x184	0x00000000	kyty	Kyty Graphics.cpp:1036	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6255)
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	22	PA_CL_UCP_5_Z	0x185	0x00000000	kyty	Kyty Graphics.cpp:1037	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6257)
+0	0xaaa964b9	CxUserClipPlane	name+kyty	v10p,v11p	23	PA_CL_UCP_5_W	0x186	0x00000000	kyty	Kyty Graphics.cpp:1038	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:6259)
+0	0xab64b23b	CxDbCountControl	name+kyty	v10p,v11p	0	DB_COUNT_CONTROL	0x1	0x11000102	choice	Mesa vulkan/radv_cmd_buffer.c:6068-6073	-	what RADV writes while an occlusion query counts, one sample, no precise query: PERFECT_ZPASS_COUNTS (RADV: always, for partly covered tiles and discards), ZPASS_ENABLE, SLICE_EVEN_ENABLE, SLICE_ODD_ENABLE. With 0 no slice counts and a title's query reads nothing; Kyty 0
+0	0xb1289fb3	CxSmallPrimFilterCntl	name+kyty	v10p,v11p	0	PA_SU_SMALL_PRIM_FILTER_CNTL	0x20c	0x00000001	kyty	Kyty Graphics.cpp:881	-	-
+0	0xb48cbab2	CxPolygonOffsetBack	name+kyty	v10p,v11p	0	PA_SU_POLY_OFFSET_BACK_SCALE	0x2e2	0x00000000	kyty	Kyty Graphics.cpp:990	-	-
+0	0xb48cbab2	CxPolygonOffsetBack	name+kyty	v10p,v11p	1	PA_SU_POLY_OFFSET_BACK_OFFSET	0x2e3	0x00000000	kyty	Kyty Graphics.cpp:991	-	-
+0	0xb994ad29	CxDbHtileSurface	name+kyty	v8i,v10i,v11p	0	DB_HTILE_SURFACE	0x2af	0x00040000	choice	Mesa common/ac_descriptors.c:1065-1066	-	PIPE_ALIGNED 1, what RADV sets for every GFX10 HTILE and titles keep from the depth target default; its FULL_CACHE 1 is left out, a matter of speed (section 11, D4); Kyty 0
+0	0xbb513b98	CxAlphaToMaskControl	name+kyty	v10p,v11p	0	DB_ALPHA_TO_MASK	0x2dc	0x0000aa00	kyty	Kyty Graphics.cpp:845	yes	-
+0	0xc5831803	CxTessellationDistributionThresholds	name+kyty	v10p,v11p	0	VGT_TESS_DISTRIBUTION	0x2d4	0x88101000	kyty	Kyty Graphics.cpp:892	-	-
+0	0xcae3e690	CxPaScBinnerControl	name+kyty	v10p,v11p	0	PA_SC_BINNER_CNTL_0	0x311	0x00000002	kyty	Kyty Graphics.cpp:910	yes	-
+0	0xcae3e690	CxPaScBinnerControl	name+kyty	v10p,v11p	1	PA_SC_BINNER_CNTL_1	0x312	0x03ff0080	kyty	Kyty Graphics.cpp:911	-	-
+0	0xce831b94	CxHardwareScreenOffset	name+kyty	v10p,v11p	0	PA_SU_HARDWARE_SCREEN_OFFSET	0x8d	0x00000000	kyty	Kyty Graphics.cpp:874	-	-
+0	0xd0771662	CxAaCentroidPriority	name+kyty	v10p,v11p	0	PA_SC_CENTROID_PRIORITY_0	0x2f5	0x00000000	kyty	Kyty Graphics.cpp:897	-	-
+0	0xd0771662	CxAaCentroidPriority	name+kyty	v10p,v11p	1	PA_SC_CENTROID_PRIORITY_1	0x2f6	0x00000000	kyty	Kyty Graphics.cpp:898	-	-
+0	0xd0de9ee6	CxVgtShaderStagesEn	name+kyty	v10p,v11p	0	VGT_SHADER_STAGES_EN	0x2d5	0x00002000	choice	Mesa vulkan/radv_cmd_buffer.c:3961	-	PRIMGEN_EN (NGG), the only geometry path of PS5 titles; Kyty 0 is the legacy path, and NGG to legacy needs a VGT_FLUSH (radv_cmd_buffer.c:8950-8956). RADV also sets ES_EN, left out because it says which shader feeds the geometry stage (a title's prim state writes the whole word), and MAX_PRIMGRP_IN_WAVE 2, left out because title A's own word has 0 there
+0	0xd427322f	CxNggModeCntl	name+kyty	v8i,v10i,v11i	0	PA_SC_NGG_MODE_CNTL	0x314	0x00000200	radv	Mesa common/ac_cmdbuf.c:593-594	-	MAX_DEALLOCS_IN_WAVE 512, the preamble word; Mesa states a deadlock for wrong values; Kyty internal 0 is a placeholder
+0	0xd4af3a51	CxVgtLsHsConfig	name+kyty	v10p,v11p	0	VGT_LS_HS_CONFIG	0x2d6	0x00000000	kyty	Kyty Graphics.cpp:887	-	-
+0	0xe24f806d	CxCbControl	name+kyty	v10p,v11p	0	CB_COLOR_CONTROL	0x202	0x00cc0010	kyty	Kyty Graphics.cpp:840	yes	-
+0	0xe3661b6c	-	kyty	v10p,v11p	0	PA_SC_LEFT_VERT_GRID	0xe9	0x00000000	kyty	Kyty Graphics.cpp:867	-	-
+0	0xe7d3ab13	CxVgtGsInstanceCnt	name+titles	v10i,v11i	0	VGT_GS_INSTANCE_CNT	0x2e4	0x00000000	clear	clearstate_gfx10.h:752	-	the clear state
+0	0xedefa188	CxVertexReuseControl	name+kyty	v10p,v11p	0	VGT_REUSE_OFF	0x2ad	0x00000000	kyty	Kyty Graphics.cpp:890	-	-
+0	0xef550356	CxBlendControl	name+kyty	v10p,v11p	0	CB_BLEND0_CONTROL	0x1e0	0x20010001	kyty	Kyty Graphics.cpp:921	yes	-
+0	0xef550356	CxBlendControl	name+kyty	v10p,v11p	1	CB_BLEND1_CONTROL	0x1e1	0x20010001	kyty	Kyty Graphics.cpp:921	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:6373)
+0	0xef550356	CxBlendControl	name+kyty	v10p,v11p	2	CB_BLEND2_CONTROL	0x1e2	0x20010001	kyty	Kyty Graphics.cpp:921	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:6375)
+0	0xef550356	CxBlendControl	name+kyty	v10p,v11p	3	CB_BLEND3_CONTROL	0x1e3	0x20010001	kyty	Kyty Graphics.cpp:921	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:6377)
+0	0xef550356	CxBlendControl	name+kyty	v10p,v11p	4	CB_BLEND4_CONTROL	0x1e4	0x20010001	kyty	Kyty Graphics.cpp:921	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:6379)
+0	0xef550356	CxBlendControl	name+kyty	v10p,v11p	5	CB_BLEND5_CONTROL	0x1e5	0x20010001	kyty	Kyty Graphics.cpp:921	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:6381)
+0	0xef550356	CxBlendControl	name+kyty	v10p,v11p	6	CB_BLEND6_CONTROL	0x1e6	0x20010001	kyty	Kyty Graphics.cpp:921	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:6383)
+0	0xef550356	CxBlendControl	name+kyty	v10p,v11p	7	CB_BLEND7_CONTROL	0x1e7	0x20010001	kyty	Kyty Graphics.cpp:921	yes	the first element repeated over the hardware family (gc_10_1_0_offset.h:6385)
+0	0xf43ad28a	CxDepthBufferCacheControl	name+kyty	v10p,v11p	0	DB_RMI_L2_CACHE_CONTROL	0x1f	0x00000000	kyty	Kyty Graphics.cpp:851	-	-
+0	0xf58fea31	CxSpiInterpControl	name+kyty	v8i,v10i,v11i	0	SPI_INTERP_CONTROL_0	0x1b5	0x0000086b	radv	Mesa vulkan/radv_queue.c:770-776	-	FLAT_SHADE_ENA, PNT_SPRITE_ENA with S, T, 0, 1: the preamble word; Kyty internal 0 is a placeholder
+0	0xf6ae26ba	CxConservativeRasterizationControl	name+kyty	v10p,v11p	0	PA_SC_CONSERVATIVE_RASTERIZATION_CNTL	0x313	0x00000000	kyty	Kyty Graphics.cpp:864	yes	-
+0	0xf6c28182	CxDccControl	name+kyty	v10p,v11p	0	CB_DCC_CONTROL	0x109	0x00000000	kyty	Kyty Graphics.cpp:841	-	-
+1	0x07e383c6	ShUserDataAddressHs	name+kyty	v10p,v11p	0	SPI_SHADER_USER_DATA_ADDR_LO_HS	0x102	0x00000000	kyty	Kyty Graphics.cpp:1132	-	-
+1	0x07e383c6	ShUserDataAddressHs	name+kyty	v10p,v11p	1	SPI_SHADER_USER_DATA_ADDR_HI_HS	0x103	0x00000000	kyty	Kyty Graphics.cpp:1133	-	-
+1	0x07e3b155	ShUserDataAddressGs	name+kyty	v10p,v11p	0	SPI_SHADER_USER_DATA_ADDR_LO_GS	0x82	0x00000000	kyty	Kyty Graphics.cpp:1126	-	-
+1	0x07e3b155	ShUserDataAddressGs	name+kyty	v10p,v11p	1	SPI_SHADER_USER_DATA_ADDR_HI_GS	0x83	0x00000000	kyty	Kyty Graphics.cpp:1127	-	-
+1	0x0c4a80ef	ShShaderChecksumHs	name+kyty	v8i,v10i,v11i	0	SPI_SHADER_PGM_CHKSUM_HS	0x100	0x00000000	kyty	Kyty Graphics.cpp:1203	-	-
+1	0x0c4b1438	ShShaderChecksumCs	name+kyty	v8i,v10i	0	COMPUTE_SHADER_CHKSUM	0x22a	0x00000000	kyty	Kyty Graphics.cpp:1198	-	-
+1	0x0c4d6fe4	ShShaderChecksumGs	name+kyty	v8i,v10i	0	SPI_SHADER_PGM_CHKSUM_GS	0x80	0x00000000	kyty	Kyty Graphics.cpp:1202	-	-
+1	0x0dd283e7	ShShaderChecksumPs	name+kyty	v8i,v10i	0	SPI_SHADER_PGM_CHKSUM_PS	0x6	0x00000000	kyty	Kyty Graphics.cpp:1204	-	-
+1	0x502363d5	ShShaderResource2Hs	name+kyty	v10p,v11p	0	SPI_SHADER_PGM_RSRC2_HS	0x10b	0x00000000	kyty	Kyty Graphics.cpp:1073	-	-
+1	0x50685f29	ShNop	name+kyty	v10p,v11p	0	SH_RESERVED_REG0	0x280	0x00000000	choice	gc_10_3_0_offset.h:4332	-	Kyty SH_NOP, value 0: a register no AMD header gives a function
+1	0x506d14bd	ShShaderResource2Ps	name+kyty	v10p,v11p	0	SPI_SHADER_PGM_RSRC2_PS	0xb	0x00000000	kyty	Kyty Graphics.cpp:1074	-	-
+1	0x57e7079a	ShShaderResource2Cs	name+kyty	v10p,v11p	0	COMPUTE_PGM_RSRC2	0x213	0x00000000	kyty	Kyty Graphics.cpp:1065	-	-
+1	0x57efa0be	ShShaderResource2Gs	name+kyty	v10p,v11p	0	SPI_SHADER_PGM_RSRC2_GS	0x8b	0x00000000	kyty	Kyty Graphics.cpp:1072	-	-
+1	0x5ca726d8	ShShaderResource1Hs	name+kyty	v10p,v11p	0	SPI_SHADER_PGM_RSRC1_HS	0x10a	0x00000000	kyty	Kyty Graphics.cpp:1070	-	-
+1	0x5d6e3ec7	ShShaderResource1Cs	name+kyty	v10p,v11p	0	COMPUTE_PGM_RSRC1	0x212	0x00000000	kyty	Kyty Graphics.cpp:1064	-	-
+1	0x5da8bca3	ShShaderResource1Gs	name+kyty	v10p,v11p	0	SPI_SHADER_PGM_RSRC1_GS	0x8a	0x00000000	kyty	Kyty Graphics.cpp:1069	-	-
+1	0x5dd28360	ShShaderResource1Ps	name+kyty	v10p,v11p	0	SPI_SHADER_PGM_RSRC1_PS	0xa	0x00000000	kyty	Kyty Graphics.cpp:1071	-	-
+1	0x6ac15009	ShComputeDestinationEnableSe2	name+kyty	v8i,v10i,v11i	0	COMPUTE_DESTINATION_EN_SE2	0x219	0xffffffff	reset	gc_10_1_0_default.h:2315	-	all compute units, the reset value. The chip has no such engine: RADV writes 0 there (Mesa common/ac_cmdbuf.c:113-114), and neither value enables anything; Kyty 0 is a placeholder
+1	0x6ac153ba	ShComputeDestinationEnableSe3	name+kyty	v8i,v10i,v11i	0	COMPUTE_DESTINATION_EN_SE3	0x21a	0xffffffff	reset	gc_10_1_0_default.h:2317	-	all compute units, the reset value. The chip has no such engine: RADV writes 0 there (Mesa common/ac_cmdbuf.c:113-114), and neither value enables anything; Kyty 0 is a placeholder
+1	0x6ac15610	ShComputeDestinationEnableSe1	name+kyty	v8i,v10i,v11i	0	COMPUTE_DESTINATION_EN_SE1	0x217	0xffffffff	radv	Mesa common/ac_cmdbuf.c:112	-	all compute units; also the reset value (gc_10_1_0_default.h:2312); Kyty 0 is a placeholder that would leave no unit
+1	0x6ac156ef	ShComputeDestinationEnableSe0	name+kyty	v8i,v10i,v11i	0	COMPUTE_DESTINATION_EN_SE0	0x216	0xffffffff	radv	Mesa common/ac_cmdbuf.c:111	-	all compute units; also the reset value (gc_10_1_0_default.h:2310); Kyty 0 is a placeholder that would leave no unit
+1	0x7467fafd	ShShaderResource3Cs	name+kyty	v10p,v11p	0	COMPUTE_PGM_RSRC3	0x228	0x00000000	kyty	Kyty Graphics.cpp:1066	-	-
+1	0x9e5cfb8a	ShGraphicsShaderControl	name+kyty	v10p,v11p	0	SPI_SHADER_PGM_RSRC3_HS	0x107	0xffff0000	reset	gc_10_1_0_default.h:2219	-	CU_EN all, no wave limit; Kyty 0 would leave the stage no compute unit
+1	0x9e5cfb8a	ShGraphicsShaderControl	name+kyty	v10p,v11p	1	SPI_SHADER_PGM_RSRC3_GS	0x87	0x0000ffff	choice	Mesa common/ac_shader_util.c:789-797	-	CU_EN all: RADV masks a unit only with late allocation, which is off (RSRC4_GS); WAVE_LIMIT 0, no limit, as the reset values of HS and PS; the reset value leaves out one unit; Kyty 0 would leave none
+1	0x9e5cfb8a	ShGraphicsShaderControl	name+kyty	v10p,v11p	2	SPI_SHADER_PGM_RSRC3_PS	0x7	0x0000ffff	reset	gc_10_1_0_default.h:2037	-	CU_EN all, no wave limit; Kyty 0 would leave the stage no compute unit
+1	0x9e826b50	ShComputeShaderControl	name+kyty	v10p,v11p	0	COMPUTE_RESOURCE_LIMITS	0x215	0x00000000	kyty	Kyty Graphics.cpp:1067	-	-
+1	0xb25b6cf9	ShUserAccumulatorHs	name+kyty	v10p,v11p	0	SPI_SHADER_PREF_PRI_ACCUM_LSHS_0	0x132	0x00000000	kyty	Kyty Graphics.cpp:1121	-	-
+1	0xb25b6cf9	ShUserAccumulatorHs	name+kyty	v10p,v11p	1	SPI_SHADER_PREF_PRI_ACCUM_LSHS_1	0x133	0x00000000	kyty	Kyty Graphics.cpp:1121	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4479)
+1	0xb25b6cf9	ShUserAccumulatorHs	name+kyty	v10p,v11p	2	SPI_SHADER_PREF_PRI_ACCUM_LSHS_2	0x134	0x00000000	kyty	Kyty Graphics.cpp:1121	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4483)
+1	0xb25b6cf9	ShUserAccumulatorHs	name+kyty	v10p,v11p	3	SPI_SHADER_PREF_PRI_ACCUM_LSHS_3	0x135	0x00000000	kyty	Kyty Graphics.cpp:1121	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4487)
+1	0xb2609506	ShUserAccumulatorCs	name+kyty	v10p,v11p	0	COMPUTE_PREF_PRI_ACCUM_0	0x224	0x00000000	kyty	Kyty Graphics.cpp:1075	-	-
+1	0xb2609506	ShUserAccumulatorCs	name+kyty	v10p,v11p	1	COMPUTE_PREF_PRI_ACCUM_1	0x225	0x00000000	kyty	Kyty Graphics.cpp:1075	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4617)
+1	0xb2609506	ShUserAccumulatorCs	name+kyty	v10p,v11p	2	COMPUTE_PREF_PRI_ACCUM_2	0x226	0x00000000	kyty	Kyty Graphics.cpp:1075	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4621)
+1	0xb2609506	ShUserAccumulatorCs	name+kyty	v10p,v11p	3	COMPUTE_PREF_PRI_ACCUM_3	0x227	0x00000000	kyty	Kyty Graphics.cpp:1075	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4625)
+1	0xb26219ca	ShUserAccumulatorGs	name+kyty	v10p,v11p	0	SPI_SHADER_PREF_PRI_ACCUM_ESGS_0	0xb2	0x00000000	kyty	Kyty Graphics.cpp:1120	-	-
+1	0xb26219ca	ShUserAccumulatorGs	name+kyty	v10p,v11p	1	SPI_SHADER_PREF_PRI_ACCUM_ESGS_1	0xb3	0x00000000	kyty	Kyty Graphics.cpp:1120	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4327)
+1	0xb26219ca	ShUserAccumulatorGs	name+kyty	v10p,v11p	2	SPI_SHADER_PREF_PRI_ACCUM_ESGS_2	0xb4	0x00000000	kyty	Kyty Graphics.cpp:1120	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4331)
+1	0xb26219ca	ShUserAccumulatorGs	name+kyty	v10p,v11p	3	SPI_SHADER_PREF_PRI_ACCUM_ESGS_3	0xb5	0x00000000	kyty	Kyty Graphics.cpp:1120	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4335)
+1	0xb2f86101	ShUserAccumulatorPs	name+kyty	v10p,v11p	0	SPI_SHADER_PREF_PRI_ACCUM_PS_0	0x32	0x00000000	kyty	Kyty Graphics.cpp:1122	-	-
+1	0xb2f86101	ShUserAccumulatorPs	name+kyty	v10p,v11p	1	SPI_SHADER_PREF_PRI_ACCUM_PS_1	0x33	0x00000000	kyty	Kyty Graphics.cpp:1122	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4115)
+1	0xb2f86101	ShUserAccumulatorPs	name+kyty	v10p,v11p	2	SPI_SHADER_PREF_PRI_ACCUM_PS_2	0x34	0x00000000	kyty	Kyty Graphics.cpp:1122	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4119)
+1	0xb2f86101	ShUserAccumulatorPs	name+kyty	v10p,v11p	3	SPI_SHADER_PREF_PRI_ACCUM_PS_3	0x35	0x00000000	kyty	Kyty Graphics.cpp:1122	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4123)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	0	SPI_SHADER_USER_DATA_HS_0	0x10c	0x00000000	kyty	Kyty Graphics.cpp:1137	-	-
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	1	SPI_SHADER_USER_DATA_HS_1	0x10d	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4409)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	2	SPI_SHADER_USER_DATA_HS_2	0x10e	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4411)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	3	SPI_SHADER_USER_DATA_HS_3	0x10f	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4413)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	4	SPI_SHADER_USER_DATA_HS_4	0x110	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4415)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	5	SPI_SHADER_USER_DATA_HS_5	0x111	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4417)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	6	SPI_SHADER_USER_DATA_HS_6	0x112	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4419)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	7	SPI_SHADER_USER_DATA_HS_7	0x113	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4421)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	8	SPI_SHADER_USER_DATA_HS_8	0x114	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4423)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	9	SPI_SHADER_USER_DATA_HS_9	0x115	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4425)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	10	SPI_SHADER_USER_DATA_HS_10	0x116	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4427)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	11	SPI_SHADER_USER_DATA_HS_11	0x117	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4429)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	12	SPI_SHADER_USER_DATA_HS_12	0x118	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4431)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	13	SPI_SHADER_USER_DATA_HS_13	0x119	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4433)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	14	SPI_SHADER_USER_DATA_HS_14	0x11a	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4435)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	15	SPI_SHADER_USER_DATA_HS_15	0x11b	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4437)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	16	SPI_SHADER_USER_DATA_HS_16	0x11c	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4439)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	17	SPI_SHADER_USER_DATA_HS_17	0x11d	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4441)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	18	SPI_SHADER_USER_DATA_HS_18	0x11e	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4443)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	19	SPI_SHADER_USER_DATA_HS_19	0x11f	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4445)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	20	SPI_SHADER_USER_DATA_HS_20	0x120	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4447)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	21	SPI_SHADER_USER_DATA_HS_21	0x121	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4449)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	22	SPI_SHADER_USER_DATA_HS_22	0x122	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4451)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	23	SPI_SHADER_USER_DATA_HS_23	0x123	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4453)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	24	SPI_SHADER_USER_DATA_HS_24	0x124	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4455)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	25	SPI_SHADER_USER_DATA_HS_25	0x125	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4457)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	26	SPI_SHADER_USER_DATA_HS_26	0x126	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4459)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	27	SPI_SHADER_USER_DATA_HS_27	0x127	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4461)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	28	SPI_SHADER_USER_DATA_HS_28	0x128	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4463)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	29	SPI_SHADER_USER_DATA_HS_29	0x129	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4465)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	30	SPI_SHADER_USER_DATA_HS_30	0x12a	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4467)
+1	0xbd946fd4	ShUserDataHs	name+kyty	v10p,v11p	31	SPI_SHADER_USER_DATA_HS_31	0x12b	0x00000000	kyty	Kyty Graphics.cpp:1137	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4469)
+1	0xbda98653	ShUserDataCs	name+kyty	v10p,v11p	0	COMPUTE_USER_DATA_0	0x240	0x00000000	kyty	Kyty Graphics.cpp:1135	-	-
+1	0xbda98653	ShUserDataCs	name+kyty	v10p,v11p	1	COMPUTE_USER_DATA_1	0x241	0x00000000	kyty	Kyty Graphics.cpp:1135	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4645)
+1	0xbda98653	ShUserDataCs	name+kyty	v10p,v11p	2	COMPUTE_USER_DATA_2	0x242	0x00000000	kyty	Kyty Graphics.cpp:1135	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4647)
+1	0xbda98653	ShUserDataCs	name+kyty	v10p,v11p	3	COMPUTE_USER_DATA_3	0x243	0x00000000	kyty	Kyty Graphics.cpp:1135	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4649)
+1	0xbda98653	ShUserDataCs	name+kyty	v10p,v11p	4	COMPUTE_USER_DATA_4	0x244	0x00000000	kyty	Kyty Graphics.cpp:1135	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4651)
+1	0xbda98653	ShUserDataCs	name+kyty	v10p,v11p	5	COMPUTE_USER_DATA_5	0x245	0x00000000	kyty	Kyty Graphics.cpp:1135	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4653)
+1	0xbda98653	ShUserDataCs	name+kyty	v10p,v11p	6	COMPUTE_USER_DATA_6	0x246	0x00000000	kyty	Kyty Graphics.cpp:1135	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4655)
+1	0xbda98653	ShUserDataCs	name+kyty	v10p,v11p	7	COMPUTE_USER_DATA_7	0x247	0x00000000	kyty	Kyty Graphics.cpp:1135	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4657)
+1	0xbda98653	ShUserDataCs	name+kyty	v10p,v11p	8	COMPUTE_USER_DATA_8	0x248	0x00000000	kyty	Kyty Graphics.cpp:1135	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4659)
+1	0xbda98653	ShUserDataCs	name+kyty	v10p,v11p	9	COMPUTE_USER_DATA_9	0x249	0x00000000	kyty	Kyty Graphics.cpp:1135	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4661)
+1	0xbda98653	ShUserDataCs	name+kyty	v10p,v11p	10	COMPUTE_USER_DATA_10	0x24a	0x00000000	kyty	Kyty Graphics.cpp:1135	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4663)
+1	0xbda98653	ShUserDataCs	name+kyty	v10p,v11p	11	COMPUTE_USER_DATA_11	0x24b	0x00000000	kyty	Kyty Graphics.cpp:1135	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4665)
+1	0xbda98653	ShUserDataCs	name+kyty	v10p,v11p	12	COMPUTE_USER_DATA_12	0x24c	0x00000000	kyty	Kyty Graphics.cpp:1135	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4667)
+1	0xbda98653	ShUserDataCs	name+kyty	v10p,v11p	13	COMPUTE_USER_DATA_13	0x24d	0x00000000	kyty	Kyty Graphics.cpp:1135	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4669)
+1	0xbda98653	ShUserDataCs	name+kyty	v10p,v11p	14	COMPUTE_USER_DATA_14	0x24e	0x00000000	kyty	Kyty Graphics.cpp:1135	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4671)
+1	0xbda98653	ShUserDataCs	name+kyty	v10p,v11p	15	COMPUTE_USER_DATA_15	0x24f	0x00000000	kyty	Kyty Graphics.cpp:1135	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4673)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	0	SPI_SHADER_USER_DATA_GS_0	0x8c	0x00000000	kyty	Kyty Graphics.cpp:1136	-	-
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	1	SPI_SHADER_USER_DATA_GS_1	0x8d	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4257)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	2	SPI_SHADER_USER_DATA_GS_2	0x8e	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4259)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	3	SPI_SHADER_USER_DATA_GS_3	0x8f	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4261)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	4	SPI_SHADER_USER_DATA_GS_4	0x90	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4263)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	5	SPI_SHADER_USER_DATA_GS_5	0x91	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4265)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	6	SPI_SHADER_USER_DATA_GS_6	0x92	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4267)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	7	SPI_SHADER_USER_DATA_GS_7	0x93	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4269)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	8	SPI_SHADER_USER_DATA_GS_8	0x94	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4271)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	9	SPI_SHADER_USER_DATA_GS_9	0x95	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4273)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	10	SPI_SHADER_USER_DATA_GS_10	0x96	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4275)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	11	SPI_SHADER_USER_DATA_GS_11	0x97	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4277)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	12	SPI_SHADER_USER_DATA_GS_12	0x98	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4279)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	13	SPI_SHADER_USER_DATA_GS_13	0x99	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4281)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	14	SPI_SHADER_USER_DATA_GS_14	0x9a	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4283)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	15	SPI_SHADER_USER_DATA_GS_15	0x9b	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4285)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	16	SPI_SHADER_USER_DATA_GS_16	0x9c	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4287)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	17	SPI_SHADER_USER_DATA_GS_17	0x9d	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4289)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	18	SPI_SHADER_USER_DATA_GS_18	0x9e	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4291)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	19	SPI_SHADER_USER_DATA_GS_19	0x9f	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4293)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	20	SPI_SHADER_USER_DATA_GS_20	0xa0	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4295)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	21	SPI_SHADER_USER_DATA_GS_21	0xa1	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4297)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	22	SPI_SHADER_USER_DATA_GS_22	0xa2	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4299)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	23	SPI_SHADER_USER_DATA_GS_23	0xa3	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4301)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	24	SPI_SHADER_USER_DATA_GS_24	0xa4	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4303)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	25	SPI_SHADER_USER_DATA_GS_25	0xa5	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4305)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	26	SPI_SHADER_USER_DATA_GS_26	0xa6	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4307)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	27	SPI_SHADER_USER_DATA_GS_27	0xa7	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4309)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	28	SPI_SHADER_USER_DATA_GS_28	0xa8	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4311)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	29	SPI_SHADER_USER_DATA_GS_29	0xa9	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4313)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	30	SPI_SHADER_USER_DATA_GS_30	0xaa	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4315)
+1	0xbdbd1d0f	ShUserDataGs	name+kyty	v10p,v11p	31	SPI_SHADER_USER_DATA_GS_31	0xab	0x00000000	kyty	Kyty Graphics.cpp:1136	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4317)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	0	SPI_SHADER_USER_DATA_PS_0	0xc	0x00000000	kyty	Kyty Graphics.cpp:1138	-	-
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	1	SPI_SHADER_USER_DATA_PS_1	0xd	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4045)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	2	SPI_SHADER_USER_DATA_PS_2	0xe	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4047)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	3	SPI_SHADER_USER_DATA_PS_3	0xf	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4049)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	4	SPI_SHADER_USER_DATA_PS_4	0x10	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4051)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	5	SPI_SHADER_USER_DATA_PS_5	0x11	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4053)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	6	SPI_SHADER_USER_DATA_PS_6	0x12	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4055)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	7	SPI_SHADER_USER_DATA_PS_7	0x13	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4057)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	8	SPI_SHADER_USER_DATA_PS_8	0x14	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4059)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	9	SPI_SHADER_USER_DATA_PS_9	0x15	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4061)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	10	SPI_SHADER_USER_DATA_PS_10	0x16	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4063)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	11	SPI_SHADER_USER_DATA_PS_11	0x17	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4065)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	12	SPI_SHADER_USER_DATA_PS_12	0x18	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4067)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	13	SPI_SHADER_USER_DATA_PS_13	0x19	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4069)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	14	SPI_SHADER_USER_DATA_PS_14	0x1a	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4071)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	15	SPI_SHADER_USER_DATA_PS_15	0x1b	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4073)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	16	SPI_SHADER_USER_DATA_PS_16	0x1c	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4075)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	17	SPI_SHADER_USER_DATA_PS_17	0x1d	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4077)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	18	SPI_SHADER_USER_DATA_PS_18	0x1e	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4079)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	19	SPI_SHADER_USER_DATA_PS_19	0x1f	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4081)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	20	SPI_SHADER_USER_DATA_PS_20	0x20	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4083)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	21	SPI_SHADER_USER_DATA_PS_21	0x21	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4085)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	22	SPI_SHADER_USER_DATA_PS_22	0x22	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4087)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	23	SPI_SHADER_USER_DATA_PS_23	0x23	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4089)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	24	SPI_SHADER_USER_DATA_PS_24	0x24	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4091)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	25	SPI_SHADER_USER_DATA_PS_25	0x25	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4093)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	26	SPI_SHADER_USER_DATA_PS_26	0x26	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4095)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	27	SPI_SHADER_USER_DATA_PS_27	0x27	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4097)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	28	SPI_SHADER_USER_DATA_PS_28	0x28	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4099)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	29	SPI_SHADER_USER_DATA_PS_29	0x29	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4101)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	30	SPI_SHADER_USER_DATA_PS_30	0x2a	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4103)
+1	0xbdf02a4c	ShUserDataPs	name+kyty	v10p,v11p	31	SPI_SHADER_USER_DATA_PS_31	0x2b	0x00000000	kyty	Kyty Graphics.cpp:1138	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:4105)
+1	0xbe7dcd73	ShComputeDispatchTunnel	name+kyty	v8i,v10i,v11i	0	COMPUTE_DISPATCH_TUNNEL	0x27d	0x00000000	kyty	Kyty Graphics.cpp:1197	-	-
+1	0xc620e68c	ShShaderResource4Gs	name+kyty	v8i	0	SPI_SHADER_PGM_RSRC4_GS	0x81	0x00000000	kyty	Kyty Graphics.cpp:1205	-	SPI_SHADER_LATE_ALLOC_GS 0: no late allocation, which can deadlock (Mesa common/ac_shader_util.c:795-829)
+1	0xc67efacf	ShShaderResource4Hs	name+kyty	v8i,v10i,v11i	0	SPI_SHADER_PGM_RSRC4_HS	0x101	0x0000ffff	radv	Mesa common/ac_cmdbuf.c:470-472	-	CU_EN of CUs 16-31, as RADV and the reset value; the chip has none of them
+1	0xc918df3e	ShShaderBaseCs	name+kyty	v10p,v11p	0	COMPUTE_PGM_LO	0x20c	0x00000000	kyty	Kyty Graphics.cpp:1086	-	-
+1	0xc918df3e	ShShaderBaseCs	name+kyty	v10p,v11p	1	COMPUTE_PGM_HI	0x20d	0x00000000	kyty	Kyty Graphics.cpp:1087	-	-
+1	0xc927c6b9	ShShaderBaseHs	name+kyty	v10p,v11p	0	SPI_SHADER_PGM_LO_HS	0x108	0x00000000	kyty	Kyty Graphics.cpp:1104	-	-
+1	0xc927c6b9	ShShaderBaseHs	name+kyty	v10p,v11p	1	SPI_SHADER_PGM_HI_HS	0x109	0x00000000	kyty	Kyty Graphics.cpp:1105	-	-
+1	0xc92a1ec5	ShShaderBaseLs	name+kyty	v10p,v11p	0	SPI_SHADER_PGM_LO_LS	0x148	0x00000000	kyty	Kyty Graphics.cpp:1110	-	-
+1	0xc92a1ec5	ShShaderBaseLs	name+kyty	v10p,v11p	1	SPI_SHADER_PGM_HI_LS	0x149	0x00000000	kyty	Kyty Graphics.cpp:1111	-	-
+1	0xc9751c9c	ShShaderBaseEs	name+kyty	v10p,v11p	0	SPI_SHADER_PGM_LO_ES	0xc8	0x00000000	kyty	Kyty Graphics.cpp:1092	-	-
+1	0xc9751c9c	ShShaderBaseEs	name+kyty	v10p,v11p	1	SPI_SHADER_PGM_HI_ES	0xc9	0x00000000	kyty	Kyty Graphics.cpp:1093	-	-
+1	0xc97ef77a	ShShaderBaseGs	name+kyty	v10p,v11p	0	SPI_SHADER_PGM_LO_GS	0x88	0x00000000	kyty	Kyty Graphics.cpp:1098	-	-
+1	0xc97ef77a	ShShaderBaseGs	name+kyty	v10p,v11p	1	SPI_SHADER_PGM_HI_GS	0x89	0x00000000	kyty	Kyty Graphics.cpp:1099	-	-
+1	0xc9e01b31	ShShaderBasePs	name+kyty	v10p,v11p	0	SPI_SHADER_PGM_LO_PS	0x8	0x00000000	kyty	Kyty Graphics.cpp:1116	-	-
+1	0xc9e01b31	ShShaderBasePs	name+kyty	v10p,v11p	1	SPI_SHADER_PGM_HI_PS	0x9	0x00000000	kyty	Kyty Graphics.cpp:1117	-	-
+1	0xd9e6d9f7	ShShaderResource4Ps	name+kyty	v8i,v10i,v11i	0	SPI_SHADER_PGM_RSRC4_PS	0x1	0x0000ffff	radv	Mesa common/ac_cmdbuf.c:465-467	-	CU_EN of CUs 16-31, as RADV and the reset value; the chip has none of them
+1	0xdb00d249	ShComputeStartY	name+kyty	v8i,v10i,v11i	0	COMPUTE_START_Y	0x205	0x00000000	kyty	Kyty Graphics.cpp:1200	-	-
+1	0xdb00d71a	ShComputeStartX	name+kyty	v8i,v10i,v11i	0	COMPUTE_START_X	0x204	0x00000000	kyty	Kyty Graphics.cpp:1199	-	-
+1	0xdb00ec60	ShComputeStartZ	name+kyty	v8i,v10i,v11i	0	COMPUTE_START_Z	0x206	0x00000000	kyty	Kyty Graphics.cpp:1201	-	-
+1	0xdc484f18	ShComputeScratchRingSize	name+kyty	v10p,v11p	0	COMPUTE_TMPRING_SIZE	0x218	0x00000000	kyty	Kyty Graphics.cpp:1068	-	-
+1	0xe27f8fe6	ShPositionOversubscription	name+titles	v10i,v11i	0	SPI_SHADER_PGM_RSRC4_GS	0x81	0x00000000	choice	gc_10_1_0_offset.h:4235; Kyty Graphics.cpp:1205 (key 0xc620e68c)	-	Kyty has no such key; 0, as it gives this register under 0xc620e68c: SPI_SHADER_LATE_ALLOC_GS 0, no late allocation, which can deadlock (Mesa common/ac_shader_util.c:795-829), and CU_EN 0 for CUs 16-31, which the chip lacks
+1	0xf899653a	-	titles	v11p	0	SH_RESERVED_REG0	0x280	0x00000000	choice	gc_10_3_0_offset.h:4332	-	key known from titles only (section 3), register and value unknown: it goes to a reserved register, where no value does anything, and 0 is the reserved register's neutral word
+1	0xf8e274f5	-	titles	v11p	0	SH_RESERVED_REG0	0x280	0x00000000	choice	gc_10_3_0_offset.h:4332	-	key known from titles only (section 3), register and value unknown: it goes to a reserved register, where no value does anything, and 0 is the reserved register's neutral word
+1	0xf9754e16	-	titles	v11p	0	SH_RESERVED_REG0	0x280	0x00000000	choice	gc_10_3_0_offset.h:4332	-	key known from titles only (section 3), register and value unknown: it goes to a reserved register, where no value does anything, and 0 is the reserved register's neutral word
+2	0x036ac8a6	UcUserDataVgpr	name+kyty	v10p,v11p	0	GE_USER_VGPR1	0x25c	0x00000000	kyty	Kyty Graphics.cpp:1183	-	-
+2	0x036ac8a6	UcUserDataVgpr	name+kyty	v10p,v11p	1	GE_USER_VGPR2	0x25d	0x00000000	kyty	Kyty Graphics.cpp:1183	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:7491)
+2	0x036ac8a6	UcUserDataVgpr	name+kyty	v10p,v11p	2	GE_USER_VGPR3	0x25e	0x00000000	kyty	Kyty Graphics.cpp:1183	-	the first element repeated over the hardware family (gc_10_1_0_offset.h:7493)
+2	0x105971c2	UcGeCntl	name+kyty	v10p,v11p	0	GE_CNTL	0x25b	0x00000000	kyty	Kyty Graphics.cpp:1145	-	-
+2	0x12f854ac	UcStereoControl	name+kyty	v10p,v11p	0	GE_STEREO_CNTL	0x25f	0x00000000	kyty	Kyty Graphics.cpp:1148	-	-
+2	0x195d37d2	UcFsrAlphaValues	name+kyty	v10p,v11p	0	SCRATCH_REG1	0x41	0x00000000	choice	gc_10_1_0_offset.h:7127	-	no source has the register: the Kyty value (Graphics.cpp:1164) sent to a scratch register, REG1 twice: title F adds +2, +4, +6 to the offset and must stay below REG7 (section 6)
+2	0x195d37d2	UcFsrAlphaValues	name+kyty	v10p,v11p	1	SCRATCH_REG1	0x41	0x00000000	choice	gc_10_1_0_offset.h:7127	-	no source has the register: the Kyty value (Graphics.cpp:1165) sent to a scratch register, REG1 twice: title F adds +2, +4, +6 to the offset and must stay below REG7 (section 6)
+2	0x19e93e85	UcGdsOaAddress	name+kyty	v10p,v11p	0	GDS_OA_ADDRESS	0x41f	0x00000000	kyty	Kyty Graphics.cpp:1142	-	-
+2	0x3b5c2af3	UcGdsOaCntl	name+kyty	v10p,v11p	0	GDS_OA_CNTL	0x41d	0x00000000	kyty	Kyty Graphics.cpp:1143	-	-
+2	0x40d49ad1	UcGeUserVgprEn	name+kyty	v10p,v11p	0	GE_USER_VGPR_EN	0x262	0x00000000	kyty	Kyty Graphics.cpp:1149	-	-
+2	0x4626b750	UcFsrWindow	name+kyty	v10p,v11p	0	SCRATCH_REG1	0x41	0x00000000	choice	gc_10_1_0_offset.h:7127	-	no source has the register: the Kyty value (Graphics.cpp:1178) sent to a scratch register: title F adds +2 to the offset (section 6)
+2	0x4626b750	UcFsrWindow	name+kyty	v10p,v11p	1	SCRATCH_REG2	0x42	0x00000000	choice	gc_10_1_0_offset.h:7129	-	no source has the register: the Kyty value (Graphics.cpp:1179) sent to a scratch register: title F adds +2 to the offset (section 6)
+2	0x47974a35	UcGdsOaCounter	name+kyty	v10p,v11p	0	GDS_OA_COUNTER	0x41e	0x00000000	kyty	Kyty Graphics.cpp:1144	-	-
+2	0x4cc673a0	UcMemoryMappingMask	name+kyty	v10p,v11p	0	SCRATCH_REG5	0x45	0x00000000	choice	gc_10_1_0_offset.h:7135	-	no source has the register: the Kyty value (Graphics.cpp:1181) sent to a scratch register, any of REG4 to REG7, which no driver uses (section 6)
+2	0x60289246	UcParameterOversubscription	name+titles	v10i,v11i	0	GE_PC_ALLOC	0x260	0x00000000	reset	gc_10_1_0_default.h:3768	-	the reset value
+2	0x7620f1e9	UcObjectId	name+kyty	v10p,v11p	0	VGT_OBJECT_ID	0x248	0x00000000	kyty	Kyty Graphics.cpp:1153	-	-
+2	0x7d137765	UcIndexOffset	name+kyty	v10p,v11p	0	GE_INDX_OFFSET	0x24a	0x00000000	kyty	Kyty Graphics.cpp:1146	-	-
+2	0x8c0923da	UcFsrExtendSubpixelRounding	name+kyty	v10p,v11p	0	SCRATCH_REG5	0x45	0x00000000	choice	gc_10_1_0_offset.h:7135	-	no source has the register: the Kyty value (Graphics.cpp:1150) sent to a scratch register, any of REG4 to REG7, which no driver uses (section 6)
+2	0x98a09d0e	-	kyty	v10p,v11p	0	TA_CS_BC_BASE_ADDR	0x380	0x00000000	kyty	Kyty Graphics.cpp:1158	-	-
+2	0x98a09d0e	-	kyty	v10p,v11p	1	TA_CS_BC_BASE_ADDR_HI	0x381	0x00000000	kyty	Kyty Graphics.cpp:1159	-	-
+2	0x9ebfab10	UcPrimitiveType	name+kyty	v10p,v11p	0	VGT_PRIMITIVE_TYPE	0x242	0x00000000	kyty	Kyty Graphics.cpp:1154	-	-
+2	0xbb8df494	UcTextureGradientControl	name+kyty	v10p,v11p	0	SCRATCH_REG6	0x46	0x00000000	choice	gc_10_1_0_offset.h:7137	-	no source has the register: the Kyty value (Graphics.cpp:1151) sent to a scratch register, any of REG4 to REG7, which no driver uses (section 6)
+2	0xd187febc	-	kyty	v10p,v11p	0	GE_MULTI_PRIM_IB_RESET_EN	0x24b	0x00000000	kyty	Kyty Graphics.cpp:1147	-	-
+2	0xde5b3431	UcNop	name+kyty	v10p,v11p	0	UCONFIG_RESERVED_REG0	0xa2	0x00000000	choice	gc_10_3_0_offset.h:6932	-	Kyty UC_NOP, value 0: a register no AMD header gives a function
+2	0xe3a37123	UcGeVrsRate	name+titles	v11p	0	UCONFIG_RESERVED_REG0	0xa2	0x00000000	choice	gc_10_3_0_offset.h:6932	-	variable rate shading, a GFX10.3 register the gfx1013 (gc_10_1) headers lack; 0, no rate change
+2	0xf6d8a76e	UcTextureGradientFactors	name+kyty	v10p,v11p	0	SCRATCH_REG7	0x47	0x40000040	choice	gc_10_1_0_offset.h:7139	-	Kyty puts it at 0x382, which no AMD header names; its value (Graphics.cpp:1152) sent to a scratch register, any of REG4 to REG7, which no driver uses (section 6)
+2	0xf9ec4f85	UcFsrControlPoints	name+kyty	v10p,v11p	0	PA_SC_PERFCOUNTER0_LO	0x1140	0x00000000	choice	gc_10_1_0_offset.h:8307	-	no source has the register: value 0 (Kyty) sent to a counter result nothing in Ariel reads; title F adds +4, +8, +12 to the offset (section 6)
+2	0xf9ec4f85	UcFsrControlPoints	name+kyty	v10p,v11p	1	PA_SC_PERFCOUNTER0_HI	0x1141	0x00000000	choice	gc_10_1_0_offset.h:8309	-	no source has the register: value 0 (Kyty) sent to a counter result nothing in Ariel reads; title F adds +4, +8, +12 to the offset (section 6)
+2	0xf9ec4f85	UcFsrControlPoints	name+kyty	v10p,v11p	2	PA_SC_PERFCOUNTER1_LO	0x1142	0x00000000	choice	gc_10_1_0_offset.h:8311	-	no source has the register: value 0 (Kyty) sent to a counter result nothing in Ariel reads; title F adds +4, +8, +12 to the offset (section 6)
+2	0xf9ec4f85	UcFsrControlPoints	name+kyty	v10p,v11p	3	PA_SC_PERFCOUNTER1_HI	0x1143	0x00000000	choice	gc_10_1_0_offset.h:8313	-	no source has the register: value 0 (Kyty) sent to a counter result nothing in Ariel reads; title F adds +4, +8, +12 to the offset (section 6)
+3	0x31f34b9f	CfVgtHsOffchipParam	name+kyty	v8i,v10i,v11i	0	VGT_HS_OFFCHIP_PARAM	0x26c	0x00000000	kyty	Kyty Graphics.cpp:1211	-	one pair, as titles copy; the offset is the config space's (gc_10_1_0_offset.h:2335)
+3	0x929fd95d	CfTessellationFactorMemory	name+kyty	v8i,v10i,v11i	0	VGT_TF_MEMORY_BASE	0x26e	0x00000000	kyty	Kyty Graphics.cpp:1213	-	the offset is the config space's (gc_10_1_0_offset.h:2339)
+3	0x929fd95d	CfTessellationFactorMemory	name+kyty	v8i,v10i,v11i	1	VGT_TF_MEMORY_BASE_HI	0x278	0x00000000	choice	gc_10_1_0_offset.h:2357	-	titles copy three pairs (A+0x3a5335, 24 bytes) where Kyty lists one: this is Ariel's reading of the second, the ring's other registers without a key of their own (RADV programs the same set, Mesa common/ac_cmdbuf_cp.c:359-367); 0 names no ring, and the bank is never sent
+3	0x929fd95d	CfTessellationFactorMemory	name+kyty	v8i,v10i,v11i	2	VGT_TF_RING_SIZE	0x262	0x00000000	choice	gc_10_1_0_offset.h:2321	-	titles copy three pairs (A+0x3a5335, 24 bytes) where Kyty lists one: this is Ariel's reading of the third, the ring's other registers without a key of their own (RADV programs the same set, Mesa common/ac_cmdbuf_cp.c:359-367); 0 names no ring, and the bank is never sent
+3	0xac0f9e76	CfNop	name+kyty	v8i,v10i,v11i	0	CONFIG_RESERVED_REG0	0x94	0x00000000	choice	gc_10_3_0_offset.h:2234	-	Kyty UC_NOP, value 0, one pair, as Kyty and as titles copy: a reserved register of the config space; the bank is never sent

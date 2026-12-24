@@ -1,0 +1,61 @@
+# Edg/157.0.4341.60, shell/design/home.html?input=pad&run=1&tend=1, 1920 x 1080, scale 1
+# boxes: left top width height on the stage; a text line's: a Range over its characters
+state close
+input title "Ghost of Tsushima Director's Cut"
+input summary "The title called a function Ariel does not have yet"
+input subject "libSceNet sceNetSocket"
+input detail "[trap] the title called libSceNet:Q4qBuN-c0ZM sceNetSocket from eboot.bin+0xcdf40; nothing provides it yet (title thread "main")"
+input code "AR-201"
+input sel 0 det 0
+from 96.00 55.00 559.88 38.00 "Ghost of Tsushima Director's Cut · stopped"
+text sum 124.00 174.00 736.39 43.00 "The title called a function Ariel does not have yet."
+text sub 124.00 214.00 351.05 43.00 "libSceNet sceNetSocket"
+code 124.00 271.00 236.97 38.00 "Error code AR-201"
+row 0 focused 96.00 340.00 740.00 72.00 label 124.00 354.00 81.22 43.00 "Close"
+row 1 rest 96.00 420.00 740.00 72.00 label 124.00 434.00 102.77 43.00 "Details"
+hint back prompt 1517.84 964.00 48.00 48.00 verb 1579.84 969.00 71.08 38.00 "Close" unkerned 71.08
+hint ok prompt 1690.92 964.00 48.00 48.00 verb 1752.92 969.00 71.08 38.00 "Close" unkerned 71.08
+state details
+input title "Ghost of Tsushima Director's Cut"
+input summary "The title called a function Ariel does not have yet"
+input subject "libSceNet sceNetSocket"
+input detail "[trap] the title called libSceNet:Q4qBuN-c0ZM sceNetSocket from eboot.bin+0xcdf40; nothing provides it yet (title thread "main")"
+input code "AR-201"
+input sel 1 det 1
+from 96.00 55.00 559.88 38.00 "Ghost of Tsushima Director's Cut · stopped"
+text sum 124.00 174.00 736.39 43.00 "The title called a function Ariel does not have yet."
+text sub 124.00 214.00 351.05 43.00 "libSceNet sceNetSocket"
+code 124.00 271.00 236.97 38.00 "Error code AR-201"
+row 0 rest 96.00 340.00 740.00 72.00 label 124.00 354.00 81.22 43.00 "Close"
+row 1 focused 96.00 420.00 740.00 72.00 label 124.00 434.00 177.09 43.00 "Hide details"
+log 124.00 523.00 849.33 38.00 "[trap] the title called libSceNet:Q4qBuN-c0ZM sceNetSocket from"
+log 124.00 559.00 819.27 38.00 "eboot.bin+0xcdf40; nothing provides it yet (title thread "main")"
+hint back prompt 1433.97 964.00 48.00 48.00 verb 1495.97 969.00 71.08 38.00 "Close" unkerned 71.08
+hint ok prompt 1607.05 964.00 48.00 48.00 verb 1669.05 969.00 154.95 38.00 "Hide details" unkerned 154.95
+state long
+input title "A Title With A Rather Long Name For The Top Line"
+input summary "Ariel stopped the title because the frame it submitted named a display buffer it never registered"
+input subject "sceVideoOutSubmitFlip: buffer index 7 of 3 registered, flip mode vsync, the second time in 2 frames"
+input detail "[TRAP] THE TITLE CALLED LIBSCENPWEBAPI2:ABCDEFGH-123 SCENPWEBAPI2CREATEUSERCONTEXT FROM EBOOT.BIN+0X1A2B3C4; NOTHING PROVIDES IT YET (TITLE THREAD NETWORKER) [TRAP] THE TITLE CALLED LIBSCENPWEBAPI2:ABCDEFGH-123 SCENPWEBAPI2CREATEUSERCONTEXT FROM EBOOT.BIN+0X1A2B3C4; NOTHING PROVIDES IT YET (TITLE THREAD NETWORKER) [TRAP] THE TITLE CALLED LIBSCENPWEBAPI2:ABCDEFGH-123 SCENPWEBAPI2CREATEUSERCONTEXT FROM EBOOT.BIN+0X1A2B3C4; NOTHING PROVIDES IT YET (TITLE THREAD NETWORKER) [TRAP] THE TITLE CALLED LIBSCENPWEBAPI2:ABCDEFGH-123 SCENPWEBAPI2CREATEUSERCONTEXT FROM EBOOT.BIN+0X1A2B3C4; NOTHING PROVIDES IT YET (TITLE THREAD NETWORKER) [TRAP] THE TITLE CALLED LIBSCENPWEBAPI2:ABCDEFGH-123 SCENPWEBAPI2CREATEUSERCONTEXT FROM EBOOT.BIN+0X1A2B3C4; NOTHING PROVIDES IT"
+input code "AR-203"
+input sel 1 det 1
+from 96.00 55.00 782.61 38.00 "A Title With A Rather Long Name For The Top Line · stopped"
+text sum 124.00 174.00 1055.59 43.00 "Ariel stopped the title because the frame it submitted named a display"
+text sum 124.00 214.00 384.58 43.00 "buffer it never registered."
+text sub 124.00 254.00 1062.56 43.00 "sceVideoOutSubmitFlip: buffer index 7 of 3 registered, flip mode vsync,"
+text sub 124.00 294.00 417.48 43.00 "the second time in 2 frames"
+code 124.00 351.00 236.97 38.00 "Error code AR-203"
+row 0 rest 96.00 420.00 740.00 72.00 label 124.00 434.00 81.22 43.00 "Close"
+row 1 focused 96.00 500.00 740.00 72.00 label 124.00 514.00 177.09 43.00 "Hide details"
+log 124.00 603.00 798.45 38.00 "[TRAP] THE TITLE CALLED LIBSCENPWEBAPI2:ABCDEFGH-123"
+log 124.00 639.00 1048.64 38.00 "SCENPWEBAPI2CREATEUSERCONTEXT FROM EBOOT.BIN+0X1A2B3C4; NOTHING"
+log 124.00 675.00 944.20 38.00 "PROVIDES IT YET (TITLE THREAD NETWORKER) [TRAP] THE TITLE CALLED"
+log 124.00 711.00 1050.14 38.00 "LIBSCENPWEBAPI2:ABCDEFGH-123 SCENPWEBAPI2CREATEUSERCONTEXT FROM"
+log 124.00 747.00 1070.31 38.00 "EBOOT.BIN+0X1A2B3C4; NOTHING PROVIDES IT YET (TITLE THREAD NETWORKER)"
+log 124.00 783.00 798.45 38.00 "[TRAP] THE TITLE CALLED LIBSCENPWEBAPI2:ABCDEFGH-123"
+log 124.00 819.00 1048.64 38.00 "SCENPWEBAPI2CREATEUSERCONTEXT FROM EBOOT.BIN+0X1A2B3C4; NOTHING"
+log 124.00 855.00 944.20 38.00 "PROVIDES IT YET (TITLE THREAD NETWORKER) [TRAP] THE TITLE CALLED"
+log 124.00 891.00 1050.14 38.00 "LIBSCENPWEBAPI2:ABCDEFGH-123 SCENPWEBAPI2CREATEUSERCONTEXT FROM"
+log 124.00 927.00 1070.31 38.00 "EBOOT.BIN+0X1A2B3C4; NOTHING PROVIDES IT YET (TITLE THREAD NETWORKER)"
+hint back prompt 1433.97 964.00 48.00 48.00 verb 1495.97 969.00 71.08 38.00 "Close" unkerned 71.08
+hint ok prompt 1607.05 964.00 48.00 48.00 verb 1669.05 969.00 154.95 38.00 "Hide details" unkerned 154.95

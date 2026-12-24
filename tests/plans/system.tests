@@ -1,0 +1,99 @@
+# The title loader, ariel-run (sdk/PROPOSAL-title-loader.md), CPU only (no screen, no sudo)
+#
+# The titles' files are not deployed (private/ never leaves the PC in the package): each title's
+# executable and its sce_module/*.prx are copied by hand to ~/ariel-lab/private/gameX/title/ (scp).
+# Step 3, loading only: map, relocate, bind every import (the title's modules, Ariel, or a trap),
+# then the self-checks; nothing of the title runs. The control relocates the executable one image
+# span off; the RELATIVE check must see it.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+# See tests/plans/hello.tests for the mode definitions.
+#
+#!attended runs the owner's titles on the GPU (a hang needs someone to reset the board)
+#!exit 0 = ok (or, for the control, the checks saw the misplaced relocation)
+#!exit 1 = setup error, file or format refused
+#!exit 3 = a check failed (or the control was not seen)
+#!exit 4 = an unsupported relocation type
+#!exit 5 = the title's entry returned
+#!exit 8 = a fault in the title's code (SIGSEGV / SIGILL / SIGBUS)
+#!exit 124 = runner timeout
+
+load-a-control-wrongbase | gfx-ok | 60 | ./system/ariel-run --load-only --control wrong-base "$HOME/ariel-lab/private/gameA/title" |
+load-a                   | gfx-ok | 60 | ./system/ariel-run --load-only "$HOME/ariel-lab/private/gameA/title" |
+load-b-control-wrongbase | gfx-ok | 60 | ./system/ariel-run --load-only --control wrong-base "$HOME/ariel-lab/private/gameB/title" |
+load-b                   | gfx-ok | 60 | ./system/ariel-run --load-only "$HOME/ariel-lab/private/gameB/title" |
+# libkernel memory on the GPU: a fixed reservation over a mapping removes it and keeps the direct
+# memory (system/test_direct.c); the control (no-overwrite) must be refused.
+direct                   | gfx-ok | 30 | ./system/test_direct |
+# sceAgcDriverSubmitDcb on the GPU (system/test_submit.c): a buffer made with Ariel's libSceAgc in
+# direct memory, title A's tessellation rings, a flip and an interrupt release, the second run at
+# 4 mod 32 bytes; one submission of five IBs; the control (a WRITE_DATA as a NOP) must be seen.
+submit                   | gfx-ok | 30 | ./system/test_submit |
+# CPU speed over each kind of memory the title's direct memory can live in (system/bench_cpumem.c):
+# malloc as the reference, VRAM (CPU_ACCESS_REQUIRED), GTT, GTT USWC; MB/s read, write, copy-out.
+bench-cpumem             | gfx-ok | 60 | ./system/bench_cpumem |
+# The GPU's side (system/bench_gpumem.c): CP DMA copies of 128 MiB between VRAM and cached GTT,
+# timed by GPU timestamps; the copied contents are checked (the control).
+bench-gpumem             | gfx-ok | 60 | ./system/bench_gpumem |
+# Step 4: run the title until the first import nothing provides; the stop names it (library, NID,
+# name, caller). The control jumps to the process parameters (not executable): the run must end
+# in a fault, which the check must see.
+run-a-control-dataentry  | gfx-ok | 60 | ./system/ariel-run --until-trap --control data-entry --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameA/title" |
+# run-a-trace: the same with every packet of the title's buffers traced (agc_submit.c
+# ARIEL_SUBMIT_TRACE): when the GPU stops, the log names the packet the CP stopped at.
+run-a-trace              | gfx-ok | 60 | ARIEL_SUBMIT_TRACE=1 ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh ./system/ariel-run --until-trap --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameA/title" |
+run-a                    | gfx-ok | 60 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh ./system/ariel-run --until-trap --run-for 45 --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameA/title" |
+# run-a-log: the same with --log: the full log in run-a-log.full.log, a status line every 10 s on the
+# terminal (this log), the run's end on both
+run-a-log                | gfx-ok | 60 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh ./system/ariel-run --until-trap --run-for 25 --log "$ARIEL_TESTS_DIR/run-a-log.full.log" --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameA/title" |
+# run-a-perf: the frame telemetry's CSV (sdk/PROPOSAL-frame-telemetry.md step 2), headless: every
+# flip of port 1 on the vblank clock, one row each, none lost; system/perf_csv_check.sh checks the
+# rows and prints the vblanks held (the summary's "frame pacing" line must agree); --gpu: at least one
+# row with a GPU time (sdk/PROPOSAL-gpu-frame-time.md step 3), its p50 / max beside the summary's
+run-a-perf               | gfx-ok | 60 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh ./system/ariel-run --until-trap --run-for 25 --perf-csv "$ARIEL_TESTS_DIR/run-a-perf.csv" --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameA/title" && bash ./system/perf_csv_check.sh --gpu "$ARIEL_TESTS_DIR/run-a-perf.csv" |
+run-b-control-dataentry  | gfx-ok | 60 | ./system/ariel-run --until-trap --control data-entry --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameB/title" |
+run-b                    | gfx-ok | 60 | ./system/ariel-run --until-trap --run-for 45 --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameB/title" |
+# run-b-term: the system closes the title (M1, sdk/PROPOSAL-home-menu-over-title.md): SIGTERM at
+# 20 s, as the launcher's Home sends it, with title B's render thread at its rendering waits. The
+# handler opens the gates (loader/trap.c), the run ends with the summary and exit 0; this case's
+# dmesg must hold no "ring gfx timeout" (before: 20261109-164747-system, 20261116-224544)
+run-b-term               | gfx-ok | 60 | timeout --preserve-status -s TERM 20 ./system/ariel-run --until-trap --log "$ARIEL_TESTS_DIR/run-b-term.full.log" --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameB/title" && grep -q "the system closed the title (SIGTERM)" "$ARIEL_TESTS_DIR/run-b-term.full.log" |
+# Title B's submissions 1, 2, 3, 64 and 512 and the memory they point at, to files on the board's
+# private/ (system/libs/agc_dump.c; a diagnosis: what B draws into its display buffers)
+run-b-dump               | gfx-ok | 60 | rm -rf "$HOME/ariel-lab/private/dumps/run-b" && mkdir -p "$HOME/ariel-lab/private/dumps/run-b" && ARIEL_SUBMIT_DUMP="$HOME/ariel-lab/private/dumps/run-b" ./system/ariel-run --until-trap --run-for 20 --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameB/title" |
+# Title B's flipped buffer at 3, 15, 30 and 44 s, to files on the board's private/
+# (system/libs/videoout.c ARIEL_FRAME_DUMP; made PNG offline by tools/texc/frames_png.sh)
+run-b-frames             | gfx-ok | 60 | rm -rf "$HOME/ariel-lab/private/frames/run-b" && mkdir -p "$HOME/ariel-lab/private/frames/run-b" && ARIEL_FRAME_DUMP="$HOME/ariel-lab/private/frames/run-b" ./system/ariel-run --until-trap --run-for 45 --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameB/title" |
+# Title B for 120 s with its flipped buffer at 5, 15, 30, 60, 90 and 118 s: does it leave the
+# "Loading..." screen it shows from ~10 s on (the per-5 s lit counts and the frames say)
+run-b-load               | gfx-ok | 150 | rm -rf "$HOME/ariel-lab/private/frames/run-b-load" && mkdir -p "$HOME/ariel-lab/private/frames/run-b-load" && ARIEL_FRAME_DUMP="$HOME/ariel-lab/private/frames/run-b-load" ARIEL_FRAME_DUMP_AT=5,15,30,60,90,118 ./system/ariel-run --until-trap --run-for 120 --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameB/title" |
+# Title B's audio, headless, 90 s (to its menu, ~50 s): ARIEL_AUDIO_TRACE=10 prints per 10 s, for
+# every AudioOut port and every Ngs2 render buffer, the blocks, the blocks not silent and the peak
+# (system/libs/audio_trace.h). No pad here, so no pad speaker port: run-b-audio (system-kms) has it
+run-b-audio-dry          | gfx-ok | 120 | ARIEL_AUDIO_TRACE=10 ./system/ariel-run --until-trap --run-for 90 --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameB/title" |
+# run-b-scene's dumps headless, for 20 s (tests/plans/system-kms.tests): a frame and two submissions in a
+# row at 10 and 15 s into one dir, which tools/ariel.py brings to private/frames/<run id>/
+run-b-scene-dry          | gfx-ok | 60 | rm -rf "$HOME/ariel-lab/private/frames/run-b-scene-dry" && mkdir -p "$HOME/ariel-lab/private/frames/run-b-scene-dry" && ARIEL_FRAME_DUMP="$HOME/ariel-lab/private/frames/run-b-scene-dry" ARIEL_FRAME_DUMP_AT=10,15 ARIEL_SUBMIT_DUMP="$HOME/ariel-lab/private/frames/run-b-scene-dry" ARIEL_SUBMIT_DUMP_SECONDS=10,15 ./system/ariel-run --until-trap --run-for 20 --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameB/title" |
+# run-b-burst's frame burst headless, for 20 s (tests/plans/system-kms.tests): 8 flipped buffers in a row
+# from 10 s (frames.txt: consecutive, ms apart), with frame_blocks' numbers printed by tools/ariel.py
+run-b-burst-dry          | gfx-ok | 60 | rm -rf "$HOME/ariel-lab/private/frames/run-b-burst-dry" && mkdir -p "$HOME/ariel-lab/private/frames/run-b-burst-dry" && ARIEL_FRAME_DUMP="$HOME/ariel-lab/private/frames/run-b-burst-dry" ARIEL_FRAME_DUMP_AT=10 ARIEL_FRAME_DUMP_BURST=8 ./system/ariel-run --until-trap --run-for 20 --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameB/title" |
+# run-b-burst-htile-off's key headless, for 20 s (tests/plans/system-kms.tests): the [diag] line says
+# what the key did (values cleared), and B still runs. (The "pipe-aligned" variant and its plans are
+# retired: sdk/PROPOSAL-htile-surface.md 3A.)
+run-b-htile-off-dry      | gfx-ok | 60 | ARIEL_DIAG_HTILE=off ./system/ariel-run --until-trap --run-for 20 --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameB/title" |
+# Titles C and H: headless, each stops at its first import nothing provides yet (the trap list in
+# research/import-coverage.md); --run-for ends a run that gets past them. Title C's run lives in
+# tests/plans/system-cq.tests since 2026-11-12: it reaches the kernel's compute queues (only with the
+# author at the board).
+run-h                   | gfx-ok | 60 | ./system/ariel-run --until-trap --run-for 45 --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameH/title" |
+# Title H's screen headless, 25 s: its catalog is in by 1 s, yet on the board its text and HUD are
+# missing (20261115-105601-phase7-kms): its interface shader reads every flat input with
+# v_interp_mov P10, zero on this chip (sdk/PROPOSAL-flat-slot.md). With the rewrite to P0 the
+# frames at 10 and 20 s must show the interface (glyphs, the top bar), and the log one "flat slot"
+# line (2432 bytes, 22 reads). A frame and two submissions in a row at 10 and 20 s into one dir,
+# as run-b-scene-dry; the 8 MiB at 0x20c000000 hold the per-draw tables its pixel shader reads
+# (s[2:3] = {user data 2, 2}), the 2 MiB at 0x21fe00000 its first font atlas (slot 1 of those)
+run-h-scene-dry          | gfx-ok | 60 | rm -rf "$HOME/ariel-lab/private/frames/run-h-scene-dry" && mkdir -p "$HOME/ariel-lab/private/frames/run-h-scene-dry" && ARIEL_FRAME_DUMP="$HOME/ariel-lab/private/frames/run-h-scene-dry" ARIEL_FRAME_DUMP_AT=10,20 ARIEL_SUBMIT_DUMP="$HOME/ariel-lab/private/frames/run-h-scene-dry" ARIEL_SUBMIT_DUMP_SECONDS=10,20 ARIEL_SUBMIT_DUMP_VA=20c000000:800000,21fe00000:200000,21f9fd000:1000,21f9fb000:400 ./system/ariel-run --until-trap --run-for 25 --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameH/title" |
+# The control: the frame at 10 s with the rewrite off (ARIEL_FLAT_SLOT=0, a test key) must be the
+# 0-pixel interface of 20261115-111658-system (the background only)
+run-h-flat-off-dry       | gfx-ok | 60 | rm -rf "$HOME/ariel-lab/private/frames/run-h-flat-off-dry" && mkdir -p "$HOME/ariel-lab/private/frames/run-h-flat-off-dry" && ARIEL_FLAT_SLOT=0 ARIEL_FRAME_DUMP="$HOME/ariel-lab/private/frames/run-h-flat-off-dry" ARIEL_FRAME_DUMP_AT=10 ./system/ariel-run --until-trap --run-for 15 --names system/libs/nid_names.tsv "$HOME/ariel-lab/private/gameH/title" |

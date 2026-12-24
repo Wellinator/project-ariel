@@ -1,0 +1,63 @@
+# Phase 7, sdk/PROPOSAL-launcher.md step 2: the launcher's quads and text, offscreen (gfx-ok: the
+# render node, no screen, no sudo). shell/ui_test draws the scene (opaque and translucent
+# rectangles, text in DESIGN.md's four styles (48/600, 32/600, 32/400, 28/400; 56 and 32 px
+# before 2026-11-11), Portuguese accents, the Latin-1 range) into a 2560x1080
+# B8G8R8A8 target and judges every pixel against launcher/ui.h's reference: 0 where the model is
+# exact, 1 where it rounds (the font atlas test's tolerance). Two iterations, two backgrounds.
+# The controls run first; each must be seen (some pixel beyond the tolerance).
+#
+#   ui-ctl-blend-off    no blend control bound
+#   ui-ctl-uv-off       every glyph one texel to the right in the atlas
+#   ui-ctl-wrong-table  each style's glyphs laid out from the next style's table
+#   ui                  the scene
+#
+# sdk/PROPOSAL-game-library.md, step 2: ui_test also draws the image layer (two synthetic covers,
+# the focus ring, the empty card, a cover at half alpha, one cut by the right edge, text over a
+# cover, since 2026-11-11 the wordmark's strokes and dot from launcher/brand.h, since 2026-11-12
+# the pad prompt's five layers from launcher/prompt.h over the empty card) with ui_img_fs,
+# judged per pixel by the same model. Two more controls:
+#   ui-ctl-img-as-atlas the image quads drawn by the font atlas's PS
+#   ui-ctl-img-uv-off   every image quad one texel to the right in the image atlas
+# And the library on the board's folder of titles, with no device (the launcher's --dump): every
+# title found with its name and its cover decoded (the log lines [library]); exit 0 when the dump
+# is written.
+#   library-dump        ./shell/ariel_launcher --dump with no --games: the default library,
+#                       ~/ariel-lab/root/user/app
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok (or, for a control, the checks saw the planted defect)
+#!exit 1 = setup error (device, blobs, atlas, table)
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = pixels wrong, or a control not seen
+#!exit 5 = guard changed
+#!exit 124 = runner timeout
+
+ui-ctl-blend-off   | gfx-ok | 60 | ./shell/ui_test --control blend-off |
+ui-ctl-uv-off      | gfx-ok | 60 | ./shell/ui_test --control uv-off |
+ui-ctl-wrong-table | gfx-ok | 60 | ./shell/ui_test --control wrong-table |
+ui-ctl-img-as-atlas | gfx-ok | 60 | ./shell/ui_test --control img-as-atlas |
+ui-ctl-img-uv-off  | gfx-ok | 60 | ./shell/ui_test --control img-uv-off |
+ui                 | gfx-ok | 60 | ./shell/ui_test |
+# The boot screen (shell/README.md "The boot screen", step (g1), 2026-11-19): ui_test --boot K draws the boot's layer
+# (launcher/boot_scene.h: the lockup composed in the image atlas, the four deep rectangles around it on its corner
+# texel) over its images at K / 2048, judged in every pixel; alone at 2048, half faded at 1024 at the board's size, and
+# the control: the image quads one texel right (the lockup shifted: pixels wrong, exit 0 when seen).
+ui-boot            | gfx-ok | 60 | ./shell/ui_test --boot 2048 |
+ui-boot-half       | gfx-ok | 60 | ./shell/ui_test --boot 1024 |
+ui-ctl-boot-uv-off | gfx-ok | 60 | ./shell/ui_test --boot 1024 --control img-uv-off |
+# The blurred backdrop on the GPU (shell/README.md "The blur on the GPU" and "The blur's scratch copy", 2026-11-19):
+# shell/blur_test frames measure/backdrop-src.png at 2560x1080 with the box's margin, runs the two compute passes into
+# both slots of the backdrop texture (the scratch heap released and made again between them) and judges each picture
+# per byte against launcher/backdrop.h back_blur_ref (tolerance 1); nothing outside the pictures may change (exit 5).
+# The control first: pass 1 (down and across) left out must be seen.
+blur-ctl-skip-across | gfx-ok | 60 | ./shell/blur_test --control skip-across |
+blur               | gfx-ok | 60 | ./shell/blur_test |
+# The title page's sweep (shell/README.md "The backdrop under the title page", 2026-11-19): the same judge at the looks
+# the launcher makes while the page opens or closes (launcher/backdrop.h back_look_page, f = o = F) and does not judge
+# on screen: half way (blur 4 px, a reduction of 1), at rest on the page (no blur, brightness .9, .depth, no .scrim) and
+# just after the Home's (7.84 px at a reduction of 1: the widest kernel, the sweep's slowest frame).
+blur-page-half     | gfx-ok | 120 | ./shell/blur_test --page 0.5 |
+blur-page-rest     | gfx-ok | 120 | ./shell/blur_test --page 1 |
+blur-page-wide     | gfx-ok | 120 | ./shell/blur_test --page 0.02 |
+library-dump       | gfx-ok | 60 | ./shell/ariel_launcher --dump "$ARIEL_TESTS_DIR/library-dump.ppm" |

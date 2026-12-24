@@ -1,0 +1,206 @@
+# ArielOS: the live disk's layout, made on the first boot (sdk/PROPOSAL-ssd-install.md, point 1
+# "Disk layouts", step 2). Sourced by the bring-up's step 2 (usr/lib/arielos/bringup), which
+# provides mark, LOG, ESP, esp_dev, data_dev, disk, partnum and find_label; its host test,
+# os/image/live-layout-test.sh, sources it on its own to judge layout_plan.
+#
+# The image carries two partitions: ARIELBOOT (FAT32, 256 MiB at 1 MiB) and ARIEL-DATA (ext4,
+# 256 MiB) (board/arielos/genimage.cfg). On the first boot:
+#   - ARIEL-DATA grows to 1/16 of the disk, at least 256 MiB, at most 4 GiB (the proposal's sizes,
+#     choices decided by the author on 2026-12-16, not sourced values), aligned down to 1 MiB;
+#   - ARIEL-GAMES, exFAT, takes the rest, to the GPT's last usable sector. Its GPT type is basic
+#     data (EBD0A0A2-B9E5-4433-87C0-68B6B72699C7), the one type Windows gives a drive letter
+#     ("Only partitions of this type can be assigned drive letters", PARTITION_INFORMATION_GPT,
+#     learn.microsoft.com/en-us/windows/win32/api/winioctl/ns-winioctl-partition_information_gpt),
+#     so a PC can write titles into it. exfatprogs has no resize tool (step 1): it is made once,
+#     at its final size. Less than 64 MiB left (a choice: no title fits below that) makes none.
+#   - ARIEL/grown on the ESP is written last: the layout is final. A boot cut before it does the
+#     whole step again; each part is skipped when the disk already has it (the table), or is
+#     harmless again (e2fsck + resize2fs; mkfs.exfat only on a partition 3 with no file system,
+#     which sfdisk wiped when it made it; ARIEL-GAMES is mounted only once the marker is written,
+#     usr/lib/arielos/usb-mount and /run/ariel/games-unready).
+# Never shrinks: an ARIEL-DATA already larger than the plan (a disk grown by a system before
+# 2026-12-16, to the disk's end, whose ARIEL/grown was lost) is left as it is, nothing written.
+# A partition 3 that is not the plan's (another start, another type) is never formatted.
+#
+# Test switch: ARIEL/layout-test-cut on the ESP (the bring-up reads it into
+# /run/ariel/layout-test-cut) restarts the board through sysrq b right after this boot wrote the
+# table, before any format: the QEMU judgement of a cut first boot (os/image/qemu-test.sh, 24).
+
+LL_MIB=2048                     # sectors of 512 bytes (/sys/class/block/*/size is in 512-byte units)
+LL_DATA_MIN=$((256 * LL_MIB))
+LL_DATA_MAX=$((4096 * LL_MIB))
+LL_GAMES_MIN=$((64 * LL_MIB))
+LL_GAMES_TYPE=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7
+LL_GAMES_LABEL=ARIEL-GAMES
+# The paths, moved only by the host test (os/image/live-layout-test.sh) to its fake trees.
+LL_SYS="${LL_SYS:-/sys/class/block}"
+LL_RUN="${LL_RUN:-/run/ariel}"
+LL_SYSRQ="${LL_SYSRQ:-/proc/sysrq-trigger}"
+
+# layout_plan DISK_SECTORS P2_FIRST -> "p2_size=<n> p3_first=<n> p3_last=<n>" (p3_first=0: no
+# ARIEL-GAMES). The GPT's last usable sector is DISK_SECTORS - 34: the backup array of 128
+# entries and its header take the last 33 sectors (UEFI 2.10, 5.3.2), as sfdisk lays them out.
+layout_plan() {
+    ll_disk=$1; ll_p2=$2
+    ll_last=$((ll_disk - 34))
+    ll_want=$((ll_disk / 16 / LL_MIB * LL_MIB))
+    [ "$ll_want" -lt "$LL_DATA_MIN" ] && ll_want=$LL_DATA_MIN
+    [ "$ll_want" -gt "$LL_DATA_MAX" ] && ll_want=$LL_DATA_MAX
+    # A disk smaller than the plan: ARIEL-DATA to the last whole MiB the disk has.
+    ll_room=$(( (ll_last - ll_p2 + 1) / LL_MIB * LL_MIB ))
+    [ "$ll_want" -gt "$ll_room" ] && ll_want=$ll_room
+    ll_p3=$((ll_p2 + ll_want))
+    if [ $((ll_last - ll_p3 + 1)) -ge "$LL_GAMES_MIN" ]; then
+        echo "p2_size=$ll_want p3_first=$ll_p3 p3_last=$ll_last"
+    else
+        echo "p2_size=$ll_want p3_first=0 p3_last=0"
+    fi
+}
+
+# ll_probe DEVICE KEY: one value of `blkid -p -o export` (util-linux: a low-level probe, no cache;
+# PART_ENTRY_TYPE is the GPT type GUID in lower case, TYPE and LABEL the file system's).
+LL_GAMES_TYPE_LC=ebd0a0a2-b9e5-4433-87c0-68b6b72699c7
+ll_probe() {
+    blkid -p -o export "$1" 2>/dev/null | sed -n "s/^$2=//p" | head -1
+}
+
+# ll_part3: the name of disk $d's partition 3 (sysfs <disk>/<part>/partition holds its number,
+# kernel block/partitions/core.c part_partition_show), empty when it has none.
+ll_part3() {
+    for ll_s in "$LL_SYS/$d"/"$d"*; do
+        [ "$(cat "$ll_s/partition" 2>/dev/null)" = 3 ] && { echo "${ll_s##*/}"; return 0; }
+    done
+    return 0
+}
+
+# ll_new_guids: this disk's own GUIDs (sdk/PROPOSAL-ssd-install.md step 2b): the GPT disk GUID and
+# the ESP's and ARIEL-DATA's unique GUIDs. Every disk written from one image file carries the
+# image's GUIDs (step 1's finding), so two live disks of one image would both match
+# ariel.bootpart; the first boot gives the disk
+# new random ones (the kernel's UUID v4, /proc/sys/kernel/random/uuid) with util-linux sfdisk
+# --disk-id / --part-uuid (both GPT copies written, their CRCs with them), --no-tell-kernel (the
+# re-read comes once, after the table). This boot's ariel.bootpart names the old ESP GUID: the disk
+# was chosen before, and the firmware reads the new one at the next boot. A boot cut before
+# ARIEL/grown renews them again; partition 3, made by sfdisk --append, has a random GUID already.
+LL_UUID="${LL_UUID:-/proc/sys/kernel/random/uuid}"
+ll_new_guids() {
+    ll_new="$(cat "$LL_UUID")" && sfdisk --no-tell-kernel --disk-id "$disk" "$ll_new" >> "$LOG" 2>&1 ||
+        { mark grow FAIL "sfdisk --disk-id $disk, see ARIEL/boot.log"; return 1; }
+    # the ESP's and ARIEL-DATA's numbers as the kernel gives them (sysfs <part>/partition)
+    for ll_n in "$(cat "$LL_SYS/${esp_dev##*/}/partition")" "$partnum"; do
+        ll_new="$(cat "$LL_UUID")" && sfdisk --no-tell-kernel --part-uuid "$disk" "$ll_n" "$ll_new" >> "$LOG" 2>&1 ||
+            { mark grow FAIL "sfdisk --part-uuid $disk $ll_n, see ARIEL/boot.log"; return 1; }
+    done
+    return 0
+}
+
+# live_layout: the grow step of a disk with no ARIEL/grown. Sets data_dev again after the table
+# changed; prints its marker through mark ("grow ok|FAIL ..."). Returns 0 when the layout is final
+# (the marker written), 1 otherwise (then /run/ariel/games-unready keeps ARIEL-GAMES unmounted).
+live_layout() {
+    d="${disk##*/}"
+    sz="$(cat "$LL_SYS/$d/size")"
+    p2_first="$(cat "$LL_SYS/${data_dev##*/}/start")"
+    before="$(cat "$LL_SYS/${data_dev##*/}/size")"
+    eval "$(layout_plan "$sz" "$p2_first")"   # p2_size= p3_first= p3_last=, numbers only
+    p3="$(ll_part3)"
+    if [ "$before" -gt "$p2_size" ]; then
+        mark grow ok "$data_dev: $before sectors, larger than the live layout's $p2_size (an older layout): left as it is"
+        return 0
+    fi
+    if [ -n "$p3" ] && { [ "$p3_first" = 0 ] || [ "$(cat "$LL_SYS/$p3/start")" != "$p3_first" ] ||
+                         [ "$(ll_probe "/dev/$p3" PART_ENTRY_TYPE)" != "$LL_GAMES_TYPE_LC" ]; }; then
+        mark grow FAIL "$disk: partition $p3 is not the live layout's (start $(cat "$LL_SYS/$p3/start"), planned $p3_first; type '$(ll_probe "/dev/$p3" PART_ENTRY_TYPE)'): nothing written"
+        : > "$LL_RUN/games-unready"
+        return 1
+    fi
+    # The backup GPT to the disk's end first (a disk image written to a larger disk leaves it where
+    # the image ended), then this disk's own GUIDs (ll_new_guids), then the table's changes.
+    sfdisk --relocate gpt-bak-std "$disk" >> "$LOG" 2>&1 || { mark grow FAIL "sfdisk --relocate $disk, see ARIEL/boot.log"; : > "$LL_RUN/games-unready"; return 1; }
+    ll_new_guids || { : > "$LL_RUN/games-unready"; return 1; }
+    wrote=0
+    if [ "$before" -lt "$p2_size" ] || { [ -z "$p3" ] && [ "$p3_first" != 0 ]; }; then
+        if [ "$before" -lt "$p2_size" ]; then
+            echo ", $p2_size" | sfdisk --no-tell-kernel -N "$partnum" "$disk" >> "$LOG" 2>&1 \
+                || { mark grow FAIL "sfdisk -N $partnum $disk, see ARIEL/boot.log"; : > "$LL_RUN/games-unready"; return 1; }
+        fi
+        if [ -z "$p3" ] && [ "$p3_first" != 0 ]; then
+            echo "start=$p3_first, size=$((p3_last - p3_first + 1)), type=$LL_GAMES_TYPE, name=$LL_GAMES_LABEL" \
+                | sfdisk --no-tell-kernel --wipe-partitions always --append "$disk" >> "$LOG" 2>&1 \
+                || { mark grow FAIL "sfdisk --append $disk, see ARIEL/boot.log"; : > "$LL_RUN/games-unready"; return 1; }
+        fi
+        wrote=1
+    fi
+    blockdev --rereadpt "$disk" >> "$LOG" 2>&1 || { mark grow FAIL "blockdev --rereadpt $disk"; : > "$LL_RUN/games-unready"; return 1; }
+    if [ "$wrote" = 1 ] && [ -f "$LL_RUN/layout-test-cut" ]; then
+        mark grow "test: ARIEL/layout-test-cut on the ESP, the board restarts after the table, before any format"
+        sync
+        echo b > "$LL_SYSRQ"
+        sleep 30
+    fi
+    data_dev="$(find_label "$DATA_LABEL" --disk "$d")" || { mark grow FAIL "no $DATA_LABEL after the table was read again"; : > "$LL_RUN/games-unready"; return 1; }
+    after="$(cat "$LL_SYS/${data_dev##*/}/size")"
+    # e2fsck -p: 0 clean, 1 errors corrected (a journal replayed after an unclean stop: seen in
+    # QEMU on 2026-12-16), as the bring-up's data step takes it; anything else stops here.
+    e2fsck -f -p "$data_dev" >> "$LOG" 2>&1
+    fsck_rc=$?
+    if [ "$fsck_rc" -gt 1 ] || ! resize2fs "$data_dev" >> "$LOG" 2>&1; then
+        mark grow FAIL "e2fsck ($fsck_rc) / resize2fs $data_dev, see ARIEL/boot.log"
+        : > "$LL_RUN/games-unready"
+        return 1
+    fi
+    games="none (only $(( (sz - 34 - p2_first - p2_size) / LL_MIB )) MiB after $DATA_LABEL)"
+    if [ "$p3_first" != 0 ]; then
+        p3="/dev/$(ll_part3)"
+        # An exFAT already labelled ARIEL-GAMES is kept, never formatted again: a laid-out disk
+        # whose ARIEL/grown was lost (deleted on a PC, or the ESP not mounted at this boot) still
+        # holds the user's titles (the review of 2026-12-16). blkid reads the label from the root
+        # directory's volume entry, which mkfs.exfat writes last (exfatprogs 1.2.5 mkfs/mkfs.c:
+        # main zeroes the area first, exfat_zero_out_disk :750, then make_exfat :550 writes the
+        # boot records, FAT, bitmap, upcase table, and the root directory with the label
+        # (exfat_create_root_dir :349) last, then one fsync :759). Its writes go through the page
+        # cache, so a power cut inside mkfs could in principle persist the label before a table:
+        # not ruled out, and a cut inside mkfs is not run in QEMU (only the cut after the table).
+        # Only a partition 3 with no signature at all is formatted: the one this step made, whose
+        # area sfdisk wiped (--wipe-partitions always; seen on 2026-12-16: an exFAT planted there
+        # was gone after the append, and stayed with "never"). "No signature" is wipefs's list, not
+        # blkid's TYPE: wipefs --no-act lists every file system, RAID and partition table
+        # signature it finds (wipefs(8)), where blkid -p names one TYPE at most, none when two
+        # disagree or the area holds only a partition table (the third review of 2026-12-16), and
+        # on a partition exits 0 with PART_ENTRY_* even when the area is empty (seen on loop
+        # partitions, util-linux 2.40.4, the image's). Anything else (an exFAT renamed on a PC,
+        # NTFS, a nested table, a mkfs cut before its label, wipefs failing) is refused, nothing
+        # written: the user's data is never formatted by a guess (the second review, same day).
+        p3_fs=""; p3_label=""; p3_sigs="(no partition 3)"; p3_wrc=1
+        if [ "$p3" != /dev/ ]; then
+            p3_fs="$(ll_probe "$p3" TYPE)"; p3_label="$(ll_probe "$p3" LABEL)"
+            p3_sigs="$(wipefs --no-act --noheadings --output TYPE "$p3" 2>> "$LOG")"; p3_wrc=$?
+            p3_sigs="$(echo $p3_sigs)"   # one line, blanks trimmed (unquoted on purpose)
+        fi
+        if [ "$p3_fs" = exfat ] && [ "$p3_label" = "$LL_GAMES_LABEL" ]; then
+            games="$LL_GAMES_LABEL $p3 $((p3_last - p3_first + 1)) sectors exFAT (kept: already formatted)"
+        elif [ "$p3" != /dev/ ] && { [ "$p3_wrc" != 0 ] || [ -n "$p3_sigs" ]; }; then
+            mark grow FAIL "${p3#/dev/} is not empty (wipefs exit $p3_wrc, signatures '$p3_sigs'; blkid TYPE '$p3_fs' LABEL '$p3_label') and not an exFAT $LL_GAMES_LABEL: not formatted (relabel it $LL_GAMES_LABEL on a PC to keep it, or empty it to have it made again)"
+            : > "$LL_RUN/games-unready"
+            return 1
+        elif [ "$p3" = /dev/ ] || ! mkfs.exfat -L "$LL_GAMES_LABEL" "$p3" >> "$LOG" 2>&1; then
+            mark grow FAIL "mkfs.exfat ${p3#/dev/} failed, see ARIEL/boot.log"
+            : > "$LL_RUN/games-unready"
+            return 1
+        else
+            games="$LL_GAMES_LABEL $p3 $((p3_last - p3_first + 1)) sectors exFAT"
+        fi
+    fi
+    if mount -t vfat "$esp_dev" "$ESP"; then
+        mkdir -p "$ESP/ARIEL"
+        echo "live layout $(date -u +%Y-%m-%dT%H:%M:%SZ): $DATA_LABEL $before -> $after sectors, $games" > "$ESP/ARIEL/grown"
+        sync
+        umount "$ESP"
+    else
+        mark grow FAIL "$data_dev: $before -> $after sectors, $games; ARIEL/grown not written (mount $esp_dev): the next boot does the step again"
+        : > "$LL_RUN/games-unready"
+        return 1
+    fi
+    mark grow ok "$data_dev: $before -> $after sectors, $games"
+    return 0
+}

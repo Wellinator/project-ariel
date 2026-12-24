@@ -1,0 +1,11 @@
+{
+  "name": "fill-v1",
+  "target": "gfx1013",
+  "wave": 64,
+  "vgprs": 3,
+  "sgprs": 5,
+  "user_sgprs": 3,
+  "tgid": "x",
+  "tidig_comp_cnt": 0,
+  "block": [64, 1, 1]
+}

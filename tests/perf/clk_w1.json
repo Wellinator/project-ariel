@@ -1,0 +1,18 @@
+{
+  "name": "clk_w1",
+  "target": "gfx1013",
+  "wave": 64,
+  "vgprs": 18,
+  "sgprs": 17,
+  "tgid": "x",
+  "tidig_comp_cnt": 0,
+  "block": [64, 1, 1],
+  "mode": ["dx10_clamp", "mem_ordered"],
+  "user": [
+    { "kind": "addr64", "arg": 0 },
+    { "kind": "u32", "arg": 8 },
+    { "kind": "u32", "arg": 12 }
+  ],
+  "args": 16,
+  "arg_align": 8
+}

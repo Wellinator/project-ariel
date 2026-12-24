@@ -1,0 +1,3 @@
+# ../../tests/graphics/radv_ref/cube -> ../../tests/graphics/radv_ref/cube_u32: 1 registers differ at draw 1
+VGT_INDEX_TYPE                       0x3090c  0x00000000 -> 0x00000001   INDEX_TYPE 0 (VGT_INDEX_16) -> 1 (VGT_INDEX_32)
+# other packets: the same 13 (opcode sequence)

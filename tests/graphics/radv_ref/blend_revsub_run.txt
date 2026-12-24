@@ -1,0 +1,4 @@
+[blend] revsub: enable 1, color 4 2 op 2, alpha 8 0 op 1, write mask 0xf
+[img] 2560x1080 linear, 11059200 bytes, row pitch 10240
+[ok] one draw recorded and submitted (dumpibs output on stderr)
+[end] exit code 0

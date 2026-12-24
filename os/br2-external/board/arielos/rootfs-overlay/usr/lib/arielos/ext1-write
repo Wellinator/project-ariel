@@ -1,0 +1,367 @@
+#!/bin/sh
+# ArielOS: the SSD's games folder made writable for one copy, and read only again
+# (sdk/PROPOSAL-nvme-games.md, Amendment 1, E1, step 3b). ariel_copy's write helper for the target
+# ext1 (shell/ariel_copy.c, --ext1-write): "ext1-write begin", the copy, "ext1-write end".
+#
+# Step 3 (usr/lib/arielos/ext1-mount) leaves Bazzite's btrfs `home` subvolume mounted
+# ro,rescue=nologreplay at HOME_MP and its `ariel` folder bound read only at EXT1.
+#
+# Why not a remount, nor a second read-write mount beside the read-only one (Linux 6.18.62):
+# btrfs keeps one superblock per volume. A remount starts from the mount's current options
+# (fs/btrfs/super.c:2188-2189, btrfs_init_fs_context with FS_CONTEXT_FOR_RECONFIGURE), and no
+# option clears NOLOGREPLAY (it is only ever set: super.c:476, 601, 620), so "remount,rw" fails
+# btrfs_check_options (super.c:1521-1524; "nologreplay must be used with ro", :692-693, EINVAL).
+# A second mount of the same volume reuses that superblock and, to make it read-write, calls the
+# same reconfigure with the old options kept (super.c:2091-2093 -> 2034-2040 -> 1515-1516): the
+# same refusal, and even without it the new mount's own options (compress) would be ignored. So
+# begin unmounts step 3's two mounts (the superblock goes with its last mount), mounts the volume
+# afresh read-write, and binds only the `ariel` folder out of it; end undoes that and runs
+# ext1-mount again. The QEMU test (judgement 17) sees both refusals on the guest's kernel.
+#
+# begin, refusing (exit 1, the reason on stderr) before anything is mounted read-write, unless:
+#   - no copy is open (STATE absent) and no earlier end failed (BLOCKED absent);
+#   - DEVF names the device ext1-mount chose at boot, an NVMe device (nvme*), a block device;
+#   - step 3's mounts are the only mounts of it: HOME_MP (ro, rescue=nologreplay, subvol=/home)
+#     and EXT1 (ro, root /home/ariel), or neither (the folder was missing at boot);
+#   - its superblock, read from the device past the page cache (dd iflag=direct, 4 KiB at 64 KiB;
+#     the fields of struct btrfs_super_block, include/uapi/linux/btrfs_tree.h:667-711), says
+#     nothing that a read-write mount would replay, resume or set:
+#       magic _BHRfS_M (byte 0x10040);
+#       log_root (__le64, 0x10060) 0: a log to replay means Bazzite was not shut down cleanly, and
+#         a read-write mount would replay it (fs/btrfs/disk-io.c:3661-3668). Boot Bazzite once;
+#       num_devices (__le64, 0x10088) 1: Bazzite's volume is one device (a device replace's
+#         target is not counted there: it is looked for in sysfs below);
+#       compat_ro_flags (__le64, 0x100B4) with FREE_SPACE_TREE and FREE_SPACE_TREE_VALID (bits 0
+#         and 1, include/uapi/linux/btrfs.h:298, 308): OPTS' space_cache=v2 (super.c:530-532)
+#         builds a free space tree and sets those bits on a volume without one (disk-io.c:
+#         3103-3111), and rebuilds a tree not marked valid (disk-io.c:3042-3046);
+#       incompat_flags (__le64, 0x100BC) with MIXED_BACKREF and COMPRESS_ZSTD (bits 0 and 4,
+#         btrfs.h:317, 321), and BIG_METADATA (bit 5, btrfs.h:327) when nodesize (__le32,
+#         0x10094) is more than the page (4 KiB: the kernel's CONFIG_PAGE_SHIFT=12):
+#         btrfs_check_features adds those three to the superblock a read-write mount writes
+#         (disk-io.c:3185-3199, stored at :3255);
+#       cache_generation (__le64, 0x1022B: struct btrfs_super_block, its dev_item of 98 bytes and
+#         label of 256 put it 555 bytes in) 0: a v1 space cache is "active" when it is not 0
+#         (free-space-cache.c:4102-4104), and OPTS' space_cache=v2 clears SPACE_CACHE (super.c:
+#         530-532), so a read-write mount would clean the v1 cache and set it to 0 (disk-io.c:
+#         3032, 3115-3116; free-space-cache.c:4128-4150; transaction.c:1976-1979);
+#       uuid_tree_generation (__le64, 0x10233) equal to generation (__le64, 0x10048): the kernel
+#         compares the two at every mount (disk-io.c:3565-3567) and a read-write mount rescans
+#         the UUID tree when they differ (disk-io.c:3688-3692); equal, it only keeps the two
+#         equal at each commit (transaction.c:1980-1981). Equal also means a UUID tree was
+#         there at the last commit (the bit that updates it needs one, disk-io.c:3565), so the
+#         mount does not create one either (disk-io.c:3133-3140);
+#   - the volume's sysfs folder (SYS/<uuid>, fs/btrfs/sysfs.c), read on a read-only mount (step
+#     3's, or one made for the moment with ext1-mount's options), says:
+#       exclusive_operation "none" (sysfs.c:1263-1300): a balance paused by a shutdown or an
+#         unmount is loaded as "balance paused" by every mount, read-only ones too (open_ctree ->
+#         btrfs_recover_balance, disk-io.c:3576, volumes.c:4813-4878, :4865), and a read-write
+#         mount resumes it, its convert filters included (disk-io.c:3121 -> volumes.c:
+#         4779-4807). OPTS' skip_balance (super.c:236, 569-570) keeps it paused
+#         (volumes.c:4790-4793), and begin refuses it anyway;
+#       no "qgroups" folder: it is made when the volume has a quota tree (disk-io.c:2260-2264;
+#         every mount, read-only ones too, disk-io.c:3654 -> qgroup.c:433-443 -> sysfs.c:
+#         2626-2652); a read-write mount resumes a qgroup rescan (disk-io.c:3131 -> qgroup.c:
+#         4124-4133) and every write then updates the quota tree;
+#       "devinfo" holds exactly one device and its devid is not 0: a device replace's target has
+#         devid 0 (BTRFS_DEV_REPLACE_DEVID, dev-replace.c:72, 172) and is listed there when it is
+#         present (sysfs.c:2205-2206, 2219-2233); a read-write mount resumes a started or
+#         suspended replace only with its target present (disk-io.c:3125 -> dev-replace.c:
+#         1189-1218);
+#   - on that read-only mount, no btrfs.* property (an extended attribute read by busybox's
+#     getfattr -h -d, which lists every name listxattr gives) on the home subvolume's root folder
+#     nor on its `ariel` folder when it exists: a new file or folder inherits its parent's
+#     inheritable properties (fs/btrfs/inode.c:6729 -> props.c:388-450), and the kernel's only
+#     property, btrfs.compression (props.c:377-386, inheritable), set to "lzo" sets COMPRESS_LZO
+#     in the superblock when it is applied (props.c:328-330); every btrfs.* name is refused, not
+#     only lzo (any value changes how the copy is stored from OPTS' compress, and a future
+#     handler could set a bit). `ariel` is made in home's root and the copy's folders in `ariel`,
+#     so those two folders are every parent a new inode of the copy has;
+#   - EXT1 and HOME_MP come off (nothing has a file open there: a title running from the SSD).
+# Then the volume is mounted read-write with OPTS at TOP for a moment, the features compared again,
+# the owner found (all the folders at the top of home but `ariel` and names starting with '.'
+# share one uid:gid: that one; else 0:0, root), the `ariel` folder made if missing (mode 0755,
+# that owner; never a symbolic link), then only that folder bound read-write at RW (ariel_copy's
+# target) and read only at EXT1 (bound first at STAGE, a 0700 folder, made read only there and
+# then moved to EXT1, so EXT1 is never writable for an instant), and TOP unmounted: nothing else
+# of the volume is reachable while the copy runs.
+#
+# OPTS: rw, subvol=home, the volume's own space_cache=v2 and compress=zstd:1 (Bazzite's fstab,
+# docs/BOARD-FACTS/sound-titles-image.md; neither changes a bit on a volume that passed the checks
+# above), noatime, nosuid, nodev; never clear_cache, nospace_cache, space_cache=v1, usebackuproot,
+# rescue=* (the proposal's facts, Amendment 1).
+# notreelog: an fsync commits the transaction instead of writing a log tree (fs/btrfs/tree-log.c:
+# 7520-7521, BTRFS_LOG_FORCE_COMMIT -> fs/btrfs/file.c:1714, 1787), so a power loss mid-copy never
+# leaves a log that would make the next boot's step 3 hide the copy and this helper refuse; the
+# option changes no bit on disk (a mount option only, super.c:467-472). skip_balance: above.
+#
+# end: sync -f (this volume only); the folders new in `ariel` since begin (the titles copied)
+# chowned -R to the owner,
+# nothing else touched; the features compared with begin's; RW and EXT1 unmounted and ext1-mount
+# run again (step 3's state); the features compared once more; the superblock read again past
+# the page cache: compat_flags, compat_ro_flags and incompat_flags (the 24 bytes from 0x100AC)
+# equal to begin's, log_root 0, cache_generation equal to begin's (0), and uuid_tree_generation
+# equal to generation again (as begin found them; the two move together at each commit, so the
+# record kept is their relation, not the numbers). A difference, or a state that cannot be restored, is a loud
+# failure: a line on stderr and on the kernel log (ARIEL-EXT1), exit 1, and BLOCKED made so no
+# other copy starts before a reboot.
+#
+# Not checked (os/README/storage/ssd.md, "What a read-write mount still does"): a relocation left by a
+# balance or shrink that crashed mid-way is recovered by a read-write mount (disk-io.c:3097) and
+# cannot be seen read only with the image's tools; orphan cleanup and dead-root drops
+# (disk-io.c:3080-3091, 3703-3705) and discard=async on an SSD (super.c:792-797) are the kernel's
+# housekeeping of Bazzite's own state, done by Bazzite's next mount as well.
+#
+# A crash between begin and end leaves at most RW mounted read-write until the reboot (PID 1
+# unmounts it at a shutdown, os/init/init.c); the next boot is step 3 again (STATE is on /run).
+HOME_MP=/run/ariel/ext1-home
+EXT1=/mnt/ext1
+RW=/run/ariel/ext1-rw
+TOP=/run/ariel/ext1-wtop
+STAGE=/run/ariel/ext1-stage
+STATE=/run/ariel/ext1-write
+BLOCKED=/run/ariel/ext1-write.blocked
+DEVF=/run/ariel/ext1-device
+SB=/run/ariel/ext1-sb
+SYS=/sys/fs/btrfs
+MOUNT=/usr/lib/arielos/ext1-mount
+OPTS=rw,subvol=home,space_cache=v2,compress=zstd:1,noatime,notreelog,skip_balance,nosuid,nodev
+
+refuse() { echo "ext1-write: $*" >&2; exit 1; }
+loud() {
+    echo "ext1-write: FAIL $*" >&2
+    echo "ARIEL-EXT1: FAIL $*" > /dev/kmsg 2>/dev/null
+    : > "$BLOCKED"
+}
+# the mount points of a device, from /proc/self/mounts
+mounts_of() { awk -v d="/dev/$1" '$1 == d { print $2 }' /proc/self/mounts; }
+# "<options> <root>" of a mount point, from /proc/self/mountinfo (fields 6 and 4)
+info_of() { awk -v m="$1" '$5 == m { print $6 " " $4 }' /proc/self/mountinfo | tail -1; }
+features() { ls "$SYS/$1/features" 2>/dev/null | tr '\n' ' '; }
+# the superblock's 4 KiB at 64 KiB of the device into SB, past the page cache; 0 when read whole
+sb_read() {
+    rm -f "$SB"
+    dd if="/dev/$dev" of="$SB" bs=4096 skip=16 count=1 iflag=direct 2>/dev/null &&
+        [ "$(wc -c < "$SB")" = 4096 ]
+}
+# a little-endian field of SB as a number: $1 its byte in the block, $2 its size (4 or 8)
+sb_num() { echo $(( 0x$(od -A n -t "x$2" -j "$1" -N "$2" "$SB" | tr -d ' \n') )); }
+# bytes of SB as stored, in hex: $1 the first, $2 how many
+sb_hex() { od -A n -t x1 -j "$1" -N "$2" "$SB" | tr -d ' \n'; }
+# the btrfs.* property names of a path, on one line (busybox getfattr -h -d lists every name);
+# exit status 1 when they cannot be read
+props() {
+    a="$(getfattr -h -d "$1" 2>/dev/null)" || return 1
+    echo "$a" | sed -n 's/^\(btrfs\.[^=]*\)=.*/\1/p' | tr '\n' ' '
+}
+# the read-only mount's sysfs answers: "<exclusive operation>|<qgroups or ->|<devids>"
+sysfacts() {
+    x="$(cat "$SYS/$1/exclusive_operation" 2>/dev/null)"
+    q=-; [ -e "$SYS/$1/qgroups" ] && q=qgroups
+    echo "$x|$q|$(ls "$SYS/$1/devinfo" 2>/dev/null | tr '\n' ' ')"
+}
+# this volume alone written back (syncfs): plain sync waits for every drive, one that does not answer
+# too (shell/docs/slow-drives.md). busybox does not say when the writing itself failed (coreutils/sync.c):
+# ariel_copy's own syncfs, before its end, does.
+volume_sync() { sync -f "$RW" || { loud "$RW could not be opened to be written back"; return 1; }; }
+# the read-only state again: every mount of the device off, ext1-mount run; 0 when it is back
+restore() {
+    for m in "$RW" "$STAGE" "$EXT1" "$TOP" "$HOME_MP"; do umount "$m" 2>/dev/null; done
+    rmdir "$RW" "$STAGE" "$TOP" 2>/dev/null
+    left="$(mounts_of "$dev" | tr '\n' ' ')"
+    [ -z "$left" ] || { loud "$dev still mounted at $left: not returned to read only"; return 1; }
+    r="$("$MOUNT")"
+    case "$r" in
+        "$dev home/ariel ro") return 0 ;;
+    esac
+    loud "ext1-mount after the copy: '$r'"
+    return 1
+}
+
+[ "$(id -u)" = 0 ] || refuse "not root"
+case "$1" in
+begin)
+    [ -e "$BLOCKED" ] && refuse "an earlier end failed ($BLOCKED): reboot before another copy"
+    [ -e "$STATE" ] && refuse "a copy is already open ($STATE)"
+    dev="$(cat "$DEVF" 2>/dev/null)"
+    [ -n "$dev" ] || refuse "no NVMe volume was chosen at boot ($DEVF)"
+    case "$dev" in
+        nvme*) ;;
+        *) refuse "$dev is not an NVMe device" ;;
+    esac
+    [ -b "/dev/$dev" ] || refuse "/dev/$dev is not a block device"
+    home="$(info_of "$HOME_MP")"; view="$(info_of "$EXT1")"
+    if [ -n "$home" ]; then
+        case ",${home% *}," in
+            *,ro,*) ;;
+            *) refuse "$HOME_MP is not read only ($home)" ;;
+        esac
+        [ "${home#* }" = /home ] || refuse "$HOME_MP is not the home subvolume ($home)"
+        grep -q "^/dev/$dev $HOME_MP btrfs .*rescue=nologreplay" /proc/self/mounts ||
+            refuse "$HOME_MP is not step 3's mount of /dev/$dev"
+        case ",${view% *}," in
+            *,ro,*) ;;
+            *) refuse "$EXT1 is not step 3's read-only bind ($view)" ;;
+        esac
+        [ "${view#* }" = /home/ariel ] || refuse "$EXT1 is not the ariel folder ($view)"
+    else
+        [ -z "$view" ] || refuse "$EXT1 is mounted without $HOME_MP"
+    fi
+    for m in $(mounts_of "$dev"); do
+        [ "$m" = "$HOME_MP" ] || [ "$m" = "$EXT1" ] || refuse "/dev/$dev is also mounted at $m"
+    done
+    # The superblock, as on the disk.
+    sb_read || refuse "/dev/$dev: the superblock could not be read (4 KiB at 64 KiB, O_DIRECT)"
+    [ "$(dd if="$SB" bs=1 skip=64 count=8 2>/dev/null)" = "_BHRfS_M" ] ||
+        refuse "/dev/$dev: no btrfs magic at byte 0x10040"
+    log="$(sb_hex 96 8)"
+    [ "$log" = 0000000000000000 ] ||
+        refuse "/dev/$dev has a log to replay (log_root bytes $log at 0x10060): Bazzite was not shut down cleanly; boot Bazzite once, then copy"
+    n="$(sb_num 136 8)"
+    [ "$n" = 1 ] || refuse "/dev/$dev: num_devices $n at 0x10088: only a volume of one device is written"
+    cro="$(sb_num 180 8)"; inc="$(sb_num 188 8)"; node="$(sb_num 148 4)"
+    [ $((cro & 3)) = 3 ] ||
+        refuse "/dev/$dev: no valid free space tree (compat_ro_flags $(printf 0x%x "$cro") at 0x100B4, bits 0x3 wanted): space_cache=v2 would build one and set its bits"
+    need=$((0x1 | 0x10))
+    [ "$node" -gt 4096 ] && need=$((need | 0x20))
+    [ $((inc & need)) = "$need" ] ||
+        refuse "/dev/$dev: incompat_flags $(printf 0x%x "$inc") at 0x100BC lack $(printf 0x%x $((need & ~inc))) (of MIXED_BACKREF 0x1, COMPRESS_ZSTD 0x10, BIG_METADATA 0x20 for nodesize $node): a read-write mount would set them"
+    cg="$(sb_hex 555 8)"
+    [ "$cg" = 0000000000000000 ] ||
+        refuse "/dev/$dev: cache_generation bytes $cg at 0x1022B: a v1 space cache is active, and a read-write mount with space_cache=v2 would clean it and change the superblock"
+    gen="$(sb_hex 72 8)"; ug="$(sb_hex 563 8)"
+    [ "$ug" = "$gen" ] ||
+        refuse "/dev/$dev: uuid_tree_generation bytes $ug at 0x10233 differ from generation $gen at 0x10048: a read-write mount would rescan the UUID tree"
+    flags="$(sb_hex 172 24)"
+    # The volume's sysfs answers and the properties of home and home/ariel, on a read-only mount.
+    uuid="$(blkid -c /dev/null -s UUID -o value "/dev/$dev")"
+    [ -n "$uuid" ] || refuse "/dev/$dev: no UUID"
+    mkdir -p "$TOP" && chmod 700 "$TOP" || refuse "no folder $TOP"
+    m="$HOME_MP"
+    if [ -z "$home" ]; then       # nothing mounted: read on a read-only mount made for the moment
+        mount -t btrfs -o ro,rescue=nologreplay,subvol=home,nosuid,nodev "/dev/$dev" "$TOP" ||
+            refuse "/dev/$dev: the read-only mount to read its features failed"
+        m="$TOP"
+    fi
+    feat="$(features "$uuid")"; facts="$(sysfacts "$uuid")"
+    pr=""; perr=""
+    for p in "" /ariel; do
+        [ -n "$p" ] && [ ! -e "$m$p" ] && [ ! -L "$m$p" ] && continue
+        if x="$(props "$m$p")"; then
+            [ -n "$x" ] && pr="$pr home$p: $x"
+        else perr="$perr home$p"; fi
+    done
+    if [ -z "$home" ]; then umount "$TOP" || refuse "/dev/$dev: $TOP did not come off"; fi
+    [ -n "$feat" ] || refuse "/dev/$dev: no features in $SYS/$uuid"
+    x="${facts%%|*}"; q="${facts#*|}"; q="${q%%|*}"; ids="${facts##*|}"
+    [ "$x" = none ] ||
+        refuse "/dev/$dev: exclusive operation '$x' ($SYS/$uuid/exclusive_operation): a paused balance or another operation would be resumed by a read-write mount; finish or cancel it from Bazzite"
+    [ "$q" = - ] ||
+        refuse "/dev/$dev: quotas are enabled ($SYS/$uuid/qgroups): a read-write mount would resume a rescan and update the quota tree"
+    set -- $ids
+    [ "$#" = 1 ] && [ "$1" != 0 ] ||
+        refuse "/dev/$dev: devices '$ids' in $SYS/$uuid/devinfo: one device, not devid 0 (a replace target), wanted"
+    [ -z "$perr" ] || refuse "/dev/$dev: the extended attributes of$perr could not be read (getfattr)"
+    [ -z "$pr" ] ||
+        refuse "/dev/$dev: a btrfs property on$pr(getfattr): the copy's new files would inherit it (btrfs.compression=lzo sets COMPRESS_LZO); remove it from Bazzite first"
+    # Step 3's mounts off, the volume read-write for the moment, the folder bound.
+    if [ -n "$view" ]; then umount "$EXT1" || refuse "$EXT1 is busy (a file open there)"; fi
+    if [ -n "$home" ] && ! umount "$HOME_MP"; then
+        restore; refuse "$HOME_MP is busy (a file open there)"
+    fi
+    left="$(mounts_of "$dev" | tr '\n' ' ')"
+    [ -z "$left" ] || { restore; refuse "/dev/$dev still mounted at $left"; }
+    mkdir -p "$STATE" && chmod 700 "$STATE" || { restore; refuse "no folder $STATE"; }
+    echo "$dev" > "$STATE/device"; echo "$uuid" > "$STATE/uuid"; echo "$feat" > "$STATE/features"
+    echo "$flags" > "$STATE/flags"; echo "$cg" > "$STATE/cachegen"
+    if ! mount -t btrfs -o "$OPTS" "/dev/$dev" "$TOP"; then
+        rm -rf "$STATE"; restore; refuse "/dev/$dev: the read-write mount failed"
+    fi
+    now="$(features "$uuid")"
+    if [ "$now" != "$feat" ]; then
+        loud "/dev/$dev: the read-write mount changed the features: before '$feat', after '$now'"
+        rm -rf "$STATE"; restore; exit 1
+    fi
+    owner=""
+    for d in "$TOP"/*; do
+        [ -d "$d" ] && [ ! -L "$d" ] && [ "${d##*/}" != ariel ] || continue
+        o="$(ls -lnd "$d" | awk '{ print $3 ":" $4 }')"
+        if [ -z "$owner" ]; then owner="$o"; elif [ "$owner" != "$o" ]; then owner=mixed; fi
+    done
+    case "$owner" in
+        "" | mixed) owner=0:0 ;;
+    esac
+    echo "$owner" > "$STATE/owner"
+    if [ -L "$TOP/ariel" ] || { [ -e "$TOP/ariel" ] && [ ! -d "$TOP/ariel" ]; }; then
+        rm -rf "$STATE"; restore; refuse "home/ariel on /dev/$dev is not a folder"
+    fi
+    if [ ! -e "$TOP/ariel" ]; then
+        if ! { mkdir -m 0755 "$TOP/ariel" && chown "$owner" "$TOP/ariel"; }; then
+            rm -rf "$STATE"; restore; refuse "home/ariel could not be made"
+        fi
+    fi
+    ls -A "$TOP/ariel" > "$STATE/before"
+    mkdir -p "$RW" "$STAGE" "$EXT1" && chmod 700 "$RW" "$STAGE"
+    if ! { mount -o bind "$TOP/ariel" "$RW" && mount -o remount,bind,nosuid,nodev "$RW" &&
+           mount -o bind "$TOP/ariel" "$STAGE" && mount -o remount,bind,ro,nosuid,nodev "$STAGE" &&
+           mount -o move "$STAGE" "$EXT1" && umount "$TOP"; }; then
+        rm -rf "$STATE"; restore; refuse "the binds of home/ariel failed"
+    fi
+    rmdir "$STAGE" "$TOP" 2>/dev/null
+    echo "$dev home/ariel rw at $RW, owner $owner"
+    ;;
+end)
+    [ -d "$STATE" ] || refuse "no copy is open ($STATE)"
+    dev="$(cat "$STATE/device")"; uuid="$(cat "$STATE/uuid")"
+    feat="$(cat "$STATE/features")"; owner="$(cat "$STATE/owner")"; flags="$(cat "$STATE/flags")"
+    cg="$(cat "$STATE/cachegen")"
+    bad=0
+    if [ "$(info_of "$RW" | cut -d' ' -f2)" = /home/ariel ]; then
+        volume_sync || bad=1
+        # the loop runs in a subshell (the pipe): a failed chown is left as a file in STATE, so
+        # end fails loudly instead of reporting a copy the user cannot own (review of 3b, G3)
+        ls -A "$RW" | while read -r e; do
+            case "$e" in
+                .*) continue ;;
+            esac
+            grep -qxF "$e" "$STATE/before" && continue
+            if chown -R "$owner" "$RW/$e"; then
+                echo "owned $e $owner"
+            else
+                echo "$e" >> "$STATE/chown-failed"
+            fi
+        done
+        if [ -s "$STATE/chown-failed" ]; then
+            loud "chown -R $owner failed on: $(tr '\n' ' ' < "$STATE/chown-failed")"; bad=1
+        fi
+        volume_sync || bad=1
+    else
+        loud "$RW is not the ariel folder at the end: nothing chowned"; bad=1
+    fi
+    now="$(features "$uuid")"
+    if [ "$now" != "$feat" ]; then
+        loud "/dev/$dev: the features changed during the copy: before '$feat', now '$now'"; bad=1
+    fi
+    restore || bad=1
+    now="$(features "$uuid")"
+    if [ "$now" != "$feat" ]; then
+        loud "/dev/$dev: the features after the return to read only: before '$feat', now '$now'"; bad=1
+    fi
+    if ! sb_read; then
+        loud "/dev/$dev: the superblock could not be read after the copy"; bad=1
+    elif [ "$(sb_hex 172 24)" != "$flags" ]; then
+        loud "/dev/$dev: the superblock's feature flags changed: before $flags, now $(sb_hex 172 24) (0x100AC, 24 bytes)"; bad=1
+    elif [ "$(sb_hex 96 8)" != 0000000000000000 ]; then
+        loud "/dev/$dev: log_root $(sb_hex 96 8) after the copy"; bad=1
+    elif [ "$(sb_hex 555 8)" != "$cg" ]; then
+        loud "/dev/$dev: cache_generation $(sb_hex 555 8) after the copy, $cg before (0x1022B)"; bad=1
+    elif [ "$(sb_hex 563 8)" != "$(sb_hex 72 8)" ]; then
+        loud "/dev/$dev: uuid_tree_generation $(sb_hex 563 8) differs from generation $(sb_hex 72 8) after the copy (0x10233, 0x10048)"; bad=1
+    fi
+    rm -rf "$STATE"
+    [ "$bad" = 0 ] || exit 1
+    echo "$dev home/ariel ro again"
+    ;;
+*)
+    echo "usage: ext1-write begin|end" >&2; exit 2 ;;
+esac

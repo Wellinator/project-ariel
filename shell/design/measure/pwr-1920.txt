@@ -1,0 +1,78 @@
+# Edg/158.0.4370.33, shell/design/home.html?input=pad&users=1, 1920 x 1080, scale 1; the clock held at 21:40, nobody logged in
+# boxes: left top width height on the stage; a text: left width baseline "text" (an item's label: then top, the font's area's;
+# its value: left width top "text"); a question's line: left width "text"
+state rest
+status 1648.422 50.000 119.578 48.000 text 1672.422 71.578 85.000 "21:40"
+pwr rest 1776.000 50.000 48.000 48.000 icon 1788.000 62.000 24.000 24.000
+tab current rest rest
+state focus
+status 1648.422 50.000 119.578 48.000 text 1672.422 71.578 85.000 "21:40"
+pwr focused 1776.000 50.000 48.000 48.000 icon 1788.000 62.000 24.000 24.000
+tab current rest rest
+state menu
+status 1648.422 50.000 119.578 48.000 text 1672.422 71.578 85.000 "21:40"
+pwr focused 1776.000 50.000 48.000 48.000 icon 1788.000 62.000 24.000 24.000
+tab current rest rest
+menu 1224.000 124.000 600.000 130.000
+item 0 focused 1233.000 133.000 582.000 56.000 label 1253.000 107.563 173.000 "Restart" top 139.000 value none
+item 1 rest 1233.000 189.000 582.000 56.000 label 1253.000 144.203 229.000 "Power off" top 195.000 value none
+state menu sel 1
+status 1648.422 50.000 119.578 48.000 text 1672.422 71.578 85.000 "21:40"
+pwr focused 1776.000 50.000 48.000 48.000 icon 1788.000 62.000 24.000 24.000
+tab current rest rest
+menu 1224.000 124.000 600.000 130.000
+item 0 rest 1233.000 133.000 582.000 56.000 label 1253.000 107.563 173.000 "Restart" top 139.000 value none
+item 1 focused 1233.000 189.000 582.000 56.000 label 1253.000 144.203 229.000 "Power off" top 195.000 value none
+state menu off
+status 1648.422 50.000 119.578 48.000 text 1672.422 71.578 85.000 "21:40"
+pwr focused 1776.000 50.000 48.000 48.000 icon 1788.000 62.000 24.000 24.000
+tab current rest rest
+menu 1224.000 124.000 600.000 130.000
+item 0 off 1233.000 133.000 582.000 56.000 label 1253.000 107.563 173.000 "Restart" top 139.000 value 1514.250 280.750 139.000 "Not on this system"
+item 1 off 1233.000 189.000 582.000 56.000 label 1253.000 144.203 229.000 "Power off" top 195.000 value 1514.250 280.750 195.000 "Not on this system"
+state ask restart
+status 1648.422 50.000 119.578 48.000 text 1672.422 71.578 85.000 "21:40"
+pwr focused 1776.000 50.000 48.000 48.000 icon 1788.000 62.000 24.000 24.000
+tab current rest rest
+menu 1224.000 124.000 600.000 222.000
+q 1233.000 133.000 582.000 92.000 base 170.000
+qline 1253.000 447.422 "Restart the console? The firmware"
+qline 1253.000 438.969 "decides which system starts next."
+item 0 focused 1233.000 225.000 582.000 56.000 label 1253.000 99.625 265.000 "Cancel" top 231.000 value none
+item 1 rest 1233.000 281.000 582.000 56.000 label 1253.000 107.563 321.000 "Restart" top 287.000 value none
+state ask off
+status 1648.422 50.000 119.578 48.000 text 1672.422 71.578 85.000 "21:40"
+pwr focused 1776.000 50.000 48.000 48.000 icon 1788.000 62.000 24.000 24.000
+tab current rest rest
+menu 1224.000 124.000 600.000 186.000
+q 1233.000 133.000 582.000 56.000 base 170.000
+qline 1253.000 274.797 "Turn the console off?"
+item 0 focused 1233.000 189.000 582.000 56.000 label 1253.000 99.625 229.000 "Cancel" top 195.000 value none
+item 1 rest 1233.000 245.000 582.000 56.000 label 1253.000 144.203 285.000 "Power off" top 251.000 value none
+state ask restart sel 1
+status 1648.422 50.000 119.578 48.000 text 1672.422 71.578 85.000 "21:40"
+pwr focused 1776.000 50.000 48.000 48.000 icon 1788.000 62.000 24.000 24.000
+tab current rest rest
+menu 1224.000 124.000 600.000 222.000
+q 1233.000 133.000 582.000 92.000 base 170.000
+qline 1253.000 447.422 "Restart the console? The firmware"
+qline 1253.000 438.969 "decides which system starts next."
+item 0 rest 1233.000 225.000 582.000 56.000 label 1253.000 99.625 265.000 "Cancel" top 231.000 value none
+item 1 focused 1233.000 281.000 582.000 56.000 label 1253.000 107.563 321.000 "Restart" top 287.000 value none
+state ask off open
+status 1648.422 50.000 119.578 48.000 text 1672.422 71.578 85.000 "21:40"
+pwr focused 1776.000 50.000 48.000 48.000 icon 1788.000 62.000 24.000 24.000
+tab current rest rest
+menu 1224.000 124.000 600.000 222.000
+q 1233.000 133.000 582.000 92.000 base 170.000
+qline 1253.000 508.234 "Close Ghost of Tsushima Director's Cut"
+qline 1253.000 328.250 "and turn the console off?"
+item 0 focused 1233.000 225.000 582.000 56.000 label 1253.000 199.266 265.000 "Keep the title" top 231.000 value none
+item 1 rest 1233.000 281.000 582.000 56.000 label 1253.000 144.203 321.000 "Power off" top 287.000 value none
+state sent off
+status 1648.422 50.000 119.578 48.000 text 1672.422 71.578 85.000 "21:40"
+pwr focused 1776.000 50.000 48.000 48.000 icon 1788.000 62.000 24.000 24.000
+tab current rest rest
+menu 1224.000 124.000 600.000 74.000
+q 1233.000 133.000 582.000 56.000 base 170.000
+qline 1253.000 167.531 "Turning off..."

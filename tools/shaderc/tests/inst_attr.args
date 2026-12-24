@@ -1,0 +1,1 @@
+--vertex-binding 0:12 --vertex-binding 1:16 --vertex-attrib 0:0:R32G32B32_SFLOAT:0 --vertex-attrib 1:1:R32G32B32A32_SFLOAT:0:instance

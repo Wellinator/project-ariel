@@ -1,0 +1,38 @@
+# Phase 3: the PS5's index-size packet, INDEX_TYPE (0x2A), against RADV's register write of
+# VGT_INDEX_TYPE on this firmware (docs/PS5-ALIGNMENT.md, "Indexed draws"). gfx-ok (render node, no
+# screen, no sudo). RADV uses the packet only on GFX6-8 (sid.h "GFX6-8"); before its first run it
+# had never been sent on this board, so that run was made by the author, near the board.
+# Result 2026-11-05 (run 20261105-123435-phase3-idxtype): 3/3, the packet works both ways, no hang.
+# That run is what sdk/PROPOSAL-index-type.md stands on.
+#
+# When it ran, ariel_cmd_set_index_size() wrote the register. Since that proposal (option A) the
+# call emits the 0x2A packet itself, so in these three cases cube_test writes the register with its
+# own dwords (RADV's SET_UCONFIG_REG_INDEX form, emit_index_type_register()) after the SDK call,
+# then the raw packet: the state under test is the one of that run. NOT RUN AGAIN since the change
+# (the draws of tests/plans/graphics.tests now go through the SDK's packet and are the run that matters).
+#
+# Each case draws the step 5c cube with 32-bit indices (tests/graphics/cube_test.c, --index-packet):
+#   cube-idxtype-ctl-nopacket  the register written as 16-bit, no packet after it: the 32-bit data
+#                              read as 16-bit, the cube collapses. Must be seen.
+#   cube-idxtype-ctl-packet16  the register written as 32-bit, then INDEX_TYPE 16: wrong only if the
+#                              packet overrides the register. Seen = the packet acts (16 direction).
+#   cube-idxtype-32            the register written as 16-bit, then INDEX_TYPE 32: the cube right per
+#                              pixel only if the packet sets the size (32 direction).
+# Order: the control without the test's packet first, then the packet.
+# Reading: both packet cases pass = 0x2A sets the index size on GFX10 as on GFX6-8, so a replayed
+# PS5 command buffer's DcbSetIndexSize works and the SDK's own index size is right;
+# ctl-packet16 "not seen" and idxtype-32 wrong = the CP ignores the packet; exit 2 = a hang
+# (record it).
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok (or, for a control, the checks saw the planted defect)
+#!exit 1 = setup error
+#!exit 2 = fence did not signal: likely GPU hang (the packet)
+#!exit 3 = pixels or depth wrong, or a control was not detected
+#!exit 5 = guard or row padding corrupted
+#!exit 124 = runner timeout
+
+cube-idxtype-ctl-nopacket | gfx-ok | 60 | ./tests/graphics/cube_test --control index-nopacket --iters 2 |
+cube-idxtype-ctl-packet16 | gfx-ok | 60 | ./tests/graphics/cube_test --control index-packet16 --iters 2 |
+cube-idxtype-32     | gfx-ok | 60 | ./tests/graphics/cube_test --index-packet --iters 2 |

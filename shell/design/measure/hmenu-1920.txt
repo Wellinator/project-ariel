@@ -1,0 +1,64 @@
+# Edg/157.0.4341.60, shell/design/home.html?input=pad&run=1&hmenu=1, 1920 x 1080, scale 1
+# boxes: left top width height on the stage; a text's: its line box (a Range over its text node)
+state rows-resume
+brand 96.00 52.00 126.00 46.00
+name 268.00 54.00 491.30 43.00 "Ghost of Tsushima Director's Cut"
+cat 96.00 176.00 380.00 68.00 text 124.00 188.00 127.14 43.00 "This title"
+row 0 focused 520.00 176.00 720.00 72.00 label 548.00 190.00 121.03 43.00 "Resume" value none
+row 1 rest 520.00 256.00 720.00 72.00 label 548.00 270.00 181.25 43.00 "Go to Home" value 920.41 270.00 291.59 43.00 "The title stays open"
+row 2 rest 520.00 336.00 720.00 72.00 label 548.00 350.00 121.77 43.00 "Settings" value none
+row 3 rest 520.00 440.00 720.00 72.00 label 548.00 454.00 147.20 43.00 "Close title" value 1076.13 454.00 135.88 43.00 "Asks first"
+panel 1288.00 176.00 536.00 640.00
+heading 1321.00 207.00 124.94 43.00 "Resume"
+note1 1321.00 256.00 446.30 38.00
+srcdot 1321.00 763.00 12.00 12.00
+srctext 1345.00 750.00 438.23 38.00 "Illustrative: no system overlay yet"
+hint home prompt 1014.88 964.00 48.00 48.00 verb 1076.88 969.00 232.36 38.00 "Hold: go to Home" unkerned 232.36
+hint back prompt 1349.23 964.00 48.00 48.00 verb 1411.23 969.00 204.86 38.00 "Back to the title" unkerned 204.86
+hint ok prompt 1656.09 964.00 48.00 48.00 verb 1718.09 969.00 105.91 38.00 "Resume" unkerned 105.91
+state rows-close
+brand 96.00 52.00 126.00 46.00
+name 268.00 54.00 491.30 43.00 "Ghost of Tsushima Director's Cut"
+cat 96.00 176.00 380.00 68.00 text 124.00 188.00 127.14 43.00 "This title"
+row 0 rest 520.00 176.00 720.00 72.00 label 548.00 190.00 121.03 43.00 "Resume" value none
+row 1 rest 520.00 256.00 720.00 72.00 label 548.00 270.00 181.25 43.00 "Go to Home" value 920.41 270.00 291.59 43.00 "The title stays open"
+row 2 rest 520.00 336.00 720.00 72.00 label 548.00 350.00 121.77 43.00 "Settings" value none
+row 3 focused 520.00 440.00 720.00 72.00 label 548.00 454.00 147.20 43.00 "Close title" value 1076.13 454.00 135.88 43.00 "Asks first"
+panel 1288.00 176.00 536.00 640.00
+heading 1321.00 207.00 154.86 43.00 "Close title"
+note1 1321.00 256.00 469.27 38.00
+srcdot 1321.00 763.00 12.00 12.00
+srctext 1345.00 750.00 438.23 38.00 "Illustrative: no system overlay yet"
+hint home prompt 1043.05 964.00 48.00 48.00 verb 1105.05 969.00 232.36 38.00 "Hold: go to Home" unkerned 232.36
+hint back prompt 1377.41 964.00 48.00 48.00 verb 1439.41 969.00 204.86 38.00 "Back to the title" unkerned 204.86
+hint ok prompt 1684.27 964.00 48.00 48.00 verb 1746.27 969.00 77.73 38.00 "Select" unkerned 77.73
+state ask-keep
+brand 96.00 52.00 126.00 46.00
+name 268.00 54.00 491.30 43.00 "Ghost of Tsushima Director's Cut"
+cat 96.00 176.00 380.00 68.00 text 124.00 188.00 127.14 43.00 "This title"
+question 520.00 176.00 720.00 60.00 text 548.00 180.00 616.08 43.00 "Close Ghost of Tsushima Director's Cut?"
+row 0 focused 520.00 244.00 720.00 72.00 label 548.00 258.00 193.83 43.00 "Keep playing" value none
+row 1 rest 520.00 324.00 720.00 72.00 label 548.00 338.00 147.20 43.00 "Close title" value none
+panel 1288.00 176.00 536.00 640.00
+heading 1321.00 207.00 201.36 43.00 "Keep playing"
+note1 1321.00 256.00 421.86 38.00
+srcdot 1321.00 763.00 12.00 12.00
+srctext 1345.00 750.00 438.23 38.00 "Illustrative: no system overlay yet"
+hint home prompt 1093.72 964.00 48.00 48.00 verb 1155.72 969.00 232.36 38.00 "Hold: go to Home" unkerned 232.36
+hint back prompt 1428.08 964.00 48.00 48.00 verb 1490.08 969.00 62.31 38.00 "Back" unkerned 62.31
+hint ok prompt 1592.39 964.00 48.00 48.00 verb 1654.39 969.00 169.61 38.00 "Keep playing" unkerned 169.61
+state ask-close
+brand 96.00 52.00 126.00 46.00
+name 268.00 54.00 491.30 43.00 "Ghost of Tsushima Director's Cut"
+cat 96.00 176.00 380.00 68.00 text 124.00 188.00 127.14 43.00 "This title"
+question 520.00 176.00 720.00 60.00 text 548.00 180.00 616.08 43.00 "Close Ghost of Tsushima Director's Cut?"
+row 0 rest 520.00 244.00 720.00 72.00 label 548.00 258.00 193.83 43.00 "Keep playing" value none
+row 1 focused 520.00 324.00 720.00 72.00 label 548.00 338.00 147.20 43.00 "Close title" value none
+panel 1288.00 176.00 536.00 640.00
+heading 1321.00 207.00 154.86 43.00 "Close title"
+note1 1321.00 256.00 469.27 38.00
+srcdot 1321.00 763.00 12.00 12.00
+srctext 1345.00 750.00 438.23 38.00 "Illustrative: no system overlay yet"
+hint home prompt 1192.25 964.00 48.00 48.00 verb 1254.25 969.00 232.36 38.00 "Hold: go to Home" unkerned 232.36
+hint back prompt 1526.61 964.00 48.00 48.00 verb 1588.61 969.00 62.31 38.00 "Back" unkerned 62.31
+hint ok prompt 1690.92 964.00 48.00 48.00 verb 1752.92 969.00 71.08 38.00 "Close" unkerned 71.08

@@ -1,0 +1,35 @@
+# ../../tests/graphics/radv_ref/tri -> ../../tests/graphics/radv_ref/ngg_tri_nonggc: 33 registers differ at draw 1
+SPI_SHADER_PGM_RSRC3_VS              0x0b118  0x003ffff3 -> unset
+SPI_SHADER_LATE_ALLOC_VS             0x0b11c  0x00000018 -> unset
+SPI_SHADER_PGM_LO_VS                 0x0b120  0x00000010 -> unset
+SPI_SHADER_PGM_RSRC1_VS              0x0b128  0x082c0001 -> unset
+SPI_SHADER_PGM_RSRC2_VS              0x0b12c  0x00000012 -> unset
+SPI_SHADER_USER_DATA_VS_2            0x0b138  0x00000000 -> unset
+SPI_SHADER_USER_DATA_VS_3            0x0b13c  0xbf000000 -> unset
+SPI_SHADER_USER_DATA_VS_4            0x0b140  0xbf000000 -> unset
+SPI_SHADER_USER_DATA_VS_5            0x0b144  0x3f000000 -> unset
+SPI_SHADER_USER_DATA_VS_6            0x0b148  0xbf000000 -> unset
+SPI_SHADER_USER_DATA_VS_7            0x0b14c  0x00000000 -> unset
+SPI_SHADER_USER_DATA_VS_8            0x0b150  0x3f000000 -> unset
+SPI_SHADER_PGM_RSRC4_GS              0x0b204  unset -> 0x0018ffff
+SPI_SHADER_PGM_RSRC3_GS              0x0b21c  unset -> 0x003ffff3
+SPI_SHADER_PGM_RSRC1_GS              0x0b228  unset -> 0x0a2c0002
+SPI_SHADER_PGM_RSRC2_GS              0x0b22c  unset -> 0x00000010
+SPI_SHADER_USER_DATA_GS_0            0x0b230  unset -> 0x00000000
+SPI_SHADER_USER_DATA_GS_1            0x0b234  unset -> 0xbf000000
+SPI_SHADER_USER_DATA_GS_2            0x0b238  unset -> 0xbf000000
+SPI_SHADER_USER_DATA_GS_3            0x0b23c  unset -> 0x3f000000
+SPI_SHADER_USER_DATA_GS_4            0x0b240  unset -> 0xbf000000
+SPI_SHADER_USER_DATA_GS_5            0x0b244  unset -> 0x00000000
+SPI_SHADER_USER_DATA_GS_6            0x0b248  unset -> 0x3f000000
+SPI_SHADER_USER_DATA_GS_7            0x0b24c  unset -> 0x00000000
+SPI_SHADER_PGM_LO_ES                 0x0b320  unset -> 0x00000010
+SPI_SHADER_IDX_FORMAT                0x28708  unset -> 0x00000001
+GE_MAX_OUTPUT_PER_SUBGROUP           0x287fc  unset -> 0x00000080
+VGT_GS_MODE                          0x28a40  0x00000000 -> unset
+VGT_GS_ONCHIP_CNTL                   0x28a44  unset -> 0x20040080
+GE_NGG_SUBGRP_CNTL                   0x28b4c  unset -> 0x00000001
+VGT_SHADER_STAGES_EN                 0x28b54  0x00010000 -> 0x02012010   ES_EN 0 (ES_STAGE_OFF) -> 2 (ES_STAGE_REAL); PRIMGEN_EN 0 -> 1; PRIMGEN_PASSTHRU_EN 0 -> 1
+VGT_GS_INSTANCE_CNT                  0x28b90  unset -> 0x00000004
+GE_CNTL                              0x3096c  0x00020080 -> 0x0000f680   VERT_GRP_SIZE 256 -> 123
+# other packets: the same 11 (opcode sequence)

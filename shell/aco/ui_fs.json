@@ -1,0 +1,28 @@
+{
+  "name": "ui_fs",
+  "target": "gfx1013",
+  "stage": "ps",
+  "wave": 64,
+  "vgprs": 8,
+  "sgprs": 108,
+  "mode": ["float_mode=0xc0", "dx10_clamp", "mem_ordered"],
+  "user": [
+    { "kind": "table32", "arg": 0 }
+  ],
+  "args": 8,
+  "arg_align": 8,
+  "resources": {
+    "address32_hi": "0xffff8000",
+    "table_bytes": 80,
+    "bindings": [
+      { "binding": 0, "kind": "image", "count": 1, "offset": 0 },
+      { "binding": 1, "kind": "sampler", "count": 1, "offset": 64 }
+    ]
+  },
+  "spi_ps_input_ena": "0x00000002",
+  "spi_ps_input_addr": "0x00000002",
+  "col_format": "0x00000004",
+  "num_interp": 2,
+  "input_mask": "0x00000003",
+  "flat_mask": "0x00000002"
+}

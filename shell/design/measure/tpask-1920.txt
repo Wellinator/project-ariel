@@ -1,0 +1,87 @@
+# Edg/158.0.4370.33, shell/design/home.html?input=pad&sec=library&drives=3, 1920 x 1080, scale 1
+# boxes: left top width height on the stage; a text's: a Range over its characters (unkerned: font-kerning none)
+state acts
+input title 75.10 "Ghost of Tsushima Director's Cut" on console
+input store console "Console storage" fs ext4 free 303.00 ro 0
+input store usb0 "USB drive 1 · exFAT" fs exFAT free 862.30 ro 0
+input store usb1 "USB drive 2 · NTFS" fs NTFS free 228.20 ro 1
+input store usb2 "USB drive 3 · FAT32" fs FAT32 free 60.90 ro 0
+play 96.00 640.00 253.00 72.00
+options col 377.00 640.00 104.08 118.00 round 393.03 640.00 72.00 72.00 icon 414.03 661.00 30.00 30.00 label 377.00 721.00 104.08 38.00 "Options" unkerned 104.08
+info col 509.08 640.00 158.41 118.00 round 552.28 640.00 72.00 72.00 icon 573.28 661.00 30.00 30.00 label 509.08 721.00 158.41 38.00 "Information" unkerned 158.41
+ring 383.00 630.00 92.00 92.00
+hint "Select" 1746.27 970.00 77.73 36.00
+state menu console
+input title 75.10 "Ghost of Tsushima Director's Cut" on console
+input store console "Console storage" fs ext4 free 303.00 ro 0
+input store usb0 "USB drive 1 · exFAT" fs exFAT free 862.30 ro 0
+input store usb1 "USB drive 2 · NTFS" fs NTFS free 228.20 ro 1
+input store usb2 "USB drive 3 · FAT32" fs FAT32 free 60.90 ro 0
+menu 369.00 506.00 600.00 122.00
+item 0 focused 378.00 515.00 582.00 52.00 label 398.00 522.00 240.75 38.00 "Move to USB drive" unkerned 241.31 value none
+item 1 rest 378.00 567.00 582.00 52.00 label 398.00 574.00 85.16 38.00 "Delete" unkerned 85.16 value none
+ring 383.00 630.00 92.00 92.00
+hint "Choose" 1725.91 970.00 98.09 36.00
+state menu drive
+input title 61.20 "Returnal" on usb1
+input store console "Console storage" fs ext4 free 303.00 ro 0
+input store usb0 "USB drive 1 · exFAT" fs exFAT free 862.30 ro 0
+input store usb1 "USB drive 2 · NTFS" fs NTFS free 228.20 ro 1
+input store usb2 "USB drive 3 · FAT32" fs FAT32 free 60.90 ro 0
+menu 369.00 558.00 600.00 70.00
+item 0 focused 378.00 567.00 582.00 52.00 label 398.00 574.00 315.70 38.00 "Copy to console storage" unkerned 316.83 value none
+ring 383.00 630.00 92.00 92.00
+hint "Choose" 1725.91 970.00 98.09 36.00
+state menu nodrive
+input title 75.10 "Ghost of Tsushima Director's Cut" on console
+input store console "Console storage" fs ext4 free 303.00 ro 0
+menu 369.00 506.00 600.00 122.00
+item 0 off 378.00 515.00 582.00 52.00 label 398.00 522.00 240.75 38.00 "Move to USB drive" unkerned 241.31 value 767.14 522.00 172.86 38.00 "No USB drive" unkerned 172.86
+item 1 focused 378.00 567.00 582.00 52.00 label 398.00 574.00 85.16 38.00 "Delete" unkerned 85.16 value none
+ring 383.00 630.00 92.00 92.00
+hint "Choose" 1725.91 970.00 98.09 36.00
+state ask copy sel 0
+input title 61.20 "Returnal" on usb1
+input store console "Console storage" fs ext4 free 303.00 ro 0
+input store usb0 "USB drive 1 · exFAT" fs exFAT free 862.30 ro 0
+input store usb1 "USB drive 2 · NTFS" fs NTFS free 228.20 ro 1
+input store usb2 "USB drive 3 · FAT32" fs FAT32 free 60.90 ro 0
+store 96.00 548.00 740.00 258.00 acts hidden facts hidden
+sq 96.00 548.00 740.00 40.00
+qline 124.00 546.00 531.41 43.00 "Copy Returnal to console storage?"
+sub 96.00 596.00 1154.00 50.00
+subline 124.00 595.00 947.42 38.00 "61.2 GB · 303 GB free on console storage. The copy on USB drive 2 stays."
+row 0 focused 96.00 654.00 740.00 72.00 label 124.00 668.00 75.59 43.00 "Keep" unkerned 75.59 value none
+row 1 rest 96.00 734.00 740.00 72.00 label 124.00 748.00 74.95 43.00 "Copy" unkerned 75.59 value none
+hint "Keep" 1757.86 970.00 66.14 36.00
+state ask move sel 1
+input title 75.10 "Ghost of Tsushima Director's Cut" on console
+input store console "Console storage" fs ext4 free 303.00 ro 0
+input store usb0 "USB drive 1 · exFAT" fs exFAT free 862.30 ro 0
+input store usb1 "USB drive 2 · NTFS" fs NTFS free 228.20 ro 1
+input store usb2 "USB drive 3 · FAT32" fs FAT32 free 60.90 ro 0
+store 96.00 548.00 740.00 458.00 acts hidden facts hidden
+sq 96.00 548.00 740.00 80.00
+qline 124.00 546.00 670.77 43.00 "Move Ghost of Tsushima Director's Cut to a"
+qline 124.00 586.00 164.88 43.00 "USB drive?"
+sub 96.00 636.00 1154.00 50.00
+subline 124.00 635.00 867.25 38.00 "75.1 GB. It then plays from the drive; its saves stay on the console."
+row 0 rest 96.00 694.00 740.00 72.00 label 124.00 708.00 75.59 43.00 "Keep" unkerned 75.59 value none
+row 1 focused 96.00 774.00 740.00 72.00 label 124.00 788.00 283.69 43.00 "USB drive 1 · exFAT" unkerned 287.20 value 632.67 788.00 175.33 43.00 "862 GB free" unkerned 175.97
+row 2 off 96.00 854.00 740.00 72.00 label 124.00 868.00 273.67 43.00 "USB drive 2 · NTFS" unkerned 273.67 value 660.38 868.00 147.63 43.00 "Read only" unkerned 147.63
+row 3 off 96.00 934.00 740.00 72.00 label 124.00 948.00 285.95 43.00 "USB drive 3 · FAT32" unkerned 288.84 value 548.16 948.00 259.84 43.00 "A file is over 4 GB" unkerned 260.48
+hint "Move" 1752.20 970.00 71.80 36.00
+state ask delete sel 1
+input title 75.10 "Ghost of Tsushima Director's Cut" on console
+input store console "Console storage" fs ext4 free 303.00 ro 0
+input store usb0 "USB drive 1 · exFAT" fs exFAT free 862.30 ro 0
+input store usb1 "USB drive 2 · NTFS" fs NTFS free 228.20 ro 1
+input store usb2 "USB drive 3 · FAT32" fs FAT32 free 60.90 ro 0
+store 96.00 548.00 740.00 258.00 acts hidden facts hidden
+sq 96.00 548.00 740.00 40.00
+qline 124.00 546.00 633.98 43.00 "Delete Ghost of Tsushima Director's Cut?"
+sub 96.00 596.00 1154.00 50.00
+subline 124.00 595.00 869.27 38.00 "75.1 GB on Console storage. Its saves stay; this cannot be undone."
+row 0 rest 96.00 654.00 740.00 72.00 label 124.00 668.00 75.59 43.00 "Keep" unkerned 75.59 value none
+row 1 focused 96.00 734.00 740.00 72.00 label 124.00 748.00 97.31 43.00 "Delete" unkerned 97.31 value none
+hint "Delete" 1738.84 970.00 85.16 36.00

@@ -1,0 +1,35 @@
+# Phase 4, the cubes workload: where the ~170 us frame floor goes, and what the period spikes are
+# (tests/perf/cubes.c --phase-ts, --in-flight). gfx-ok: render node, no screen, no sudo, may run
+# remotely. Clock auto: the floor was the same locked at 1000 MHz and unlocked
+# (20261106-114625-phase4-cubes-1000, 20261106-113452-phase4-cubes), and the spikes are GPU idle
+# time, not GPU work; per-draw costs are NOT read from this plan (tests/plans/perf-cubes-1000.tests).
+#
+# Every case judges first, as in tests/plans/perf-cubes.tests (checks 1-3).
+#
+#   phase-inst-4096   --phase-ts: TOP timestamps after the color fill and after the depth clear
+#                     (both CP DMA fills with CP_SYNC): the frame split into fill, clear, rest
+#   phase-draws-4096  the same with 4096 draws: the rest grows, the fills should not
+#   flight-K          one draw of 4096 cubes, 600 frames, K = 1 .. 4 frames in flight. The locked
+#                     run's spikes were the GPU idle 240-1190 us before a frame's top (93 of 94),
+#                     with the CPU's submit on time: a latency between the submit and the IB
+#                     starting. Expected if so: K = 1 idles every frame (period = frame + that
+#                     latency), more frames in flight hide more of it (fewer [spikes] "idle").
+#   flight-draws-4    4096 draws, 4 in flight: the same question for the longer frame
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error, blob refused, telemetry missing for the cutoff
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = pixels or images wrong
+#!exit 4 = a frame's timestamps not written or out of order
+#!exit 7 = thermal cutoff (edge >= 85 C)
+#!exit 124 = runner timeout
+
+phase-inst-4096  | gfx-ok | 120 | ./tests/perf/cubes --mode inst --instances 4096 --frames 300 --phase-ts --csv "$ARIEL_TESTS_DIR/phase-inst-4096.csv" |
+phase-draws-4096 | gfx-ok | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 300 --phase-ts --csv "$ARIEL_TESTS_DIR/phase-draws-4096.csv" |
+flight-1         | gfx-ok | 120 | ./tests/perf/cubes --mode inst --instances 4096 --frames 600 --in-flight 1 --csv "$ARIEL_TESTS_DIR/flight-1.csv" |
+flight-2         | gfx-ok | 120 | ./tests/perf/cubes --mode inst --instances 4096 --frames 600 --in-flight 2 --csv "$ARIEL_TESTS_DIR/flight-2.csv" |
+flight-3         | gfx-ok | 120 | ./tests/perf/cubes --mode inst --instances 4096 --frames 600 --in-flight 3 --csv "$ARIEL_TESTS_DIR/flight-3.csv" |
+flight-4         | gfx-ok | 120 | ./tests/perf/cubes --mode inst --instances 4096 --frames 600 --in-flight 4 --csv "$ARIEL_TESTS_DIR/flight-4.csv" |
+flight-draws-4   | gfx-ok | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 600 --in-flight 4 --csv "$ARIEL_TESTS_DIR/flight-draws-4.csv" |

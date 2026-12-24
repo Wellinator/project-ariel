@@ -1,0 +1,97 @@
+#!/bin/sh
+# ArielOS: the GPU clock state the init writes once at boot (sdk/PROPOSAL-gpu-clock.md, 1A 2A 3A,
+# approved 2026-11-13; docs/DECISIONS.md).
+#
+#   gpu-clock-set [PAIR [SYSROOT]]
+#
+# PAIR     the built-in pair "MHZ MV" (default /usr/lib/arielos/gpu-clock; '#' starts a comment)
+# SYSROOT  prefix for /sys (default none; the selftest passes a fake tree)
+# ARIEL_GPU_WAIT  seconds to wait for amdgpu's pp_od_clk_voltage (default 10)
+# ARIEL_GPU_CEIL  the clock ceiling in MHz (default 1000, the boot's); a test run or the user's
+#                 setting may raise it, never above 2000 (docs/DECISIONS.md 2026-11-26: test runs
+#                 in 1000-2000 MHz at 1000 mV; 2026-12-15: the launcher sets the user's choice of
+#                 1000-2000 for titles, system/libs/gpu_clock.h, sdk/PROPOSAL-manual-gpu-clock.md)
+#
+# Prints one line (the init's marker detail) and exits 0 ok, 1 FAIL, 2 skipped (no AMD GPU).
+#
+# What it writes, the same two writes oberon-governor makes (Oberon::setOpp(), commit 7e13da6),
+# once: "vc 0 MHZ MV" then "c" to /sys/class/drm/cardN/device/pp_od_clk_voltage. The kernel
+# (v6.18 drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_ppt.c, cyan_skillfish_od_edit_dpm_table)
+# stores the pair on "vc" and sends RequestGfxclk + ForceGfxVid on "c". The file exists on this
+# chip whatever amdgpu.ppfeaturemask says: amdgpu_pm.c keeps it when
+# amdgpu_dpm_is_overdrive_supported() (od_enabled || is_apu), and cyan_skillfish_ppt.c sets
+# is_apu (sdk/PROPOSAL-gpu-clock.md, amendment 1): the image keeps the kernel's default mask.
+#
+# Refused before anything is written (the checks, not a policy):
+#   - a pair that is not two integers;
+#   - a voltage other than 1000 mV: the board's own value, the only one the author approved
+#     (docs/DECISIONS.md 2026-11-13: never a voltage of Ariel's own);
+#   - a clock above the ceiling: 1000 MHz by default, since a boot is unattended and the boot's
+#     own clock is 1000 MHz (docs/DECISIONS.md 2026-11-06); ARIEL_GPU_CEIL for a test run, itself
+#     refused when it is not an integer in 1000-2000;
+#   - a clock or voltage outside the OD_RANGE the kernel prints in the same file.
+# On any failure nothing else is tried: no second value, no "r". After "vc" fails, no "c".
+pair="${1:-/usr/lib/arielos/gpu-clock}"
+sys="${2:-}/sys"
+wait_s="${ARIEL_GPU_WAIT:-10}"
+VOLT=1000
+CEIL="${ARIEL_GPU_CEIL:-1000}"
+case "$CEIL" in ''|*[!0-9]*) echo "refused: ARIEL_GPU_CEIL '$CEIL' is not MHz"; exit 1 ;; esac
+[ "$CEIL" -ge 1000 ] && [ "$CEIL" -le 2000 ] || { echo "refused: ARIEL_GPU_CEIL $CEIL outside 1000-2000"; exit 1; }
+
+# The AMD display device (vendor 0x1002, PCI class 0x03xxxx). None: skipped (QEMU's VGA is 0x1234).
+gpu=""
+for d in "$sys"/bus/pci/devices/*; do
+    [ "$(cat "$d/vendor" 2>/dev/null)" = 0x1002 ] || continue
+    case "$(cat "$d/class" 2>/dev/null)" in 0x03*) gpu="$d"; break ;; esac
+done
+[ -n "$gpu" ] || { echo "skipped: no amdgpu"; exit 2; }
+
+# Its DRM card, bound to amdgpu, with the overdrive file; amdgpu may still be probing.
+od=""
+n=0
+while :; do
+    for c in "$sys"/class/drm/card[0-9]*; do
+        [ "$(readlink -f "$c/device")" = "$(readlink -f "$gpu")" ] || continue
+        [ "$(basename "$(readlink -f "$c/device/driver")")" = amdgpu ] || continue
+        [ -f "$c/device/pp_od_clk_voltage" ] && { od="$c/device/pp_od_clk_voltage"; break; }
+    done
+    [ -n "$od" ] || [ "$n" -ge "$wait_s" ] && break
+    sleep 1; n=$((n + 1))
+done
+if [ -z "$od" ]; then
+    drv="$(basename "$(readlink -f "$gpu/driver")" 2>/dev/null)"
+    echo "no pp_od_clk_voltage for ${gpu##*/} (driver ${drv:-none}) after ${wait_s}s: overdrive off?"
+    exit 1
+fi
+card="$(echo "$od" | sed 's|.*/class/drm/\([^/]*\)/.*|\1|')"
+
+# The pair.
+set -f   # no globbing of the file's words
+set -- $(sed 's/#.*//' "$pair" 2>/dev/null)
+mhz="$1"; mv="$2"
+ok=0
+if [ "$#" = 2 ]; then case "$mhz$mv" in *[!0-9]*) ;; *) ok=1 ;; esac; fi
+[ "$ok" = 1 ] || { echo "$card: refused: $pair is not 'MHZ MV' ($(head -c 60 "$pair" 2>/dev/null | tr '\n' ' '))"; exit 1; }
+[ "$mv" -eq "$VOLT" ] || { echo "$card: refused: $mv mV, only the board's $VOLT mV is allowed"; exit 1; }
+[ "$mhz" -le "$CEIL" ] || { echo "$card: refused: $mhz MHz above the unattended ceiling $CEIL MHz"; exit 1; }
+
+# The kernel's range, from the file itself: "SCLK:    1000Mhz       2000Mhz", "VDDC:     700mV ..."
+range="$(sed -n 's/^SCLK: *\([0-9]*\)Mhz *\([0-9]*\)Mhz$/\1 \2/p; s/^VDDC: *\([0-9]*\)mV *\([0-9]*\)mV$/\1 \2/p' "$od")"
+set -- $range
+[ "$#" = 4 ] || { echo "$card: refused: no OD_RANGE in $od"; exit 1; }
+[ "$mhz" -ge "$1" ] && [ "$mhz" -le "$2" ] || { echo "$card: refused: $mhz MHz outside OD_RANGE $1-$2"; exit 1; }
+[ "$mv" -ge "$3" ] && [ "$mv" -le "$4" ] || { echo "$card: refused: $mv mV outside OD_RANGE $3-$4"; exit 1; }
+
+# The two writes, once each.
+err="$( { printf 'vc 0 %s %s\n' "$mhz" "$mv" > "$od"; } 2>&1 )" || {
+    echo "$card: 'vc 0 $mhz $mv' failed (${err:-no message}); nothing else written"; exit 1; }
+err="$( { printf 'c\n' > "$od"; } 2>&1 )" || {
+    echo "$card: 'vc 0 $mhz $mv' ok, 'c' failed (${err:-no message}); nothing else written"; exit 1; }
+
+# The read-back: OD_VDDC is the SMU's voltage reading (METRICS_VOLTAGE_VDDGFX); OD_SCLK is the
+# metrics field that reads 2-100 MHz on this board, not a clock (docs/BOARD-FACTS/machine-and-clock.md, "GPU clock").
+vddc="$(sed -n '/^OD_VDDC:/{n;s/^0: *\([0-9]*\)mV.*/\1/p;}' "$od")"
+sclk="$(sed -n '/^OD_SCLK:/{n;s/^0: *\([0-9]*\)Mhz.*/\1/p;}' "$od")"
+echo "$card: vc 0 $mhz $mv ok, c ok; read back OD_VDDC ${vddc:-?} mV, OD_SCLK field ${sclk:-?} (not a clock)"
+exit 0

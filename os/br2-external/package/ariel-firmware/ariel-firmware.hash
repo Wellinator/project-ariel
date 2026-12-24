@@ -1,0 +1,4 @@
+# From Buildroot 2025.02.19, package/linux-firmware/linux-firmware.hash
+# (itself from https://mirrors.edge.kernel.org/pub/linux/kernel/firmware/sha256sums.asc)
+sha256  2de1345897bf839d532c5de0fdb348770ca2a5f4edfb21971582597abb45297d  linux-firmware-20250211.tar.xz
+sha256  572872598565dc3513470de971a32bf9db301f47afeef3636345eadae33b2eee  LICENSE.amdgpu

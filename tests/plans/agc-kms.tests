@@ -1,0 +1,46 @@
+# Part II step B on screen: a PS5 title's own blit shaders drawing into the scanout buffers (needs the
+# screen and sudo: the author runs it in their own window)
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+# See tests/plans/hello.tests for the mode definitions. Every test here is "kms": the runner stops the
+# graphical session once, counts down before a test with a visual question, and restores it.
+#
+# tests/agc/agc_draw --kms: the title's NGG vertex shader (gameA-0519) and pixel shader (gameA-0542),
+# their own code and registers through the SDK (tests/plans/agc.tests proved them offscreen,
+# 20261107-123243-part2), into two XRGB8888 scanout buffers flipped on vblank. The texture is the
+# title's own key art (scaled to 1920x1080, centered in 2560x1080 with black side bars, on the PC;
+# private/ only, copied by hand to ~/ariel-lab/private/gameA/). The verdict does not depend on
+# watching: every pixel of frame 0 and of the last frame, 64 pixels of every frame before its flip,
+# the flip events and the CRTC check decide it. The control (no draw) runs first: a plain dark
+# blue-gray screen.
+#
+#!exit 0 = ok (or, for the control, the checks saw the missing draw)
+#!exit 1 = setup error (device, display, scanout buffers, headers, templates, submit)
+#!exit 2 = GPU fence did not signal: likely GPU hang
+#!exit 3 = pixels wrong (or the control not detected)
+#!exit 4 = scanout check failed: our framebuffer was not the one on the CRTC
+#!exit 9 = a flip event never arrived
+#!exit 5 = scanout: the control CRC equals the linear one (the check is blind)
+#!exit 6 = scanout: no CRTC CRC (debugfs not readable)
+#!exit 124 = runner timeout
+
+agc-kms-no-draw | kms | 40 | sudo ./tests/agc/agc_draw --vs "$HOME/ariel-lab/private/gameA/0519-t2.hdr" "$HOME/ariel-lab/private/gameA/0519-t2.code" --ps "$HOME/ariel-lab/private/gameA/0542-t1.hdr" "$HOME/ariel-lab/private/gameA/0542-t1.code" --template-vs tests/graphics/tri_vs_ps5v.asb --template-ps tests/graphics/tri_fs.asb --image "$HOME/ariel-lab/private/gameA/art-2560x1080.rgba" --kms 5 --control no-draw |
+agc-kms         | kms | 60 | sudo ./tests/agc/agc_draw --vs "$HOME/ariel-lab/private/gameA/0519-t2.hdr" "$HOME/ariel-lab/private/gameA/0519-t2.code" --ps "$HOME/ariel-lab/private/gameA/0542-t1.hdr" "$HOME/ariel-lab/private/gameA/0542-t1.code" --template-vs tests/graphics/tri_vs_ps5v.asb --template-ps tests/graphics/tri_fs.asb --image "$HOME/ariel-lab/private/gameA/art-2560x1080.rgba" --kms 20 | For ~20 s: the game's key art (its own cover picture) filling the screen's height, centered with black bars left and right, upright (not mirrored or upside down), normal colors, sharp, no flicker?
+
+# Part III step 6 (tests/agc/scanout --kms): a tiled framebuffer on screen, before a title's display buffers
+# become KMS framebuffers. The title's key art laid out twice offline by tools/texc (Mesa's addrlib):
+# linear and SW_64KB_R_X (the swizzle mode title A renders its display buffers in), shown 6 s each, then
+# the control (the tiled bytes as linear: scrambled). The CRTC CRC decides: tiled = linear, control
+# differs. The .atx files are copied by hand (private/).
+scanout-tiled   | kms | 60 | sudo ./tests/agc/scanout --kms 6 --linear "$HOME/ariel-lab/private/gameA/art-linear.atx" --tiled "$HOME/ariel-lab/private/gameA/art-tiled.atx" | Three pictures, about 6 s each: the first two the game's key art filling the screen's height with black bars left and right (upright, normal colors, sharp, the same both times), the third scrambled noise (the control)?
+
+# scanout --place (sdk/PROPOSAL-display-plane.md A): the connector's 2560x1080 mode kept and the
+# picture's middle 1920 columns as a 1920x1080 buffer on the primary plane at x 320 (atomic modeset,
+# then an atomic flip), each CRTC CRC equal to the full-mode reference's; the control at x 321 differs.
+scanout-place   | kms | 60 | sudo ./tests/agc/scanout --place 5 --linear "$HOME/ariel-lab/private/gameA/art-linear.atx" | Four pictures, about 5 s each: the game's key art with black bars left and right, the same each time (the fourth may sit one pixel to the right), upright, normal colors, sharp?
+
+# scanout --overlay (sdk/PROPOSAL-overlay-plane.md A): the placed steps of --place, then the system's
+# overlay plane at (24, 24) in the left black column: fully transparent its CRC equals the reference
+# (it composes); the frame-rate counter "60 fps" on a flip and "61 fps" by an overlay-only commit
+# each change it (the control).
+scanout-overlay | kms | 70 | sudo ./tests/agc/scanout --overlay 4 --linear "$HOME/ariel-lab/private/gameA/art-linear.atx" | Six pictures, about 4 s each: the key art with black bars; in the last two a small dark box at the top left of the left black bar reading "60 fps", then "61 fps", clear and sharp, the art untouched?

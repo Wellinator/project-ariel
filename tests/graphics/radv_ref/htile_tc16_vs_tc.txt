@@ -1,0 +1,6 @@
+# ../../tests/graphics/radv_ref/htile_tc -> ../../tests/graphics/radv_ref/htile_tc16: 4 registers differ at draw 1
+COMPUTE_USER_DATA_2                  0x0b908  0x01940000 -> 0x013a0000
+DB_HTILE_DATA_BASE                   0x28014  0x01019400 -> 0x01013a00
+DB_Z_INFO                            0x28040  0x22800983 -> 0x22800981   FORMAT 3 (Z_32_FLOAT) -> 1 (Z_16)
+PA_SU_POLY_OFFSET_DB_FMT_CNTL        0x28b78  0x000001e9 -> 0x000000f0   POLY_OFFSET_NEG_NUM_DB_BITS 233 -> 240; POLY_OFFSET_DB_IS_FLOAT_FMT 1 -> 0
+# other packets: the same 27 (opcode sequence)

@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: MIT
+// Project Ariel - ariel-shaderc regression: control flow that diverges inside a wave.
+// Odd lanes read src[i] and add a; even lanes loop src[i] & 7 times. The loop inside the
+// branch keeps the compiler from turning the if into a select, so EXEC masking is needed.
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+
+layout(local_size_x = 64) in;
+
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer U32s { uint v[]; };
+
+layout(push_constant, std430) uniform Args {
+	uint64_t src;
+	uint64_t dst;
+	uint a;
+} args;
+
+void main()
+{
+	uint i = gl_WorkGroupID.x * 64u + gl_LocalInvocationID.x;
+	uint x = U32s(args.src).v[i];
+	uint r;
+	if ((i & 1u) != 0u) {
+		r = x + args.a;
+	} else {
+		r = 1u;
+		for (uint j = 0u; j < (x & 7u); j++)
+			r = r * 3u + j;
+	}
+	U32s(args.dst).v[i] = r;
+}

@@ -1,0 +1,33 @@
+# ../../tests/graphics/radv_ref/tri_tex -> ../../tests/graphics/radv_ref/cube: 29 registers differ at draw 1
+SPI_SHADER_PGM_RSRC1_VS              0x0b128  0x082c0001 -> 0x082c0002   VGPRS 1 -> 2
+SPI_SHADER_PGM_RSRC2_VS              0x0b12c  0x00000012 -> 0x0000000a   USER_SGPR 9 -> 5
+SPI_SHADER_USER_DATA_VS_2            0x0b138  0x00000000 -> 0x00042008
+SPI_SHADER_USER_DATA_VS_3            0x0b13c  0xbf000000 -> 0x00000000
+SPI_SHADER_USER_DATA_VS_4            0x0b140  0xbf000000 -> 0x00041000
+SPI_SHADER_USER_DATA_VS_5            0x0b144  0x3f000000 -> unset
+SPI_SHADER_USER_DATA_VS_6            0x0b148  0xbf000000 -> unset
+SPI_SHADER_USER_DATA_VS_7            0x0b14c  0x00000000 -> unset
+SPI_SHADER_USER_DATA_VS_8            0x0b150  0x3f000000 -> unset
+DB_RENDER_CONTROL                    0x28000  0x00000000 -> 0x00000060   STENCIL_COMPRESS_DISABLE 0 -> 1; DEPTH_COMPRESS_DISABLE 0 -> 1
+DB_DEPTH_VIEW                        0x28008  unset -> 0x02000000
+DB_HTILE_DATA_BASE                   0x28014  unset -> 0x00000000
+DB_DEPTH_SIZE_XY                     0x2801c  unset -> 0x043709ff
+DB_RESERVED_REG_2                    0x2803c  unset -> 0x10000000
+DB_Z_INFO                            0x28040  0x00000000 -> 0x80000183   FORMAT 0 (Z_INVALID) -> 3 (Z_32_FLOAT); SW_MODE 0 -> 24; ZRANGE_PRECISION 0 -> 1
+DB_Z_READ_BASE                       0x28048  unset -> 0x0100e000
+DB_STENCIL_READ_BASE                 0x2804c  unset -> 0x0100e000
+DB_Z_WRITE_BASE                      0x28050  unset -> 0x0100e000
+DB_STENCIL_WRITE_BASE                0x28054  unset -> 0x0100e000
+DB_Z_READ_BASE_HI                    0x28068  unset -> 0x00000080
+DB_STENCIL_READ_BASE_HI              0x2806c  unset -> 0x00000080
+DB_Z_WRITE_BASE_HI                   0x28070  unset -> 0x00000080
+DB_STENCIL_WRITE_BASE_HI             0x28074  unset -> 0x00000080
+DB_HTILE_DATA_BASE_HI                0x28078  unset -> 0x00000000
+DB_DEPTH_CONTROL                     0x28800  0x00700770 -> 0x00700716   Z_ENABLE 0 -> 1; Z_WRITE_ENABLE 0 -> 1; ZFUNC 7 (FRAG_ALWAYS) -> 1 (FRAG_LESS)
+PA_SU_SC_MODE_CNTL                   0x28814  0x00000240 -> 0x00000242   CULL_BACK 0 -> 1
+DB_HTILE_SURFACE                     0x28abc  unset -> 0x00000000
+PA_SU_POLY_OFFSET_DB_FMT_CNTL        0x28b78  0x00000000 -> 0x000001e9   POLY_OFFSET_NEG_NUM_DB_BITS 0 -> 233; POLY_OFFSET_DB_IS_FLOAT_FMT 0 -> 1
+VGT_INDEX_TYPE                       0x3090c  unset -> 0x00000000
+# other packets differ: 12 vs 13
+  A: preamble:0x28 preamble:0x12 preamble:0x58 preamble:0x46 preamble:0x10 main:0x37 main:0x46 main:0x46 main:0x58 main:0x50 main:0x2f main:0x2d
+  B: preamble:0x28 preamble:0x12 preamble:0x58 preamble:0x46 preamble:0x10 main:0x37 main:0x46 main:0x46 main:0x58 main:0x50 main:0x50 main:0x2f main:0x27

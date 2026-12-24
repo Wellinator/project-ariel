@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: MIT
+# When a Title compatibility issue is opened, look for an open issue with the same title id and
+# the same AR- code (the form's fields, or the "[Title] <id> · <code> · <name>" title the site's
+# Report a problem page writes) and, when there is one, say so in a comment and add the
+# possible-duplicate label. Nothing is closed: a person decides (docs/SITE.md, "Reports").
+name: Issue duplicates
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  check:
+    if: contains(github.event.issue.labels.*.name, 'title-compat')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const body = issue.body || "";
+            // an issue form's answer: "### <label>\n\n<value>"
+            const field = (label) => {
+              const m = body.match(new RegExp("###\\s*" + label + "\\s*\\n+([^\\n]+)", "i"));
+              return m && !/^_No response_$/.test(m[1].trim()) ? m[1].trim() : "";
+            };
+            const id = (field("Title id") || (issue.title.match(/\b[A-Z]{4}\d{5}\b/) || [""])[0]).toUpperCase();
+            const code = (field("Error code") || (issue.title.match(/\bAR-\d{3}\b/i) || [""])[0]).toUpperCase();
+            if (!/^[A-Z]{4}\d{5}$/.test(id) || !/^AR-\d{3}$/.test(code)) {
+              core.info(`No title id and AR- code to compare (id "${id}", code "${code}").`);
+              return;
+            }
+            const q = `repo:${context.repo.owner}/${context.repo.repo} is:issue is:open "${id}" "${code}"`;
+            const res = await github.rest.search.issuesAndPullRequests({ q, per_page: 10 });
+            const same = res.data.items.filter((i) => i.number !== issue.number && !i.pull_request);
+            if (!same.length) { core.info(`No other open issue for ${id} ${code}.`); return; }
+            const list = same.map((i) => `- #${i.number} ${i.title}`).join("\n");
+            await github.rest.issues.createComment({
+              owner: context.repo.owner, repo: context.repo.repo, issue_number: issue.number,
+              body: `This may be the same problem as an open issue for ${id} with ${code}:\n\n${list}\n\n` +
+                "If it is, adding the report there helps more than a new issue. A person will check and close one of them.",
+            });
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner, repo: context.repo.repo, issue_number: issue.number,
+              labels: ["possible-duplicate"],
+            });

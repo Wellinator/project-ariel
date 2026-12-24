@@ -1,0 +1,6 @@
+# Locally calculated 2026-11-19 from the tarball whose signature ffmpeg-8.1.3.tar.xz.asc was checked
+# by hand: "Good signature" from "FFmpeg release signing key <ffmpeg-devel@ffmpeg.org>", primary key
+# FCF9 86EA 15E6 E293 A564 4F10 B432 2F04 D676 58D8 (the fingerprint ffmpeg.org/download.html gives).
+sha256  7138d28c96d9d3e3af4ee3d8cad72741f8ffb40da90c1112235dea3ecd3178a3  ffmpeg-8.1.3.tar.xz
+sha256  246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30  COPYING.LGPLv2.1
+sha256  2e1d16c72fd74e12063776371da757322f8b77589386532f4fd8634bde7de1af  LICENSE.md

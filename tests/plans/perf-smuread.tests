@@ -1,0 +1,161 @@
+# Power track, S6: what the firmware's GetGfxFrequency (0x37) and QueryGfxclk (0x0F) answer, and the
+# full metrics table through pm_metrics (research/bc250-power-telemetry-reading.md: the design and
+# its pre-registered verdict). Needs the image with os/br2-external/patches/linux/0001 and 0002
+# (os/README/kernel-image/kernel-patches.md, "The kernel patches (power telemetry)"). gfx-ok: render node, no
+# screen; the clock set only by gpu-clock-set, to 1000 MHz (the boot's state; run 0 and run 1's
+# end) or 2000 MHz (run 1's set-2000), always 1000 mV (the 2026-11-26 envelope, docs/DECISIONS.md). No user-space write to the SMU mailbox: each message is the kernel's own send
+# (patch 0002), the files are opened read only.
+#
+# This plan holds runs 0, 1, 10 and 11 so far (section 3: the first sends, safety; the reads' cost;
+# section 8: pm_metrics at idle and under the full load). Runs 2-9 (section 10) are added with their
+# programs' modes. Amendment 1 (research/bc250-power-telemetry-reading/amendment-1.md) fixes
+# rd-idle-P's two invocations, the window's 113 reads and the mid-read windows; amendment 2
+# (amendment-2.md) run 11's load cases.
+#
+# ONE RUN AT A TIME, each with the author's go-ahead (To decide 4; section 13, Q4), in this order:
+#   run img: python tools/ariel.py test perf-smuread dbg-mount img-check dbg-umount
+#           (before run 0a, after a new image: no SMU message, no GPU work; dbg-mount's stat check
+#           of the two debugfs files, img-check's CPU-only blob check (it gives the ArielOS runner a
+#           program to build) and an ls of pm_metrics, no read of any of them)
+#   run 0a: python tools/ariel.py test perf-smuread dbg-mount set-1000 pre-clk once-freq post-clk dbg-umount
+#   run 0x: python tools/ariel.py test perf-smuread set-1000 pre-clk ctl-wait post-clk
+#           (amendment 4, research/bc250-power-telemetry-reading/amendment-4.md: run 0b failed
+#           check 3 on the sensor's wander; ten of these no-send controls, one at a time, judged by
+#           python -I tests/perf/smuclk_judge.py --run0-ctl captures/<run> ...; then 0b again and 0c
+#           judged with --run0 captures/<run> --ctl captures/<ctl 1> .. captures/<ctl 10>)
+#   run 0b: python tools/ariel.py test perf-smuread dbg-mount set-1000 pre-clk once-query post-clk dbg-umount
+#   run 0c: python tools/ariel.py test perf-smuread set-1000 pre-clk pm-once post-clk
+#   run 1:  python tools/ariel.py test perf-smuread dbg-mount rd-idle-1000 set-2000 rd-idle-2000 set-1000 dbg-umount
+#           (only after 0a, 0b and 0c pass; checks: python -I tests/perf/smuclk_judge.py --run1
+#           captures/<run>: every read ret 0, the kernel log clean; the stop rule as run 0's)
+#   run 10: python tools/ariel.py test perf-smuread pm-pairs-idle pm-window-idle dbg-mount pm-window-freq pm-window-query dbg-umount
+#           (after run 1 passes; python -I tests/perf/pm_judge.py captures/<run> [captures/<run 11>]:
+#           the header, the identities, the wrap below 65.5 W, the window; R-a / R-b need run 11)
+#   run 11: python tools/ariel.py test perf-smuread pm-pairs-load-1000 set-2000 pm-pairs-load-2000 set-1000
+#           (after run 10 passes; judged with run 10 by pm_judge.py: R-a / R-b on the pairs under
+#           load, amendment 2 B4; the clock point of each load case must be its P)
+#   run 2:  python tools/ariel.py test perf-smuread dbg-mount ctl-1000 rd-ctl-1000-freq rd-ctl-1000-query load-1000 rd-load-1000-freq rd-load-1000-query rd-idle-1000 set-1000 dbg-umount
+#   run 3:  python tools/ariel.py test perf-smuread dbg-mount ctl-2000 rd-ctl-2000-freq rd-ctl-2000-query load-2000 rd-load-2000-freq rd-load-2000-query rd-idle-2000 set-1000 dbg-umount
+#   run 8:  python tools/ariel.py test perf-smuread dbg-mount ctl-1000 ctl-2000 stall-1000 stall-1000-e800 stall-1000-e1200 stall-2000 stall-2000-e800 stall-2000-e1200 sw-1000-2000 rd-sw-1000-2000-freq rd-sw-1000-2000-query rd-sw-1000-2000-freq-g1000 set-1000 dbg-umount
+#           (amendment 7: runs 2-7 cut to 2 (1000) and 3 (2000), run 9 deferred; after run 11 passes, one
+#           at a time; judged together by python -I tests/perf/smuclk_verdict.py captures/<run 2>
+#           captures/<run 3> captures/<run 8>; the ramp reads 25 us apart, g1000 1 ms apart, G3)
+# Run 0b is not started until run 0a's four checks are read; the judged runs not until 0a, 0b and
+# 0c pass. The checks, on the PC: python -I tests/perf/smuclk_judge.py --run0 captures/<run>
+# (1: the line parses and ret is 0, or pm-once's 260 bytes are accepted by pm_metrics_read.parse();
+# 2: the kernel log of every case; 3: the send moved nothing, pre-clk against post-clk) and
+# 4: `python tools/ariel.py status` answers after the run.
+#
+# STOP RULE (section 3): any of the four checks failing ends S6's runs; no further send until the
+# cause is understood and written in the design. A hung SMU (`SMU is in hanged state`) needs a power
+# cycle (the smart plug, the author's). After a failed case the runner skips the rest, dbg-umount
+# included: debugfs then stays mounted until a reboot (or `... test perf-smuread dbg-umount` alone;
+# dbg-mount also accepts an existing mount).
+#
+# The kernel log (tests/<case>.dmesg): the only lines allowed are each set-1000's and set-2000's 9
+# `Unsupported clock type` (gpu-clock-set reads pp_od_clk_voltage three times, 3 lines each; S3,
+# research/bc250-ps5-power-model.md section 10). Runs 2, 3 and 8 (amendment 7 G9, 3 lines per read of
+# pp_od_clk_voltage, S4's counts): ctl-*, stall-*, rd-ctl-* 15; sw-*, rd-sw-* 30; load-*, rd-load-* 0
+# (written, never read). Every other case 0 lines: any SMU line (`SMU is in hanged state`, __smu_cmn_reg_print_error's lines, `Set sclk
+# failed`), any other amdgpu error, a ring timeout or a reset ends the sequence.
+#
+#   dbg-mount    mount debugfs (ArielOS's init does not), then stat patch 0002's two files: one real
+#                path each (dri/0 and dri/128 are symlinks), mode 0444. Reads no file: no send
+#   set-1000     gpu-clock-set with clk_pairs/1000.pair, ARIEL_GPU_CEIL=2000 (the boot's state)
+#   pre-clk      S3's light sensor (clk.s, 96 one-wave workgroups, 2000000 loops, 5 repetitions):
+#                the clock before the send
+#   once-freq    one open, read, close of amdgpu_smu_gfxclk_freq: ONE GetGfxclkFrequency (0x37),
+#                the GPU idle; the line printed and parsed, its TSC span
+#   once-query   the same for amdgpu_smu_gfxclk_query: ONE QueryGfxclk (0x0F)
+#   pm-once      one read of pm_metrics (one table transfer, no gfxclk message: the version is
+#                cached at init), the raw bytes to tests/pm-once.bin
+#   ctl-wait     run 0x only: `true` in the send's place (no send, no device; amendment 4 C3)
+#   post-clk     the sensor again: the clock after the send
+#   dbg-umount   unmount debugfs (a reboot also clears it)
+#   rd-idle-P    run 1, GPU idle at P: smuclk_test --idle on amdgpu_smu_gfxclk_freq, then on
+#                amdgpu_smu_gfxclk_query (one file per invocation, section 9; section 3's "each
+#                file" is the two invocations in one case): 256 reads back to back, then 64 reads
+#                20 ms apart, each read one send; it stops at the first read that fails (no further
+#                send). Raw SMC1 files tests/rd-idle-P-freq.bin and -query.bin. Reported only
+#   pm-pairs-idle   run 10: 200 sequences 50 ms apart, each pm_metrics, power1_input, in0_input,
+#                in1_input (the identities), then gpu_metrics, power1_input (the wrap); GPU idle at
+#                1000 MHz; no gfxclk message (pm_metrics sends only the table transfer). tests/<case>.pms
+#   pm-window-idle  run 10: 113 pm_metrics reads, gaps 0, 2, 5, 10, 20, 50, 100 ms cycled 16 times
+#   pm-window-freq  run 10: 17 pm_metrics reads 50 ms apart, one amdgpu_smu_gfxclk_freq read in the
+#                middle of each gap (16 sends of 0x37); it stops at the first failed read
+#   pm-window-query the same with amdgpu_smu_gfxclk_query (16 sends of 0x0F)
+#   set-2000     gpu-clock-set with clk_pairs/2000.pair, ARIEL_GPU_CEIL=2000 (9 kernel lines, as
+#                set-1000)
+#   pm-pairs-load-P run 11, at P (1000: the boot's state; 2000: set-2000 before it; P recorded,
+#                never written):
+#                20 repetitions, each a bracket (one workgroup of alu_aco_clock.asb, iters 1), the
+#                load dispatch (4096 workgroups, iters 65536: about 0.3 s at 1000 MHz) with
+#                pm-pairs-idle's sequence and 10 ms gaps until its fence, a bracket (amendment 2
+#                B1, B3); every record and guard checked. tests/<case>.pms (mode 5)
+#   load-P       runs 2 / 3 (amendment 7 G8): smuclk_test --load P --no-reads, 5 repetitions, each
+#                P set by S4's writer (vc 0 P 1000, c; 500 ms settle), 8 brackets (one workgroup of
+#                alu_aco_clock.asb, iters 1, TSC-stamped), the load dispatch (4096 workgroups, iters
+#                65536, c0 / c1 around it), 8 brackets; every record and guard checked. No read, no
+#                send. tests/<case>-r<k>.bin (SMC1 mode 4)
+#   rd-load-P-freq / rd-load-P-query  the same with reads of amdgpu_smu_gfxclk_freq / _query back
+#                to back from the submit until the fence or 8192 reads (each read one send); it
+#                stops at the first read that fails (no further send, no further repetition)
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error, blob refused, a mount or umount failed
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = records missing or wrong
+#!exit 4 = a debugfs or pm_metrics file has no or more than one real path, or another mode
+#!exit 5 = guard corrupted: the shader wrote out of bounds
+#!exit 6 = the file's content is not its one line (or pm_metrics not 260 bytes)
+#!exit 7 = the firmware's send returned ret != 0
+#!exit 124 = runner timeout
+
+# The runner runs the selected cases in this file's order, not in the order they are named
+# (tools/remote/ariel-run-os.sh reads the plan line by line and skips the unselected): the case
+# lines below are ordered so that every run above comes out in its stated order;
+# `make -C tests/perf check` verifies it.
+#
+pm-pairs-idle   | gfx-ok | 60 | ./tests/perf/pm_sample --pairs 200 --gap-ms 50 --out "$ARIEL_TESTS_DIR/pm-pairs-idle.pms" |
+pm-window-idle  | gfx-ok | 60 | ./tests/perf/pm_sample --window --out "$ARIEL_TESTS_DIR/pm-window-idle.pms" |
+dbg-mount  | gfx-ok | 10 | sh tests/perf/smuread_dbg.sh mount |
+img-check  | gfx-ok | 10 | ./tests/perf/smuclk_test --sampler --check-only --blob tests/perf/clksw_w1.asb && ls -l /sys/class/drm/card*/device/pm_metrics |
+pm-pairs-load-1000 | gfx-ok | 60 | ./tests/perf/pm_sample --load 1000 --reps 20 --gap-ms 10 --blob tests/perf/alu_aco_clock.asb --out "$ARIEL_TESTS_DIR/pm-pairs-load-1000.pms" |
+ctl-1000   | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 1000 --no-write --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/ctl-1000" |
+rd-ctl-1000-freq | gfx-ok | 60 | ./tests/perf/smuclk_test --sampler --file freq --blob tests/perf/clksw_w1.asb --from 1000 --no-write --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/rd-ctl-1000-freq" |
+rd-ctl-1000-query | gfx-ok | 60 | ./tests/perf/smuclk_test --sampler --file query --blob tests/perf/clksw_w1.asb --from 1000 --no-write --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/rd-ctl-1000-query" |
+load-1000  | gfx-ok | 60 | ./tests/perf/smuclk_test --load 1000 --no-reads --blob tests/perf/alu_aco_clock.asb --reps 5 --out "$ARIEL_TESTS_DIR/load-1000" |
+rd-load-1000-freq  | gfx-ok | 60 | ./tests/perf/smuclk_test --load 1000 --file freq --blob tests/perf/alu_aco_clock.asb --reps 5 --out "$ARIEL_TESTS_DIR/rd-load-1000-freq" |
+rd-load-1000-query | gfx-ok | 60 | ./tests/perf/smuclk_test --load 1000 --file query --blob tests/perf/alu_aco_clock.asb --reps 5 --out "$ARIEL_TESTS_DIR/rd-load-1000-query" |
+rd-idle-1000 | gfx-ok | 30 | ./tests/perf/smuclk_test --file freq --idle --out "$ARIEL_TESTS_DIR/rd-idle-1000-freq.bin" && ./tests/perf/smuclk_test --file query --idle --out "$ARIEL_TESTS_DIR/rd-idle-1000-query.bin" |
+set-2000   | gfx-ok | 30 | ARIEL_GPU_CEIL=2000 sh os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set tests/perf/clk_pairs/2000.pair |
+ctl-2000   | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 2000 --no-write --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/ctl-2000" |
+rd-ctl-2000-freq | gfx-ok | 60 | ./tests/perf/smuclk_test --sampler --file freq --blob tests/perf/clksw_w1.asb --from 2000 --no-write --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/rd-ctl-2000-freq" |
+rd-ctl-2000-query | gfx-ok | 60 | ./tests/perf/smuclk_test --sampler --file query --blob tests/perf/clksw_w1.asb --from 2000 --no-write --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/rd-ctl-2000-query" |
+load-2000  | gfx-ok | 60 | ./tests/perf/smuclk_test --load 2000 --no-reads --blob tests/perf/alu_aco_clock.asb --reps 5 --out "$ARIEL_TESTS_DIR/load-2000" |
+rd-load-2000-freq  | gfx-ok | 60 | ./tests/perf/smuclk_test --load 2000 --file freq --blob tests/perf/alu_aco_clock.asb --reps 5 --out "$ARIEL_TESTS_DIR/rd-load-2000-freq" |
+rd-load-2000-query | gfx-ok | 60 | ./tests/perf/smuclk_test --load 2000 --file query --blob tests/perf/alu_aco_clock.asb --reps 5 --out "$ARIEL_TESTS_DIR/rd-load-2000-query" |
+rd-idle-2000 | gfx-ok | 30 | ./tests/perf/smuclk_test --file freq --idle --out "$ARIEL_TESTS_DIR/rd-idle-2000-freq.bin" && ./tests/perf/smuclk_test --file query --idle --out "$ARIEL_TESTS_DIR/rd-idle-2000-query.bin" |
+stall-1000 | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 1000 --no-write --stall-at 65536 --stall-loops 400 --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/stall-1000" |
+stall-1000-e800 | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 1000 --no-write --stall-at 65536 --stall-loops 800 --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/stall-1000-e800" |
+stall-1000-e1200 | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 1000 --no-write --stall-at 65536 --stall-loops 1200 --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/stall-1000-e1200" |
+stall-2000 | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 2000 --no-write --stall-at 65536 --stall-loops 400 --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/stall-2000" |
+stall-2000-e800 | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 2000 --no-write --stall-at 65536 --stall-loops 800 --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/stall-2000-e800" |
+stall-2000-e1200 | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 2000 --no-write --stall-at 65536 --stall-loops 1200 --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/stall-2000-e1200" |
+sw-1000-2000 | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 1000 --to 2000 --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/sw-1000-2000" |
+rd-sw-1000-2000-freq | gfx-ok | 60 | ./tests/perf/smuclk_test --sampler --file freq --gap-us 25 --blob tests/perf/clksw_w1.asb --from 1000 --to 2000 --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/rd-sw-1000-2000-freq" |
+rd-sw-1000-2000-query | gfx-ok | 60 | ./tests/perf/smuclk_test --sampler --file query --gap-us 25 --blob tests/perf/clksw_w1.asb --from 1000 --to 2000 --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/rd-sw-1000-2000-query" |
+rd-sw-1000-2000-freq-g1000 | gfx-ok | 60 | ./tests/perf/smuclk_test --sampler --file freq --gap-us 1000 --blob tests/perf/clksw_w1.asb --from 1000 --to 2000 --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/rd-sw-1000-2000-freq-g1000" |
+pm-pairs-load-2000 | gfx-ok | 60 | ./tests/perf/pm_sample --load 2000 --reps 20 --gap-ms 10 --blob tests/perf/alu_aco_clock.asb --out "$ARIEL_TESTS_DIR/pm-pairs-load-2000.pms" |
+set-1000   | gfx-ok | 30 | ARIEL_GPU_CEIL=2000 sh os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set tests/perf/clk_pairs/1000.pair |
+pre-clk    | gfx-ok | 60 | ./tests/perf/clk_test --blob tests/perf/clk_w1.asb --groups 96 --loops 2000000 --reps 5 --csv "$ARIEL_TESTS_DIR/pre-clk.csv" |
+ctl-wait   | gfx-ok | 10 | true |
+once-freq  | gfx-ok | 10 | ./tests/perf/smuclk_test --file freq --once |
+once-query | gfx-ok | 10 | ./tests/perf/smuclk_test --file query --once |
+pm-once    | gfx-ok | 10 | ./tests/perf/pm_sample --once --out "$ARIEL_TESTS_DIR/pm-once.bin" |
+post-clk   | gfx-ok | 60 | ./tests/perf/clk_test --blob tests/perf/clk_w1.asb --groups 96 --loops 2000000 --reps 5 --csv "$ARIEL_TESTS_DIR/post-clk.csv" |
+pm-window-freq  | gfx-ok | 30 | ./tests/perf/pm_sample --window --mid-read freq --out "$ARIEL_TESTS_DIR/pm-window-freq.pms" |
+pm-window-query | gfx-ok | 30 | ./tests/perf/pm_sample --window --mid-read query --out "$ARIEL_TESTS_DIR/pm-window-query.pms" |
+dbg-umount | gfx-ok | 10 | sh tests/perf/smuread_dbg.sh umount |

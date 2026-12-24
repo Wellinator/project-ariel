@@ -1,0 +1,82 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Project Ariel - the system's icons</title>
+<!--
+  Project Ariel - the system's icons (DESIGN/icons.md): every icon the launcher draws, at 48 and 24 px on the system's
+  ground (Aurora) in ink, its name under it. The set's paths are meant to be launcher/icons.h's (shell/icons_test checks the names
+  only, not the paths); the ones drawn
+  elsewhere are home.html's (page_shapes.h, usb_sign.h, osk_draw.h, prompt.h draw them in C). shell/icons_test checks
+  that every icon of icons.h has its entry in SET here.
+
+  Every icon is drawn for Ariel from simple geometry, no file copied and none traced (the author's decision,
+  2026-12-22): no third-party icon set, no Sony asset, and never the PlayStation logo.
+-->
+<style>
+:root { --ground: #07141C; --ink: #EAF7F5; --dim: #93B7BA; --line: rgba(160, 255, 235, .12); }
+html, body { margin: 0; background: var(--ground); color: var(--ink); font-family: "Noto Sans", sans-serif; font-weight: 400; font-size: 20px; line-height: 1.4; }
+main { padding: 64px 96px; }
+h1 { font-weight: 600; font-size: 32px; margin: 0 0 8px; }
+h2 { font-weight: 400; font-size: 20px; color: var(--dim); margin: 48px 0 16px; }
+p { color: var(--dim); max-width: 64em; margin: 0; }
+.grid { display: grid; grid-template-columns: repeat(6, 220px); gap: 32px 24px; }
+.ic { display: flex; flex-direction: column; gap: 12px; }
+.row { display: flex; align-items: center; gap: 32px; height: 48px; }
+.ic svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+.ic svg.s48 { width: 48px; height: 48px; }
+.ic svg.s24 { width: 24px; height: 24px; }
+.ic svg.filled { fill: currentColor; }
+.ic span { font-size: 16px; color: var(--dim); }
+.ic code { font-size: 13px; color: var(--dim); opacity: .7; }
+</style>
+</head>
+<body>
+<main>
+<h1>Ariel's system icons</h1>
+<p>A 24 x 24 grid (viewBox 0 0 24 24), a stroke of 2 units (2.5 for the chevrons and the check), round caps and joins,
+drawn in ink; filled only in a filled form. Drawn for Ariel, no file copied.</p>
+
+<h2>The set (shell/launcher/icons.h)</h2>
+<div class="grid" id="set"></div>
+
+<h2>Drawn elsewhere, kept as they are (page_shapes.h, usb_sign.h, osk_draw.h; home.html)</h2>
+<div class="grid" id="other"></div>
+</main>
+<script>
+// name, the SVG's inner paths, its stroke width, its viewBox side, filled, where it is drawn
+const SET = [
+  ["download", '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>', 2, 24, false, "icons.h"],
+  ["gear", '<path d="M18.792 10.307 L21.383 10.514 L21.383 13.486 L18.792 13.693 L18 15.605 L19.686 17.584 L17.584 19.686 L15.605 18 L13.693 18.792 L13.486 21.383 L10.514 21.383 L10.307 18.792 L8.395 18 L6.416 19.686 L4.314 17.584 L6 15.605 L5.208 13.693 L2.617 13.486 L2.617 10.514 L5.208 10.307 L6 8.395 L4.314 6.416 L6.416 4.314 L8.395 6 L10.307 5.208 L10.514 2.617 L13.486 2.617 L13.693 5.208 L15.605 6 L17.584 4.314 L19.686 6.416 L18 8.395z"/><circle cx="12" cy="12" r="3"/>', 2, 24, false, "icons.h"],
+  ["trophy", '<path d="M7 4h10M7 4v5a5 5 0 0 0 10 0V4M7 5a2.5 2.5 0 0 0 0 5M17 5a2.5 2.5 0 0 1 0 5M12 14v6M8 20h8"/>', 2, 24, false, "icons.h"],
+  ["document", '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>', 2, 24, false, "icons.h"],
+  ["bell", '<path d="M6 17V10a6 6 0 0 1 12 0v7M4 17h16M10.5 20.5h3M12 3v1"/>', 2, 24, false, "icons.h"],
+  ["star", '<path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/>', 2, 24, false, "icons.h (home.html STAR_LINE)"],
+  ["star-filled", '<path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/>', 2, 24, true, "icons.h (home.html STAR)"],
+  ["warning", '<path d="M12 3.5L21.5 20h-19z"/><path d="M12 10v4.5M12 17.4v.1"/>', 2, 24, false, "icons.h (home.html WG_WARN, 2.2 there)"],
+  ["check", '<path d="M5 12.5l4.5 4.5L19 7.5"/>', 2.5, 24, false, "icons.h (home.html CHECK)"],
+  ["home", '<path d="M4.5 11.5 12 5l7.5 6.5M7 10v8.5h10V10"/>', 2, 24, false, "icons.h (home.html HOMEG, 3 in the .gb prompt)"],
+  ["chevron-down", '<path d="M6 9l6 6 6-6"/>', 2.5, 24, false, "icons.h (home.html's tab chevron)"],
+];
+const OTHER = [
+  ["power", '<path d="M12 3v9"/><path d="M17.142 6.872a8 8 0 1 1-10.284 0"/>', 2, 24, false, "page_shapes.h PS_POWER"],
+  ["play", '<path d="M7 4.5v15l12.5-7.5z"/>', 0, 24, true, "page_shapes.h PS_TRI"],
+  ["options", '<circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/>', 0, 24, true, "page_shapes.h PS_DOTS"],
+  ["info", '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/>', 2, 24, false, "page_shapes.h PS_INFO"],
+  ["chevron-left", '<path d="M15 6l-6 6 6 6"/>', 2.5, 24, false, "page_shapes.h PS_CHEVRON, PS_CHEV_L"],
+  ["chevron-right", '<path d="M9 6l6 6-6 6"/>', 2.5, 24, false, "page_shapes.h PS_CHEV_R"],
+  ["usb", '<rect x="8" y="3" width="8" height="6"/><rect x="6" y="9" width="12" height="12" rx="2.5"/><path d="M10 5h1.5v1.5H10zM12.5 5H14v1.5h-1.5z" fill="currentColor" stroke="none"/>', 2, 24, false, "usb_sign.h"],
+  ["key-delete", '<path d="M12 8h18v20H12L4 18z"/><path d="M17 14l8 8M25 14l-8 8"/>', 3, 36, false, "osk_draw.h (home.html KICON)"],
+  ["key-shift", '<path d="M18 5L5 19h7v11h12V19h7z"/>', 3, 36, false, "osk_draw.h (home.html KICON)"],
+  ["key-space", '<path d="M5 15v8h26v-8"/>', 3, 36, false, "osk_draw.h (home.html KICON)"],
+];
+function cell([name, d, sw, vb, filled, where]) {
+  const svg = (cls) => `<svg class="${cls}${filled ? " filled" : ""}" viewBox="0 0 ${vb} ${vb}" stroke-width="${sw}" aria-hidden="true">${d}</svg>`;
+  return `<div class="ic" data-icon="${name}"><div class="row">${svg("s48")}${svg("s24")}</div><span>${name}</span><code>${where}</code></div>`;
+}
+document.getElementById("set").innerHTML = SET.map(cell).join("");
+document.getElementById("other").innerHTML = OTHER.map(cell).join("");
+</script>
+</body>
+</html>

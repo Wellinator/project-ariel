@@ -1,0 +1,21 @@
+{
+  "name": "wgp_health_w4_cu",
+  "target": "gfx1013",
+  "wave": 64,
+  "vgprs": 21,
+  "sgprs": 21,
+  "tgid": "x",
+  "tidig_comp_cnt": 0,
+  "block": [256, 1, 1],
+  "lds": 1024,
+  "mode": ["dx10_clamp", "mem_ordered"],
+  "user": [
+    { "kind": "addr64", "arg": 0 },
+    { "kind": "u32", "arg": 8 },
+    { "kind": "u32", "arg": 12 },
+    { "kind": "addr64", "arg": 16 },
+    { "kind": "addr64", "arg": 24 }
+  ],
+  "args": 32,
+  "arg_align": 8
+}

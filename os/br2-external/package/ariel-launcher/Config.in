@@ -1,0 +1,13 @@
+config BR2_PACKAGE_ARIEL_LAUNCHER
+	bool "ariel-launcher"
+	depends on BR2_TOOLCHAIN_HAS_THREADS # libdrm, the launcher's sound thread
+	select BR2_PACKAGE_ARIEL_SDK
+	select BR2_PACKAGE_ZLIB
+	select BR2_PACKAGE_SQLITE # the record of installed titles (research/appdb-spec.md)
+	select BR2_PACKAGE_ARIEL_RUN # titles.conf's "game =" line
+	help
+	  The Project Ariel launcher (shell/ariel_launcher) with its
+	  font atlas, shaders and titles, the Triangle and the Cube
+	  (tests/graphics/tri_kms, cube_kms), tests/perf/alu_test and the WGP
+	  health test (tests/compute/wgp_health_test, run by the bring-up),
+	  built by Buildroot's toolchain and installed under /system/ariel.

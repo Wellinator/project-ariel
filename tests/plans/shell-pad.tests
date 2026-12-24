@@ -1,0 +1,61 @@
+# Phase 7, sdk/PROPOSAL-input.md step 2: the pad through the SDK on the board's controller
+# (Machenike G5 Pro, xpad; docs/BOARD-FACTS/input-and-display.md, "Input devices"). gfx-ok: no screen, no sudo
+# (the uaccess ACL of the seat user's session gives read access to the pad node). The author
+# presses; one case at a time (-Only). pad_dump waits up to 240 s for the first press (or the
+# unplug) and records from there, so the author starts when ready.
+#
+#   pad-all        every mapped control once, by Xbox position: A, B, X, Y, LB, RB, LT, RT,
+#                  View, Menu, L3, R3, D-pad up / down / left / right, then each stick to its
+#                  four ends, then Home. Expected: the first state at rest, every PS5 bit and
+#                  Home seen set and cleared, every stick axis at 0 and 255 (+-2).
+#   pad-reconnect  unplug the dongle, wait 3 s, plug it back. Expected: connected false, then
+#                  true with connected_count + 1 (the rescan runs at most once a second).
+#   pad-deadzone   push each stick fully in any direction and let it go, 20 times or more per
+#                  stick. Prints the largest offset from 128 where a stick settles: the value
+#                  ariel_pad_info's dead zone is derived from (docs/BOARD-FACTS/input-and-display.md).
+#   pad-device     no press: the device record (sdk/PROPOSAL-pad-family.md). Expected:
+#                  2345:e02f, bus 3, driver 'xpad', name "Generic X-Box pad" (exit 0 needs a
+#                  vendor and a driver).
+#
+# Sony pads (sdk/PROPOSAL-sony-pads.md step 2): the author's DualShock 4 by USB in place of the
+# Machenike (pad 0 is the first gamepad found). Same rules, one case at a time.
+#   sony-device     no press. Expected: 054c:05c4 or 054c:09cc (DS4 v1 / v2), bus 3, driver
+#                   'playstation' (exit 0 needs a vendor and a driver; read the ids in the log).
+#   sony-all        Cross, Circle, Square, Triangle, L1, R1, L2, R2, Share, Options, the touch
+#                   pad's click, L3, R3, D-pad up / down / left / right, each stick to its four
+#                   ends, then PS (180 s). The first state is at rest within the SDK's dead
+#                   zones, so run it after sony-deadzone's value is in sdk/src/pad.c (the DS4
+#                   rests off 128, run 20261219-221756). Expected as pad-all, plus TOUCH_PAD from the click and CREATE
+#                   (Share) seen only on the system side: [CREATE], never a title bit. A line
+#                   "no Touchpad node read" on stderr means the click cannot be seen (the
+#                   node's permissions on the image): a failure to report.
+#   sony-upleft     only up and left: the left stick fully up a few times, then fully left; the
+#                   right stick the same; then the D-pad up, then left. Expected: every stick
+#                   axis reaches 0, never past 200; the D-pad gives UP and LEFT only.
+#   sony-triggers   L2 squeezed slowly to its end and let go, three times; then R2 the same.
+#                   Expected: each analog reaches 253+, the other stays 0..2; prints the analog
+#                   values where the L2 / R2 bits turned on.
+#   sony-reconnect  unplug the USB cable, wait 3 s, plug it back. As pad-reconnect.
+#   sony-deadzone   as pad-deadzone: 20 releases or more per stick, each let go and left still
+#                   about 1 s (the DS4 reports all the time: a release counts once the stick
+#                   stays within 4 for 0.25 s, pad_dump.c settle_window); the largest settled offset
+#                   is the DS4's dead zone (docs/BOARD-FACTS/input-and-display.md).
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!attended the author presses the controller
+#!exit 0 = the expectation met
+#!exit 1 = setup error (no pad found)
+#!exit 3 = an expectation not met (pad_dump prints what is missing)
+#!exit 124 = runner timeout
+
+pad-all       | gfx-ok | 360 | ./shell/pad_dump --seconds 90 --expect all |
+pad-reconnect | gfx-ok | 300 | ./shell/pad_dump --seconds 45 --expect reconnect |
+pad-deadzone  | gfx-ok | 360 | ./shell/pad_dump --seconds 90 --expect deadzone |
+pad-device    | gfx-ok |  30 | ./shell/pad_dump --expect device |
+sony-device    | gfx-ok |  30 | ./shell/pad_dump --expect device |
+sony-all       | gfx-ok | 480 | ./shell/pad_dump --seconds 180 --expect all |
+sony-upleft    | gfx-ok | 300 | ./shell/pad_dump --seconds 40 --expect upleft |
+sony-triggers  | gfx-ok | 300 | ./shell/pad_dump --seconds 40 --expect triggers |
+sony-reconnect | gfx-ok | 300 | ./shell/pad_dump --seconds 45 --expect reconnect |
+sony-deadzone  | gfx-ok | 420 | ./shell/pad_dump --seconds 150 --expect deadzone |

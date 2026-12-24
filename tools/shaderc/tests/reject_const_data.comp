@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: MIT
+// Project Ariel - ariel-shaderc regression: MUST BE REFUSED (constant table indexed at run time:
+// nir_opt_large_constants moves it into constant data next to the code).
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer U32s { uint v[]; };
+layout(local_size_x = 64) in;
+layout(push_constant, std430) uniform Args { uint64_t dst; } args;
+const uint T[16] = uint[16](0x9e3779b9u, 0x7f4a7c15u, 0xf39cc060u, 0x5ced1d3bu, 0x85ebca6bu, 0xc2b2ae35u, 0x27d4eb2fu, 0x165667b1u,
+			     0xd3a2646cu, 0xfd7046c5u, 0xb55a4f09u, 0x8ebe7d5bu, 0x31a7c3d1u, 0x4cf5ad43u, 0x6a09e667u, 0xbb67ae85u);
+void main()
+{
+	uint l = gl_LocalInvocationID.x;
+	U32s(args.dst).v[gl_WorkGroupID.x * 64u + l] = T[l & 15u];
+}

@@ -1,0 +1,10 @@
+config BR2_PACKAGE_ARIEL_INIT
+	bool "ariel-init"
+	help
+	  ArielOS's PID 1 (os/init/init.c): the kernel's file systems,
+	  the hardware watchdog, the bring-up script
+	  (/usr/lib/arielos/bringup) run as a child, the orphans reaped
+	  and the clean shutdown. Installed as /init in the initramfs
+	  (sdk/PROPOSAL-boot-to-launcher.md, 1A). Also wgp-boot, the
+	  bring-up's step that loads amdgpu with the user's WGP map
+	  (sdk/PROPOSAL-cu-map-boot.md, amendment 1).

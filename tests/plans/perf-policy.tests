@@ -1,0 +1,242 @@
+# Power track, S9 step 1: the GC counters read from the CPU by kernel patch 0004, observe only, no
+# clock write (research/bc250-power-policy/step1-design.md: the design and its pre-registered
+# verdict, sections 3, 5 and 6; sdk/PROPOSAL-power-policy.md step 1). Needs the image with
+# os/br2-external/patches/linux/0001-0004 (os/README/kernel-image/kernel-patches.md, "The kernel patches (power telemetry, VM unmap sync)"), built
+# and passed by `os/build.sh test`, put on the board only through a board batch (docs/WORKFLOW/parallel-tracks.md,
+# "Board sessions"); this track never runs `ariel update` or `ariel sync`.
+#
+# Every case is gfx-ok (render node, no screen; ariel is uid 0 on ArielOS: debugfs written without
+# sudo), in ArielOS's SAFE MODE as S7 (bash os/board-plan.sh safe-on, then a reboot: no launcher).
+# The clock is set only by gpu-clock-set with clk_pairs/*.pair, 1000 or 2000 MHz, always 1000 mV;
+# each run ends at 1000 MHz and with the mode `fixed`. UNATTENDED (the proposal's item 7, answered
+# 2026-12-09): a hang is recovered by the author's smart plug (nothing of 0004 runs at boot).
+#
+# ONE RUN AT A TIME; the kernel log of every case read after each run. Run M runs only after run P
+# is judged (the gate of section 5.1 and NO GFXOFF SEEN, 5.3).
+#   run P: python tools/ariel.py test perf-policy p1-safe p1-dbg-mount p1-boot p1-fixed-first p1-set-1000 p1-gfxoff-pre p1-probe-idle p1-probe-L3 p1-idle-obs p1-gfxoff-post p1-fixed-last
+#   run P2 (amendment 1 section 5, under 8A: run P with the entry IB, the patched 0004): python tools/ariel.py test perf-policy p2-safe p2-dbg-mount p2-boot p2-fixed-first p2-set-1000 p2-gfxoff-pre p2-probe-idle p2-probe-L3 p2-idle-obs p2-gfxoff-post p2-fixed-last
+#   run P3 (amendment 2 section 2, option 8E: run P2 with each sample a KIQ submission, V1 only; freshly booted: the batch's own reboot the last boot, nothing on the GPU before p3-safe): python tools/ariel.py test perf-policy p3-safe p3-dbg-mount p3-boot p3-fixed-first p3-set-1000 p3-gfxoff-pre p3-probe-idle p3-probe-L3 p3-idle-obs p3-gfxoff-post p3-fixed-last
+#   run P4 (amendment 3 section 2, step 1b: run P3 with every sample and every read done by the CP in one KIQ
+#   submission; freshly booted as P3): python tools/ariel.py test perf-policy p4-safe p4-dbg-mount p4-boot p4-fixed-first p4-set-1000 p4-gfxoff-pre p4-probe-idle p4-probe-L3 p4-idle-obs p4-gfxoff-post p4-fixed-last
+#   run P5 (amendment 4 section 2: run P4 with the PERFCOUNTER_SAMPLE event first in each sample submission,
+#   `sre`; freshly booted as P4; ONLY WITH THE AUTHOR AT THE BOARD, asked "está na placa?" first, the tracks
+#   using the board asked and the stamp read: a packet the KIQ does not take may wedge it until a power
+#   cycle): python tools/ariel.py test perf-policy p5-safe p5-dbg-mount p5-boot p5-fixed-first p5-set-1000 p5-gfxoff-pre p5-probe-idle p5-probe-L3 p5-idle-obs p5-gfxoff-post p5-fixed-last
+#   run P6 (step1-amendment-5.md section 4, option 8B: run P5's cases with every sample S7's span in a kernel IB
+#   on the GFX ring, the probes `probe-gfx`, the L3 load at --reps 40, the S7 control p6-s7-L3a before the probes
+#   and p6-s7-L3b after p6-idle-obs; after the batch's checks, `os/build.sh build` and `test`, the board's tracks
+#   asked and the stamp read, a fresh boot in safe mode; the run is announced to the author in one line and runs,
+#   a freeze is power-cycled by the smart plug, the rule of 2026-12-11): python tools/ariel.py test perf-policy p6-safe p6-dbg-mount p6-boot p6-fixed-first p6-set-1000 p6-gfxoff-pre p6-s7-L3a p6-probe-idle p6-probe-L3 p6-idle-obs p6-s7-L3b p6-gfxoff-post p6-fixed-last
+#   (run P5 is history too: it ran on its own image, 2026-12-11; on amendment 5's 0004 its `probe-cp` word is
+#   refused with -EINVAL, exit 31)
+#   (run P4 is history too: it ran on its own image, 2026-12-10 (batch board/2026-12-10c); on amendment
+#   4's 0004 its submissions are `sre`, which its judgement refuses as the other image)
+#   (run P3 is history too: it ran on its own image, 2026-12-10; on amendment 3's 0004 its `probe-kiq`
+#   word is refused with -EINVAL, exit 31)
+#   (runs P and P2 are history: they ran on their own images, 2026-12-09 and 2026-12-10; on
+#   amendment 2's 0004 their `probe` word is refused with -EINVAL, exit 31)
+#   run M: python tools/ariel.py test perf-policy m1-safe m1-dbg-mount m1-fixed-first m1-gfxoff-pre m1-set-1000 m1-ref-1000-L1-g4096 m1-ref-1000-L1-g8192 m1-obs-1000-L1 m1-ref-1000-L2-g4096 m1-ref-1000-L2-g8192 m1-obs-1000-L2 m1-ref-1000-L3-g4096 m1-ref-1000-L3-g8192 m1-obs-1000-L3 m1-obs-1000-L4 m1-ctl-1000-L1 m1-set-2000 m1-ref-2000-L1-g4096 m1-ref-2000-L1-g8192 m1-obs-2000-L1 m1-ref-2000-L2-g4096 m1-ref-2000-L2-g8192 m1-obs-2000-L2 m1-ref-2000-L3-g4096 m1-ref-2000-L3-g8192 m1-obs-2000-L3 m1-set-1000-end m1-gfxoff-post m1-foreign-pc m1-fixed-last
+#          (m1-dbg-mount: run M after a reboot finds debugfs unmounted; it mounts it again)
+# The judge (section 5, with step1-amendment-1.md sections 3 and 5 and step1-amendment-2.md section
+# 2, step1-amendment-3.md section 2 and step1-amendment-4.md section 2): python -I
+# tests/perf/policy_judge.py captures/<run P, P2, P3, P4, P5 or P6> [captures/<run M>]; its gate decides
+# whether run M runs (under amendment 3: after run P4, in the same batch, its observe entries on the CP
+# path; under amendment 4: after run P5, in the same batch, if its gate passes; under amendment 5: run M
+# does NOT follow run P6 in the same batch, amendment 6 first rewrites J2's windows, and the judge says so).
+#
+# The kernel log (tests/<case>.dmesg, section 6): each set-* case exactly its 9 lines ending
+# `amdgpu: Unsupported clock type` (gpu-clock-set reads pp_od_clk_voltage three times, 3 lines
+# each); m1-ctl-1000-L1 exactly one `clock policy: sel` line; m1-foreign-pc one `clock policy:
+# <flag>` line per flag kind it sets; every other case nothing. An `Illegal register access`, a
+# ring timeout, a GPU reset or an SMU line ends the sequence (docs/DECISIONS.md 2026-11-26), and so
+# does `clock policy: ib <errno>` (the entry IB failed, amendment 1 section 5); another unexpected
+# `clock policy: <flag>` line makes its case's points NOT JUDGED (UNEXPECTED FLAG, amendment 1 3.3).
+# Amendment 2: `clock policy: kiq -110` in p3-probe-L3 is KIQ BLOCKED, not a stop; any other
+# `clock policy: kiq` line, and amdgpu's own KIQ failure lines (`failed to write reg`, `failed to
+# read reg`, a TLB flush failure), end the sequence. Amendment 3: the same with p4-probe-L3; a STOP
+# outranks every verdict of run P4. Amendment 4: the same with p5-probe-L3 for run P5 (`clock policy:
+# kiq -110` in p5-probe-idle is a STOP); a hang during or after a probe is KIQ WEDGED, a STOP the
+# operator records from the run's output and the author's report (a hang cannot judge itself).
+# Amendment 5: `clock policy: gfx -110` in p6-probe-L3 is a SUBMISSION FAULT, not a stop; any other `clock
+# policy: gfx` line (a failed IB, `gfx -22 (<reason>)`: the template check refused) and `clock policy: ib`
+# end the sequence, as do a ring timeout, a GPU reset, `Illegal register access`, SMU, KIQ or TLB failure
+# lines; an S7 CONTROL failed in p6-s7-L3a or p6-s7-L3b is a STOP too; a hang is GPU WEDGED, the operator's.
+#
+#   *-safe        the boot is safe mode: no launcher; p3-safe to p6-safe also record /proc/uptime
+#                 and the boot id to <case>.boot (amendments 2 to 4: reported, never judged)
+#   *-dbg-mount   debugfs mounted (smuread_dbg.sh), then 0004's two files: one real path each,
+#                 modes 0600 and 0400 (stat only: nothing written)
+#   p1-boot       0004's status block read: mode fixed, no period, the ring empty, no probe; no
+#                 `clock policy` line in the kernel log since boot (section 4e)
+#   *-set-P       gpu-clock-set with clk_pairs/P.pair, ARIEL_GPU_CEIL=2000
+#   *-gfxoff-*    one 4-byte read of amdgpu_gfxoff, raw (5.3: 0 before and after)
+#   p1-probe-idle `probe` written with the GPU idle (5.1: GRBM and the read-backs judged)
+#   p1-probe-L3   pm_sample --load 1000 with the memory kernel (L3) in the background, `probe`
+#                 written 1 s in (5.1: GRBM, SQ and GL2C classes; the gate of run M)
+#   p1-idle-obs   `observe`, 5 s with no GPU client, `fixed` (5.3: NO GFXOFF SEEN; J3 at idle)
+#   p2-*          run P2: each p1-* case again, same order and command, on the image with 0004 as
+#                 amendment 1 section 5 patches it (every observe / probe entry submits one IB;
+#                 the status block gains `ib <rc> <ns>`)
+#   p3-*          run P3: run P2's cases again, same order, on the image with 0004 as amendment 2
+#                 patches it: every sample is a KIQ submission (V1, `kiq-wreg`), the probes write
+#                 `probe-kiq` (p3-probe-idle: also the idle control, SQ and GL2C must not move;
+#                 p3-probe-L3: KIQ SAMPLES or KIQ BLOCKED), p3-idle-obs writes `observe` (V1); the
+#                 status block gains `kiq ...`, the flags line ` kiq <n>`, each sample line the raw
+#                 GRBM_GFX_INDEX word. No V2 case (`probe-kiq-event`, `observe-event`) in P3
+#   p4-*          run P4: run P3's cases again, same order, on the image with 0004 as amendment 3
+#                 patches it: every sample and every read is one KIQ submission done by the CP (`sr`,
+#                 the probe's reads `r`); the probes write `probe-cp` (p4-probe-idle: GRBM and the
+#                 idle control on the CP's words; p4-probe-L3: CP SAMPLES, KIQ BLOCKED, CP CANNOT
+#                 SAMPLE or SUBMISSION FAULT, and the index control on R5's read set); p4-idle-obs
+#                 writes `observe` (no kiq and no cp flag required); p4-safe records p4-safe.boot;
+#                 the status block gains `probe cp ...` lines and R5's read set, the flags line ` cp <n>`
+#   p5-*          run P5: run P4's cases again, same order and commands, on the image with 0004 as
+#                 amendment 4 patches it: each sample submission (the entry, R3, R5) sends the
+#                 PERFCOUNTER_SAMPLE event first, its kind `sre` in the `kiq` line and the `probe cp`
+#                 lines (the reads R1, R2, R4 stay `r`); judged as P4 (amendment 3 section 2) with every
+#                 "sr" read as "sre"; p5-probe-idle's entry is the first EVENT_WRITE on the KIQ, with no
+#                 load (the risk point: a -110 there is SUBMISSION FAULT, its kernel line a STOP)
+#   p6-*          run P6: run P5's cases again, same order and commands, on the image with 0004 as
+#                 amendment 5 patches it: every sample is S7's span in a kernel IB on gfx_ring[0] ("gs"; the
+#                 probe's reads R1, R2, R4 "gr"), the probes write `probe-gfx` (p6-probe-idle: GRBM and the
+#                 idle control, SQ only; p6-probe-L3: SQ, GL2C and GRBM, CP SAMPLES, CP CANNOT SAMPLE or
+#                 SUBMISSION FAULT with LOAD BETWEEN its precondition, the index control; its L3 at --reps 40,
+#                 not 20, so a dispatch window lies between the probe's samples); p6-idle-obs writes
+#                 `observe` (no gfx, cp or wait flag required); the status block's `kiq` line is `gfx gs ...`
+#                 and `gfx ib <n> <words>` (the template, compared with pc_sample's sample IB), the flags
+#                 line ends ` gfx <n> cp <n> wait <n>`, each sample line ` cp_s cp_e`
+#   p6-s7-L3a/b   S7 CONTROL: perf-char's pc-mem-1x command (S7's own pc_sample beside L3, 0004 fixed),
+#                 before the probes and again after p6-idle-obs: SE 0 INSTS_VALU and GL2C instance 0 REQ
+#                 must increase from the PCS1's first sample to its last (either failing: a STOP)
+#   m1-ref-P-L-gG the reference: pm_sample --load P --counters (in-IB counting, S7's form), G
+#                 workgroups; refused (exit 1) unless the mode is fixed
+#   m1-obs-P-L    `observe`; 0.5 s idle; pm_sample --load P without --counters; 0.5 s idle; `fixed`
+#                 (J1 on L1, J2 on L1-L3, J3 on L1)
+#   m1-obs-1000-L4  the same around overdraw --mode max --layers 64 (J4: INSTS_EXP > 0)
+#   m1-ctl-1000-L1  C1: `observe-control` (SQ slot 2 written INSTS_SALU, VALU expected) around L1
+#   *-fixed-first, *-fixed-last  `fixed` written unconditionally, the mode printed before and after: the
+#                 runner SIGKILLs a case 5 s after SIGTERM (tools/remote/ariel-run-os.sh), which skips
+#                 policy_case.sh's trap and can leave observe on; -first restores it at the next run
+#                 (a no-op from fixed: no register written), -last at a run's end (skipped, as
+#                 every later case, after a failed case)
+#   m1-foreign-pc   C3, last: `observe` around pc_sample --period-ms 100 --seconds 1 (a foreign
+#                 programmer of the counters on purpose: `reset` or `cntl` must be counted)
+# Every observe case writes `fixed` on every exit (policy_case.sh's trap) and copies the status
+# block (<case>.status) and the period records (<case>.samples); the load's start is in
+# <case>.start (CLOCK_MONOTONIC ns). Every reference and observe case takes char_fdinfo.sh
+# snapshots before and after (<case>.fd0 / .fd1: no other GPU client, design 7.2 of S7).
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error, a refused blob or option, no or more than one debugfs path, the mode not fixed before a case that needs it
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = records or counter copies missing or wrong
+#!exit 5 = guard corrupted: the shader wrote out of bounds
+#!exit 7 = overdraw (L4): the 85 C cutoff (its point not judged)
+#!exit 10 = the load's destination not allocated in VRAM
+#!exit 11 = pm_sample --counters: the end IB not done (the counters may be left counting: tell the author)
+#!exit 12 = an IB refused by pm_sample's safety check
+#!exit 31 = a write to amdgpu_smu_clock_policy refused (the errno printed: -EBUSY, -EIO, -ENODEV, -ENOMEM)
+#!exit 32 = p1-boot / p2-boot: the status block is not the boot's, or a 0004 line in the boot log
+#!exit 21-25 = p6-s7-L3a / -L3b: 20 + pc_sample's exit code (char_case.sh)
+#!exit 124 = runner timeout
+
+p1-safe | gfx-ok | 10 | [ -f /run/ariel/no-launcher ] && ! grep -qsx ariel_launcher /proc/[0-9]*/comm |
+p1-dbg-mount | gfx-ok | 10 | sh tests/perf/smuread_dbg.sh mount && sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh check p1-dbg-mount |
+p1-boot | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh boot p1-boot |
+p1-fixed-first | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh fixed p1-fixed-first |
+p1-set-1000 | gfx-ok | 30 | ARIEL_GPU_CEIL=2000 sh os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set tests/perf/clk_pairs/1000.pair |
+p1-gfxoff-pre | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh gfxoff p1-gfxoff-pre |
+p1-probe-idle | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh probe probe p1-probe-idle |
+p1-probe-L3 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh probe probe p1-probe-L3 -- ./tests/perf/pm_sample --load 1000 --reps 20 --gap-ms 10 --blob tests/perf/mem_aco_clock.asb --out "$ARIEL_TESTS_DIR/p1-probe-L3.pms" |
+p1-idle-obs | gfx-ok | 30 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh obs observe p1-idle-obs -- sleep 5 |
+p1-gfxoff-post | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh gfxoff p1-gfxoff-post |
+p1-fixed-last | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh fixed p1-fixed-last |
+p2-safe | gfx-ok | 10 | [ -f /run/ariel/no-launcher ] && ! grep -qsx ariel_launcher /proc/[0-9]*/comm |
+p2-dbg-mount | gfx-ok | 10 | sh tests/perf/smuread_dbg.sh mount && sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh check p2-dbg-mount |
+p2-boot | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh boot p2-boot |
+p2-fixed-first | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh fixed p2-fixed-first |
+p2-set-1000 | gfx-ok | 30 | ARIEL_GPU_CEIL=2000 sh os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set tests/perf/clk_pairs/1000.pair |
+p2-gfxoff-pre | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh gfxoff p2-gfxoff-pre |
+p2-probe-idle | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh probe probe p2-probe-idle |
+p2-probe-L3 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh probe probe p2-probe-L3 -- ./tests/perf/pm_sample --load 1000 --reps 20 --gap-ms 10 --blob tests/perf/mem_aco_clock.asb --out "$ARIEL_TESTS_DIR/p2-probe-L3.pms" |
+p2-idle-obs | gfx-ok | 30 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh obs observe p2-idle-obs -- sleep 5 |
+p2-gfxoff-post | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh gfxoff p2-gfxoff-post |
+p2-fixed-last | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh fixed p2-fixed-last |
+p3-safe | gfx-ok | 10 | [ -f /run/ariel/no-launcher ] && ! grep -qsx ariel_launcher /proc/[0-9]*/comm && cat /proc/uptime /proc/sys/kernel/random/boot_id > "$ARIEL_TESTS_DIR/p3-safe.boot" && cat "$ARIEL_TESTS_DIR/p3-safe.boot" |
+p3-dbg-mount | gfx-ok | 10 | sh tests/perf/smuread_dbg.sh mount && sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh check p3-dbg-mount |
+p3-boot | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh boot p3-boot |
+p3-fixed-first | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh fixed p3-fixed-first |
+p3-set-1000 | gfx-ok | 30 | ARIEL_GPU_CEIL=2000 sh os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set tests/perf/clk_pairs/1000.pair |
+p3-gfxoff-pre | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh gfxoff p3-gfxoff-pre |
+p3-probe-idle | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh probe probe-kiq p3-probe-idle |
+p3-probe-L3 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh probe probe-kiq p3-probe-L3 -- ./tests/perf/pm_sample --load 1000 --reps 20 --gap-ms 10 --blob tests/perf/mem_aco_clock.asb --out "$ARIEL_TESTS_DIR/p3-probe-L3.pms" |
+p3-idle-obs | gfx-ok | 30 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh obs observe p3-idle-obs -- sleep 5 |
+p3-gfxoff-post | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh gfxoff p3-gfxoff-post |
+p3-fixed-last | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh fixed p3-fixed-last |
+p4-safe | gfx-ok | 10 | [ -f /run/ariel/no-launcher ] && ! grep -qsx ariel_launcher /proc/[0-9]*/comm && cat /proc/uptime /proc/sys/kernel/random/boot_id > "$ARIEL_TESTS_DIR/p4-safe.boot" && cat "$ARIEL_TESTS_DIR/p4-safe.boot" |
+p4-dbg-mount | gfx-ok | 10 | sh tests/perf/smuread_dbg.sh mount && sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh check p4-dbg-mount |
+p4-boot | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh boot p4-boot |
+p4-fixed-first | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh fixed p4-fixed-first |
+p4-set-1000 | gfx-ok | 30 | ARIEL_GPU_CEIL=2000 sh os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set tests/perf/clk_pairs/1000.pair |
+p4-gfxoff-pre | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh gfxoff p4-gfxoff-pre |
+p4-probe-idle | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh probe probe-cp p4-probe-idle |
+p4-probe-L3 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh probe probe-cp p4-probe-L3 -- ./tests/perf/pm_sample --load 1000 --reps 20 --gap-ms 10 --blob tests/perf/mem_aco_clock.asb --out "$ARIEL_TESTS_DIR/p4-probe-L3.pms" |
+p4-idle-obs | gfx-ok | 30 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh obs observe p4-idle-obs -- sleep 5 |
+p4-gfxoff-post | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh gfxoff p4-gfxoff-post |
+p4-fixed-last | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh fixed p4-fixed-last |
+p5-safe | gfx-ok | 10 | [ -f /run/ariel/no-launcher ] && ! grep -qsx ariel_launcher /proc/[0-9]*/comm && cat /proc/uptime /proc/sys/kernel/random/boot_id > "$ARIEL_TESTS_DIR/p5-safe.boot" && cat "$ARIEL_TESTS_DIR/p5-safe.boot" |
+p5-dbg-mount | gfx-ok | 10 | sh tests/perf/smuread_dbg.sh mount && sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh check p5-dbg-mount |
+p5-boot | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh boot p5-boot |
+p5-fixed-first | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh fixed p5-fixed-first |
+p5-set-1000 | gfx-ok | 30 | ARIEL_GPU_CEIL=2000 sh os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set tests/perf/clk_pairs/1000.pair |
+p5-gfxoff-pre | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh gfxoff p5-gfxoff-pre |
+p5-probe-idle | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh probe probe-cp p5-probe-idle |
+p5-probe-L3 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh probe probe-cp p5-probe-L3 -- ./tests/perf/pm_sample --load 1000 --reps 20 --gap-ms 10 --blob tests/perf/mem_aco_clock.asb --out "$ARIEL_TESTS_DIR/p5-probe-L3.pms" |
+p5-idle-obs | gfx-ok | 30 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh obs observe p5-idle-obs -- sleep 5 |
+p5-gfxoff-post | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh gfxoff p5-gfxoff-post |
+p5-fixed-last | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh fixed p5-fixed-last |
+p6-safe | gfx-ok | 10 | [ -f /run/ariel/no-launcher ] && ! grep -qsx ariel_launcher /proc/[0-9]*/comm && cat /proc/uptime /proc/sys/kernel/random/boot_id > "$ARIEL_TESTS_DIR/p6-safe.boot" && cat "$ARIEL_TESTS_DIR/p6-safe.boot" |
+p6-dbg-mount | gfx-ok | 10 | sh tests/perf/smuread_dbg.sh mount && sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh check p6-dbg-mount |
+p6-boot | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh boot p6-boot |
+p6-fixed-first | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh fixed p6-fixed-first |
+p6-set-1000 | gfx-ok | 30 | ARIEL_GPU_CEIL=2000 sh os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set tests/perf/clk_pairs/1000.pair |
+p6-gfxoff-pre | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh gfxoff p6-gfxoff-pre |
+p6-s7-L3a | gfx-ok | 180 | sh tests/perf/char_case.sh tests/perf/char_fdinfo.sh ./tests/perf/pc_sample ./tests/perf/pm_sample p6-s7-L3a 120 -- ./tests/perf/pm_sample --load 1000 --reps 20 --gap-ms 10 --blob tests/perf/mem_aco_clock.asb --out "$ARIEL_TESTS_DIR/p6-s7-L3a.pms" |
+p6-probe-idle | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh probe probe-gfx p6-probe-idle |
+p6-probe-L3 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh probe probe-gfx p6-probe-L3 -- ./tests/perf/pm_sample --load 1000 --reps 40 --gap-ms 10 --blob tests/perf/mem_aco_clock.asb --out "$ARIEL_TESTS_DIR/p6-probe-L3.pms" |
+p6-idle-obs | gfx-ok | 30 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh obs observe p6-idle-obs -- sleep 5 |
+p6-s7-L3b | gfx-ok | 180 | sh tests/perf/char_case.sh tests/perf/char_fdinfo.sh ./tests/perf/pc_sample ./tests/perf/pm_sample p6-s7-L3b 120 -- ./tests/perf/pm_sample --load 1000 --reps 20 --gap-ms 10 --blob tests/perf/mem_aco_clock.asb --out "$ARIEL_TESTS_DIR/p6-s7-L3b.pms" |
+p6-gfxoff-post | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh gfxoff p6-gfxoff-post |
+p6-fixed-last | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh fixed p6-fixed-last |
+m1-safe | gfx-ok | 10 | [ -f /run/ariel/no-launcher ] && ! grep -qsx ariel_launcher /proc/[0-9]*/comm |
+m1-dbg-mount | gfx-ok | 10 | sh tests/perf/smuread_dbg.sh mount && sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh check m1-dbg-mount |
+m1-fixed-first | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh fixed m1-fixed-first |
+m1-gfxoff-pre | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh gfxoff m1-gfxoff-pre |
+m1-set-1000 | gfx-ok | 30 | ARIEL_GPU_CEIL=2000 sh os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set tests/perf/clk_pairs/1000.pair |
+m1-ref-1000-L1-g4096 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh ref m1-ref-1000-L1-g4096 -- ./tests/perf/pm_sample --load 1000 --reps 20 --gap-ms 10 --blob tests/perf/alu_aco_clock.asb --counters --out "$ARIEL_TESTS_DIR/m1-ref-1000-L1-g4096.pms" |
+m1-ref-1000-L1-g8192 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh ref m1-ref-1000-L1-g8192 -- ./tests/perf/pm_sample --load 1000 --reps 20 --gap-ms 10 --blob tests/perf/alu_aco_clock.asb --groups 8192 --counters --out "$ARIEL_TESTS_DIR/m1-ref-1000-L1-g8192.pms" |
+m1-obs-1000-L1 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh obs observe m1-obs-1000-L1 -- ./tests/perf/pm_sample --load 1000 --reps 20 --gap-ms 10 --blob tests/perf/alu_aco_clock.asb --out "$ARIEL_TESTS_DIR/m1-obs-1000-L1.pms" |
+m1-ref-1000-L2-g4096 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh ref m1-ref-1000-L2-g4096 -- ./tests/perf/pm_sample --load 1000 --reps 20 --gap-ms 10 --blob tests/perf/lds_aco_clock.asb --counters --out "$ARIEL_TESTS_DIR/m1-ref-1000-L2-g4096.pms" |
+m1-ref-1000-L2-g8192 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh ref m1-ref-1000-L2-g8192 -- ./tests/perf/pm_sample --load 1000 --reps 20 --gap-ms 10 --blob tests/perf/lds_aco_clock.asb --groups 8192 --counters --out "$ARIEL_TESTS_DIR/m1-ref-1000-L2-g8192.pms" |
+m1-obs-1000-L2 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh obs observe m1-obs-1000-L2 -- ./tests/perf/pm_sample --load 1000 --reps 20 --gap-ms 10 --blob tests/perf/lds_aco_clock.asb --out "$ARIEL_TESTS_DIR/m1-obs-1000-L2.pms" |
+m1-ref-1000-L3-g4096 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh ref m1-ref-1000-L3-g4096 -- ./tests/perf/pm_sample --load 1000 --reps 20 --gap-ms 10 --blob tests/perf/mem_aco_clock.asb --counters --out "$ARIEL_TESTS_DIR/m1-ref-1000-L3-g4096.pms" |
+m1-ref-1000-L3-g8192 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh ref m1-ref-1000-L3-g8192 -- ./tests/perf/pm_sample --load 1000 --reps 20 --gap-ms 10 --blob tests/perf/mem_aco_clock.asb --groups 8192 --counters --out "$ARIEL_TESTS_DIR/m1-ref-1000-L3-g8192.pms" |
+m1-obs-1000-L3 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh obs observe m1-obs-1000-L3 -- ./tests/perf/pm_sample --load 1000 --reps 20 --gap-ms 10 --blob tests/perf/mem_aco_clock.asb --out "$ARIEL_TESTS_DIR/m1-obs-1000-L3.pms" |
+m1-obs-1000-L4 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh obs observe m1-obs-1000-L4 -- ./tests/perf/overdraw --mode max --layers 64 --frames 600 --vs tests/perf/tri_vs.asb --ps tests/perf/tri_fs.asb --csv "$ARIEL_TESTS_DIR/m1-obs-1000-L4.csv" |
+m1-ctl-1000-L1 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh obs observe-control m1-ctl-1000-L1 -- ./tests/perf/pm_sample --load 1000 --reps 20 --gap-ms 10 --blob tests/perf/alu_aco_clock.asb --out "$ARIEL_TESTS_DIR/m1-ctl-1000-L1.pms" |
+m1-set-2000 | gfx-ok | 30 | ARIEL_GPU_CEIL=2000 sh os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set tests/perf/clk_pairs/2000.pair |
+m1-ref-2000-L1-g4096 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh ref m1-ref-2000-L1-g4096 -- ./tests/perf/pm_sample --load 2000 --reps 20 --gap-ms 10 --blob tests/perf/alu_aco_clock.asb --counters --out "$ARIEL_TESTS_DIR/m1-ref-2000-L1-g4096.pms" |
+m1-ref-2000-L1-g8192 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh ref m1-ref-2000-L1-g8192 -- ./tests/perf/pm_sample --load 2000 --reps 20 --gap-ms 10 --blob tests/perf/alu_aco_clock.asb --groups 8192 --counters --out "$ARIEL_TESTS_DIR/m1-ref-2000-L1-g8192.pms" |
+m1-obs-2000-L1 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh obs observe m1-obs-2000-L1 -- ./tests/perf/pm_sample --load 2000 --reps 20 --gap-ms 10 --blob tests/perf/alu_aco_clock.asb --out "$ARIEL_TESTS_DIR/m1-obs-2000-L1.pms" |
+m1-ref-2000-L2-g4096 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh ref m1-ref-2000-L2-g4096 -- ./tests/perf/pm_sample --load 2000 --reps 20 --gap-ms 10 --blob tests/perf/lds_aco_clock.asb --counters --out "$ARIEL_TESTS_DIR/m1-ref-2000-L2-g4096.pms" |
+m1-ref-2000-L2-g8192 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh ref m1-ref-2000-L2-g8192 -- ./tests/perf/pm_sample --load 2000 --reps 20 --gap-ms 10 --blob tests/perf/lds_aco_clock.asb --groups 8192 --counters --out "$ARIEL_TESTS_DIR/m1-ref-2000-L2-g8192.pms" |
+m1-obs-2000-L2 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh obs observe m1-obs-2000-L2 -- ./tests/perf/pm_sample --load 2000 --reps 20 --gap-ms 10 --blob tests/perf/lds_aco_clock.asb --out "$ARIEL_TESTS_DIR/m1-obs-2000-L2.pms" |
+m1-ref-2000-L3-g4096 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh ref m1-ref-2000-L3-g4096 -- ./tests/perf/pm_sample --load 2000 --reps 20 --gap-ms 10 --blob tests/perf/mem_aco_clock.asb --counters --out "$ARIEL_TESTS_DIR/m1-ref-2000-L3-g4096.pms" |
+m1-ref-2000-L3-g8192 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh ref m1-ref-2000-L3-g8192 -- ./tests/perf/pm_sample --load 2000 --reps 20 --gap-ms 10 --blob tests/perf/mem_aco_clock.asb --groups 8192 --counters --out "$ARIEL_TESTS_DIR/m1-ref-2000-L3-g8192.pms" |
+m1-obs-2000-L3 | gfx-ok | 180 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh obs observe m1-obs-2000-L3 -- ./tests/perf/pm_sample --load 2000 --reps 20 --gap-ms 10 --blob tests/perf/mem_aco_clock.asb --out "$ARIEL_TESTS_DIR/m1-obs-2000-L3.pms" |
+m1-set-1000-end | gfx-ok | 30 | ARIEL_GPU_CEIL=2000 sh os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set tests/perf/clk_pairs/1000.pair |
+m1-gfxoff-post | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh gfxoff m1-gfxoff-post |
+m1-foreign-pc | gfx-ok | 30 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh obs observe m1-foreign-pc -- ./tests/perf/pc_sample --period-ms 100 --seconds 1 --out "$ARIEL_TESTS_DIR/m1-foreign-pc.pcs" |
+m1-fixed-last | gfx-ok | 10 | sh tests/perf/policy_case.sh tests/perf/char_fdinfo.sh fixed m1-fixed-last |

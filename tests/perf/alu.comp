@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: MIT
+// Project Ariel - Phase 4: ALU-heavy compute, the GLSL side (ACO through tools/shaderc).
+// The OpenCL C twin is alu_cl.cl (LLVM); the CPU reference is alu_ref.h. All three compute
+// the same thing, bit for bit (see alu_ref.h for why that holds).
+//
+// Argument block (20 bytes, the same for both compilers):
+//   struct { u64 dst; u32 iters; u32 seed; float a; }
+// ACO gets it as 5 push-constant dwords in s0..s4; LLVM through the kernarg pointer.
+//
+// Per thread: 8 independent FP32 accumulators (instruction-level parallelism), each updated
+// with 2 fused multiply-adds per iteration (16 FMA = 32 FLOP), fed by a 32-bit LCG
+// (1 integer multiply, 1 add, 1 shift, 1 convert, 2 exact scalings). One store at the end:
+// the XOR of the 8 accumulators' bit patterns.
+//
+// Builds (tests/perf/README/alu-aco-llvm.md, "ACO splits GLSL fma"):
+//   default        FMA(a, b, c) = GLSL fma(): GLSLstd450Fma -> nir ffma_weak, which Mesa splits
+//                  on gfx10 into fmul + fadd; ACO then emits v_mad_f32 (product rounded first).
+//                  This is the code RADV gives a game.
+//   -DARIEL_FUSED  FMA = OpFmaKHR (SPV_KHR_fma; RADV: VK_KHR_shader_fma) -> strict nir ffma ->
+//                  v_fma_f32 (one rounding), the same arithmetic as OpenCL's fma.
+//   -DARIEL_CLOCK  the default build plus the clock sensor's two reads around the loop (power
+//                  track S3b, research/bc250-power-clock-under-load.md). The block grows to 32
+//                  bytes, { u64 dst; u32 iters; u32 seed; float a; u32 pad; u64 rec; } (8 SGPR
+//                  dwords). clock2x32ARB() (GL_ARB_shader_clock) is SPIR-V OpReadClockKHR at
+//                  subgroup scope, clockRealtime2x32EXT() (GL_EXT_shader_realtime_clock) at device
+//                  scope; Mesa turns both into nir shader_clock and ACO selects s_memtime for the
+//                  subgroup scope below GFX10_3 and s_memrealtime for the device scope below GFX11
+//                  (Mesa 26.2.6 compiler/instruction_selection/aco_select_nir_intrinsics.cpp:4765-4789).
+//                  The wave's first active lane (subgroupElect(); one wave per workgroup) writes one
+//                  64-byte record per workgroup at rec + wg * 64:
+//                    { 0xC1C70A1C, wg, iters, 0, m0 lo, m0 hi, r0 lo, r0 hi, m1 lo, m1 hi, r1 lo, r1 hi,
+//                      0, 0, 0, 0 }
+//                  m = s_memtime, r = s_memrealtime; 0 before the loop, 1 after it. The loop body
+//                  must stay byte-identical to the default build's (tests/perf/alu_clock_static.py).
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#ifdef ARIEL_CLOCK
+#extension GL_ARB_shader_clock : require
+#extension GL_EXT_shader_realtime_clock : require
+#extension GL_KHR_shader_subgroup_basic : require
+#endif
+#ifdef ARIEL_FUSED
+#extension GL_EXT_spirv_intrinsics : require
+// SPIR-V headers (Mesa src/compiler/spirv/spirv.h): OpFmaKHR = 4427, CapabilityFMAKHR = 6030
+spirv_instruction(extensions = ["SPV_KHR_fma"], capabilities = [6030], id = 4427)
+float FMA(float a, float b, float c);
+#else
+#define FMA fma
+#endif
+#ifdef ARIEL_DENORM
+// -DARIEL_DENORM (static comparison only): ask for FP32 denormals to be preserved.
+// SPIR-V headers: ExecutionMode DenormPreserve = 4459 (operand: bit width), Capability 4464
+#extension GL_EXT_spirv_intrinsics : require
+spirv_execution_mode(extensions = ["SPV_KHR_float_controls"], capabilities = [4464], 4459, 32);
+#endif
+
+layout(local_size_x = 64) in;
+
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer U32s { uint v[]; };
+#ifdef ARIEL_CLOCK
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer Rec { uvec4 v[]; };
+#endif
+
+layout(push_constant, std430) uniform Args {
+	uint64_t dst;
+	uint iters;
+	uint seed;
+	float a;
+#ifdef ARIEL_CLOCK
+	uint pad;
+	uint64_t rec;
+#endif
+} args;
+
+void main()
+{
+	uint i = gl_WorkGroupID.x * 64u + gl_LocalInvocationID.x;
+	uint h = i * 0x9E3779B9u + args.seed;
+	// 'precise': every fma stays fused and nothing is reassociated (GLSL may otherwise
+	// compute fma() as a separate multiply and add; OpenCL's fma is always fused)
+	precise float x0 = float(i & 1023u) * (1.0 / 1024.0);
+	precise float x1 = x0 + 0.125, x2 = x0 + 0.25, x3 = x0 + 0.375;
+	precise float x4 = x0 + 0.5, x5 = x0 + 0.625, x6 = x0 + 0.75, x7 = x0 + 0.875;
+	// one multiplier per accumulator, a_k = a - k * 2^-12 (exact): with a single shared 'a' and
+	// the same r, the 8 accumulators would converge to the same value within ~25 iterations
+	float a0 = args.a, a1 = a0 - 1.0 / 4096.0, a2 = a0 - 2.0 / 4096.0, a3 = a0 - 3.0 / 4096.0;
+	float a4 = a0 - 4.0 / 4096.0, a5 = a0 - 5.0 / 4096.0, a6 = a0 - 6.0 / 4096.0, a7 = a0 - 7.0 / 4096.0;
+#ifdef ARIEL_CLOCK
+	uvec2 m0 = clock2x32ARB();
+	uvec2 r0 = clockRealtime2x32EXT();
+#endif
+	for (uint j = 0u; j < args.iters; j++) {
+		h = h * 1664525u + 1013904223u;
+		precise float r = float(h >> 8) * (1.0 / 16777216.0);  // [0, 1), exact
+		precise float q = r * 0.5;                              // exact
+		x0 = FMA(FMA(x0, a0, r), a0, q);
+		x1 = FMA(FMA(x1, a1, r), a1, q);
+		x2 = FMA(FMA(x2, a2, r), a2, q);
+		x3 = FMA(FMA(x3, a3, r), a3, q);
+		x4 = FMA(FMA(x4, a4, r), a4, q);
+		x5 = FMA(FMA(x5, a5, r), a5, q);
+		x6 = FMA(FMA(x6, a6, r), a6, q);
+		x7 = FMA(FMA(x7, a7, r), a7, q);
+	}
+#ifdef ARIEL_CLOCK
+	uvec2 m1 = clock2x32ARB();
+	uvec2 r1 = clockRealtime2x32EXT();
+#endif
+	// XOR of the bit patterns: exact, so a 1-ulp difference in any accumulator shows in the
+	// result (a float sum would round it away)
+	U32s(args.dst).v[i] = floatBitsToUint(x0) ^ floatBitsToUint(x1) ^ floatBitsToUint(x2) ^ floatBitsToUint(x3) ^
+			      floatBitsToUint(x4) ^ floatBitsToUint(x5) ^ floatBitsToUint(x6) ^ floatBitsToUint(x7);
+#ifdef ARIEL_CLOCK
+	if (subgroupElect()) {
+		Rec rr = Rec(args.rec);
+		uint b = gl_WorkGroupID.x * 4u;
+		rr.v[b + 0u] = uvec4(0xC1C70A1Cu, gl_WorkGroupID.x, args.iters, 0u);
+		rr.v[b + 1u] = uvec4(m0, r0);
+		rr.v[b + 2u] = uvec4(m1, r1);
+		rr.v[b + 3u] = uvec4(0u);
+	}
+#endif
+}

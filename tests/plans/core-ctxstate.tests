@@ -1,0 +1,99 @@
+# The console's context-state packets on gfx1013 under amdgpu (tests/core/ctxstate_probe.c,
+# sdk/PROPOSAL-context-state.md, "The measurement").
+#
+# RUN 2026-11-23 (docs/BOARD-FACTS/hardware-ngg-cp-shaders.md, "The context-state packets"):
+# readback, clear, cond-exec, push-pop, pushclear-pop passed; cc HUNG THE WHOLE BOARD (SSH lost,
+# no ring reset), so the 15 s wait below did not protect it. op1-op2, op3-op2 and full carry the
+# same CONTEXT_CONTROL shadow enables: do not run them until the cause of cc's hang is known.
+# atomic, block and block-int carry no CONTEXT_CONTROL beyond the IB's opening one; op3-op2-nocc
+# and full-nocc (added after the hang) are op3-op2 and full without it. RUN 2026-11-23 after the
+# reset: atomic, block, block-int, op3-op2-nocc, full-nocc all passed (exit 0, no kernel line);
+# push-2sub passed too (22:29).
+#
+# ONLY WITH THE AUTHOR AT THE BOARD. It needs no screen and no sudo (mode gfx-ok), but none of
+# these packets has run on this chip from a user IB except in the two controls: Mesa writes
+# CLEAR_STATE with body 0 only and amdgpu sets up no CP shadow memory on GFX10. A packet the
+# microcode does not expect can hang the graphics ring; the probe waits 15 s, past amdgpu's 10 s
+# job timeout, so a hang should end in the kernel's ring reset (exit 2), not in a frozen board.
+# It lives in its own plan so that no run of tests/plans/core.tests reaches it.
+#
+# ONE CASE PER COMMAND, in this order, each read before the next is started:
+#   python tools\ariel.py test core-ctxstate <case>
+# After every case, whatever its exit, read the kernel log: on ArielOS the run's
+# tests/<case>.dmesg holds the lines new during the case (also `python tools\ariel.py ssh`, then
+# `dmesg | tail -n 40`, root needs no sudo); on Bazzite `sudo dmesg | tail -n 40` (or
+# `journalctl -k -b | tail -n 40`). Lines that end the sequence (linux v6.18.62): "ring <name>
+# timeout, signaled seq=.., emitted seq=..", "Starting <name> ring reset", "Ring <name> reset
+# succeeded / failed" (amdgpu_job.c:117-147), "Illegal opcode in command stream", "Illegal
+# instruction in command stream", "Illegal register access in command stream" (gfx_v10_0.c:9395,
+# 9404, 9413), "[gfxhub0] page fault (src_id:.. ring:.. vmid:.. pasid:..)" (gmc_v10_0.c:162).
+# (cc showed a hang need not end in a ring reset: the board froze and SSH was lost.)
+# After an exit 2 or any of those lines: STOP, reboot the board before anything else runs on it,
+# and record the case and the lines in docs/BOARD-FACTS.md.
+#
+# What each case answers (every case first repeats the read-back control in its own IB):
+#   readback       control. SET_CONTEXT_REG CB_BLEND_RED, COPY_DATA register -> memory, twice.
+#                  Expect exit 0. Exit 5 = the read does not follow a context register: no later
+#                  case can judge, stop (the measurement then needs a draw: the proposal).
+#   clear          control. CLEAR_STATE 0 changes what the read sees. Expect exit 0.
+#   cond-exec      COND_EXEC on a label: a 0 dword skips the guarded write, a non-zero one runs
+#                  it. Expect exit 0 (the kernel uses this form itself on the same ring).
+#   push-pop       CLEAR_STATE 1, a write, CLEAR_STATE 2. Exit 0 = the pop put the register
+#                  back. Exit 3 = it ran and did not (the values say how). Exit 2 = a hang.
+#   pushclear-pop  CLEAR_STATE 3 (must read as the clear state), a write, CLEAR_STATE 2.
+#   cc             CONTEXT_CONTROL 0 0x80018001, a register write, 0 0x80018003, a register
+#                  write: shadow enables with no shadow memory set up. Exit 0 = the writes land
+#                  and nothing faults. THE FIRST CASE THAT MAY FAULT ON MEMORY: read the kernel
+#                  log for a page fault line (above) even after exit 0.
+#   op1-op2        operation 1's and operation 2's words without the label block.
+#   op3-op2        operation 3's and operation 2's words without the label block (the defaults
+#                  list of one pair): after the push the list's value, after the pop the first.
+#   atomic         the console's ATOMIC_MEM (PFP, atomic 0x67) on the label {0, 1}: {1, 0}.
+#   block          the 22-dword block of operation 3 on {0, 1}: its RELEASE_MEM skipped.
+#   block-int      the same on {1, 0}: the RELEASE_MEM runs, INT_SEL 4 with a context id. Exit 0
+#                  and no new kernel line = amdgpu takes the interrupt as an end-of-pipe one.
+#   full           operation 3, a write, operation 2, every word (out of the plan: it holds cc's
+#                  packet).
+#   op3-op2-nocc   op3-op2 without the CONTEXT_CONTROL shadow enables: the push, the defaults list
+#                  (LOAD_CONTEXT_REG_INDEX), a write, the pop. The IB opens with load enables 0, so
+#                  exit 3 may mean the list was not loaded: an answer, read the values.
+#   full-nocc      full without them: the label blocks too; operation 2's RELEASE_MEM runs (the
+#                  label is {1, 0} by then), so it carries block-int's question: run it after.
+#                  Exit 0 = the console's push, pop and label work here without shadow memory.
+#   push-2sub      full-nocc split in two submissions: operation 3 ends the first; the second opens
+#                  with the system's preamble Ariel writes before each title buffer (CLEAR_STATE 0,
+#                  RADV's preamble, the console's initial context), then operation 2. Exit 0 = the
+#                  push survives the kernel's packets and the preamble, and the pop puts the register
+#                  back. Exit 3 = it does not (an answer: the values say how). Exit 5 also when the
+#                  preamble leaves the pushed value (the pop cannot be judged). Added after the
+#                  author's "prossiga" (sdk/PROPOSAL-context-state.md, "To decide" 4).
+# Skip nothing on a pass; on an exit 3 go on (it is an answer); on exit 2 or 5 stop.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+# See tests/plans/hello.tests for the mode definitions.
+#
+#!attended packets the CP microcode may not expect from a user IB: a ring hang is possible
+#!exit 0 = the packets ran and did what the console's words need
+#!exit 1 = setup error (device, heaps, submit)
+#!exit 2 = the fence did not signal in 15 s: a ring hang (read the kernel log, reboot)
+#!exit 3 = the packets ran and did something else (an answer: the values are in the log)
+#!exit 5 = the register read-back control failed (the probe cannot judge)
+#!exit 124 = runner timeout
+
+readback      | gfx-ok | 40 | ./tests/core/ctxstate_probe readback |
+clear         | gfx-ok | 40 | ./tests/core/ctxstate_probe clear |
+cond-exec     | gfx-ok | 40 | ./tests/core/ctxstate_probe cond-exec |
+push-pop      | gfx-ok | 40 | ./tests/core/ctxstate_probe push-pop |
+pushclear-pop | gfx-ok | 40 | ./tests/core/ctxstate_probe pushclear-pop |
+# cc, op1-op2, op3-op2 and full are taken out of the plan (cc hung the whole board, 2026-11-23);
+# the probe keeps them for `--words`. Put one back only alone with the author at the board.
+# cc            | gfx-ok | 40 | ./tests/core/ctxstate_probe cc |
+# op1-op2       | gfx-ok | 40 | ./tests/core/ctxstate_probe op1-op2 |
+# op3-op2       | gfx-ok | 40 | ./tests/core/ctxstate_probe op3-op2 |
+atomic        | gfx-ok | 40 | ./tests/core/ctxstate_probe atomic |
+block         | gfx-ok | 40 | ./tests/core/ctxstate_probe block |
+block-int     | gfx-ok | 40 | ./tests/core/ctxstate_probe block-int |
+# full          | gfx-ok | 40 | ./tests/core/ctxstate_probe full |
+op3-op2-nocc  | gfx-ok | 40 | ./tests/core/ctxstate_probe op3-op2-nocc |
+full-nocc     | gfx-ok | 40 | ./tests/core/ctxstate_probe full-nocc |
+push-2sub     | gfx-ok | 40 | ./tests/core/ctxstate_probe push-2sub |

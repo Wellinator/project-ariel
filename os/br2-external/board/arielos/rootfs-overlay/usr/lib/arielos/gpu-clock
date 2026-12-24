@@ -1,0 +1,4 @@
+# The GPU state the init writes at boot: MHZ MV (sdk/PROPOSAL-gpu-clock.md 2A: oberon-governor's
+# point 0 from the board's own yaml). gpu-clock-set refuses any voltage but 1000 and any clock
+# above 1000 MHz.
+1000 1000

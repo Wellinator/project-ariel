@@ -1,0 +1,203 @@
+# ArielOS kernel fragment, merged over the kernel's own x86_64_defconfig
+# (sdk/PROPOSAL-system-image.md, point 7). Every line here must reach the final .config exactly:
+# os/kernel/check-config.sh fails the build otherwise (olddefconfig drops an unknown or unmet
+# symbol silently). Every symbol was found in the Kconfig files of 6.18.62 before it was written.
+
+# Boot: no boot loader, the kernel's EFI stub as BOOTX64.EFI (point 3A), the command line built
+# in. Serial first, the screen last: /dev/console is the screen, the serial port keeps the log.
+# No amdgpu.ppfeaturemask: the kernel's default 0xfff7bfff (amdgpu_drv.c, amdgpu_pp_feature_mask),
+# as Bazzite runs. The init's clock stage needs no overdrive bit (PP_OVERDRIVE_MASK 0x4000) on this
+# chip: cyan_skillfish_ppt.c sets smu->is_apu, and amdgpu_dpm_is_overdrive_supported() is
+# od_enabled || is_apu, so pp_od_clk_voltage exists with the default mask; the bit would only taint
+# the kernel (sdk/PROPOSAL-gpu-clock.md, amendment 1, approved 2026-11-13).
+CONFIG_EFI=y
+CONFIG_EFI_STUB=y
+CONFIG_EFI_PARTITION=y
+CONFIG_CMDLINE_BOOL=y
+#
+# The two quirks are the board's gamepad, a Machenike G5 Pro on its 2.4 GHz dongle, and are
+# Bazzite's own command line on the board (docs/BOARD-FACTS/input-and-display.md, "Input devices"). The dongle
+# offers one mode after another: a fake Switch Pro (057e:2009), then an Xbox 360 pad (2345:e02f,
+# interface ff/5d/01), then a plain HID gamepad (2345:e02e), where it stays until it is replugged.
+# It leaves the Switch mode only when no driver holds that interface. The SDK reads pads under
+# xpad (sdk/src/pad.c, ariel_pad_classify), whose own table takes the Xbox mode
+# (drivers/input/joystick/xpad.c:591, XPAD_XBOX360_VENDOR(0x2345)), so:
+# - usbhid.quirks=0x057e:0x2009:0x4: HID_QUIRK_IGNORE (BIT(2), include/linux/hid.h:398); usbhid
+#   refuses the device at probe (drivers/hid/usbhid/hid-core.c:997), the Switch mode stays unheld.
+#   A real Switch Pro controller has the same id and is refused with it; the SDK has no table for
+#   one (no hid-nintendo in this kernel either).
+# - usbcore.quirks=<id>:i: USB_QUIRK_DEVICE_QUALIFIER (drivers/usb/core/quirks.c:120-121), no
+#   device qualifier request to the dongle's ids (hub.c:5245). Kept as on Bazzite: the mode change
+#   was seen on the image with it set (2026-11-22), not without it.
+# - ttm.pages_limit=3670016: the GTT ceiling, 14,336 MiB in 4 KiB pages, for the 512 MB carve-out
+#   (sdk/PROPOSAL-direct-memory-pool.md, S4, test T4; T1 used 2097152 with the 6,144 MB one). TTM's
+#   default is half of the RAM (drivers/gpu/drm/ttm/ttm_device.c:90-99, ttm_tt.c:471-482); amdgpu reads
+#   the GTT size from it once at start (amdgpu_ttm.c:2068-2095), so it is set here, not later, and caps
+#   it to the RAM on an APU. The figure: the console's 13,824 MiB of direct memory + the flexible
+#   budget 448 + the other GTT users (about 30, run s2a) = 14,302, rounded up to 14,336. It is a
+#   ceiling, not a reservation: the told size is also bounded by MemAvailable less a 512 MiB floor
+#   (system/libs/kernel_memory.c), so a smaller RAM than expected lowers the size, not the margin.
+# - amdgpu.vm_unmap_explicit_sync=1: the image's kernel patch 0003
+#   (os/br2-external/patches/linux/, sdk/PROPOSAL-vm-unmap-sync/proposal.md, options 1A and 2A).
+#   The clear of a VM's freed mappings (amdgpu_vm.c, amdgpu_vm_clear_freed) then syncs with
+#   AMDGPU_SYNC_EXPLICIT instead of EQ_OWNER: it still waits for moves (owner UNDEFINED,
+#   amdgpu_sync.c:182-229) but not for the VM's own submissions (nor for other amdgpu devices'
+#   fences, :216-220, irrelevant on one GPU), so a title's unmap does not wait for its own GPU
+#   work. Upstream's mode held a compute job behind a graphics wait on the board
+#   (system/vm_unmap_probe, 2026-12-01). The parameter is 0444, read from boot, global for every
+#   DRM client; 0 is upstream's behaviour. The guarantee given up: with EQ_OWNER the clear's fence
+#   went onto a freed BO's reservation and waited for the VM's jobs (amdgpu_gem.c:343-350); with
+#   1 a BO that a running job uses without listing it keeps no such fence, so its memory can be
+#   reused while that job still writes through stale translations. A GPU access to a range
+#   already cleared is a VM fault or a stale access: a graphics VM's clear does not flush the TLB
+#   (the flush fence needs vm->need_tlb_fence, amdgpu_vm.c:1085, set only for user queues, :2603,
+#   or a compute VM, :2742); the VMID is flushed when the next job grabs it. Ariel is covered: its
+#   BOs are VM_ALWAYS_VALID or listed (system/libs/agc_submit_gpu.c near line 8,
+#   sdk/src/display.c:257), and its flexible userptr ranges by the quarantine (kernel_direct.c).
+CONFIG_CMDLINE="console=ttyS0,115200 console=tty0 ttm.pages_limit=3670016 amdgpu.vm_unmap_explicit_sync=1 usbcore.quirks=2345:e00b:i,057e:2009:i,2345:e02e:i,2345:e02f:i,2345:e02d:i,2345:e02b:i usbhid.quirks=0x057e:0x2009:0x4"
+CONFIG_BLK_DEV_INITRD=y
+
+# Real time from the first image (point 11). PREEMPT_RT depends on EXPERT in 6.18
+# (kernel/Kconfig.preempt: "depends on EXPERT && ARCH_SUPPORTS_RT && !COMPILE_TEST").
+CONFIG_EXPERT=y
+CONFIG_PREEMPT_RT=y
+
+# Modules stay on for the project's small kernel module (docs/MINI-SYSTEM.md, item 4).
+CONFIG_MODULES=y
+
+# The GPU: its firmware from the initramfs (point 8), display through DC. amdgpu is a module
+# (sdk/PROPOSAL-cu-map-boot.md, amendment 1, 1C, approved 2026-12-14): the bring-up loads it right
+# after the data step with `modprobe amdgpu [ariel_wgp_mask=...]` (usr/lib/arielos/wgp-boot), so the
+# user's WGP map, a file on the data partition, reaches patch 0005's boot parameter before amdgpu's
+# first init; built in, amdgpu registered at module_init (amdgpu_drv.c:3275), before /init ran.
+# busybox's modprobe still passes the command line's <module>.* options (ttm.pages_limit and
+# amdgpu.vm_unmap_explicit_sync above) to each module it loads (modutils/modprobe.c:372-396,
+# 470-472). With =m, olddefconfig turns TTM, SCHED, EXEC,
+# BUDDY, SUBALLOC, DISPLAY_HELPER, I2C_ALGOBIT and CEC_CORE into modules too (the proposal's
+# amendment, Facts); DRM stays built in (virtio-gpu, the QEMU test, needs it). amdgpu is never
+# unloaded (amendment 1, point 7); MODULE_UNLOAD stays on for the other modules.
+CONFIG_DRM=y
+CONFIG_DRM_AMDGPU=m
+CONFIG_DRM_AMD_DC=y
+CONFIG_FW_LOADER=y
+CONFIG_DRM_FBDEV_EMULATION=y
+CONFIG_FRAMEBUFFER_CONSOLE=y
+# The early boot picture (power track S11, approved by the author 2026-12-14): with amdgpu a module
+# the screen had no framebuffer until the bring-up's step 2w. SYSFB_SIMPLEFB (drivers/firmware/
+# Kconfig:186-202, selects SYSFB) makes sysfb_init (drivers/firmware/sysfb.c:142-224,
+# device_initcall) register the firmware's EFI GOP buffer as a "simple-framebuffer" device
+# (sysfb_simplefb.c:27, 64-114, a format simplefb knows; else the legacy "efi-framebuffer", which
+# nothing here binds); DRM_SIMPLEDRM (drivers/gpu/drm/sysfb/Kconfig, "depends on DRM && MMU")
+# binds it, with its fbdev /dev/fb0 ("simpledrmdrmfb") and fbcon on it. usr/lib/arielos/
+# boot-picture (os/init/boot-picture.c) draws the launcher's boot screen there. amdgpu's probe
+# removes it: aperture_remove_conflicting_pci_devices (amdgpu_device.c:4713; drivers/video/
+# aperture.c:347-360: sysfb_disable, then every device on amdgpu's BARs detached). EFIDRM, the
+# 6.16+ driver of the legacy device, "depends on ... !SYSFB_SIMPLEFB": one or the other.
+# FB_DEVICE ("Provide legacy /dev/fb* device", drivers/video/fbdev/core/Kconfig:13-21, "default
+# FB", off here: x86_64_defconfig has no FB) builds fb_chrdev.o (core/Makefile:11), the /dev/fb0
+# node boot-picture writes; without it the first QEMU run had "fb0: simpledrmdrmfb frame buffer
+# device" in the kernel log and no /dev/fb0 (2026-12-14). fbcon does not need it.
+CONFIG_SYSFB_SIMPLEFB=y
+CONFIG_DRM_SIMPLEDRM=y
+CONFIG_FB_DEVICE=y
+
+# USB: the boot disk, the data partition, the gamepads (DualSense first, the PS5's own pad).
+CONFIG_USB_XHCI_HCD=y
+CONFIG_USB_XHCI_PCI=y
+CONFIG_USB_STORAGE=y
+CONFIG_USB_UAS=y
+CONFIG_USB_HID=y
+CONFIG_HID_GENERIC=y
+# HID_PLAYSTATION "depends on LEDS_CLASS_MULTICOLOR" (drivers/hid/Kconfig, 6.18.62), off in
+# x86_64_defconfig: without this line olddefconfig dropped the driver (caught by check-config).
+CONFIG_LEDS_CLASS_MULTICOLOR=y
+CONFIG_HID_PLAYSTATION=y
+CONFIG_INPUT_EVDEV=y
+CONFIG_INPUT_JOYSTICK=y
+CONFIG_JOYSTICK_XPAD=y
+
+# Audio through the screen. The board has one sound device, the GPU's HDA function 01:00.1
+# [1002:13ff] with one codec, "ATI R6xx HDMI" (vendor 0x1002aa01), playback on devices 3 and 7
+# (docs/BOARD-FACTS/sound-titles-image.md, "Sound devices"). x86_64_defconfig gives SND_HDA_INTEL but no codec
+# driver: the third board boot said "snd_hda_intel 0000:01:00.1: Cannot probe codecs, giving up"
+# and "No soundcards found" (captures/2026-11-13-os-boot3). In 6.18.62 the codec is matched by
+# sound/hda/codecs/hdmi/atihdmi.c (HDA_CODEC_ID(0x1002aa01, "R6xx HDMI")), built by
+# SND_HDA_CODEC_HDMI_ATI under the menu SND_HDA_CODEC_HDMI (sound/hda/codecs/hdmi/Kconfig); it
+# selects SND_HDA_CODEC_HDMI_GENERIC (hdmi.c, eld.c), which selects SND_DYNAMIC_MINORS (the /dev/snd
+# minors come from the kernel, devtmpfs makes the nodes) and SND_PCM_ELD. Every other entry of the
+# menu is "default y" and visible under EXPERT: the ones for other vendors' GPUs are switched off.
+CONFIG_SND_HDA_CODEC_HDMI=y
+CONFIG_SND_HDA_CODEC_HDMI_GENERIC=y
+CONFIG_SND_HDA_CODEC_HDMI_ATI=y
+# CONFIG_SND_HDA_CODEC_HDMI_SIMPLE is not set
+# CONFIG_SND_HDA_CODEC_HDMI_INTEL is not set
+# CONFIG_SND_HDA_CODEC_HDMI_NVIDIA is not set
+# CONFIG_SND_HDA_CODEC_HDMI_NVIDIA_MCP is not set
+# CONFIG_SND_HDA_CODEC_HDMI_TEGRA is not set
+
+# File systems: the ESP (FAT32) and the data partition (ext4); devtmpfs for /dev.
+CONFIG_EXT4_FS=y
+CONFIG_VFAT_FS=y
+CONFIG_NLS_CODEPAGE_437=y
+CONFIG_NLS_ISO8859_1=y
+CONFIG_DEVTMPFS=y
+
+# USB drives with games (sdk/PROPOSAL-usb-sftp.md 2A): exFAT and NTFS beside FAT, mounted read
+# only by usr/lib/arielos/usb-mount. EXFAT_FS (fs/exfat/Kconfig:3-9, its default iocharset utf8,
+# :15-17); NTFS3_FS, the in-tree read-write NTFS driver (fs/ntfs3/Kconfig:2-13), never mounted
+# read-write here; NTFS3_LZX_XPRESS reads the files Windows' "compact" compressed (:27-35, "It is
+# recommended to say Y").
+CONFIG_EXFAT_FS=y
+CONFIG_NTFS3_FS=y
+CONFIG_NTFS3_LZX_XPRESS=y
+
+# Serial log (the QEMU test reads its markers there, point 10).
+CONFIG_SERIAL_8250=y
+CONFIG_SERIAL_8250_CONSOLE=y
+
+# QEMU's devices for the offline test (point 10).
+CONFIG_VIRTIO_PCI=y
+CONFIG_VIRTIO_BLK=y
+CONFIG_VIRTIO_NET=y
+CONFIG_E1000=y
+
+# The board's NIC: Realtek RTL8168h (10ec:8168 rev 15), driver r8169 on Bazzite (board survey,
+# 2026-11-10, docs/BOARD-FACTS/sound-titles-image.md "The image's hardware"). The other candidates (E1000E, IGB,
+# IGC) were removed after the survey. A Wi-Fi or Ethernet USB adapter needs its own driver.
+# IGB and IGC came only from this fragment; E1000E comes from x86_64_defconfig itself
+# (arch/x86/configs/x86_64_defconfig, 6.18.62), so it is switched off here explicitly.
+CONFIG_R8169=y
+# CONFIG_E1000E is not set
+
+# The board's NVMe SSD, seen and later read, never written (sdk/PROPOSAL-nvme-games.md, 1A,
+# approved 2026-11-25; it lifts the author's 2026-11-10 rule of no NVMe driver for reading only).
+# Step 1 mounts nothing on it: the bring-up never takes an nvme* device as ARIELBOOT or ARIEL-DATA
+# and never grows one (usr/lib/arielos/find-label, bringup), usb-mount refuses nvme* devices.
+# BLK_DEV_NVME "depends on PCI && BLOCK", "select NVME_CORE" (drivers/nvme/host/Kconfig:5-8,
+# 6.18.62); PCI and BLOCK are on in x86_64_defconfig. Its disks are named nvme<ctrl>n<ns>
+# (drivers/nvme/host/core.c:4185-4188), partitions nvme<ctrl>n<ns>p<N>.
+CONFIG_BLK_DEV_NVME=y
+# Bazzite is expected to keep its storage on btrfs (NOT yet confirmed on this
+# board: step 1's board read records it). The proposal, 2D: an `ariel` folder there, read only, step 3.
+# BTRFS_FS (fs/btrfs/Kconfig:3-21) selects what reading compressed extents needs: ZLIB_INFLATE,
+# LZO_DECOMPRESS, ZSTD_DECOMPRESS (and their compressors, which a read-only mount never runs),
+# CRYPTO_CRC32C / CRYPTO_XXHASH / CRYPTO_SHA256 / CRYPTO_BLAKE2B for the checksums, RAID6_PQ and
+# XOR_BLOCKS; it depends on PAGE_SIZE_LESS_THAN_256KB (y on x86_64, 4 KiB pages). Nothing mounts it
+# in this step. The three decompressors are written here too, so check-config fails if a later
+# kernel stops selecting one (they are set by the select today; lib/Kconfig:176, 193, 213).
+CONFIG_BTRFS_FS=y
+CONFIG_ZLIB_INFLATE=y
+CONFIG_LZO_DECOMPRESS=y
+CONFIG_ZSTD_DECOMPRESS=y
+
+# The hardware watchdog (sdk/PROPOSAL-watchdog.md, approved 2026-11-13): the FCH's TCO timer,
+# opened and fed by PID 1, and no process can stop it (only the reboot notifier does, on a clean
+# reboot or power-off: watchdog_stop_on_reboot() in sp5100_tco.c). The board's SMBus is
+# 1022:780b rev 0x16, so the driver takes its sb800 layout (tco_reg_layout(), 6.18.62).
+# I6300ESB_WDT is QEMU's watchdog for the offline test; it binds only to 8086:25ab, absent on
+# the board. WATCHDOG_SYSFS gives the init the identity, timeout and bootstatus to log.
+CONFIG_WATCHDOG_CORE=y
+CONFIG_WATCHDOG_NOWAYOUT=y
+CONFIG_WATCHDOG_SYSFS=y
+CONFIG_SP5100_TCO=y
+CONFIG_I6300ESB_WDT=y

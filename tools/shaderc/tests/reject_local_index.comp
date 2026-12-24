@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MIT
+// Project Ariel - ariel-shaderc regression: MUST BE REFUSED (gl_LocalInvocationIndex in a 2D
+// workgroup: not lowered to local id x, needs TG_SIZE).
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer U32s { uint v[]; };
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(push_constant, std430) uniform Args { uint64_t dst; } args;
+void main()
+{
+	U32s(args.dst).v[gl_WorkGroupID.x * 64u + gl_LocalInvocationIndex] = 1u;
+}

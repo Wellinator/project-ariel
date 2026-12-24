@@ -1,0 +1,12 @@
+#!/bin/sh
+# The launcher's stand-in for the offline test (os/image/qemu-test.sh; sdk/PROPOSAL-boot-to-launcher.md,
+# "Steps and checks" 3). PID 1 (os/init/init.c) runs it in the launcher's place, with the same
+# arguments, working folder and output (/run/ariel/launcher.log), when ARIEL/launcher-test is on the
+# ESP. QEMU has no GPU, so the real launcher exits at once; this one stays up until it is stopped,
+# which lets the test kill it (the restart) and power off (the shutdown's SIGTERM, seen in the log).
+# Never on an ordinary boot: only the ESP file selects it.
+echo "launcher-stand-in: started, pid $$, in $(pwd), args: $*"
+trap 'echo "launcher-stand-in: TERM, exiting 0"; exit 0' TERM
+while :; do
+    sleep 1
+done

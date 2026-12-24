@@ -1,0 +1,10 @@
+config BR2_PACKAGE_ARIEL_SDK
+	bool "ariel-sdk"
+	depends on BR2_TOOLCHAIN_HAS_THREADS # libdrm
+	select BR2_PACKAGE_LIBDRM
+	select BR2_PACKAGE_LIBDRM_AMDGPU
+	help
+	  The Project Ariel SDK, libariel.a, built from the tree's sdk/
+	  by Buildroot's toolchain against the image's own libdrm and
+	  libdrm_amdgpu. A static library: it goes to staging (with its
+	  headers) for the programs that link it, not to the target.

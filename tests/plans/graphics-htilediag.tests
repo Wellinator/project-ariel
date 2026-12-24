@@ -1,0 +1,30 @@
+# Bisecting the HTILE hang of run 20261105-194604-phase3-htile (every HTILE case: ring gfx timeout,
+# no VM fault, the ring reset recovered; the no-HTILE cube passed in between). gfx-ok.
+#   diag-sync       no HTILE; RADV's DB wait (FLUSH_AND_INV_DB_META, WRITE_DATA 0, RELEASE_MEM
+#                   FLUSH_AND_INV_DB_DATA_TS writing 1, WAIT_REG_MEM == 1, PFP_SYNC_ME) before the
+#                   frame: a hang here = the wait sequence
+#   diag-nosync-do  HTILE depth-only, the fast clear by hand without the wait: a hang here = the DB
+#   diag-nosync-tc  the same, TEXTURE
+#   diag-noht       the same frame without HTILE and without the wait (the passing reference)
+#   diag-sync-int3  the wait written by hand in RADV's form (RELEASE_MEM INT_SEL 3, CACHE_POLICY LRU)
+#   diag-sync-bop   the same with BOTTOM_OF_PIPE_TS, INT_SEL 0, LRU
+#   diag-sync-late  the SDK's wait after the default state instead of before it
+# Results: 20261105-194935: noht ok, sync HANG, nosync-do ok, nosync-tc ok (the HTILE is right, the
+# wait is not). 20261105-195126: sync HANG (the dword after the timeout: 0, RELEASE_MEM never wrote),
+# sync-int3 ok, sync-bop ok, sync-late HANG. The fix: ariel_cmd_wait_eop() in RADV's form; after it
+# --diag sync is the SDK's wait again (expected ok, not rerun: phase3-htile ran 22/22 with it).
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = pixels or depth wrong
+#!exit 124 = runner timeout
+
+diag-noht           | gfx-ok | 60 | ./tests/graphics/tri_depth_test --iters 1 |
+diag-sync           | gfx-ok | 60 | ./tests/graphics/tri_depth_test --diag sync --iters 1 |
+diag-nosync-do      | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile depth-only --diag nosync --iters 1 |
+diag-nosync-tc      | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile texture --diag nosync --iters 1 |
+diag-sync-int3      | gfx-ok | 60 | ./tests/graphics/tri_depth_test --diag sync-int3 --iters 1 |
+diag-sync-bop       | gfx-ok | 60 | ./tests/graphics/tri_depth_test --diag sync-bop --iters 1 |
+diag-sync-late      | gfx-ok | 60 | ./tests/graphics/tri_depth_test --diag sync-late --iters 1 |

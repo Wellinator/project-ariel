@@ -1,0 +1,67 @@
+<!doctype html>
+<!-- The marine dust of shell/design/home.html in Aurora (#particles, sizeCanvas() and drawDust()), for
+     shell/ui_layout_test section 22, captured by brand.ps1 -Page dust into dust-1920.png. The sprite, the motes'
+     numbers and the drawing are copied verbatim; Math.random is replaced by launcher/dust.h's seeded generator
+     (xorshift32, the same draws in the same order), and each mote is placed at t = 4 s (the launcher's
+     --dump-time 4) by launcher/dust.h's motion: the prototype's per-frame steps integrated (ui_layout_test checks
+     that integration against the steps), wrapped one margin out. The ground is black: the picture is the dust alone.
+     innerWidth and innerHeight are the stage's (headless Edge's are another size when the script runs). -->
+<html><head><meta charset="utf-8"><title>Dust reference</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; background: #000; overflow: hidden; }
+#particles { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+</style></head><body>
+<canvas id="particles"></canvas>
+<script>
+{   // headless Edge runs the script before its window has its size: the stage's 1920 x 1080 in its place
+const innerWidth = 1920, innerHeight = 1080;
+const T = 4.0;
+let seed = 0x41524945;
+function rnd() {   // launcher/dust.h dust_rnd: xorshift32 (13, 17, 5), 24 bits a draw
+  seed ^= seed << 13; seed >>>= 0; seed ^= seed >>> 17; seed ^= seed << 5; seed >>>= 0;
+  return (seed >>> 8) / 16777216;
+}
+const cv = document.getElementById("particles"), cx = cv.getContext("2d");
+const sprite = document.createElement("canvas");
+sprite.width = sprite.height = 64;
+{
+  const g = sprite.getContext("2d"), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(.35, "rgba(255,255,255,.45)"); r.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+}
+const d = devicePixelRatio || 1;
+cv.width = innerWidth * d; cv.height = innerHeight * d; cx.setTransform(d, 0, 0, d, 0, 0);
+const n = Math.round(innerWidth * innerHeight / 9000);
+const dust = Array.from({ length: n }, (_, i) => {
+  const near = i % 25 === 0, z = near ? 1 : rnd();
+  return {
+    x: rnd() * innerWidth, y: rnd() * innerHeight, z, near,
+    r: near ? 10 + rnd() * 22 : 0.5 + z * 1.6,
+    a: near ? 0.05 + rnd() * 0.06 : 0.10 + z * 0.38,
+    vy: near ? 6 + rnd() * 6 : 2 + z * 7, ph: rnd() * 6.28, sw: 4 + rnd() * 10,
+  };
+});
+// launcher/dust.h dust_place: x = x0 + (3 + 6 z) t + 3 sw (sin(t / 3 + ph) - sin(ph)), y = y0 + vy t, wrapped
+for (const p of dust) {
+  const square = !p.near && p.r <= 1.4, size = square ? -p.r : p.r * (p.near ? 2 : 3);
+  const m = (square ? p.r : size / 2) + 2, sy = innerHeight + 2 * m, sx = innerWidth + 2 * m;
+  let y = p.y + p.vy * T + m;
+  const k = Math.floor(y / sy);
+  y = y - sy * k - m;
+  let x = p.x + (3 + p.z * 6) * T + 3 * p.sw * (Math.sin(T / 3 + p.ph) - Math.sin(p.ph)) + k * innerWidth * 0.618034 + m;
+  x = x - sx * Math.floor(x / sx) - m;
+  p.x = x; p.y = y;
+}
+const now = T * 1000;
+cx.clearRect(0, 0, innerWidth, innerHeight);
+cx.fillStyle = "rgb(205, 245, 238)";
+for (const p of dust) {
+  cx.globalAlpha = p.a * (0.8 + 0.2 * Math.sin(now / 900 + p.ph * 3));
+  if (p.near || p.r > 1.4) { const s2 = p.r * (p.near ? 2 : 3); cx.drawImage(sprite, p.x - s2 / 2, p.y - s2 / 2, s2, s2); }
+  else cx.fillRect(p.x, p.y, p.r, p.r);
+}
+cx.globalAlpha = 1;
+}
+</script>
+</body></html>

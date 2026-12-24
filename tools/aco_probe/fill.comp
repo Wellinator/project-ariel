@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: MIT
+// Project Ariel - the Phase 2 fill in GLSL, for ACO through RADV (tools/aco_probe).
+// Same job as tests/compute/fill.s and tests/compute/fill_cl.cl: dst[wg * 64 + tid] = value.
+// The address and value arrive as push constants (RADV can place them in user SGPRs).
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer Dst {
+	uint v[];
+};
+
+layout(push_constant, std430) uniform Args {
+	uint64_t dst;
+	uint value;
+} args;
+
+void main()
+{
+	uint i = gl_WorkGroupID.x * 64u + gl_LocalInvocationID.x;
+	Dst(args.dst).v[i] = args.value;
+}

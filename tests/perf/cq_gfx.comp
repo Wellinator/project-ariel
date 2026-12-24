@@ -1,0 +1,6 @@
+#version 450
+// Project Ariel - a compute shader with no resources, for tools/radv_draw_ref --compute-on-gfx
+// (sdk/PROPOSAL-compute-queue/amendment-1.md amendment 1, Concretely 2): only the packets around a dispatch
+// are compared, not the shader's code.
+layout(local_size_x = 64) in;
+void main() {}

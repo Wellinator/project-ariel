@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: MIT
+// Project Ariel - ariel-shaderc regression: MUST BE REFUSED (a private array indexed at run time
+// that does not fit in registers: scratch).
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer U32s { uint v[]; };
+layout(local_size_x = 64) in;
+layout(push_constant, std430) uniform Args { uint64_t dst; uint n; } args;
+void main()
+{
+	uint l = gl_LocalInvocationID.x;
+	uint a[256];
+	for (uint j = 0u; j < 256u; j++)
+		a[j] = j * l;
+	U32s(args.dst).v[gl_WorkGroupID.x * 64u + l] = a[(l + args.n) & 255u];
+}

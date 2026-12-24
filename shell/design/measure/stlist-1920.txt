@@ -1,0 +1,71 @@
+# Edg/158.0.4370.33, shell/design/home.html?input=pad&sec=settings&cat=6&srow=0&drives=3, 1920 x 1080, scale 1
+# boxes: left top width height on the stage; a text's: a Range over its characters (unkerned: font-kerning none)
+state rows
+srows 510.00 166.00 740.00 788.00 scroll 0
+row 0 focused 520.00 176.00 720.00 72.00 label 548.00 190.00 243.17 43.00 "Console storage" unkerned 243.81 value 1002.67 190.00 175.33 43.00 "303 GB free" unkerned 175.97 chevron 1190.00 201.00 22.00 22.00
+row 1 rest 520.00 256.00 720.00 72.00 label 548.00 270.00 283.69 43.00 "USB drive 1 · exFAT" unkerned 287.20 value 1002.67 270.00 175.33 43.00 "862 GB free" unkerned 175.97 chevron 1190.00 281.00 22.00 22.00
+row 2 rest 520.00 336.00 720.00 72.00 label 548.00 350.00 273.67 43.00 "USB drive 2 · NTFS" unkerned 273.67 value 1030.38 350.00 147.63 43.00 "Read only" unkerned 147.63 chevron 1190.00 361.00 22.00 22.00
+row 3 rest 520.00 416.00 720.00 72.00 label 548.00 430.00 285.95 43.00 "USB drive 3 · FAT32" unkerned 288.84 value 994.09 430.00 183.91 43.00 "60.9 GB free" unkerned 184.55 chevron 1190.00 441.00 22.00 22.00
+state list console sel 0
+input store "Console storage" name "Console storage" ro 0
+input title 128.50 "Black Myth: Wukong"
+input title 112.00 "Horizon Forbidden West"
+input title 107.40 "God of War Ragnarök"
+input title 98.30 "Marvel's Spider-Man 2"
+input title 75.10 "Ghost of Tsushima Director's Cut"
+input title 64.90 "Stellar Blade"
+input title 48.60 "Elden Ring"
+input title 39.80 "Ratchet & Clank: Rift Apart"
+srows 510.00 166.00 740.00 788.00 scroll 0
+sq 520.00 176.00 720.00 60.00 text 548.00 180.00 251.44 43.00 "Console storage" unkerned 252.08
+row 0 focused 520.00 244.00 720.00 72.00 label 548.00 258.00 306.47 43.00 "Black Myth: Wukong" unkerned 306.80 value 1104.67 258.00 107.33 43.00 "129 GB" unkerned 107.33 chevron none
+row 1 rest 520.00 324.00 720.00 72.00 label 548.00 338.00 363.72 43.00 "Horizon Forbidden West" unkerned 364.36 value 1104.67 338.00 107.33 43.00 "112 GB" unkerned 107.33 chevron none
+row 2 rest 520.00 404.00 720.00 72.00 label 548.00 418.00 322.25 43.00 "God of War Ragnarök" unkerned 323.53 value 1104.67 418.00 107.33 43.00 "107 GB" unkerned 107.33 chevron none
+row 3 rest 520.00 484.00 720.00 72.00 label 548.00 498.00 332.78 43.00 "Marvel's Spider-Man 2" unkerned 333.73 value 1096.09 498.00 115.91 43.00 "98.3 GB" unkerned 115.91 chevron none
+row 4 rest 520.00 564.00 720.00 72.00 label 548.00 578.00 491.30 43.00 "Ghost of Tsushima Director's Cut" unkerned 493.55 value 1096.09 578.00 115.91 43.00 "75.1 GB" unkerned 115.91 chevron none
+row 5 rest 520.00 644.00 720.00 72.00 label 548.00 658.00 187.91 43.00 "Stellar Blade" unkerned 187.91 value 1096.09 658.00 115.91 43.00 "64.9 GB" unkerned 115.91 chevron none
+row 6 rest 520.00 724.00 720.00 72.00 label 548.00 738.00 159.50 43.00 "Elden Ring" unkerned 159.50 value 1096.09 738.00 115.91 43.00 "48.6 GB" unkerned 115.91 chevron none
+row 7 rest 520.00 804.00 720.00 72.00 label 548.00 818.00 396.30 43.00 "Ratchet & Clank: Rift Apart" unkerned 396.30 value 1096.09 818.00 115.91 43.00 "39.8 GB" unkerned 115.91 chevron none
+head 1321.00 207.00 319.50 43.00 "Black Myth: Wukong"
+note 1321.00 256.00 213.28 38.00 "Plays from here."
+vis 1321.00 321.00 470.00 306.00
+cover 1321.00 321.00 192.00 192.00
+fact 0 label 1321.00 544.00 51.56 38.00 "Size" unkerned 51.56 value 1697.08 544.00 93.92 38.00 "129 GB" unkerned 93.92
+fact 1 label 1321.00 590.00 138.61 38.00 "Plays from" unkerned 139.17 value 1578.22 590.00 212.78 38.00 "Console storage" unkerned 213.34
+state list usb0 sel 1
+input store "USB drive 1 · exFAT" name "USB drive 1" ro 0
+input title 70.30 "Cyberpunk 2077"
+input title 67.40 "Death Stranding Director's Cut"
+srows 510.00 166.00 740.00 788.00 scroll 0
+sq 520.00 176.00 720.00 60.00 text 548.00 180.00 292.27 43.00 "USB drive 1 · exFAT" unkerned 295.78
+row 0 rest 520.00 244.00 720.00 72.00 label 548.00 258.00 245.36 43.00 "Cyberpunk 2077" unkerned 245.36 value 1096.09 258.00 115.91 43.00 "70.3 GB" unkerned 115.91 chevron none
+row 1 focused 520.00 324.00 720.00 72.00 label 548.00 338.00 458.59 43.00 "Death Stranding Director's Cut" unkerned 459.56 value 1096.09 338.00 115.91 43.00 "67.4 GB" unkerned 115.91 chevron none
+head 1321.00 207.00 414.66 43.00 "Death Stranding Director's"
+head 1321.00 247.00 53.83 43.00 "Cut"
+note 1321.00 296.00 213.28 38.00 "Plays from here."
+vis 1321.00 361.00 470.00 306.00
+cover 1321.00 361.00 192.00 192.00
+fact 0 label 1321.00 584.00 51.56 38.00 "Size" unkerned 51.56 value 1689.58 584.00 101.42 38.00 "67.4 GB" unkerned 101.42
+fact 1 label 1321.00 630.00 138.61 38.00 "Plays from" unkerned 139.17 value 1640.36 630.00 150.64 38.00 "USB drive 1" unkerned 150.64
+state list usb1 sel 0
+input store "USB drive 2 · NTFS" name "USB drive 2" ro 1
+input title 61.20 "Returnal"
+srows 510.00 166.00 740.00 788.00 scroll 0
+sq 520.00 176.00 720.00 60.00 text 548.00 180.00 280.61 43.00 "USB drive 2 · NTFS" unkerned 280.61
+row 0 focused 520.00 244.00 720.00 72.00 label 548.00 258.00 128.48 43.00 "Returnal" unkerned 128.48 value 1096.09 258.00 115.91 43.00 "61.2 GB" unkerned 115.91 chevron none
+head 1321.00 207.00 134.80 43.00 "Returnal"
+note 1321.00 256.00 396.63 38.00 "Plays from here. NTFS is never"
+note 1321.00 292.00 408.67 38.00 "written, so it cannot be deleted"
+note 1321.00 328.00 67.41 38.00 "here."
+vis 1321.00 393.00 470.00 306.00
+cover 1321.00 393.00 192.00 192.00
+fact 0 label 1321.00 616.00 51.56 38.00 "Size" unkerned 51.56 value 1689.58 616.00 101.42 38.00 "61.2 GB" unkerned 101.42
+fact 1 label 1321.00 662.00 138.61 38.00 "Plays from" unkerned 139.17 value 1640.36 662.00 150.64 38.00 "USB drive 2" unkerned 150.64
+state list usb2 sel 0
+input store "USB drive 3 · FAT32" name "USB drive 3" ro 0
+srows 510.00 166.00 740.00 788.00 scroll 0
+sq 520.00 176.00 720.00 60.00 text 548.00 180.00 292.88 43.00 "USB drive 3 · FAT32" unkerned 295.75
+row 0 off 520.00 244.00 720.00 72.00 label 548.00 258.00 358.50 43.00 "No titles on this storage" unkerned 359.14 value none chevron none
+head 1321.00 207.00 292.88 43.00 "USB drive 3 · FAT32"
+note 1321.00 256.00 321.20 38.00 "No titles on this storage."
+vis 1321.00 321.00 470.00 0.00

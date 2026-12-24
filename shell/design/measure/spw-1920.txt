@@ -1,0 +1,136 @@
+# Edg/158.0.4370.33, shell/design/home.html?input=pad&users=1&sec=settings&cat=7, 1920 x 1080, scale 1
+# boxes: left top width height on the stage; a text's: a Range over its characters (unkerned: font-kerning none)
+state rail
+cat focused "Power"
+srows 510.00 166.00 740.00 788.00 scroll 0 unfocused
+row 0 rest 520.00 176.00 720.00 72.00 label 548.00 190.00 107.56 43.00 "Restart" unkerned 107.56 value none chevron 1190.00 201.00 22.00 22.00
+row 1 rest 520.00 256.00 720.00 72.00 label 548.00 270.00 144.20 43.00 "Power off" unkerned 144.84 value none chevron 1190.00 281.00 22.00 22.00
+head 1321.00 207.00 113.67 43.00 "Restart"
+note 1321.00 256.00 366.92 38.00 "Restarts the console, after a"
+note 1321.00 292.00 412.53 38.00 "question. The firmware decides"
+note 1321.00 328.00 331.58 38.00 "which system starts next."
+src src-system 1345.00 750.00 212.92 38.00 "Done by ArielOS" unkerned 213.48
+hints secs 1 back 1 ok "Select"
+state rows 0
+cat current "Power"
+srows 510.00 166.00 740.00 788.00 scroll 0 focused
+row 0 focused 520.00 176.00 720.00 72.00 label 548.00 190.00 107.56 43.00 "Restart" unkerned 107.56 value none chevron 1190.00 201.00 22.00 22.00
+row 1 rest 520.00 256.00 720.00 72.00 label 548.00 270.00 144.20 43.00 "Power off" unkerned 144.84 value none chevron 1190.00 281.00 22.00 22.00
+head 1321.00 207.00 113.67 43.00 "Restart"
+note 1321.00 256.00 366.92 38.00 "Restarts the console, after a"
+note 1321.00 292.00 412.53 38.00 "question. The firmware decides"
+note 1321.00 328.00 331.58 38.00 "which system starts next."
+src src-system 1345.00 750.00 212.92 38.00 "Done by ArielOS" unkerned 213.48
+hints secs 1 back 1 ok "Select"
+state rows 1
+cat current "Power"
+srows 510.00 166.00 740.00 788.00 scroll 0 focused
+row 0 rest 520.00 176.00 720.00 72.00 label 548.00 190.00 107.56 43.00 "Restart" unkerned 107.56 value none chevron 1190.00 201.00 22.00 22.00
+row 1 focused 520.00 256.00 720.00 72.00 label 548.00 270.00 144.20 43.00 "Power off" unkerned 144.84 value none chevron 1190.00 281.00 22.00 22.00
+head 1321.00 207.00 149.70 43.00 "Power off"
+note 1321.00 256.00 376.08 38.00 "Turns the console off, after a"
+note 1321.00 292.00 122.81 38.00 "question."
+src src-system 1345.00 750.00 212.92 38.00 "Done by ArielOS" unkerned 213.48
+hints secs 1 back 1 ok "Select"
+state off
+cat focused "Power"
+srows 510.00 166.00 740.00 788.00 scroll 0 unfocused
+row 0 off 520.00 176.00 720.00 72.00 label 548.00 190.00 107.56 43.00 "Restart" unkerned 107.56 value 931.25 190.00 280.75 43.00 "Not on this system" unkerned 280.75 chevron none
+row 1 off 520.00 256.00 720.00 72.00 label 548.00 270.00 144.20 43.00 "Power off" unkerned 144.84 value 931.25 270.00 280.75 43.00 "Not on this system" unkerned 280.75 chevron none
+head 1321.00 207.00 113.67 43.00 "Restart"
+note 1321.00 256.00 395.73 38.00 "This system is not ArielOS: the"
+note 1321.00 292.00 456.86 38.00 "launcher does not restart it or turn"
+note 1321.00 328.00 67.77 38.00 "it off."
+src src-system 1345.00 750.00 212.92 38.00 "Done by ArielOS" unkerned 213.48
+hints secs 1 back 1 ok none
+state ask restart
+cat current "Power"
+srows 510.00 166.00 740.00 788.00 scroll 0 focused
+sq 520.00 176.00 720.00 100.00
+sqline 548.00 180.00 660.20 43.00 "Restart the console? The firmware decides"
+sqline 548.00 220.00 397.39 43.00 "which system starts next."
+row 0 focused 520.00 284.00 720.00 72.00 label 548.00 298.00 99.63 43.00 "Cancel" unkerned 99.63 value none chevron none
+row 1 rest 520.00 364.00 720.00 72.00 label 548.00 378.00 107.56 43.00 "Restart" unkerned 107.56 value none chevron none
+head 1321.00 207.00 103.41 43.00 "Cancel"
+note 1321.00 256.00 410.69 38.00 "Back to Settings, nothing done."
+src src-system 1345.00 750.00 212.92 38.00 "Done by ArielOS" unkerned 213.48
+hints secs 0 back 1 ok "Cancel"
+state ask off
+cat current "Power"
+srows 510.00 166.00 740.00 788.00 scroll 0 focused
+sq 520.00 176.00 720.00 60.00
+sqline 548.00 180.00 326.13 43.00 "Turn the console off?"
+row 0 focused 520.00 244.00 720.00 72.00 label 548.00 258.00 99.63 43.00 "Cancel" unkerned 99.63 value none chevron none
+row 1 rest 520.00 324.00 720.00 72.00 label 548.00 338.00 144.20 43.00 "Power off" unkerned 144.84 value none chevron none
+head 1321.00 207.00 103.41 43.00 "Cancel"
+note 1321.00 256.00 410.69 38.00 "Back to Settings, nothing done."
+src src-system 1345.00 750.00 212.92 38.00 "Done by ArielOS" unkerned 213.48
+hints secs 0 back 1 ok "Cancel"
+state ask restart sel 1
+cat current "Power"
+srows 510.00 166.00 740.00 788.00 scroll 0 focused
+sq 520.00 176.00 720.00 100.00
+sqline 548.00 180.00 660.20 43.00 "Restart the console? The firmware decides"
+sqline 548.00 220.00 397.39 43.00 "which system starts next."
+row 0 rest 520.00 284.00 720.00 72.00 label 548.00 298.00 99.63 43.00 "Cancel" unkerned 99.63 value none chevron none
+row 1 focused 520.00 364.00 720.00 72.00 label 548.00 378.00 107.56 43.00 "Restart" unkerned 107.56 value none chevron none
+head 1321.00 207.00 113.67 43.00 "Restart"
+note 1321.00 256.00 334.75 38.00 "The console restarts now."
+src src-system 1345.00 750.00 212.92 38.00 "Done by ArielOS" unkerned 213.48
+hints secs 0 back 1 ok "Restart"
+state ask off sel 1
+cat current "Power"
+srows 510.00 166.00 740.00 788.00 scroll 0 focused
+sq 520.00 176.00 720.00 60.00
+sqline 548.00 180.00 326.13 43.00 "Turn the console off?"
+row 0 rest 520.00 244.00 720.00 72.00 label 548.00 258.00 99.63 43.00 "Cancel" unkerned 99.63 value none chevron none
+row 1 focused 520.00 324.00 720.00 72.00 label 548.00 338.00 144.20 43.00 "Power off" unkerned 144.84 value none chevron none
+head 1321.00 207.00 149.70 43.00 "Power off"
+note 1321.00 256.00 346.81 38.00 "The console turns off now."
+src src-system 1345.00 750.00 212.92 38.00 "Done by ArielOS" unkerned 213.48
+hints secs 0 back 1 ok "Power off"
+state ask restart open
+cat current "Power"
+srows 510.00 166.00 740.00 788.00 scroll 0 focused
+sq 520.00 176.00 720.00 140.00
+sqline 548.00 180.00 601.31 43.00 "Close Ghost of Tsushima Director's Cut"
+sqline 548.00 220.00 632.91 43.00 "and restart? The firmware decides which"
+sqline 548.00 260.00 296.55 43.00 "system starts next."
+row 0 focused 520.00 324.00 720.00 72.00 label 548.00 338.00 199.27 43.00 "Keep the title" unkerned 199.27 value none chevron none
+row 1 rest 520.00 404.00 720.00 72.00 label 548.00 418.00 107.56 43.00 "Restart" unkerned 107.56 value none chevron none
+head 1321.00 207.00 209.77 43.00 "Keep the title"
+note 1321.00 256.00 468.95 38.00 "Back to Settings; Ghost of Tsushima"
+note 1321.00 292.00 335.14 38.00 "Director's Cut stays open."
+src src-system 1345.00 750.00 212.92 38.00 "Done by ArielOS" unkerned 213.48
+hints secs 0 back 1 ok "Keep the title"
+state ask off open sel 1
+cat current "Power"
+srows 510.00 166.00 740.00 788.00 scroll 0 focused
+sq 520.00 176.00 720.00 100.00
+sqline 548.00 180.00 601.31 43.00 "Close Ghost of Tsushima Director's Cut"
+sqline 548.00 220.00 389.98 43.00 "and turn the console off?"
+row 0 rest 520.00 284.00 720.00 72.00 label 548.00 298.00 199.27 43.00 "Keep the title" unkerned 199.27 value none chevron none
+row 1 focused 520.00 364.00 720.00 72.00 label 548.00 378.00 144.20 43.00 "Power off" unkerned 144.84 value none chevron none
+head 1321.00 207.00 149.70 43.00 "Power off"
+note 1321.00 256.00 429.89 38.00 "Ghost of Tsushima Director's Cut"
+note 1321.00 292.00 441.73 38.00 "closes, then the console turns off."
+src src-system 1345.00 750.00 212.92 38.00 "Done by ArielOS" unkerned 213.48
+hints secs 0 back 1 ok "Power off"
+state sent restart
+cat current "Power"
+srows 510.00 166.00 740.00 788.00 scroll 0 focused
+sq 520.00 176.00 720.00 60.00
+sqline 548.00 180.00 189.67 43.00 "Restarting..."
+head 1321.00 207.00 113.67 43.00 "Restart"
+note 1321.00 256.00 308.48 38.00 "The system is stopping."
+src src-system 1345.00 750.00 212.92 38.00 "Done by ArielOS" unkerned 213.48
+hints secs 0 back 0 ok none
+state sent off
+cat current "Power"
+srows 510.00 166.00 740.00 788.00 scroll 0 focused
+sq 520.00 176.00 720.00 60.00
+sqline 548.00 180.00 198.44 43.00 "Turning off..."
+head 1321.00 207.00 149.70 43.00 "Power off"
+note 1321.00 256.00 308.48 38.00 "The system is stopping."
+src src-system 1345.00 750.00 212.92 38.00 "Done by ArielOS" unkerned 213.48
+hints secs 0 back 0 ok none

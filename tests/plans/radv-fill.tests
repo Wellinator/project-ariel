@@ -1,0 +1,88 @@
+# Phase 5 follow-up: is the slow MAX layer the CP DMA clear's doing? (tools/radv-compare/README/max-layer-roll.md, "The MAX
+# layer and the context roll"). The smokes 20261106-223959 / -224946 / -230014 and the direct runs
+# place the fast -> slow transition exactly where the CP executes the NEXT frame's CP DMA clear of
+# the same target (DMA_DATA, DST_ADDR using L2, LRU), and the slow -> fast one at the frame fence's
+# GL2 write-back. Model: lines the CP DMA leaves dirty in the GL2 make the CB's read-modify-write of
+# them slower until a GL2 write-back. tests/perf/overdraw --fill changes the measured frames' clear:
+# none (no clear), dma-wb (CP DMA then ACQUIRE_MEM GL2_WB), dma-stream (DST_CACHE_POLICY Stream),
+# draw (an opaque full-screen draw through the CB). Predicted if the model holds: with 1 in flight
+# (every layer slow today, 162 us at auto clock) none / dma-wb / draw give the fast rate (138);
+# dma-stream tells whether the policy avoids the allocation; opaque layers do not change.
+# Every case judges its frame first. Per layer = (P(64) - P(16)) / 48, the p50 bottom-to-bottom periods.
+# gfx-ok, clock auto: the smoke of tests/plans/radv-fill-1000.tests (every case runs and judges);
+# its times are indicative only.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error, blob refused
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = pixels wrong
+#!exit 4 = timestamps not written or out of order
+#!exit 6 = a calibration repetition outside 1 % of R: the clock is not in the locked state
+#!exit 7 = thermal cutoff
+
+max-if1-dma-16-a          | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma --in-flight 1 --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-dma-16-a.csv" |
+max-if1-dma-64-a          | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma --in-flight 1 --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-dma-64-a.csv" |
+max-if1-none-16-a         | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill none --in-flight 1 --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-none-16-a.csv" |
+max-if1-none-64-a         | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill none --in-flight 1 --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-none-64-a.csv" |
+max-if1-dma-wb-16-a       | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma-wb --in-flight 1 --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-dma-wb-16-a.csv" |
+max-if1-dma-wb-64-a       | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma-wb --in-flight 1 --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-dma-wb-64-a.csv" |
+max-if1-dma-stream-16-a   | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma-stream --in-flight 1 --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-dma-stream-16-a.csv" |
+max-if1-dma-stream-64-a   | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma-stream --in-flight 1 --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-dma-stream-64-a.csv" |
+max-if1-draw-16-a         | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill draw --in-flight 1 --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-draw-16-a.csv" |
+max-if1-draw-64-a         | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill draw --in-flight 1 --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-draw-64-a.csv" |
+max-if2-dma-16-a          | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if2-dma-16-a.csv" |
+max-if2-dma-64-a          | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if2-dma-64-a.csv" |
+max-if2-none-16-a         | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill none --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if2-none-16-a.csv" |
+max-if2-none-64-a         | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill none --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if2-none-64-a.csv" |
+max-if2-dma-wb-16-a       | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma-wb --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if2-dma-wb-16-a.csv" |
+max-if2-dma-wb-64-a       | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma-wb --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if2-dma-wb-64-a.csv" |
+max-if2-dma-stream-16-a   | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma-stream --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if2-dma-stream-16-a.csv" |
+max-if2-dma-stream-64-a   | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma-stream --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if2-dma-stream-64-a.csv" |
+max-if2-draw-16-a         | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill draw --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if2-draw-16-a.csv" |
+max-if2-draw-64-a         | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill draw --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if2-draw-64-a.csv" |
+max-if1-dma-ts-16-a       | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma --in-flight 1 --layer-ts --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-dma-ts-16-a.csv" |
+max-if1-dma-ts-64-a       | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma --in-flight 1 --layer-ts --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-dma-ts-64-a.csv" |
+max-if1-dma-wb-ts-16-a    | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma-wb --in-flight 1 --layer-ts --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-dma-wb-ts-16-a.csv" |
+max-if1-dma-wb-ts-64-a    | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma-wb --in-flight 1 --layer-ts --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-dma-wb-ts-64-a.csv" |
+max-if1-draw-ts-16-a      | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill draw --in-flight 1 --layer-ts --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-draw-ts-16-a.csv" |
+max-if1-draw-ts-64-a      | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill draw --in-flight 1 --layer-ts --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-draw-ts-64-a.csv" |
+opaque-if2-dma-16-a       | gfx-ok | 120 | ./tests/perf/overdraw --mode opaque --fill dma --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/opaque-if2-dma-16-a.csv" |
+opaque-if2-dma-64-a       | gfx-ok | 120 | ./tests/perf/overdraw --mode opaque --fill dma --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/opaque-if2-dma-64-a.csv" |
+opaque-if2-dma-wb-16-a    | gfx-ok | 120 | ./tests/perf/overdraw --mode opaque --fill dma-wb --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/opaque-if2-dma-wb-16-a.csv" |
+opaque-if2-dma-wb-64-a    | gfx-ok | 120 | ./tests/perf/overdraw --mode opaque --fill dma-wb --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/opaque-if2-dma-wb-64-a.csv" |
+opaque-if2-draw-16-a      | gfx-ok | 120 | ./tests/perf/overdraw --mode opaque --fill draw --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/opaque-if2-draw-16-a.csv" |
+opaque-if2-draw-64-a      | gfx-ok | 120 | ./tests/perf/overdraw --mode opaque --fill draw --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/opaque-if2-draw-64-a.csv" |
+opaque-if2-draw-16-b      | gfx-ok | 120 | ./tests/perf/overdraw --mode opaque --fill draw --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/opaque-if2-draw-16-b.csv" |
+opaque-if2-draw-64-b      | gfx-ok | 120 | ./tests/perf/overdraw --mode opaque --fill draw --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/opaque-if2-draw-64-b.csv" |
+opaque-if2-dma-wb-16-b    | gfx-ok | 120 | ./tests/perf/overdraw --mode opaque --fill dma-wb --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/opaque-if2-dma-wb-16-b.csv" |
+opaque-if2-dma-wb-64-b    | gfx-ok | 120 | ./tests/perf/overdraw --mode opaque --fill dma-wb --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/opaque-if2-dma-wb-64-b.csv" |
+opaque-if2-dma-16-b       | gfx-ok | 120 | ./tests/perf/overdraw --mode opaque --fill dma --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/opaque-if2-dma-16-b.csv" |
+opaque-if2-dma-64-b       | gfx-ok | 120 | ./tests/perf/overdraw --mode opaque --fill dma --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/opaque-if2-dma-64-b.csv" |
+max-if1-draw-ts-16-b      | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill draw --in-flight 1 --layer-ts --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-draw-ts-16-b.csv" |
+max-if1-draw-ts-64-b      | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill draw --in-flight 1 --layer-ts --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-draw-ts-64-b.csv" |
+max-if1-dma-wb-ts-16-b    | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma-wb --in-flight 1 --layer-ts --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-dma-wb-ts-16-b.csv" |
+max-if1-dma-wb-ts-64-b    | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma-wb --in-flight 1 --layer-ts --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-dma-wb-ts-64-b.csv" |
+max-if1-dma-ts-16-b       | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma --in-flight 1 --layer-ts --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-dma-ts-16-b.csv" |
+max-if1-dma-ts-64-b       | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma --in-flight 1 --layer-ts --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-dma-ts-64-b.csv" |
+max-if2-draw-16-b         | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill draw --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if2-draw-16-b.csv" |
+max-if2-draw-64-b         | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill draw --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if2-draw-64-b.csv" |
+max-if2-dma-stream-16-b   | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma-stream --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if2-dma-stream-16-b.csv" |
+max-if2-dma-stream-64-b   | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma-stream --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if2-dma-stream-64-b.csv" |
+max-if2-dma-wb-16-b       | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma-wb --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if2-dma-wb-16-b.csv" |
+max-if2-dma-wb-64-b       | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma-wb --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if2-dma-wb-64-b.csv" |
+max-if2-none-16-b         | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill none --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if2-none-16-b.csv" |
+max-if2-none-64-b         | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill none --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if2-none-64-b.csv" |
+max-if2-dma-16-b          | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if2-dma-16-b.csv" |
+max-if2-dma-64-b          | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if2-dma-64-b.csv" |
+max-if1-draw-16-b         | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill draw --in-flight 1 --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-draw-16-b.csv" |
+max-if1-draw-64-b         | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill draw --in-flight 1 --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-draw-64-b.csv" |
+max-if1-dma-stream-16-b   | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma-stream --in-flight 1 --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-dma-stream-16-b.csv" |
+max-if1-dma-stream-64-b   | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma-stream --in-flight 1 --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-dma-stream-64-b.csv" |
+max-if1-dma-wb-16-b       | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma-wb --in-flight 1 --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-dma-wb-16-b.csv" |
+max-if1-dma-wb-64-b       | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma-wb --in-flight 1 --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-dma-wb-64-b.csv" |
+max-if1-none-16-b         | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill none --in-flight 1 --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-none-16-b.csv" |
+max-if1-none-64-b         | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill none --in-flight 1 --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-none-64-b.csv" |
+max-if1-dma-16-b          | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma --in-flight 1 --layers 16 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-dma-16-b.csv" |
+max-if1-dma-64-b          | gfx-ok | 120 | ./tests/perf/overdraw --mode max --fill dma --in-flight 1 --layers 64 --clock "auto" --csv "$ARIEL_TESTS_DIR/max-if1-dma-64-b.csv" |

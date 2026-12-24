@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: MIT
+// Project Ariel - ariel-shaderc regression: the largest argument block in user SGPRs
+// (16 dwords: s0..s15), a 2D workgroup (8x8) and 2D workgroup ids.
+// dst[gid] = sum of w[k] * (k + 1) for k < 14, plus the thread's 2D position.
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer U32s { uint v[]; };
+
+layout(push_constant, std430) uniform Args {
+	uint64_t dst;
+	uint w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13;
+} args;
+
+void main()
+{
+	uvec2 g = gl_WorkGroupID.xy * 8u + gl_LocalInvocationID.xy;
+	uint s = args.w0 + args.w1 * 2u + args.w2 * 3u + args.w3 * 4u + args.w4 * 5u + args.w5 * 6u +
+		 args.w6 * 7u + args.w7 * 8u + args.w8 * 9u + args.w9 * 10u + args.w10 * 11u +
+		 args.w11 * 12u + args.w12 * 13u + args.w13 * 14u;
+	U32s(args.dst).v[g.y * 256u + g.x] = s + g.x * 65536u + g.y;
+}

@@ -1,0 +1,12 @@
+#!/bin/sh
+# Project Ariel's command line on Linux and macOS: ./ariel (tools/ariel.py; Windows: ariel.cmd).
+# Follows symbolic links, so a link in a PATH folder works: ln -s "$PWD/ariel" ~/.local/bin/ariel
+self=$0
+while [ -L "$self" ]; do
+    link=$(readlink "$self")
+    case $link in
+        /*) self=$link ;;
+        *) self=$(dirname "$self")/$link ;;
+    esac
+done
+exec python3 "$(dirname "$self")/tools/ariel.py" "$@"

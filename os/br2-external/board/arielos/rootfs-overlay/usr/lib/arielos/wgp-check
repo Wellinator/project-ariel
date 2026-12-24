@@ -1,0 +1,152 @@
+# ArielOS bring-up, step 3d: the WGP map's check (sdk/PROPOSAL-cu-map-boot.md, "Step 3 as built",
+# point 4). Not a program: the bring-up (usr/lib/arielos/bringup) sources it after step 3b, so
+# `mark`, `save_log` and step 3b's `gc` / `gc_rc` are the bring-up's; os/image/wgp-check-test.sh
+# sources it on a fake tree with its own mark, save_log and reboot (each path below is a variable
+# for that test; the defaults are the image's).
+#
+# By this boot's source, the first line of $WGPC_RUN/wgp-source (step 2w, os/init/wgp_boot.h);
+# usr/lib/arielos/wgp-boot does every write (its point 9: the map file and wgp-health through one
+# durable writer):
+# - pending (a map the user applied, its first start): the health test
+#   (/system/ariel/tests/compute/wgp_health_test with its blob, tests/compute/wgp_health_test.c; the
+#   plan's judged case, --reps 10, judged against the kernel's cu_bitmap) at 1000 MHz (step 3b's
+#   clock: a step 3b that did not set it means no check), then the clock set to 2000 MHz, the test
+#   again, then the clock back to 1000 MHz as step 3b sets it. The clock only through
+#   gpu-clock-set at the board's 1000 mV, 2000 MHz with ARIEL_GPU_CEIL=2000 (the 2026-11-26 test
+#   envelope, docs/DECISIONS.md). Each run has WH_TIMEOUT seconds; busybox has no timeout applet,
+#   so the run goes to the background and is polled each second; one past it is killed (SIGKILL)
+#   and fails.
+#   Both runs PASS: `wgp-boot promote`, then `wgp-boot health-record promoted` with both runs.
+#   A run that failed (its exit, or the timeout): `wgp-boot health-record rejected` with the runs
+#   that ran (the test's per-WGP lines name the failing WGPs; a failure it cannot place marks the
+#   tested map failed, wgp_boot.h point 9).
+#   No judgement (the program or blob missing, step 3b's clock not set, the 2000 MHz clock not
+#   set): `wgp-boot health-record rejected` with no run, so the per-WGP results stay as they were
+#   (no fault was seen: none is recorded); the reason is in the marker.
+#   Either way, rejected: `wgp-boot reject` (the tried entry dropped), the log saved to the ESP and
+#   the board restarts once: busybox `reboot` sends SIGTERM to PID 1 (busybox init/halt.c:225,
+#   kill(1, SIGTERM)), which holds it while the bring-up runs and does its clean shutdown when the
+#   bring-up ends, before it would start the launcher (os/init/init.c: "a reboot / power off asked
+#   during the bring-up: done after it", shutdown_now); the sleep keeps the bring-up alive until
+#   PID 1 has the signal. The next start runs the validated map (wgp_var.h, wgpv_op_reject), so no
+#   session runs on the failed map; it cannot loop (the entry is gone; were reject's write lost,
+#   the next start still drops a tried entry). Nothing touches the GPU or its sysfs after a run or
+#   a clock write failed (no clock set back on that path): after a hang such a write could block,
+#   the restart would never come, and PID 1 keeps feeding the watchdog. The next start's step 3b
+#   sets the clock.
+#   The test switch (the S11 board batch: a real health failure on demand): with
+#   $WGPC_RUN/wgp-test-fail (the ESP's ARIEL/wgp-test-fail, bring-up step 2), the 1000 MHz run gets
+#   `--judge-wgp SE.SA.WGP` for the first WGP that is off in this boot's masks (wgp-source's
+#   "masks" line, SA 0..3 = SE0.SA0, SE0.SA1, SE1.SA0, SE1.SA1, WGP 0..4 each): the test judges it
+#   as a real requirement, no wave can reach it, so the run's own verdict is coverage failed (exit
+#   7, its [wgp] line LOW) and the failure path above runs unchanged (rejected, reject, one
+#   restart). Never --extra-wgp: that is the test's control, which exits 0 when it sees the planted
+#   defect (the board batch of 2026-12-15 promoted the map that way). Every WGP on: the switch is
+#   ignored. The marker says which (wf_note). health-record marks that WGP failed (a run judged it)
+#   and the map's WGPs by their own lines (wgp_boot.h point 9).
+# - validated or fallback-validated: `wgp-boot clear-counter` (the boot came up, wgp_var.h 2A).
+# - fused or fallback-fused: `wgp-boot factory-record`, the hardware's map from AMDGPU_INFO's
+#   cu_bitmap into wgp-health (no amdgpu device, QEMU: nothing recorded, said in the marker).
+# - not-applied, cmdline, oneshot (version 2) or no report: nothing.
+# A missing or failing program is a marker, never a stop: the only way out before "ready" is the
+# restart above.
+WGPB="${WGPB:-/usr/lib/arielos/wgp-boot}"
+WH_TEST="${WH_TEST:-/system/ariel/tests/compute/wgp_health_test}"
+WH_BLOB="${WH_BLOB:-/system/ariel/tests/compute/wgp_health_w4_cu.asb}"
+WH_TIMEOUT="${WH_TIMEOUT:-120}"
+WGPC_RUN="${WGPC_RUN:-/run/ariel}"
+WGPC_CLOCK="${WGPC_CLOCK:-/usr/lib/arielos/gpu-clock-set}"
+wh_run() {   # $1 MHz [test options]: one health run, its output in $WGPC_RUN/wgp-health-$1.log; its exit, 124 timeout
+    wh_log="$WGPC_RUN/wgp-health-$1.log"; shift
+    rm -f "$WGPC_RUN/wgp-health.pid" "$WGPC_RUN/wgp-health.rc"
+    ( "$WH_TEST" --blob "$WH_BLOB" --reps 10 "$@" > "$wh_log" 2>&1 &
+      echo $! > "$WGPC_RUN/wgp-health.pid"; wait $!; echo $? > "$WGPC_RUN/wgp-health.rc" ) &
+    n=0
+    while [ ! -s "$WGPC_RUN/wgp-health.rc" ]; do
+        if [ "$n" -ge "$WH_TIMEOUT" ]; then
+            kill -9 "$(cat "$WGPC_RUN/wgp-health.pid" 2>/dev/null)" 2>/dev/null
+            echo "[bringup] killed after $WH_TIMEOUT s" >> "$wh_log"
+            return 124
+        fi
+        sleep 1; n=$((n + 1))
+    done
+    return "$(cat "$WGPC_RUN/wgp-health.rc")"
+}
+wf_first_off() {   # the first WGP off in wgp-source's masks as SE.SA.WGP; nothing when all are on
+    wf_m="$(sed -n 's/^masks //p' "$WGPC_RUN/wgp-source" 2>/dev/null)"
+    case "$wf_m" in 0x*,0x*,0x*,0x*) ;; *) return ;; esac
+    wf_sa=0
+    for wf_v in $(echo "$wf_m" | tr ',' ' '); do
+        wf_w=0
+        while [ "$wf_w" -lt 5 ]; do
+            if [ $(( ($wf_v >> wf_w) & 1 )) = 0 ]; then echo "$((wf_sa / 2)).$((wf_sa % 2)).$wf_w"; return; fi
+            wf_w=$((wf_w + 1))
+        done
+        wf_sa=$((wf_sa + 1))
+    done
+}
+wsrc="$(sed -n 1p "$WGPC_RUN/wgp-source" 2>/dev/null)"
+if [ ! -x "$WGPB" ]; then
+    mark wgpcheck FAIL "${wsrc:-no report}: $WGPB missing, nothing checked"
+else case "$wsrc" in
+pending)
+    runs=""; why=""; wf_x=""; wf_note=""
+    if [ -f "$WGPC_RUN/wgp-test-fail" ]; then
+        wf_x="$(wf_first_off)"
+        if [ -n "$wf_x" ]; then wf_note=" [test switch wgp-test-fail: --judge-wgp $wf_x at 1000 MHz]"
+        else wf_note=" [test switch wgp-test-fail ignored: every WGP is on]"; fi
+    fi
+    if [ ! -x "$WH_TEST" ] || [ ! -f "$WH_BLOB" ]; then
+        why="not judged: the health test or its blob is missing ($WH_TEST, $WH_BLOB)"
+    elif [ "$gc_rc" != 0 ]; then
+        why="not judged: the clock is not 1000 MHz (step 3b: $gc)"
+    else
+        wh_run 1000 ${wf_x:+--judge-wgp "$wf_x"}; rc=$?
+        runs="1000:$WGPC_RUN/wgp-health-1000.log"
+        if [ "$rc" != 0 ]; then
+            why="the health test at 1000 MHz exit $rc"
+        else
+            echo "2000 1000" > "$WGPC_RUN/wgp-clock-2000"
+            gc2="$(ARIEL_GPU_CEIL=2000 "$WGPC_CLOCK" "$WGPC_RUN/wgp-clock-2000")"
+            if [ $? != 0 ]; then
+                # Nothing judged the map at 2000 MHz: no run recorded, so no WGP is marked.
+                why="not judged at 2000 MHz: the clock not set ($gc2)"; runs=""
+            else
+                wh_run 2000; rc=$?
+                runs="$runs 2000:$WGPC_RUN/wgp-health-2000.log"
+                if [ "$rc" != 0 ]; then
+                    why="the health test at 2000 MHz exit $rc"
+                else
+                    gc3="$("$WGPC_CLOCK")"; gc3_rc=$?
+                fi
+            fi
+        fi
+    fi
+    if [ -z "$why" ]; then
+        pr="$("$WGPB" promote 2>&1)"; pr_rc=$?
+        if [ "$pr_rc" = 0 ]; then
+            hr="$("$WGPB" health-record promoted $runs 2>&1)"
+            st=ok; [ "$gc3_rc" = 0 ] || st=FAIL
+            mark wgpcheck $st "pending: the health test PASS at 1000 and 2000 MHz; $pr; $hr; clock back: $gc3$wf_note"
+        else
+            hr="$("$WGPB" health-record none $runs 2>&1)"
+            mark wgpcheck FAIL "pending: the health test PASS at 1000 and 2000 MHz, promote exit $pr_rc ($pr); $hr; clock back: $gc3$wf_note"
+        fi
+    else
+        hr="$("$WGPB" health-record rejected $runs 2>&1)"
+        rj="$("$WGPB" reject 2>&1)"
+        mark wgpcheck FAIL "pending: $why; $hr; $rj; the board restarts once (the next start runs the validated map)$wf_note"
+        save_log wgpcheck
+        reboot
+        sleep 2
+        exit 0
+    fi ;;
+validated|fallback-validated)
+    cc="$("$WGPB" clear-counter 2>&1)"
+    if [ $? = 0 ]; then mark wgpcheck ok "$wsrc: $cc"; else mark wgpcheck FAIL "$wsrc: $cc"; fi ;;
+fused|fallback-fused)
+    fr="$("$WGPB" factory-record 2>&1)"
+    if [ $? = 0 ]; then mark wgpcheck ok "$wsrc: $fr"; else mark wgpcheck FAIL "$wsrc: $fr"; fi ;;
+*)
+    mark wgpcheck ok "${wsrc:-no report}: nothing to check" ;;
+esac; fi

@@ -1,0 +1,32 @@
+# Phase 4's instanced cubes on screen (tests/perf/cubes_kms.c): a load demonstration. Needs the screen and
+# sudo; run by the author in their own window.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+# See tests/plans/hello.tests for the mode definitions. Every test here is "kms": the runner stops the
+# graphical session once and restores it at the end.
+#
+# The scene of tests/perf/cubes (cubes_scene.h) drawn into the scanout buffers, the grid swinging +-40
+# degrees around face-on (a flat sheet: a whole turn showed it edge-on, too thin for the samples),
+# one frame in flight, flipped on vblank. Judged: every pose of the swing inside the
+# view volume (CPU, before the screen); frame 0 and the last frame equal bit for bit to the same pose
+# drawn in the other mode (one draw of N against N draws of one); every frame's sample grid (every
+# 40th pixel) shows cubes and the clear color; flips delivered and the CRTC scanning our buffers.
+# The controls run first: no-draw (no cube in any frame's samples) and skip1 (cube N/2 left out of
+# the comparison's draws: both comparisons must differ). The clock is automatic: the frame, GPU and
+# CPU times are seen, not judged. The 85 C cutoff stops a run with exit 7.
+#
+#!exit 0 = ok (or the control seen)
+#!exit 1 = setup error (device, display, buffers, blobs, telemetry)
+#!exit 2 = GPU fence did not signal: likely GPU hang
+#!exit 3 = images wrong (or a control missed, or a pose clips)
+#!exit 4 = scanout check failed, or a frame's timestamps wrong
+#!exit 7 = thermal cutoff (85 C)
+#!exit 9 = a flip event never arrived
+#!exit 124 = runner timeout
+
+cubes-kms-no-draw   | kms | 40  | sudo ./tests/perf/cubes_kms --control no-draw --seconds 5 |
+cubes-kms-skip1     | kms | 40  | sudo ./tests/perf/cubes_kms --control skip1 --seconds 5 |
+cubes-kms-4096      | kms | 60  | sudo ./tests/perf/cubes_kms --instances 4096 --seconds 20 --csv "$ARIEL_TESTS_DIR/cubes-kms-4096.csv" |
+cubes-kms-16384     | kms | 60  | rm -rf "$HOME/ariel-lab/private/frames/cubes-kms-16384" && mkdir -p "$HOME/ariel-lab/private/frames/cubes-kms-16384" && ARIEL_FRAME_DUMP="$HOME/ariel-lab/private/frames/cubes-kms-16384" ARIEL_FRAME_DUMP_AT=5,10,15 sudo --preserve-env=ARIEL_FRAME_DUMP,ARIEL_FRAME_DUMP_AT ./tests/perf/cubes_kms --instances 16384 --seconds 20 --csv "$ARIEL_TESTS_DIR/cubes-kms-16384.csv" |
+cubes-kms-32768     | kms | 60  | sudo ./tests/perf/cubes_kms --instances 32768 --seconds 20 --csv "$ARIEL_TESTS_DIR/cubes-kms-32768.csv" |
+cubes-kms-draws-16384 | kms | 60 | sudo ./tests/perf/cubes_kms --mode draws --instances 16384 --seconds 20 --csv "$ARIEL_TESTS_DIR/cubes-kms-draws-16384.csv" |

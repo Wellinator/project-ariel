@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: How to contribute
+    url: https://github.com/Wellinator/project-ariel/blob/main/CONTRIBUTING.md
+    about: How to report a problem, propose a change, and the rules every change follows.
+  - name: Error codes
+    url: https://github.com/Wellinator/project-ariel/blob/main/docs/ERROR-CODES.md
+    about: What each AR- code on the error screen means.

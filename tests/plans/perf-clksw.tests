@@ -1,0 +1,82 @@
+# Power track, S4: the clock change's latency, and whether in-flight work stalls
+# (research/bc250-power-clock-switch/design.md: the design and its pre-registered verdict). The sampler
+# tests/perf/clksw.s runs clk.s's SALU loop byte for byte (tests/perf/clksw_static.py, in
+# `make -C tests/perf check`) and stores { s_memtime, s_memrealtime } after every L iterations;
+# tests/perf/clksw_test writes pp_od_clk_voltage itself ("vc 0 MHZ 1000", "c": gpu-clock-set's two
+# writes; it refuses any clock that is not an integer in 1000-2000 and any voltage argument: the
+# voltage is always 1000 mV), so the CPU stamps bracket the "c" write alone. gfx-ok: render node,
+# no screen; inside the 2026-11-26 envelope (1000-2000 MHz, 1000 mV; docs/DECISIONS.md).
+# Safety class gw: one run at a time, the author told, the kernel log read after each run. The new
+# thing is a dispatch of about 1.1 s at 1000 MHz (11 % of the kernel's 10 s job timeout; the
+# tool's fence timeout is 5 s). If the author prefers to be present for the first run, it is the
+# author's run (docs/SESSION-CONTROL.md 2.6): ask before run 1.
+#
+# This plan judges nothing about the clock: each case checks its own records and guard and leaves
+# one raw file per repetition, tests/<case>-r<k>.bin (k = 0..4); the verdict is
+# tests/perf/clksw_judge.py on the PC, over the files of every case.
+#
+# The parameters, fixed offline (the design's "The parts"): 2 workgroups of one wave, L = 400,
+# N = 131072, F = 100 ms, settle 500 ms, 5 repetitions per case; the stall control S = 65536,
+# E = 400, 800 and 1200 at 1000 and 2000 (the design's Amendment 2: three sizes test C3's line).
+#
+# ONE RUN AT A TIME, in this order (the cases by name after the plan):
+#   run 1: python tools/ariel.py test perf-clksw sw-check-only sw-no-dispatch ctl-1000 ctl-1250 ctl-2000 stall-1000 stall-1000-e800 stall-1000-e1200 stall-2000 stall-2000-e800 stall-2000-e1200 set-1000
+#   run 2: python tools/ariel.py test perf-clksw same-1000 same-2000 set-1000
+#   run 3: python tools/ariel.py test perf-clksw sw-1000-2000 sw-2000-1000 set-1000
+#   run 4: python tools/ariel.py test perf-clksw sw-1000-1250 sw-1250-1000 set-1000
+# Never the whole plan in one run. Each run ends with set-1000 (the boot's state).
+#
+# The kernel log (tests/<case>.dmesg), read after each run: a ring timeout, a GPU reset or an SMU
+# error (`Set sclk failed`, `SMU is in hanged state`, __smu_cmn_reg_print_error's lines) ends the
+# sequence even when the case exited 0. Expected `Unsupported clock type` lines (each read of
+# pp_od_clk_voltage prints every OD type, 3 such lines per read; S3, research/bc250-ps5-power-model.md
+# section 10):
+#   sw-check-only, sw-no-dispatch           0 (neither writes nor reads the file)
+#   ctl-*, stall-* (no write)               15 (3 per repetition: one read; every stall-* case)
+#   same-*, sw-*                            30 (6 per repetition: two writes of "c", two reads)
+#   set-1000                                9 (gpu-clock-set)
+# Any other kernel line, or another count, ends the sequence.
+#
+#   sw-check-only    the blob is clksw.s's interface (24-byte block; CPU only)
+#   sw-no-dispatch   control: no dispatch, every bracket, header and sample must be seen missing,
+#                    and no poll may see a sample (the marker over the complement, written by the
+#                    CPU before the submit); no clock written, no file read, no raw file
+#   ctl-P            --no-write at P (the no-change control: the tolerances at P)
+#   stall-P          --no-write at P with the loop after sample 65536 run 400 extra iterations
+#                    (the stall detector's control)
+#   stall-P-e800     as stall-P with 800 extra iterations
+#   stall-P-e1200    as stall-P with 1200 extra iterations
+#   same-P           P -> P: the message without a clock change
+#   sw-A-B           A -> B
+#   set-1000         gpu-clock-set with clk_pairs/1000.pair, ARIEL_GPU_CEIL=2000 (the boot's state)
+#
+# Timeouts: a repetition is about 0.5 s of settle, 16 bracket IBs, a dispatch of at most about
+# 1.1 s and two reads; 5 repetitions about 9 s; a fence timeout adds 5 s. 60 s covers it.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error, blob refused, a clock refused, a clock write or read-back failed
+#!exit 2 = fence did not signal: likely GPU hang (no file for that repetition, the case ends)
+#!exit 3 = records missing or wrong (or the no-dispatch control missed it)
+#!exit 5 = guard corrupted: the shader wrote out of bounds (no file, the case ends)
+#!exit 124 = runner timeout
+
+sw-check-only  | gfx-ok | 30 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --check-only |
+sw-no-dispatch | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --no-dispatch --groups 2 --samples 131072 --reps 5 |
+ctl-1000       | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 1000 --no-write --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/ctl-1000" |
+ctl-1250       | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 1250 --no-write --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/ctl-1250" |
+ctl-2000       | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 2000 --no-write --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/ctl-2000" |
+stall-1000     | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 1000 --no-write --stall-at 65536 --stall-loops 400 --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/stall-1000" |
+stall-1000-e800 | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 1000 --no-write --stall-at 65536 --stall-loops 800 --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/stall-1000-e800" |
+stall-1000-e1200 | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 1000 --no-write --stall-at 65536 --stall-loops 1200 --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/stall-1000-e1200" |
+stall-2000     | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 2000 --no-write --stall-at 65536 --stall-loops 400 --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/stall-2000" |
+stall-2000-e800 | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 2000 --no-write --stall-at 65536 --stall-loops 800 --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/stall-2000-e800" |
+stall-2000-e1200 | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 2000 --no-write --stall-at 65536 --stall-loops 1200 --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/stall-2000-e1200" |
+same-1000      | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 1000 --to 1000 --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/same-1000" |
+same-2000      | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 2000 --to 2000 --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/same-2000" |
+sw-1000-2000   | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 1000 --to 2000 --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/sw-1000-2000" |
+sw-2000-1000   | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 2000 --to 1000 --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/sw-2000-1000" |
+sw-1000-1250   | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 1000 --to 1250 --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/sw-1000-1250" |
+sw-1250-1000   | gfx-ok | 60 | ./tests/perf/clksw_test --blob tests/perf/clksw_w1.asb --from 1250 --to 1000 --groups 2 --samples 131072 --loops 400 --after-ms 100 --settle-ms 500 --reps 5 --out "$ARIEL_TESTS_DIR/sw-1250-1000" |
+set-1000       | gfx-ok | 30 | ARIEL_GPU_CEIL=2000 sh os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set tests/perf/clk_pairs/1000.pair |

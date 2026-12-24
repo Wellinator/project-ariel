@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: MIT
+// Project Ariel - power track S7: the memory load (research/bc250-power-characterization.md 5.1;
+// tests/perf/README/lds.md, "S7: the clocked LDS and memory loads"). GLSL, built by tools/shaderc
+// (ACO) into tests/perf/aco/mem_aco_clock.
+//
+// S3b's interface (alu.comp -DARIEL_CLOCK): the 32-byte block { u64 dst; u32 iters; u32 seed;
+// float a; u32 pad; u64 rec; } in s0..s7 (a and pad unused), one wave64 per workgroup (64x1x1).
+// Workgroup wg owns the slice dst + wg * MEM_SLICE (MEM_CHUNKS chunks of 256 bytes, one dword per
+// thread). Round j of a loop of iters rounds reads the dword of thread l in chunk j mod MEM_CHUNKS
+// and writes it back plus seed (read, then write): 256 bytes read and 256 written per wave and
+// round, the chunks visited in order and wrapped. The dispatch's buffer is groups * MEM_SLICE
+// bytes (128 MiB at 4096 workgroups), far larger than the L2 (Mesa ac_gpu_info.c: num_tcc_blocks
+// x 256 KiB on GFX10); whether the loop really streams to memory is K-c's question on the board.
+// The clock sensor's two reads before and after the loop and the 64-byte record per workgroup are
+// alu.comp's (s_memtime, s_memrealtime; ACO's selection cited there):
+//   { 0xC1C70A1C, wg, iters, 0, m0 lo, m0 hi, r0 lo, r0 hi, m1 lo, m1 hi, r1 lo, r1 hi, 0, 0, 0, 0 }
+// No other write: the slice is the result. With iters 1 a workgroup touches only the first 256
+// bytes of its slice. The loop must stay one loop of iters rounds, not unrolled, with its one load
+// and one store and the reads outside it (tests/perf/clock_kernel_static.py).
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_ARB_shader_clock : require
+#extension GL_EXT_shader_realtime_clock : require
+#extension GL_KHR_shader_subgroup_basic : require
+
+#define MEM_CHUNKS 128u                    // a power of two: the wrap is an AND
+#define MEM_SLICE  (MEM_CHUNKS * 256u)     // 32 KiB per workgroup
+
+layout(local_size_x = 64) in;
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer U32s { uint v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer Rec { uvec4 v[]; };
+layout(push_constant, std430) uniform Args { uint64_t dst; uint iters; uint seed; float a; uint pad; uint64_t rec; } args;
+
+void main()
+{
+	uint l = gl_LocalInvocationID.x, wg = gl_WorkGroupID.x;
+	U32s b = U32s(args.dst + uint64_t(wg) * uint64_t(MEM_SLICE));
+	uvec2 m0 = clock2x32ARB();
+	uvec2 r0 = clockRealtime2x32EXT();
+	for (uint j = 0u; j < args.iters; j++) {
+		uint k = ((j & (MEM_CHUNKS - 1u)) << 6) | l;
+		b.v[k] = b.v[k] + args.seed;
+	}
+	uvec2 m1 = clock2x32ARB();
+	uvec2 r1 = clockRealtime2x32EXT();
+	if (subgroupElect()) {
+		Rec rr = Rec(args.rec);
+		uint q = wg * 4u;
+		rr.v[q + 0u] = uvec4(0xC1C70A1Cu, wg, args.iters, 0u);
+		rr.v[q + 1u] = uvec4(m0, r0);
+		rr.v[q + 2u] = uvec4(m1, r1);
+		rr.v[q + 3u] = uvec4(0u);
+	}
+}

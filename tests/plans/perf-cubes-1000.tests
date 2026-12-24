@@ -1,0 +1,42 @@
+# Phase 4, the first workload locked at 1000 MHz: tests/plans/perf-cubes.tests's measurement with the
+# clock owned by the system (sdk/PROPOSAL-telemetry.md 2A). sudo (the runner locks the governor's
+# range before the first case and restores it on every exit), no screen. The author runs it in
+# their own window (the sudo password); remote is fine.
+#
+# The calibration first (tests/perf/calib.h, tests/plans/perf-clock.tests): EVERY repetition of the ALU
+# kernel within 1 % of R = 18181.4 us, else exit 6 and the numbers after it mean nothing. It is
+# run again last: the lock held through the whole plan.
+#
+# Each cubes case judges before it times (tests/perf/cubes.c checks 1-3), then 300 frames, the CSVs in
+# $ARIEL_TESTS_DIR, the 85 C cutoff (exit 7). Order: inst, draws per N, and inst-4096 again last.
+# The draw-call cost: (gpu p50 of draws-N - gpu p50 of inst-N) / N, per N; CPU likewise.
+#
+# After the run: /etc/oberon-config.yaml byte for byte what it was (sha256
+# 4fac53f39d13b5ef14c437c9c0b27e8f027915052144032b29f5988c8c3358e6), oberon-governor active,
+# /var/lib/ariel-clock/ empty.
+#
+#!clock 1000
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error, blob refused, telemetry missing for the cutoff
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = pixels or images wrong; ALU results not bit-exact
+#!exit 4 = a frame's timestamps not written or out of order
+#!exit 6 = a calibration repetition outside 1 % of R: the clock is not in the locked state
+#!exit 7 = thermal cutoff (edge >= 85 C)
+#!exit 124 = runner timeout
+
+clock-status          | gfx-ok | 20  | sudo bash tools/remote/ariel-clock.sh status |
+calib                 | gfx-ok | 60  | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 60 --expect-us 18181.4 --tolerance 1 |
+cubes-inst-4096       | gfx-ok | 120 | ./tests/perf/cubes --mode inst --instances 4096 --frames 300 --clock "locked 1000 MHz, calibration 18181.4 us" --csv "$ARIEL_TESTS_DIR/cubes-inst-4096.csv" --tele-csv "$ARIEL_TESTS_DIR/cubes-inst-4096.tele.csv" |
+cubes-draws-4096      | gfx-ok | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 300 --clock "locked 1000 MHz, calibration 18181.4 us" --csv "$ARIEL_TESTS_DIR/cubes-draws-4096.csv" --tele-csv "$ARIEL_TESTS_DIR/cubes-draws-4096.tele.csv" |
+cubes-inst-256        | gfx-ok | 120 | ./tests/perf/cubes --mode inst --instances 256 --frames 300 --clock "locked 1000 MHz, calibration 18181.4 us" --csv "$ARIEL_TESTS_DIR/cubes-inst-256.csv" --tele-csv "$ARIEL_TESTS_DIR/cubes-inst-256.tele.csv" |
+cubes-draws-256       | gfx-ok | 120 | ./tests/perf/cubes --mode draws --instances 256 --frames 300 --clock "locked 1000 MHz, calibration 18181.4 us" --csv "$ARIEL_TESTS_DIR/cubes-draws-256.csv" --tele-csv "$ARIEL_TESTS_DIR/cubes-draws-256.tele.csv" |
+cubes-inst-1024       | gfx-ok | 120 | ./tests/perf/cubes --mode inst --instances 1024 --frames 300 --clock "locked 1000 MHz, calibration 18181.4 us" --csv "$ARIEL_TESTS_DIR/cubes-inst-1024.csv" --tele-csv "$ARIEL_TESTS_DIR/cubes-inst-1024.tele.csv" |
+cubes-draws-1024      | gfx-ok | 120 | ./tests/perf/cubes --mode draws --instances 1024 --frames 300 --clock "locked 1000 MHz, calibration 18181.4 us" --csv "$ARIEL_TESTS_DIR/cubes-draws-1024.csv" --tele-csv "$ARIEL_TESTS_DIR/cubes-draws-1024.tele.csv" |
+cubes-inst-16384      | gfx-ok | 180 | ./tests/perf/cubes --mode inst --instances 16384 --frames 300 --clock "locked 1000 MHz, calibration 18181.4 us" --csv "$ARIEL_TESTS_DIR/cubes-inst-16384.csv" --tele-csv "$ARIEL_TESTS_DIR/cubes-inst-16384.tele.csv" |
+cubes-draws-16384     | gfx-ok | 180 | ./tests/perf/cubes --mode draws --instances 16384 --frames 300 --clock "locked 1000 MHz, calibration 18181.4 us" --csv "$ARIEL_TESTS_DIR/cubes-draws-16384.csv" --tele-csv "$ARIEL_TESTS_DIR/cubes-draws-16384.tele.csv" |
+cubes-inst-4096-again | gfx-ok | 120 | ./tests/perf/cubes --mode inst --instances 4096 --frames 300 --clock "locked 1000 MHz, calibration 18181.4 us" --csv "$ARIEL_TESTS_DIR/cubes-inst-4096-again.csv" --tele-csv "$ARIEL_TESTS_DIR/cubes-inst-4096-again.tele.csv" |
+calib-after           | gfx-ok | 60  | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 30 --expect-us 18181.4 --tolerance 1 |

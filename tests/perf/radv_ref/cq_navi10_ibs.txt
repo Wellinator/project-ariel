@@ -1,0 +1,89 @@
+------------------ Preamble IB begin - COMPUTE ------------------
+c0017900 SET_UCONFIG_REG:
+0000007b 
+00000020         CP_COHER_START_DELAY <- 32 (0x00000020)
+                                         START_DELAY_COUNT = 32 (0x20)
+c0027900 SET_UCONFIG_REG:
+00000380 
+00000000         TA_CS_BC_BASE_ADDR <- 0
+00000000         TA_CS_BC_BASE_ADDR_HI <- 0
+                                          ADDRESS = 0
+c0017600 SET_SH_REG:
+0000020d 
+00000080         COMPUTE_PGM_HI <- 128 (0x00000080)
+                                   DATA = 128 (0x80)
+c0027600 SET_SH_REG:
+00000216 
+ffffffff         COMPUTE_DESTINATION_EN_SE0 <- 0xffffffff
+ffffffff         COMPUTE_DESTINATION_EN_SE1 <- 0xffffffff
+c0027600 SET_SH_REG:
+00000219 
+00000000         COMPUTE_DESTINATION_EN_SE2 <- 0
+00000000         COMPUTE_DESTINATION_EN_SE3 <- 0
+c0047600 SET_SH_REG:
+00000224 
+00000000         COMPUTE_USER_ACCUM_0 <- 0
+                                         CONTRIBUTION = 0
+00000000         COMPUTE_USER_ACCUM_1 <- 0
+                                         CONTRIBUTION = 0
+00000000         COMPUTE_USER_ACCUM_2 <- 0
+                                         CONTRIBUTION = 0
+00000000         COMPUTE_USER_ACCUM_3 <- 0
+                                         CONTRIBUTION = 0
+c0017600 SET_SH_REG:
+0000027d 
+00000000         COMPUTE_DISPATCH_TUNNEL <- 0
+                                            OFF_DELAY = 0
+                                            IMMEDIATE = 0
+c0037600 SET_SH_REG:
+00000204 
+00000000         COMPUTE_START_X <- 0
+00000000         COMPUTE_START_Y <- 0
+00000000         COMPUTE_START_Z <- 0
+c0065800 ACQUIRE_MEM:
+00000000 
+ffffffff         COHER_SIZE <- 0xffffffff
+000000ff         COHER_SIZE_HI <- 255 (0xff)
+00000000         COHER_BASE_LO <- 0
+00000000         COHER_BASE_HI <- 0
+0000000a         POLL_INTERVAL <- 10 (0x000a)
+0000c3b1         GCR_CNTL <- 0x0000c3b1
+                             GLI_INV = GLI_ALL
+                             GL1_RANGE = GL1_ALL
+                             GLM_WB = 1
+                             GLM_INV = 1
+                             GLK_WB = 0
+                             GLK_INV = 1
+                             GLV_INV = 1
+                             GL1_INV = 1
+                             GL2_US = 0
+                             GL2_RANGE = GL2_ALL
+                             GL2_DISCARD = 0
+                             GL2_INV = 1
+                             GL2_WB = 1
+                             SEQ = SEQ_PARALLEL
+                             RANGE_IS_PA = 0
+c0017600 SET_SH_REG:
+0000020a 
+00000001         COMPUTE_PIPELINESTAT_ENABLE <- 1
+                                                PIPELINESTAT_ENABLE = 1
+c0031000 NOP:
+00000000         (unused)
+00000000         (unused)
+00000000         (unused)
+00000000         (unused)
+         
+------------------- Preamble IB end - COMPUTE -------------------
+
+------------------ Main IB begin - COMPUTE ------------------
+c0061000 NOP:
+00000000         (unused)
+00000000         (unused)
+00000000         (unused)
+00000000         (unused)
+00000000         (unused)
+00000000         (unused)
+00000000         (unused)
+         
+------------------- Main IB end - COMPUTE -------------------
+

@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: MIT
+// Project Ariel - ariel-shaderc regression: LDS across waves. 256 threads (4 wave64), 1 KiB of
+// shared memory, a cross-wave read after a barrier and a tree reduction with a barrier per level.
+// dst[gid] = s[(l + 64) & 255] (written by the next wave) + sum of the workgroup's 256 values
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer U32s { uint v[]; };
+layout(local_size_x = 256) in;
+layout(push_constant, std430) uniform Args { uint64_t dst; uint seed; } args;
+shared uint s[256];
+void main()
+{
+	uint l = gl_LocalInvocationID.x;
+	uint gid = gl_WorkGroupID.x * 256u + l;
+	uint v = (gid ^ args.seed) * 0x9E3779B9u;
+	s[l] = v;
+	barrier();
+	uint other = s[(l + 64u) & 255u];
+	barrier();
+	for (uint st = 128u; st > 0u; st >>= 1) {
+		if (l < st)
+			s[l] += s[l + st];
+		barrier();
+	}
+	U32s(args.dst).v[gid] = other + s[0];
+}

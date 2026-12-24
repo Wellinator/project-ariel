@@ -1,0 +1,57 @@
+<!doctype html>
+<!-- The pad's button prompt of shell/design/home.html (`.gb` and the shapes of PADSET), for shell/ui_layout_test,
+     captured by brand.ps1 -Page prompt into prompt-1920.png.
+     Row 1 (y 100), white on black: each of the two layers alone, at x 96 and 196 (the disc, the border at half
+     alpha), with the prototype's box and border; then each shape alone, cross, circle, square, triangle, at x 296,
+     396, 496, 596: the prototype's rules and markup with a clear disc and border and a white ink. Row 2 (y 300):
+     the prompt itself with the cross, in Aurora, Mono and Art-led on each theme's ground, at x 96, 196, 296.
+     Row 3 (y 500): the four shapes of row 1 with their svg 16 times as large (384 px), at x 96, 496, 896, 1296: Edge draws a
+     path from few samples a pixel (observed at 24 px: levels of a quarter), so the mean of 16 x 16 of these pixels is its
+     geometry without them. -->
+<html><head><meta charset="utf-8"><title>Prompt reference</title><style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 1920px; height: 1080px; background: #000; overflow: hidden; }
+.lay { position: absolute; top: 100px; width: 48px; height: 48px; border-radius: 50%; border: 1px solid transparent; }
+.disc { left: 96px; background: #fff; }
+/* the border as the prototype has it, translucent over a translucent background: Edge draws that by
+   another path than an opaque border alone (observed: 160.6 px of coverage against 150.1; the ring's
+   exact area is 147.7), so the test reads this one's coverage as 2 x R */
+.border { left: 196px; border-color: rgba(255, 255, 255, .5); background: rgba(0, 0, 0, .5); }
+
+.shape { position: absolute; top: 100px; --glass-strong: transparent; --line: transparent; --ink: #fff; }
+.theme { position: absolute; top: 300px; width: 48px; height: 48px; }
+.theme.aurora { left: 96px; } .theme.mono { left: 196px; } .theme.art { left: 296px; }
+[data-palette="aurora"] {
+  --ground: #07141C; --glass: rgba(10, 36, 48, .50); --glass-strong: rgba(10, 36, 48, .74);
+  --ink: #EAF7F5; --dim: #93B7BA; --line: rgba(160, 255, 235, .12); }
+[data-palette="mono"] {
+  --ground: #101113; --glass: rgba(32, 33, 37, .55); --glass-strong: rgba(32, 33, 37, .78);
+  --ink: #F5F5F6; --dim: #A6A7AD; --line: rgba(255, 255, 255, .10); }
+[data-palette="art"] {
+  --ground: #0C0F14; --glass: rgba(20, 25, 34, .52); --glass-strong: rgba(20, 25, 34, .74);
+  --ink: #F3F5F8; --dim: #A9B2C0; --line: rgba(255, 255, 255, .10); }
+.ground { position: absolute; top: 280px; width: 88px; height: 88px; background: var(--ground); }
+.ground.aurora { left: 76px; } .ground.mono { left: 176px; } .ground.art { left: 276px; }
+/* home.html's rules, verbatim */
+.gb { width: 48px; height: 48px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center;
+  background: var(--glass-strong); border: 1px solid var(--line); color: var(--ink); }
+.gb svg { width: 24px; height: 24px; fill: none; stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; }
+.big { top: 500px; }
+.big .gb { width: 384px; height: 384px; border: 0; }
+.big .gb svg { width: 384px; height: 384px; flex: none; }
+</style></head><body>
+<div class="lay disc"></div><div class="lay border"></div>
+<div class="shape" style="left: 296px"><span class="gb"><svg viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></svg></span></div>
+<div class="shape" style="left: 396px"><span class="gb"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/></svg></span></div>
+<div class="shape" style="left: 496px"><span class="gb"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/></svg></span></div>
+<div class="shape" style="left: 596px"><span class="gb"><svg viewBox="0 0 24 24"><path d="M12 4.5 20 18.5H4z"/></svg></span></div>
+<div class="ground aurora" data-palette="aurora"></div><div class="ground mono" data-palette="mono"></div>
+<div class="ground art" data-palette="art"></div>
+<div class="theme aurora" data-palette="aurora"><span class="gb"><svg viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></svg></span></div>
+<div class="theme mono" data-palette="mono"><span class="gb"><svg viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></svg></span></div>
+<div class="theme art" data-palette="art"><span class="gb"><svg viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></svg></span></div>
+<div class="shape big" style="left: 96px"><span class="gb"><svg viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></svg></span></div>
+<div class="shape big" style="left: 496px"><span class="gb"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/></svg></span></div>
+<div class="shape big" style="left: 896px"><span class="gb"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/></svg></span></div>
+<div class="shape big" style="left: 1296px"><span class="gb"><svg viewBox="0 0 24 24"><path d="M12 4.5 20 18.5H4z"/></svg></span></div>
+</body></html>

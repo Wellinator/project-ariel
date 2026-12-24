@@ -1,0 +1,3 @@
+[img] 1000x8 linear, 32768 bytes, row pitch 4096
+[ok] one draw recorded and submitted (dumpibs output on stderr)
+[end] exit code 0

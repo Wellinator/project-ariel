@@ -1,0 +1,51 @@
+<!doctype html>
+<!-- The light shafts of shell/design/home.html in Aurora (#shafts and drawCaustics()), for shell/ui_layout_test
+     section 21, captured by brand.ps1 -Page shafts into shafts-1920.png. The canvas rule and the fragment shader are
+     copied verbatim; the time is frozen at t = 4 s (the launcher's --dump-time 4) and the ground is black, so the
+     picture is the shafts alone: screen over black = the canvas, blurred, times the opacity. -->
+<html><head><meta charset="utf-8"><title>Shafts reference</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; background: #000; overflow: hidden; }
+/* shafts of light from the surface: drawn by a small shader, blurred, screened */
+#shafts { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none;
+  filter: blur(6px); mix-blend-mode: screen; opacity: .9; }
+</style></head><body>
+<canvas id="shafts" width="480" height="270"></canvas>
+<script>
+const T = 4.0;
+const cc = document.getElementById("shafts"), gl = cc.getContext("webgl", { preserveDrawingBuffer: true });
+const vs = "attribute vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }";
+const fs = [
+  "precision mediump float;",
+  "uniform float t; uniform vec2 res; uniform vec3 tint;",
+  "float beam(float x, float f, float ph, float w, float sharp) {",
+  "  float b = pow(.5 + .5 * sin(x * f + ph), sharp);",       // one family of parallel beams
+  "  return b * (.55 + .45 * sin(t * w + ph * 3.1));",         // its strength breathes
+  "}",
+  "void main() {",
+  "  vec2 uv = gl_FragCoord.xy / res;",
+  "  float depth = 1. - uv.y;",                                // 0 at the surface (top)
+  "  float x = uv.x * res.x / res.y + depth * .32;",           // one slant for every beam
+  "  float v = beam(x, 7.0, 0.4, .37, 6.) * .9 + beam(x, 11.3, 2.1, .53, 10.) * .7",
+  "          + beam(x, 3.1, 4.0, .23, 4.) * .6 + beam(x, 17.9, 5.2, .71, 14.) * .4;",
+  "  float fall = exp(-depth * 2.8) * smoothstep(1.05, .2, depth);",
+  "  float surface = exp(-depth * 40.) * .35;",                // the bright skin of the surface
+  "  gl_FragColor = vec4(tint * (v * fall * .42 + surface), 1.);",
+  "}",
+].join("\n");
+const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); return o; };
+const pr = gl.createProgram();
+gl.attachShader(pr, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(pr);
+gl.useProgram(pr);
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+const loc = gl.getAttribLocation(pr, "p");
+gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+gl.viewport(0, 0, cc.width, cc.height);
+gl.uniform1f(gl.getUniformLocation(pr, "t"), T);
+gl.uniform2f(gl.getUniformLocation(pr, "res"), cc.width, cc.height);
+gl.uniform3f(gl.getUniformLocation(pr, "tint"), 120 / 255, 235 / 255, 215 / 255);
+gl.drawArrays(gl.TRIANGLES, 0, 3);
+</script>
+</body></html>

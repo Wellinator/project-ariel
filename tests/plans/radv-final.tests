@@ -1,0 +1,114 @@
+# Phase 5, the closing run: Ariel and Vulkan on the board's RADV, the same three workloads in
+# one locked run (sdk/PROPOSAL-radv-compare.md, option 4A), the clock locked at 1000 MHz and the
+# graphical session stopped (the cases are `kms` only for that: nothing is drawn on the screen).
+# The author runs it in their own window (sudo: the session and the clock).
+#
+# Every case judges before it times, as in the gfx-ok runs that proved each form first:
+# 20261106-132404-phase5-alu, 20261106-133455-phase5-overdraw, 20261106-134359-phase5-cubes (the
+# Vulkan side) and 20261106-124222-phase4-final (Ariel's). The CSVs go to $ARIEL_TESTS_DIR as
+#
+#     <side>-<case>-<rep>.csv
+#
+# which `python3 tools/radv-compare/compare.py RUN/tests` reads (the table; `--md` for tools/radv-compare/README/locked-run.md, "The comparison"):
+#   ariel      the SDK's defaults (the VS in the PS5's form: NGG 64 per subgroup, CU mode)
+#   ariel-rvs  the SDK with RADV's VS form (tests/perf/cube_inst_vs_radv.asb: NGG 128, WGP mode)
+#   vkm        Vulkan on RADV, matched: LINEAR color, RADV_DEBUG=nohiz,nonggc
+#   vks        Vulkan on RADV, as shipped: OPTIMAL color (DCC), HTILE, NGG culling
+# The cases are interleaved (each workload's sides one after the other) and the whole set runs
+# twice, rep a then rep b with the side order reversed, so a drift of clock or temperature shows
+# as spread instead of as a difference between the sides. The tolerance is 3 x the larger of the
+# two sides' spreads between a and b.
+#
+# Compared (option 3, the clears cancel out): per draw (cu-draws-N - cu-inst-N) / N for N = 4096
+# and 16384; per layer (od-*-64 - od-*-16) / 48, opaque and MAX; Ariel's MAX layer with one
+# frame in flight (od-max1-64, --layer-ts: the p50 of consecutive layers' completions, the
+# structure-independent number, tools/radv-compare/README/max-layer-roll.md "What the context roll really does"); the
+# ALU dispatch TOP to BOTTOM as THE CONTROL (the same code on both sides: if Ariel and vkm differ beyond the tolerance, nothing
+# else is read and compare.py exits 3). Ariel's ALU side is alu_test --ts both, whose CSV holds
+# RADV's pair. The overdraw layers are flat colors: with DCC the as-shipped column measures what
+# DCC does with flat colors (tools/radv-compare/README/workloads.md, step 2a).
+#
+#   calib, calib-after   the clock proven before and after (tests/perf/calib.h, exit 6)
+#
+# After the run: /etc/oberon-config.yaml byte for byte what it was (sha256
+# 4fac53f39d13b5ef14c437c9c0b27e8f027915052144032b29f5988c8c3358e6), oberon-governor active,
+# /var/lib/ariel-clock/ empty, the graphical session back.
+#
+#!clock 1000
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error, blob refused, no Vulkan device, telemetry missing
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = pixels, images or results wrong
+#!exit 4 = timestamps not written or out of order
+#!exit 5 = guard corrupted: the shader wrote out of bounds
+#!exit 6 = a calibration repetition outside 1 % of R: the clock is not in the locked state
+#!exit 7 = thermal cutoff (edge >= 85 C)
+#!exit 124 = runner timeout
+
+calib           | kms | 60  | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 60 --expect-us 18181.4 --tolerance 1 |
+ariel-alu-a             | kms | 120 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 100 --ts both --csv "$ARIEL_TESTS_DIR/ariel-alu-a.csv" |
+vkm-alu-a               | kms | 120 | ./tools/radv-compare/vkwork alu --arith split --groups 4096 --iters 4096 --reps 100 --csv "$ARIEL_TESTS_DIR/vkm-alu-a.csv" |
+ariel-od-opaque-16-a    | kms | 120 | ./tests/perf/overdraw --mode opaque --layers 16 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-od-opaque-16-a.csv" |
+vkm-od-opaque-16-a      | kms | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode opaque --layers 16 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vkm-od-opaque-16-a.csv" |
+vks-od-opaque-16-a      | kms | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode opaque --layers 16 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vks-od-opaque-16-a.csv" |
+ariel-od-opaque-64-a    | kms | 120 | ./tests/perf/overdraw --mode opaque --layers 64 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-od-opaque-64-a.csv" |
+vkm-od-opaque-64-a      | kms | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode opaque --layers 64 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vkm-od-opaque-64-a.csv" |
+vks-od-opaque-64-a      | kms | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode opaque --layers 64 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vks-od-opaque-64-a.csv" |
+ariel-od-max-16-a       | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-od-max-16-a.csv" |
+vkm-od-max-16-a         | kms | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode max --layers 16 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vkm-od-max-16-a.csv" |
+vks-od-max-16-a         | kms | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode max --layers 16 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vks-od-max-16-a.csv" |
+ariel-od-max-64-a       | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-od-max-64-a.csv" --tele-csv "$ARIEL_TESTS_DIR/ariel-od-max-64-a.tele.csv" |
+ariel-od-max1-64-a      | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --in-flight 1 --layer-ts --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-od-max1-64-a.csv" |
+vkm-od-max-64-a         | kms | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode max --layers 64 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vkm-od-max-64-a.csv" --tele-csv "$ARIEL_TESTS_DIR/vkm-od-max-64-a.tele.csv" |
+vks-od-max-64-a         | kms | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode max --layers 64 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vks-od-max-64-a.csv" --tele-csv "$ARIEL_TESTS_DIR/vks-od-max-64-a.tele.csv" |
+ariel-cu-inst-4096-a    | kms | 120 | ./tests/perf/cubes --mode inst --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-cu-inst-4096-a.csv" |
+ariel-rvs-cu-inst-4096-a| kms | 120 | ./tests/perf/cubes --mode inst --instances 4096 --frames 300 --vs tests/perf/cube_inst_vs_radv.asb --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-rvs-cu-inst-4096-a.csv" |
+vkm-cu-inst-4096-a      | kms | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork cubes --tiling linear --mode inst --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vkm-cu-inst-4096-a.csv" |
+vks-cu-inst-4096-a      | kms | 120 | ./tools/radv-compare/vkwork cubes --tiling optimal --mode inst --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vks-cu-inst-4096-a.csv" |
+ariel-cu-draws-4096-a   | kms | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-cu-draws-4096-a.csv" |
+ariel-rvs-cu-draws-4096-a| kms | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 300 --vs tests/perf/cube_inst_vs_radv.asb --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-rvs-cu-draws-4096-a.csv" |
+vkm-cu-draws-4096-a     | kms | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork cubes --tiling linear --mode draws --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vkm-cu-draws-4096-a.csv" |
+vks-cu-draws-4096-a     | kms | 120 | ./tools/radv-compare/vkwork cubes --tiling optimal --mode draws --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vks-cu-draws-4096-a.csv" |
+ariel-cu-inst-16384-a   | kms | 180 | ./tests/perf/cubes --mode inst --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-cu-inst-16384-a.csv" |
+ariel-rvs-cu-inst-16384-a| kms | 180 | ./tests/perf/cubes --mode inst --instances 16384 --frames 300 --vs tests/perf/cube_inst_vs_radv.asb --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-rvs-cu-inst-16384-a.csv" |
+vkm-cu-inst-16384-a     | kms | 180 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork cubes --tiling linear --mode inst --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vkm-cu-inst-16384-a.csv" |
+vks-cu-inst-16384-a     | kms | 180 | ./tools/radv-compare/vkwork cubes --tiling optimal --mode inst --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vks-cu-inst-16384-a.csv" |
+ariel-cu-draws-16384-a  | kms | 180 | ./tests/perf/cubes --mode draws --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-cu-draws-16384-a.csv" --tele-csv "$ARIEL_TESTS_DIR/ariel-cu-draws-16384-a.tele.csv" |
+ariel-rvs-cu-draws-16384-a| kms | 180 | ./tests/perf/cubes --mode draws --instances 16384 --frames 300 --vs tests/perf/cube_inst_vs_radv.asb --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-rvs-cu-draws-16384-a.csv" --tele-csv "$ARIEL_TESTS_DIR/ariel-rvs-cu-draws-16384-a.tele.csv" |
+vkm-cu-draws-16384-a    | kms | 180 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork cubes --tiling linear --mode draws --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vkm-cu-draws-16384-a.csv" --tele-csv "$ARIEL_TESTS_DIR/vkm-cu-draws-16384-a.tele.csv" |
+vks-cu-draws-16384-a    | kms | 180 | ./tools/radv-compare/vkwork cubes --tiling optimal --mode draws --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vks-cu-draws-16384-a.csv" --tele-csv "$ARIEL_TESTS_DIR/vks-cu-draws-16384-a.tele.csv" |
+vkm-alu-b               | kms | 120 | ./tools/radv-compare/vkwork alu --arith split --groups 4096 --iters 4096 --reps 100 --csv "$ARIEL_TESTS_DIR/vkm-alu-b.csv" |
+ariel-alu-b             | kms | 120 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 100 --ts both --csv "$ARIEL_TESTS_DIR/ariel-alu-b.csv" |
+vks-od-opaque-16-b      | kms | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode opaque --layers 16 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vks-od-opaque-16-b.csv" |
+vkm-od-opaque-16-b      | kms | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode opaque --layers 16 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vkm-od-opaque-16-b.csv" |
+ariel-od-opaque-16-b    | kms | 120 | ./tests/perf/overdraw --mode opaque --layers 16 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-od-opaque-16-b.csv" |
+vks-od-opaque-64-b      | kms | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode opaque --layers 64 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vks-od-opaque-64-b.csv" |
+vkm-od-opaque-64-b      | kms | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode opaque --layers 64 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vkm-od-opaque-64-b.csv" |
+ariel-od-opaque-64-b    | kms | 120 | ./tests/perf/overdraw --mode opaque --layers 64 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-od-opaque-64-b.csv" |
+vks-od-max-16-b         | kms | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode max --layers 16 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vks-od-max-16-b.csv" |
+vkm-od-max-16-b         | kms | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode max --layers 16 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vkm-od-max-16-b.csv" |
+ariel-od-max-16-b       | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-od-max-16-b.csv" |
+vks-od-max-64-b         | kms | 120 | ./tools/radv-compare/vkwork overdraw --tiling optimal --mode max --layers 64 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vks-od-max-64-b.csv" --tele-csv "$ARIEL_TESTS_DIR/vks-od-max-64-b.tele.csv" |
+vkm-od-max-64-b         | kms | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork overdraw --tiling linear --mode max --layers 64 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vkm-od-max-64-b.csv" --tele-csv "$ARIEL_TESTS_DIR/vkm-od-max-64-b.tele.csv" |
+ariel-od-max-64-b       | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-od-max-64-b.csv" --tele-csv "$ARIEL_TESTS_DIR/ariel-od-max-64-b.tele.csv" |
+ariel-od-max1-64-b      | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --in-flight 1 --layer-ts --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-od-max1-64-b.csv" |
+vks-cu-inst-4096-b      | kms | 120 | ./tools/radv-compare/vkwork cubes --tiling optimal --mode inst --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vks-cu-inst-4096-b.csv" |
+vkm-cu-inst-4096-b      | kms | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork cubes --tiling linear --mode inst --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vkm-cu-inst-4096-b.csv" |
+ariel-rvs-cu-inst-4096-b| kms | 120 | ./tests/perf/cubes --mode inst --instances 4096 --frames 300 --vs tests/perf/cube_inst_vs_radv.asb --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-rvs-cu-inst-4096-b.csv" |
+ariel-cu-inst-4096-b    | kms | 120 | ./tests/perf/cubes --mode inst --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-cu-inst-4096-b.csv" |
+vks-cu-draws-4096-b     | kms | 120 | ./tools/radv-compare/vkwork cubes --tiling optimal --mode draws --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vks-cu-draws-4096-b.csv" |
+vkm-cu-draws-4096-b     | kms | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork cubes --tiling linear --mode draws --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vkm-cu-draws-4096-b.csv" |
+ariel-rvs-cu-draws-4096-b| kms | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 300 --vs tests/perf/cube_inst_vs_radv.asb --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-rvs-cu-draws-4096-b.csv" |
+ariel-cu-draws-4096-b   | kms | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-cu-draws-4096-b.csv" |
+vks-cu-inst-16384-b     | kms | 180 | ./tools/radv-compare/vkwork cubes --tiling optimal --mode inst --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vks-cu-inst-16384-b.csv" |
+vkm-cu-inst-16384-b     | kms | 180 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork cubes --tiling linear --mode inst --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vkm-cu-inst-16384-b.csv" |
+ariel-rvs-cu-inst-16384-b| kms | 180 | ./tests/perf/cubes --mode inst --instances 16384 --frames 300 --vs tests/perf/cube_inst_vs_radv.asb --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-rvs-cu-inst-16384-b.csv" |
+ariel-cu-inst-16384-b   | kms | 180 | ./tests/perf/cubes --mode inst --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-cu-inst-16384-b.csv" |
+vks-cu-draws-16384-b    | kms | 180 | ./tools/radv-compare/vkwork cubes --tiling optimal --mode draws --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vks-cu-draws-16384-b.csv" --tele-csv "$ARIEL_TESTS_DIR/vks-cu-draws-16384-b.tele.csv" |
+vkm-cu-draws-16384-b    | kms | 180 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork cubes --tiling linear --mode draws --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/vkm-cu-draws-16384-b.csv" --tele-csv "$ARIEL_TESTS_DIR/vkm-cu-draws-16384-b.tele.csv" |
+ariel-rvs-cu-draws-16384-b| kms | 180 | ./tests/perf/cubes --mode draws --instances 16384 --frames 300 --vs tests/perf/cube_inst_vs_radv.asb --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-rvs-cu-draws-16384-b.csv" --tele-csv "$ARIEL_TESTS_DIR/ariel-rvs-cu-draws-16384-b.tele.csv" |
+ariel-cu-draws-16384-b  | kms | 180 | ./tests/perf/cubes --mode draws --instances 16384 --frames 300 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/ariel-cu-draws-16384-b.csv" --tele-csv "$ARIEL_TESTS_DIR/ariel-cu-draws-16384-b.tele.csv" |
+calib-after     | kms | 60  | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 30 --expect-us 18181.4 --tolerance 1 |

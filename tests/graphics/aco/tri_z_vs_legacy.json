@@ -1,0 +1,25 @@
+{
+  "name": "tri_z_vs_legacy",
+  "target": "gfx1013",
+  "stage": "vs",
+  "wave": 64,
+  "vgprs": 8,
+  "sgprs": 108,
+  "mode": ["float_mode=0xc0", "dx10_clamp", "mem_ordered"],
+  "user": [
+    { "kind": "vertex_offset" },
+    { "kind": "u32", "arg": 0 },
+    { "kind": "u32", "arg": 4 },
+    { "kind": "u32", "arg": 8 },
+    { "kind": "u32", "arg": 12 },
+    { "kind": "u32", "arg": 16 },
+    { "kind": "u32", "arg": 20 },
+    { "kind": "u32", "arg": 24 }
+  ],
+  "args": 28,
+  "arg_align": 4,
+  "vgpr_comp_cnt": 0,
+  "pos_exports": 1,
+  "param_exports": 0,
+  "param_mask": "0x00000000"
+}

@@ -1,0 +1,196 @@
+# Phase 7, sdk/PROPOSAL-launcher.md step 3 and sdk/PROPOSAL-title-launch.md steps 2-3: the
+# launcher on screen and its titles (needs the screen and sudo; run by the author in their own
+# window). Every test here is "kms": the runner stops the graphical
+# session once, counts down (--lead / ARIEL_KMS_LEAD) before each test so the shared monitor can
+# be switched, and restores the session at the end.
+#
+#   pad-acl-no-session  whether the pad node keeps the seat user's uaccess ACL with the graphical
+#                       session stopped (the launcher's situation; docs/BOARD-FACTS/input-and-display.md, "Input
+#                       devices"). A record, not a verdict: exit 0 either way, the output says it.
+#   launcher-no-draw    the control: the background only; every frame's samples and both full
+#                       checks must see the missing UI
+#   launcher            40 s. Frame 0 and the last frame judged in every pixel against the
+#                       reference of the state they were drawn with, every frame sampled (every
+#                       40th pixel) before its flip, flips at the mode's rate. Meanwhile the
+#                       author moves the selection with the D-pad and the left stick, holds a
+#                       direction to see the repeat, and does not press the bottom button (it
+#                       starts a title: title-pad below).
+#   title-pad           sdk/PROPOSAL-title-launch.md step 3, with the pad: 40 s of menu time
+#                       (the titles' time is not counted). The author starts Cube with the
+#                       bottom button and leaves it from the Home menu (Home, Close title, Close
+#                       title in the question; since 2026-11-18, M3), then starts Triangle and
+#                       lets it end by itself (30 s).
+#   launcher-games      sdk/PROPOSAL-game-library.md step 3: the launcher on the board's folder of
+#                       titles, the default library ~/ariel-lab/root/user/app (no --games: the
+#                       launcher finds it itself), 60 s of menu time, with the pad and the sound.
+#                       Every frame checked as in "launcher" (the covers included). The author
+#                       moves along the row, starts a PS5 title with the bottom button (the title
+#                       runs through system/ariel-run until its first missing import, or until
+#                       closed from the Home menu), and comes back to the launcher.
+#   launcher-game-auto  first, with no pad needed: title A (private/gameA/title) run by --auto 2 s
+#                       after the launcher, Home held for it 30 s later (the Home menu opened and
+#                       Close title chosen in it by --auto-home's presses). The first PS5 title on the
+#                       lease: ariel-run's display takes the leased primary plane with atomic
+#                       commits (ariel_display_place), never run under a lease before (cube_kms
+#                       used legacy SetCrtc). Objective: ariel-run's [videoout] / flip lines in the
+#                       log, the launcher's scanout check after the return, exit 0. The result
+#                       ("signal 15" or "signal 9") is printed, not judged.
+#   launcher-library    the UI series' steps (c1), (c2), (d), (e1) and (e2) on screen (shell/README.md): the
+#                       Home's square row with pic0 behind, the top bar's focus, L1 / R1, the
+#                       Library's grid (lift, ring, dim, foot scrim, name and facts), the title page
+#                       (the bottom button on a Library cover opens it, the east one closes it,
+#                       Information and its sheet, the bottom one on Play plays; on Home the bottom
+#                       button plays at once). 90 s of menu time on the default library, every frame checked as in
+#                       "launcher".
+#   launcher-settings   the UI series' step (f) on screen (shell/README.md): Settings reached from the
+#                       bar, the rail, the rows (read-only, real values), the preview panel. 45 s of
+#                       menu time, every frame checked as in "launcher".
+#   launcher-play      a play session from the launcher, as launcher-games but with an hour's
+#                       runner timeout (the titles' time is not menu time): the author starts a
+#                       title and plays as long as they like, then closes it from the Home menu
+#                       and lets the menu's 60 s run out. Run it alone (-Only launcher-play).
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok (or, for the control, the checks saw the missing UI)
+#!exit 1 = setup error (device, display, blobs, font, titles)
+#!exit 2 = GPU fence did not signal: likely GPU hang
+#!exit 3 = pixels wrong (or the control not detected, or the overlay probe's CRC verdict failed)
+#!exit 4 = scanout check failed: our framebuffer was not the one on the CRTC
+#!exit 5 = a title could not be launched, or an --auto result was not the expected one, or the overlay probe did not finish
+#!exit 6 = --audio required not met (a port open failed, an underrun, a beep asked and not begun)
+#!exit 9 = a flip event never arrived
+#!exit 124 = runner timeout
+
+pad-acl-no-session | kms | 20 | getfacl -p /dev/input/by-id/usb-*-event-joystick |
+launcher-no-draw   | kms | 50 | sudo ./shell/ariel_launcher --no-games --control no-draw --seconds 8 |
+launcher           | kms | 80 | sudo ./shell/ariel_launcher --no-games --seconds 40 | For ~40 s: a dark screen with the lowercase wordmark ariel (its i's dot mint) at the top left, a row of two empty cards named Triangle and Cube, a mint ring around the selected one that moved with the D-pad and the left stick (and repeated while held), its name large under the row, and at the bottom left a round button prompt (four dots as a diamond, the bottom one large and light) beside the word Play; clean text and no flicker?
+title-pad          | kms | 200 | sudo ./shell/ariel_launcher --no-games --seconds 40 | The bottom button started Cube; Home opened the Home menu over it, and Close title, then Close title again in its question, brought the launcher back; then Triangle ran its 30 s and the launcher came back by itself; each time "Last played" under that title's name, and the menu did not move by itself after a return?
+launcher-game-auto | kms | 120 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --auto "$HOME/ariel-lab/private/gameA/title" --auto-home 30 | The launcher with three covers, then title A's opening on screen for about 30 s, then the Home menu over it for about 3 s (the focus moving down, the question), then the launcher back by itself?
+launcher-games     | kms | 900 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --seconds 60 | The three PS5 titles first, each with its own cover (rounded corners) and its name under the row when selected, then Triangle and Cube as named empty cards; the mint ring followed Left / Right; the bottom button started the selected PS5 title (its picture, until it stopped or you closed it from the Home menu) and the launcher came back with "Last played" under it?
+launcher-library   | kms | 300 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --seconds 90 | On Home: square cards, the focused one larger with the mint ring, the focused title's art sharp behind with no green regions, and the art changing about half a second after each move; Up put the focus on the Home tab (mint, the ring gone); Right on the bar opened the Library; Down entered a grid of square covers, the focused one slightly larger with a ring and the others dimmed, its name and facts at the foot over a dark fade; Left / Right / Up moved in the grid and Up from the top row went back to the tab; L1 / R1 switched Home and Library; the bottom button on a Home card started that title at once and the launcher came back; on a Library cover it opened its title page (the tabs gone, "< Library" in their place, the art sharp with a dark fade from the left and at the foot, the icon and the name, the facts, a mint Play pill with its ring, the hints Back and Play), the east button went back with the same title focused, Right on the page moved the focus to a round Information button (mint, its ring round, the hint Select), the bottom button there opened a glass sheet at the right with Information, the name, Title ID, Version, Size on disk (Counting... then a size) and Folder, and the bottom or east button closed it; Left back to Play, and the bottom button on Play started the title and the launcher came back?
+launcher-settings  | kms | 240 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --seconds 45 | Up to the bar and Right twice reached Settings (the tab mint); Down put the focus on the rail at the left (Display, Sound, Controllers, Performance, System; the focused one mint), with glass rows in the middle and a glass panel at the right with the row's name, a line of explanation and "Read from the board" or "Set by ..." at its foot; Up / Down changed the category and its rows; Right or the bottom button moved into the rows (the focused row mint with a ring), Up / Down moved between them and the panel followed; the values were this board's (DP-1 and 2560 x 1080 at 60 Hz, the pad's name, the GPU with 24 compute units, the memory, Bazzite and the kernel, the disk's free space); Left or the east button went back to the rail and the east button again to the tab?
+launcher-play      | kms | 3600 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --seconds 60 | Play as long as you like from the launcher, then close the title from the Home menu (Home, Close title, Close title). Did the title answer the controller without freezing until you left it, and did the launcher come back?
+
+# sdk/PROPOSAL-home-menu-over-title.md, step 3: the overlay plane kept by the launcher, committed
+# while the leased title flips (shell/launcher/overlay_probe.h). No pad needed (--auto). The
+# launcher's display is placed 1:1 at the mode's size for it (atomic commits; the same picture).
+#   overlay-probe-a  title A. Part 1, before the title, judged (exit 3): the CRTC's CRC of the
+#                    launcher's still picture with the overlay off, transparent (equal), coloured
+#                    (different: the control), off again (equal). Part 2, printed: from about 10 s
+#                    after the launch four phases of 5 s (off, transparent, coloured, off again);
+#                    the [probe] lines give the title's pictures and vblanks held per phase and
+#                    the launcher's commits (count, failures, blocking time). Home at 45 s.
+#   overlay-probe-b  the same with title B, whose primary is scaled from 3840x2160 (the case that
+#                    stopped with --fps on the screen directly, TODO/part3-title-h-runs.md "No frame-rate counter")
+overlay-probe-a | kms | 150 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --auto "$HOME/ariel-lab/private/gameA/title" --auto-home 45 --probe overlay | Just before title A, a mint rectangle near the top left of the launcher for a moment; then, about 20 s into title A, the same mint rectangle over its picture for about 5 s (and no other change you could see); the launcher back at the end?
+overlay-probe-b | kms | 150 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --auto "$HOME/ariel-lab/private/gameB/title" --auto-home 45 --probe overlay | The same with title B: the rectangle a moment before it, then about 20 s in over its picture for about 5 s; did B keep moving while it was there, and did the launcher come back?
+#   overlay-still-a / -b  (2026-11-17, after 20261117-190125-shell-kms, where B lost its flip
+#                    events and kept losing them with the overlay off again): the same part 1, then
+#                    the overlay turned on (mint) once before the title and left on, no launcher
+#                    commit while it runs; four phases of 5 s that only measure ("still 1".."4").
+#                    B clean here: the commits beside its flips are the cause; B stalling: the
+#                    overlay on beside its scaled primary is
+overlay-still-a | kms | 150 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --auto "$HOME/ariel-lab/private/gameA/title" --auto-home 45 --probe overlay-still | The mint rectangle near the top left over title A the whole time it runs; did A move smoothly, with no stops, and did the launcher come back?
+overlay-still-b | kms | 150 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --auto "$HOME/ariel-lab/private/gameB/title" --auto-home 45 --probe overlay-still | The same over title B: did B move smoothly the whole time, or did it freeze about once a second as before; did the launcher come back?
+#   overlay-hud-a / -b  (2026-11-17, step 3's answer C, MangoHud's patterns): the overlay at the
+#                    mode's size, on and transparent before the title, never committed during it;
+#                    a nice-10 thread draws the HUD (level 3, hud_draw8) into the shown buffer from
+#                    the title's first frame, per title picture or every 100 ms with none; from
+#                    10 s phases of 5 s "HUD written 1", "no writes 1" (the HUD stands still: the
+#                    control), "HUD written 2", "no writes 2", then written again. After the title
+#                    the HUD's draws, skipped records, draw time and picture-to-HUD latency per phase
+overlay-hud-a | kms | 150 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --auto "$HOME/ariel-lab/private/gameA/title" --auto-home 45 --probe overlay-hud | The performance HUD at the top left from A's first picture (FPS, frame times, the graph); about 15 s in it stands still for 5 s, moves 5 s, stands still 5 s (on purpose), then moves again. Did A keep moving smoothly; did the HUD follow the game with no visible lag; did it tear (a band of it out of step) or flicker?
+overlay-hud-b | kms | 150 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --auto "$HOME/ariel-lab/private/gameB/title" --auto-home 45 --probe overlay-hud | The same over title B: did B keep moving smoothly with no freeze; did the HUD follow B with no visible lag (its FPS changing as B's pace changes); did it tear or flicker; did the launcher come back?
+#   overlay-hud-on-a / -b  (2026-11-17, after 20261117-201937-shell-kms, where the HUD was still
+#                    seen to freeze at times over B): overlay-hud with the HUD written the whole
+#                    time (phases "HUD 1".."HUD 4" only measure) and a clock "t 12.3 s" (seconds
+#                    after the launch) under the HUD, drawn with every HUD draw. After the title:
+#                    per phase the gaps between draws (histogram, longest and when) and the longest
+#                    time the HUD picture stayed byte for byte the same; then the events by time:
+#                    draw gaps >= 50 ms, the same HUD picture >= 1 s, title pictures on the screen
+#                    >= 150 ms. The author's notes (the clock's value at each freeze, and whether
+#                    the clock stopped too) are matched against that list. Since the evening of
+#                    2026-11-17 (the HUD thread on CPUs 13-15, redrawn every vblank period, the
+#                    late picture live, the graph's scale growing to the largest sample) the
+#                    question is the stall as it happens: during B's loading (15-25 s) the head
+#                    row's time should count up and the line end in a rising sample, which then
+#                    stays as a spike (no plateau at the top) while the 16.7 ms samples sink.
+overlay-hud-on-a | kms | 150 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --auto "$HOME/ariel-lab/private/gameA/title" --auto-home 45 --probe overlay-hud-on | The HUD at the top left over title A the whole time, with a clock "t 12.3 s" under it. Each time the HUD looked frozen, note the clock's value and whether the clock stopped too or kept counting (type them in the answer); did A move smoothly; did the launcher come back?
+overlay-hud-on-b | kms | 150 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --auto "$HOME/ariel-lab/private/gameB/title" --auto-home 45 --probe overlay-hud-on | The same over title B, in the HUD's desk-scale type (448 x 300). While B loads (15-25 s): did the head row's time count up in coral during each stall and the line's last segment rise with it in coral; afterwards did the stalls stand as foam-ink spikes of different heights (no flat line at the top) with the normal samples near the bottom; was anything coral while B ran at 60 fps (it should not be); is the 20 px text readable from where you sit; did the launcher come back?
+
+# TODO/now.md T3 (2026-11-18): the performance HUD in the launcher itself, no probe (launcher/hud_live.h).
+# The launcher is now always placed (its modesets and flips atomic commits) and its overlay made
+# at the mode's size; before each title the overlay goes on transparent (one commit), a thread
+# draws the HUD into the shown buffer while the title runs (no commit), the plane goes off with
+# the modeset after it. Printed: "[hud] level N over the title", then "[hud] K drawings; the thread
+# at nice 10, pinned ...". The other launcher tests above (launcher, title-pad, title-exit ...)
+# run placed too now: they are this change's regression.
+#   hud-a      title A at the default level 2 (FPS + frame time).
+#   hud-b      title B with --hud 3 (the graph).
+# TODO/now.md M3 (2026-11-18): the Home menu over the title, drawn by the same thread on the same
+# plane (launcher/hud_live.h), the HUD under its veil. --auto-home presses Home (a hold goes to
+# Home with the title open since 2026-11-18), then makes the
+# presses Down, Down, Cross (the question), Down, Cross (Close title), 0.5 s apart: hud-a / hud-b
+# end through the menu. Printed: "[menu] opened / asks / Close title at T s", "[title] Close
+# title ...", "[hud] the Home menu drawn N times, the longest drawing and writing of the screen
+# X ms" (the full-screen write into VRAM: not measured before).
+#   home-menu  with the pad, the default library, 60 s of menu time: the menu by hand over title A.
+hud-a | kms | 120 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --auto "$HOME/ariel-lab/private/gameA/title" --auto-home 30 | The HUD at the top left over title A from its first picture: the FPS and the four frame-time values, no graph (level 2); did it keep up with A and did A move as smoothly as without it; at the end, the Home menu over A for about 3 s (the rows over a dark veil, the HUD dimmed under it, the focus moving down, then the question "Close ...?"); did the launcher come back with no HUD or veil left on its screen?
+hud-b | kms | 150 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --auto "$HOME/ariel-lab/private/gameB/title" --auto-home 45 --hud 3 | The HUD with the graph over title B: "--" before B's first picture, then the values; during B's loading stalls the head time and the line's end in coral, foam-ink again after; at the end the Home menu over B for about 3 s; did the launcher come back with no HUD or veil left on its screen?
+home-menu | kms | 900 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --seconds 60 | Start title A. Press Home (short): did the menu open over A (Resume, Performance HUD: FPS + frame time, Close title, the game dimmed behind and still moving, the HUD dimmed under the veil)? On the HUD row, did Left / Right change the HUD at once (Off, FPS, FPS + frame time, Graph), and did the game ignore the D-pad and buttons while the menu was up? Circle: did the menu close and the game answer the pad again? Hold Home 1 s: did Home come (the launcher) with A kept open behind it, and Cross on A bring A back where it was, still moving? Close title, then Keep playing: back to the game? Then Close title, Close title: the launcher back, and the next title started with the level you chose?
+# sdk/PROPOSAL-home-with-title-open.md step 2 (2026-11-18): Home held over a title goes to the
+# launcher's Home with the title kept open: the launcher sets the status page's hold, the title's
+# flip worker stands aside (its flips on the vblank clock) and answers, then the launcher modesets
+# its own picture (the owner's commit on a CRTC leased to a live title: NOT measured before). The
+# give back: the overlay on again (one commit), the hold cleared, the title's modeset of its latest
+# buffer. --auto-home-open T: Home held from T s, 5 s on Home (on it, step 2b: the Home menu over
+# Home at 1 s, dismissed at 2 s; the Close title question of Options on the open title at 3 s,
+# dismissed at 4 s; the launcher's overlay riding on its flips), the title resumed, 5 s later the
+# Home menu and Close title through it. Printed: "[home] hold N answered in X ms", "[home] ...
+# resumed: the screen given back in X ms"; the title's "[videoout] the screen: held by the
+# system", "given back after N ms", "back after ... the modeset N ms"; its summary "held by the
+# system 1 time(s)". The title's result is not judged (printed); the launcher's exit code still
+# carries its scanout checks.
+#   home-open-load  the hold while the title loads (B, --auto-home-open 2: held from 2 s, Home at
+# about 3 s, inside B's loading of 1.5-8.6 s): answered by the runtime's early look if B has not
+# flipped yet ("held by the system (hold 1); no screen here, answered only", then "away" as B's
+# screen comes up) or by its flip worker; either way B's first picture must never land over Home,
+# and B comes back where it would be (loading on, or in game). The samples (Triangle, Cube) are
+# not asked: the hold closes them, as before (hold_title_answers).
+home-open-a | kms | 150 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --auto "$HOME/ariel-lab/private/gameA/title" --auto-home-open 30 | Title A for about 30 s; then the launcher's Home for about 5 s (A not on the screen; on it the Home menu for 1 s, then the question "Close Title A?" for 1 s); then A back, still moving, where it would have been (it kept running); 5 s later the Home menu over A and A closed through it; the launcher back at the end?
+home-open-b | kms | 180 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --auto "$HOME/ariel-lab/private/gameB/title" --auto-home-open 45 | The same with title B: Home for about 5 s (the menu, then the question, each for 1 s), B back and still moving with no freeze afterwards, then closed through the menu; the launcher back at the end?
+home-open-load | kms | 180 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --auto "$HOME/ariel-lab/private/gameB/title" --auto-home-open 2 | Title B starts and at about 3 s, while it is still loading, the launcher's Home comes for about 5 s (the menu, then the question, each for 1 s) with no picture of B landing over it; then B where it would be (its loading going on, or in game), still moving, no freeze; 5 s later the Home menu over B and B closed through it; the launcher back at the end? A failure: B's picture over Home, "no answer from the title in 100 ms", or B ending with AR-304.
+
+# sdk/PROPOSAL-title-launch.md, step 2: a title launched from the launcher, the display handed
+# over by a DRM lease and taken back (shell/titles-test.conf). No pad needed (--auto).
+#   title-exit         Cube5 twice: each run "exit 0" with the cube's own frame checks passing on
+#                      the lease, the launcher's scanout check after each return
+#   title-crash        Cube30 sent SIGSEGV after 3 s: "signal 11", the launcher back
+#   title-hang         Cube30 sent SIGSTOP after 3 s, Home held from 3 s: the Home menu at 4 s
+#                      over the stopped title, Close title through it at 6.5 s (the lease
+#                      revoked, SIGTERM), SIGKILL at 8.5 s: "signal 9", the launcher back
+#   title-no-modeset   the control: the crash case without the launcher's modeset; the scanout
+#                      check after the return must see the launcher's buffer missing
+title-exit         | kms | 90 | sudo ./shell/ariel_launcher --no-games --titles shell/titles-test.conf --auto Cube5 --auto-count 2 | The launcher, then the spinning cube for about 5 s, the launcher again, the cube again, the launcher again; no console text in between?
+title-crash        | kms | 60 | sudo ./shell/ariel_launcher --no-games --titles shell/titles-test.conf --auto Cube30 --auto-signal SEGV@3 |
+title-hang         | kms | 60 | sudo ./shell/ariel_launcher --no-games --titles shell/titles-test.conf --auto Cube30 --auto-signal STOP@3 --auto-home 3 |
+title-no-modeset   | kms | 60 | sudo ./shell/ariel_launcher --no-games --titles shell/titles-test.conf --auto Cube30 --auto-signal SEGV@3 --control no-modeset |
+
+# sdk/PROPOSAL-audio.md, step 3: the launcher's sound (shell/launcher/sound.h): an audio out
+# port fed by its own thread, a beep on each menu move, the port closed while a title runs.
+# The device is taken from PipeWire with shell/with_audio_device.sh when a WirePlumber of the
+# user still runs in this mode (that is one of the two things recorded here; the other is
+# whether the DP audio plays after the launcher's own modeset instead of gamescope's).
+#   audio-holder         a record, not a verdict (exit 0): who holds hw:0,3 and whether
+#                        PipeWire / WirePlumber still run with the graphical session stopped
+#   launcher-audio       40 s of menu time with the pad, --audio required. The author moves the
+#                        selection a few times, starts Cube with the bottom button, holds Home
+#                        about 1 s to leave it, and moves again. Judged: every port open
+#                        worked (one at start, one after the return), no underrun, every beep
+#                        asked was begun; the pixels as the launcher case
+#   launcher-audio-mute  the ear's control: 20 s, the same port at volume 0; the author moves
+#                        the selection and must hear nothing
+audio-holder        | kms | 20  | fuser -v /dev/snd/pcmC0D3p; pgrep -a pipewire; pgrep -a wireplumber; true |
+launcher-audio      | kms | 200 | bash ./shell/with_audio_device.sh sudo ./shell/ariel_launcher --no-games --seconds 40 --audio required | A short beep on every menu move; after starting Cube and holding Home to leave it, beeps again on the moves; the menu on screen as before?
+launcher-audio-mute | kms | 80  | bash ./shell/with_audio_device.sh sudo ./shell/ariel_launcher --no-games --seconds 20 --audio mute | No beep at all while you moved the selection for these 20 s?

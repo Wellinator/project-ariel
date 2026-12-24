@@ -1,0 +1,13 @@
+# Title F, 2026-12-18: does SET_BASE (base index 1) keep one indirect base per shader type on the
+# gfx ring, or one shared base? (tests/compute/set_base_test.c; no screen, no sudo)
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok: the controls passed and the answer is printed ([answer] lines)
+#!exit 1 = setup error
+#!exit 2 = fence did not signal (after the RADV-form answer: title F's type-less DISPATCH_INDIRECT is
+#!         itself the suspect; a hang is an answer too, power-cycle at the plug)
+#!exit 3 = a control failed, or a case wrote a count that is neither 64 nor 192
+#!exit 124 = runner timeout
+
+set-base-types      | gfx-ok | 60 | ./tests/compute/set_base_test |

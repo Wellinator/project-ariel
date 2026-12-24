@@ -1,0 +1,4 @@
+[blend] alpha: enable 1, color 6 7 op 0, alpha 1 7 op 0, write mask 0x7
+[img] 2560x1080 linear, 11059200 bytes, row pitch 10240
+[ok] one draw recorded and submitted (dumpibs output on stderr)
+[end] exit code 0

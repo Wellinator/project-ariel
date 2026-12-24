@@ -1,0 +1,396 @@
+# Phase 3 test plan: the graphics pipeline (no screen, no sudo)
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+# See tests/plans/hello.tests for the mode definitions.
+#
+# Step 1, part 3: the triangle drawn offscreen into a linear VRAM target and read back
+# (tests/graphics/tri_test.c). gfx-ok: the desktop keeps running and shares the GFX ring, the case
+# ariel_cmd_gfx_default_state() covers. First the controls that never draw (no-draw), then the
+# draw itself, then the variants and the controls that draw.
+#
+#!exit 0 = ok (or, for a control, the checks saw the planted defect)
+#!exit 1 = setup error (open device, heap creation, shader blob refused, submit)
+#!exit 2 = fence did not signal: likely GPU hang (graphics state)
+#!exit 3 = pixels wrong, direct VRAM read != GPU copy, or a control was not detected
+#!exit 5 = guard or row padding corrupted: the CB wrote outside the target
+#!exit 124 = runner timeout
+
+tri-no-draw         | gfx-ok | 60 | ./tests/graphics/tri_test --control no-draw --iters 1 |
+tri-draw            | gfx-ok | 60 | ./tests/graphics/tri_test --iters 2 |
+tri-shift           | gfx-ok | 60 | ./tests/graphics/tri_test --iters 2 --dx 333 --dy -101.5 |
+tri-1000x600        | gfx-ok | 60 | ./tests/graphics/tri_test --iters 2 --size 1000x600 |
+tri-ctl-moved       | gfx-ok | 60 | ./tests/graphics/tri_test --control moved --iters 2 |
+tri-ctl-color       | gfx-ok | 60 | ./tests/graphics/tri_test --control color --iters 2 |
+tri-repeat          | gfx-ok | 120 | ./tests/graphics/tri_test --iters 10 |
+# Part 4 prep: B8G8R8A8_UNORM target (the scanout's byte order, COMP_SWAP = SWAP_ALT). Both colors
+# have R != B, so an ignored swap shows as every inside pixel wrong.
+tri-bgra            | gfx-ok | 60 | ./tests/graphics/tri_test --iters 2 --bgra |
+tri-bgra-1000x600   | gfx-ok | 60 | ./tests/graphics/tri_test --iters 2 --bgra --size 1000x600 |
+# Step 2 (descriptors), D2 prep: heaps in the 32-bit VA window (resource tables). Control first.
+va32-no-gpu         | gfx-ok | 30 | ./tests/graphics/va32_test --control no-gpu |
+va32                | gfx-ok | 30 | ./tests/graphics/va32_test |
+# Step 2 (descriptors), D4: a compute shader (desc_read.asb, code = RADV's) reads a buffer, a texture
+# and a nearest sampler through a resource table in a va32 heap (tests/graphics/desc_read_test.c). Every
+# texel must come back bit-exact (RGBA8 UNORM -> float -> packUnorm4x8 is exact). Control first;
+# 1000x600 has a row pitch (4096 B) wider than the row; 13x7 and 1x1 end in a partial workgroup.
+# Exit codes as above (3 = texels wrong or a control missed, 5 = guard corrupted).
+desc-no-dispatch    | gfx-ok | 30 | ./tests/graphics/desc_read_test --control no-dispatch --reps 1 |
+desc-read           | gfx-ok | 30 | ./tests/graphics/desc_read_test --reps 3 |
+desc-1000x600       | gfx-ok | 30 | ./tests/graphics/desc_read_test --size 1000x600 --reps 3 |
+desc-4096x2         | gfx-ok | 30 | ./tests/graphics/desc_read_test --size 4096x2 --reps 3 |
+desc-13x7           | gfx-ok | 30 | ./tests/graphics/desc_read_test --size 13x7 --reps 3 |
+desc-1x1            | gfx-ok | 30 | ./tests/graphics/desc_read_test --size 1x1 --reps 3 |
+desc-other-table    | gfx-ok | 30 | ./tests/graphics/desc_read_test --control other-table --reps 2 |
+desc-short-buffer   | gfx-ok | 30 | ./tests/graphics/desc_read_test --control short-buffer --reps 2 |
+desc-repeat         | gfx-ok | 60 | ./tests/graphics/desc_read_test --size 2048x2048 --reps 10 |
+# Step 3 (depth, no HTILE): triangle A (near, z 0.25) then B (far, z 0.75) overlapping A into a
+# 64KB_Z_X depth target cleared by CP DMA fill (tests/graphics/tri_depth_test.c). Color checked per pixel
+# against a CPU simulation of the depth test; the depth surface by a layout-independent value
+# histogram. Controls first (each must be seen: the GPU differs from the reference), then D32 and
+# D16 at two sizes (1000x600: partial 64 KiB blocks on both axes), then variants whose reference
+# follows the same state. Exit codes as above (3 = pixels or depth values wrong, or a control missed).
+zdepth-ctl-noclear  | gfx-ok | 60 | ./tests/graphics/tri_depth_test --control no-depth-clear --iters 2 |
+zdepth-ctl-testoff  | gfx-ok | 60 | ./tests/graphics/tri_depth_test --control test-off --iters 2 |
+zdepth-ctl-greater  | gfx-ok | 60 | ./tests/graphics/tri_depth_test --control greater --iters 2 |
+zdepth-ctl-nowrite  | gfx-ok | 60 | ./tests/graphics/tri_depth_test --control no-write --iters 2 |
+zdepth-ctl-zclear   | gfx-ok | 60 | ./tests/graphics/tri_depth_test --control zclear --iters 2 |
+zdepth-d32          | gfx-ok | 60 | ./tests/graphics/tri_depth_test --format d32 --iters 2 |
+zdepth-d16          | gfx-ok | 60 | ./tests/graphics/tri_depth_test --format d16 --iters 2 |
+zdepth-d32-1000x600 | gfx-ok | 60 | ./tests/graphics/tri_depth_test --format d32 --size 1000x600 --iters 2 |
+zdepth-d16-1000x600 | gfx-ok | 60 | ./tests/graphics/tri_depth_test --format d16 --size 1000x600 --iters 2 |
+zdepth-greater-z0   | gfx-ok | 60 | ./tests/graphics/tri_depth_test --func greater --zclear 0 --iters 2 |
+zdepth-zclear-half  | gfx-ok | 60 | ./tests/graphics/tri_depth_test --zclear 0.5 --iters 2 |
+zdepth-nowrite      | gfx-ok | 60 | ./tests/graphics/tri_depth_test --no-write --iters 2 |
+zdepth-always       | gfx-ok | 60 | ./tests/graphics/tri_depth_test --func always --iters 2 |
+zdepth-d16-zclear   | gfx-ok | 60 | ./tests/graphics/tri_depth_test --format d16 --zclear 0.5 --iters 2 |
+zdepth-repeat       | gfx-ok | 120 | ./tests/graphics/tri_depth_test --iters 10 |
+# Step 4a (varyings): tri_uv.vert / tri_uv.frag, one smooth and one flat vec2, the input table from
+# ariel_ps_inputs_init() (tests/graphics/tri_uv_test.c). Flat B / A exact (provoking vertex v0); smooth R / G
+# = the barycentric weights through FP16 round-toward-zero and the CB's FP16 -> UNORM8, within one
+# step (derived; the CB rounding is observed and printed). Controls first, then the sizes.
+uv-ctl-provoking    | gfx-ok | 60 | ./tests/graphics/tri_uv_test --control provoking-last --iters 2 |
+uv-ctl-swap         | gfx-ok | 60 | ./tests/graphics/tri_uv_test --control swap --iters 2 |
+# no-flat over a LAST provoking vertex: with v0 provoking, v_interp_mov_f32 P0 reads v0's value with
+# or without FLAT_SHADE (observed, run 20261105-090452-phase3), so the control cannot see it there.
+uv-ctl-noflat       | gfx-ok | 60 | ./tests/graphics/tri_uv_test --provoking last --control no-flat --iters 2 |
+uv-ctl-default      | gfx-ok | 60 | ./tests/graphics/tri_uv_test --control default --iters 2 |
+uv-draw             | gfx-ok | 60 | ./tests/graphics/tri_uv_test --iters 2 |
+uv-provoking-last   | gfx-ok | 60 | ./tests/graphics/tri_uv_test --provoking last --iters 2 |
+# The flat pair read through the P10 slot instead of P0 (tests/graphics/kill/tri_uv_p10_fs.s: title H's
+# interface shader reads every flat input with v_interp_mov_f32 P10, 2026-11-15). Exact = P10 holds
+# the provoking vertex's value too; 3 (flat B/A wrong) = it does not, and H's alpha comes out 0.
+# Control: uv-provoking-last above (P0) under the same provoking vertex H uses (last).
+# MEASURED 2026-11-15 (20261115-164137-phase3): 3 in both, B = A = 0 on every inside pixel. The two
+# lines stay in the plan as the record of the chip's behaviour (exit 3 expected, inverted here).
+uv-p10-first        | gfx-ok | 60 | ./tests/graphics/tri_uv_test --ps tests/graphics/tri_uv_p10_fs.asb --iters 2; rc=$?; echo "flat pair through P10: exit $rc (3 expected: P10 is zero on this chip)"; [ $rc -eq 3 ] |
+uv-p10-last         | gfx-ok | 60 | ./tests/graphics/tri_uv_test --ps tests/graphics/tri_uv_p10_fs.asb --provoking last --iters 2; rc=$?; echo "flat pair through P10: exit $rc (3 expected: P10 is zero on this chip)"; [ $rc -eq 3 ] |
+# The three slots of the flat input as colors (tests/graphics/kill/tri_uv_slots_fs.s: R = P10, G = P0,
+# B = P20.y, A = P20.x, each 0.5 + 0.25 * value: 64 = -1, 128 = 0, 191 = 1). Judged by hand from the
+# [px] lines, not by the test (which reports the pixels as wrong: exit 3 is the expected exit).
+# (128, 191, 128, 128) = provoking value in P0, zero elsewhere; (128, 191, 191, 128) = the raw
+# vertices; (64, 191, 191, 64) = barycentric deltas. The line inverts the exit so the plan reads it.
+uv-slots-first      | gfx-ok | 60 | ./tests/graphics/tri_uv_test --ps tests/graphics/tri_uv_slots_fs.asb --iters 1; rc=$?; echo "slots as colors: exit $rc (3 expected; read the [px] lines)"; [ $rc -eq 3 ] |
+uv-slots-last       | gfx-ok | 60 | ./tests/graphics/tri_uv_test --ps tests/graphics/tri_uv_slots_fs.asb --provoking last --iters 1; rc=$?; echo "slots as colors: exit $rc (3 expected; read the [px] lines)"; [ $rc -eq 3 ] |
+# The same slots for other SPI_PS_INPUT_CNTL_1 kinds (tri_uv_test --input-kind, v0 provoking; the
+# words and their sources in the test's header; R G B A as above). Exit 3 expected, read the [px] lines.
+# smooth (0x001, FLAT_SHADE 0): (64, 191, 191, 64) = deltas P10 = v1 - v0, P20 = v2 - v0 (the ISA's
+# model); (128, 191, 191, 128) = raw vertices; (128, 191, 128, 128) = v0 in P0, zero elsewhere.
+uv-slots-smooth     | gfx-ok | 60 | ./tests/graphics/tri_uv_test --vs tests/graphics/tri_uv_vs.asb --vs0 tests/graphics/tri_vs.asb --ps tests/graphics/tri_uv_slots_fs.asb --input-kind smooth --iters 1; rc=$?; echo "slots as colors: exit $rc (3 expected; read the [px] lines)"; [ $rc -eq 3 ] |
+# passthrough (0x421, OFFSET | 0x20 with FLAT_SHADE, RADV's explicit input): (128, 191, 191, 128) =
+# raw v0, v1, v2 in P0, P10, P20 (what ACO assumes); (64, 191, 191, 64) = deltas; (128, 191, 128,
+# 128) = flat (the bit ignored).
+uv-slots-pass       | gfx-ok | 60 | ./tests/graphics/tri_uv_test --vs tests/graphics/tri_uv_vs.asb --vs0 tests/graphics/tri_vs.asb --ps tests/graphics/tri_uv_slots_fs.asb --input-kind passthrough --iters 1; rc=$?; echo "slots as colors: exit $rc (3 expected; read the [px] lines)"; [ $rc -eq 3 ] |
+# The same with the last vertex provoking: a passthrough read that follows the provoking vertex
+# shows rotated values here (RADV's explicit_strict exists for that; gfx10.json has no field for it).
+# Unrotated: (128, 191, 191, 128) as above.
+uv-slots-pass-last  | gfx-ok | 60 | ./tests/graphics/tri_uv_test --vs tests/graphics/tri_uv_vs.asb --vs0 tests/graphics/tri_vs.asb --ps tests/graphics/tri_uv_slots_fs.asb --input-kind passthrough --provoking last --iters 1; rc=$?; echo "slots as colors: exit $rc (3 expected; read the [px] lines)"; [ $rc -eq 3 ] |
+# default1 (0x120, the constant (0, 0, 0, 1)): the shader reads only x and y, both 0, so (128, 128,
+# 128, 128) is every model that uses the constant (it cannot tell P0 = constant from all slots =
+# constant); (128, 191, ...) = parameter 1 read anyway. default3 (0x320, (1, 1, 1, 1)) tells them
+# apart: (128, 191, 128, 128) = the constant in P0, zero in P10 / P20; (191, 191, 191, 191) = the
+# constant in every slot; (128, 128, 128, 128) = zero everywhere. Read the two together: default3's
+# (128, 191, 128, 128) is also what parameter 1 read as flat gives, which default1 rules out or not.
+# The default words leave FLAT_SHADE 0, so parameter 1 read anyway more likely shows as smooth:
+# (64, 191, 191, 64) = deltas, (128, 191, 191, 128) = raw vertices, in either row.
+uv-slots-default1   | gfx-ok | 60 | ./tests/graphics/tri_uv_test --vs tests/graphics/tri_uv_vs.asb --vs0 tests/graphics/tri_vs.asb --ps tests/graphics/tri_uv_slots_fs.asb --input-kind default1 --iters 1; rc=$?; echo "slots as colors: exit $rc (3 expected; read the [px] lines)"; [ $rc -eq 3 ] |
+uv-slots-default3   | gfx-ok | 60 | ./tests/graphics/tri_uv_test --vs tests/graphics/tri_uv_vs.asb --vs0 tests/graphics/tri_vs.asb --ps tests/graphics/tri_uv_slots_fs.asb --input-kind default3 --iters 1; rc=$?; echo "slots as colors: exit $rc (3 expected; read the [px] lines)"; [ $rc -eq 3 ] |
+uv-1000x600         | gfx-ok | 60 | ./tests/graphics/tri_uv_test --size 1000x600 --iters 2 |
+uv-repeat           | gfx-ok | 120 | ./tests/graphics/tri_uv_test --iters 10 |
+# Part III (libSceAgc sceAgcDcbSetCxRegistersIndirect): the same table as a PS5 title gives it,
+# {offset, value} pairs in memory loaded by LOAD_CONTEXT_REG_INDEX offset_and_data (AMD PAL), after
+# a SET_CONTEXT_REG of the swapped table. The control puts the swapped table in the pairs instead.
+uv-pairs-ctl-swap   | gfx-ok | 60 | ./tests/graphics/tri_uv_test --load-pairs --control swap --iters 2 |
+uv-pairs            | gfx-ok | 60 | ./tests/graphics/tri_uv_test --load-pairs --iters 2 |
+# The same for SH registers (sceAgcDcbSetShRegistersIndirect): the VS's argument SGPRs (the corners)
+# as pairs loaded by LOAD_SH_REG_INDEX offset_and_data, after a SET_SH_REG of the other triangle.
+uv-shpairs-ctl      | gfx-ok | 60 | ./tests/graphics/tri_uv_test --load-sh-pairs --control sh-pairs --iters 2 |
+uv-shpairs          | gfx-ok | 60 | ./tests/graphics/tri_uv_test --load-sh-pairs --iters 2 |
+# And uconfig (sceAgcDcbSetUcRegistersIndirect): VGT_PRIMITIVE_TYPE as one pair loaded by
+# LOAD_UCONFIG_REG_INDEX offset_and_data over a point list written the SDK's way (index 1).
+uv-ucpairs-ctl      | gfx-ok | 60 | ./tests/graphics/tri_uv_test --load-uc-pairs --control uc-pairs --iters 2 |
+uv-ucpairs          | gfx-ok | 60 | ./tests/graphics/tri_uv_test --load-uc-pairs --iters 2 |
+# Step 4b (texture in the PS): tri_tex.vert / tri_tex.frag, a (W/2)x(H/2) linear RGBA8 hash
+# texture sampled nearest through the PS's resource table (va32 heap) at uv = p * 0.5 + 0.5, a big
+# triangle clipped by an inner scissor (tests/graphics/tex_test.c). Every pixel inside = its texel,
+# bit-exact; outside = clear. Controls first.
+tex-ctl-other-table | gfx-ok | 60 | ./tests/graphics/tex_test --control other-table --iters 2 |
+tex-ctl-linear      | gfx-ok | 60 | ./tests/graphics/tex_test --control linear --iters 2 |
+tex-ctl-bgra        | gfx-ok | 60 | ./tests/graphics/tex_test --control bgra --iters 2 |
+tex-draw            | gfx-ok | 60 | ./tests/graphics/tex_test --iters 2 |
+tex-1000x600        | gfx-ok | 60 | ./tests/graphics/tex_test --size 1000x600 --iters 2 |
+tex-repeat          | gfx-ok | 120 | ./tests/graphics/tex_test --iters 10 |
+# Mips / tiling step 2 (sdk/PROPOSAL-mips-tiling.md): .atx textures written by tools/texc
+# (tests/graphics/atx/, the known pattern), loaded by ariel_texture_blob_parse(), level 0 sampled the same
+# way, per pixel bit-exact; one chain in each mode texc writes and a linear chain. From
+# tests/plans/graphics-atxprobe.tests (run 20261105-173200-phase3-atxprobe), without its case holding RADV's
+# host-image-copy bytes (wrong on the board). Controls first (SW_MODE 0 on tiled data).
+atx-ctl-sw0-r8      | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --size 512x512 --iters 2 --control sw0 |
+atx-ctl-sw0-rgba8   | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/rgba8_64x64_7.atx --size 128x128 --iters 2 --control sw0 |
+atx-ctl-other-table | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8g8_64x64_7_linear.atx --size 128x128 --iters 2 --control other-table |
+atx-rgba8-64x64-7   | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/rgba8_64x64_7.atx --size 128x128 --iters 2 |
+atx-r8-256x256-9    | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --size 512x512 --iters 2 |
+atx-r8g8-300x7-4    | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8g8_300x7_4.atx --size 600x14 --iters 2 |
+atx-r8g8-linear     | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8g8_64x64_7_linear.atx --size 128x128 --iters 2 |
+atx-r8g8-256x256-1  | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8g8_256x256_1.atx --size 512x512 --iters 2 |
+# Mips step 4, board test 1 (sdk/PROPOSAL-mips-tiling.md): an explicit level L, exact. tex_test --atx
+# --level L reads level L (target = 2x its logical size) through the sampler's LOD clamp (MIN_LOD =
+# MAX_LOD = L, default) or the descriptor's level range L..last (--via range); every pixel = level
+# L's pattern texel, bit-exact. Chains: R8G8 250x150 / 8 in SW_4KB_D_X and R8 250x150 / 8 linear
+# (odd: level 2 is 62x37, addrlib reserves 63x38, so these cases also say which size the texture
+# unit addresses), R8 256x256 / 9 in SW_64KB_R_X (levels 5 and 6 in the mip tail), RGBA8 64x64 / 7
+# in SW_4KB_D_X. Controls first: LAST_LEVEL = L - 1 (the sampler clamps to level L - 1), SW_MODE 0.
+lvl-ctl-last-r8g8-l2   | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8g8_250x150_8.atx --level 2 --size 124x74 --iters 2 --control last-below |
+lvl-ctl-last-r8-l5     | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --level 5 --size 16x16 --iters 2 --control last-below |
+lvl-ctl-last-lin-l3    | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_250x150_8_linear.atx --level 3 --size 62x36 --iters 2 --control last-below |
+lvl-ctl-sw0-r8g8-l2    | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8g8_250x150_8.atx --level 2 --size 124x74 --iters 2 --control sw0 |
+lvl-r8g8-250-l0        | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8g8_250x150_8.atx --level 0 --size 500x300 --iters 2 |
+lvl-r8g8-250-l1        | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8g8_250x150_8.atx --level 1 --size 250x150 --iters 2 |
+lvl-r8g8-250-l2        | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8g8_250x150_8.atx --level 2 --size 124x74 --iters 2 |
+lvl-r8g8-250-l3        | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8g8_250x150_8.atx --level 3 --size 62x36 --iters 2 |
+lvl-r8g8-250-l4        | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8g8_250x150_8.atx --level 4 --size 30x18 --iters 2 |
+lvl-r8g8-250-l5        | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8g8_250x150_8.atx --level 5 --size 14x8 --iters 2 |
+lvl-r8g8-250-l2-range  | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8g8_250x150_8.atx --level 2 --size 124x74 --iters 2 --via range |
+lvl-r8g8-250-l4-range  | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8g8_250x150_8.atx --level 4 --size 30x18 --iters 2 --via range |
+lvl-lin-250-l0         | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_250x150_8_linear.atx --level 0 --size 500x300 --iters 2 |
+lvl-lin-250-l1         | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_250x150_8_linear.atx --level 1 --size 250x150 --iters 2 |
+lvl-lin-250-l2         | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_250x150_8_linear.atx --level 2 --size 124x74 --iters 2 |
+lvl-lin-250-l3         | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_250x150_8_linear.atx --level 3 --size 62x36 --iters 2 |
+lvl-lin-250-l5         | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_250x150_8_linear.atx --level 5 --size 14x8 --iters 2 |
+lvl-lin-250-l2-range   | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_250x150_8_linear.atx --level 2 --size 124x74 --iters 2 --via range |
+lvl-r8-256-l1          | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --level 1 --size 256x256 --iters 2 |
+lvl-r8-256-l3          | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --level 3 --size 64x64 --iters 2 |
+lvl-r8-256-l5          | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --level 5 --size 16x16 --iters 2 |
+lvl-r8-256-l6          | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --level 6 --size 8x8 --iters 2 |
+lvl-r8-256-l5-range    | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --level 5 --size 16x16 --iters 2 --via range |
+lvl-rgba8-64-l1        | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/rgba8_64x64_7.atx --level 1 --size 64x64 --iters 2 |
+lvl-rgba8-64-l2        | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/rgba8_64x64_7.atx --level 2 --size 32x32 --iters 2 |
+lvl-rgba8-64-l4        | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/rgba8_64x64_7.atx --level 4 --size 8x8 --iters 2 |
+# Mips step 4, board test 2: the implicit LOD, exact where it is derivable. tex_test --atx --implicit:
+# tri_tex_mip_fs.asb (texture(), step 3), level 0 = 2^k x the target, so uv moves exactly 2^k texels
+# per pixel, the LOD is k and with mip NEAREST every pixel (x, y) = level k's texel (x, y), bit-exact.
+# A non-power-of-two derivative is not judged (sdk/PROPOSAL-mips-tiling.md, question 5). Controls
+# first: LAST_LEVEL = k - 1 (the level below, read at every other texel), the textureLod(uv, 0) shader.
+lod-ctl-last-r8-k2     | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --implicit --size 64x64 --iters 2 --control last-below |
+lod-ctl-lod0ps-r8-k2   | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --implicit --size 64x64 --iters 2 --control lod0-ps |
+lod-ctl-last-rgba8-k1  | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/rgba8_64x64_7.atx --implicit --size 32x32 --iters 2 --control last-below |
+# MIMG opcode 0xa0 on this same case (may freeze the board): tests/plans/graphics-mimga0.tests (#!attended).
+lod-r8-256-k0          | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --implicit --size 256x256 --iters 2 |
+lod-r8-256-k1          | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --implicit --size 128x128 --iters 2 |
+lod-r8-256-k2          | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --implicit --size 64x64 --iters 2 |
+lod-r8-256-k3          | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --implicit --size 32x32 --iters 2 |
+lod-r8-256-k4          | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --implicit --size 16x16 --iters 2 |
+lod-r8-256-k5          | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --implicit --size 8x8 --iters 2 |
+lod-rgba8-64-k1        | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/rgba8_64x64_7.atx --implicit --size 32x32 --iters 2 |
+lod-rgba8-64-k2        | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/rgba8_64x64_7.atx --implicit --size 16x16 --iters 2 |
+lod-rgba8-64-k3        | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/rgba8_64x64_7.atx --implicit --size 8x8 --iters 2 |
+# Mips step 4, board test 3: the font atlas shape. tex_test --atx --blend: tri_tex_alpha_fs.asb (the
+# color from the argument block, alpha = the R8 texel; code = RADV's) over tri_blend_test's two
+# backgrounds with straight alpha bound through the SDK. Per pixel against blend_ref.h with the
+# alpha the shader exports (b / 255, FP16 rounded toward zero), tolerance 0 on exact channels and 1
+# LSB on rounded ones; every coverage value 0..255 occurs. Reported: the histogram, and which of the
+# FP16 / exact-alpha models the pixels equal where the two differ. Controls first: blending off, the
+# complement texture (each pixel must be the planted state's model). make check runs the model with
+# --ref-only (hand arithmetic, controls visible).
+atlas-ctl-blend-off    | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --size 512x512 --iters 2 --blend --control blend-off |
+atlas-ctl-other-table  | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_250x150_8_linear.atx --size 500x300 --iters 2 --blend --control other-table |
+atlas-r8-tiled         | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --size 512x512 --iters 2 --blend |
+atlas-r8-linear        | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_250x150_8_linear.atx --size 500x300 --iters 2 --blend |
+atlas-r8-tiled-l3      | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --level 3 --size 64x64 --iters 2 --blend |
+atlas-r8-white         | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --size 512x512 --iters 2 --blend --color 1,1,1 |
+atlas-r8-repeat        | gfx-ok | 120 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --size 512x512 --iters 10 --blend |
+# Step 4c (depth read as a texture): tri_depth_test's frame, then depth_read.asb (compute, code =
+# RADV's) samples the 64KB_Z_X depth target through ariel_desc_image_from_depth() at each texel
+# center and stores the float bits into a linear buffer: D32 bit-exact per pixel against the
+# simulation (0.25 / 0.75 / clear), D16 round(f * 65535) = the stored word. Control first: the
+# LINEAR R32_FLOAT descriptor on the same surface (the draw stays right, the per-pixel read fails).
+zread-ctl-linear    | gfx-ok | 60 | ./tests/graphics/tri_depth_test --control linear-desc --iters 2 |
+zread-d32           | gfx-ok | 60 | ./tests/graphics/tri_depth_test --readback --iters 2 |
+zread-d16           | gfx-ok | 60 | ./tests/graphics/tri_depth_test --readback --format d16 --iters 2 |
+zread-d32-1000x600  | gfx-ok | 60 | ./tests/graphics/tri_depth_test --readback --size 1000x600 --iters 2 |
+zread-d16-1000x600  | gfx-ok | 60 | ./tests/graphics/tri_depth_test --readback --format d16 --size 1000x600 --iters 2 |
+zread-zclear-half   | gfx-ok | 60 | ./tests/graphics/tri_depth_test --readback --zclear 0.5 --iters 2 |
+zread-repeat        | gfx-ok | 120 | ./tests/graphics/tri_depth_test --readback --iters 10 |
+# Step 5c (the cube, sdk/PROPOSAL-cube.md): cube_vs.asb (vertex attributes from a strided buffer
+# through the vertex buffer table, the matrix in a UBO of the VS's table) + tri_tex_fs.asb, 16-bit
+# indexed draw, cull back, D32 LESS (tests/graphics/cube_test.c). Color per pixel against a CPU reference
+# (perspective-correct uv, nearest texel of a 4x4 checker per face), judged 1/32 px away from every
+# projected edge and checker line; depth per pixel through step 4c within |grad z| / 32 + 2^-20.
+# Even iterations show three faces, odd ones the other three. Controls first, then the draws.
+cube-ctl-cull-front | gfx-ok | 60 | ./tests/graphics/cube_test --control cull-front --iters 2 |
+cube-ctl-nocull-nodepth | gfx-ok | 60 | ./tests/graphics/cube_test --control nocull-nodepth --iters 2 |
+cube-ctl-index      | gfx-ok | 60 | ./tests/graphics/cube_test --control index --iters 2 |
+cube-ctl-no-vo      | gfx-ok | 60 | ./tests/graphics/cube_test --control no-vertex-offset --iters 2 |
+cube-ctl-stride     | gfx-ok | 60 | ./tests/graphics/cube_test --control stride --iters 2 |
+cube-ctl-records12  | gfx-ok | 60 | ./tests/graphics/cube_test --control records12 --iters 2 |
+cube-draw           | gfx-ok | 60 | ./tests/graphics/cube_test --iters 2 |
+cube-1000x600       | gfx-ok | 60 | ./tests/graphics/cube_test --size 1000x600 --iters 2 |
+cube-cull-none      | gfx-ok | 60 | ./tests/graphics/cube_test --cull none --iters 2 |
+cube-u32            | gfx-ok | 60 | ./tests/graphics/cube_test --index 32 --iters 2 |
+cube-vo24           | gfx-ok | 60 | ./tests/graphics/cube_test --vertex-offset 24 --iters 2 |
+cube-repeat         | gfx-ok | 120 | ./tests/graphics/cube_test --iters 10 |
+# Step 5d, what the screen adds, checked offscreen first: the cube into a B8G8R8A8_UNORM target (the
+# scanout's byte order, as cube_kms) and at the poses of cube_kms's rotation (cube_frame_matrix(),
+# cube_ref.h). Same draw state as the cases above; only the matrix and the target format change, and
+# B8G8R8A8 passed in tri-bgra. Control first: the target B8G8R8A8 judged in R8G8B8A8 order must be
+# wrong in exactly the judged cube pixels whose color has R != B (3 of the 12 colors have R == B).
+# Poses: 0 (three faces), 60 (two), 92 (three, -Z almost edge-on: a sliver, none of it judged), 175
+# (two, -X near edge-on: |grad uv| 1.6 texel/px), 180 (one, -Z: R == B, the swap invisible on it),
+# 720 (three, the other side), 900 (one, +Z).
+cube-ctl-rgba-ref   | gfx-ok | 60 | ./tests/graphics/cube_test --control rgba-ref --iters 2 |
+cube-bgra           | gfx-ok | 60 | ./tests/graphics/cube_test --bgra --iters 2 |
+cube-bgra-1000x600  | gfx-ok | 60 | ./tests/graphics/cube_test --bgra --size 1000x600 --iters 2 |
+cube-bgra-poses     | gfx-ok | 120 | ./tests/graphics/cube_test --bgra --poses 0,60,92,175,180,720,900 |
+cube-bgra-poses-1000x600 | gfx-ok | 120 | ./tests/graphics/cube_test --bgra --size 1000x600 --poses 0,60,92,175,180,720,900 |
+cube-bgra-spread    | gfx-ok | 180 | ./tests/graphics/cube_test --bgra --spread 48 |
+# The NGG vertex stage (sdk/PROPOSAL-ngg.md, the PS5's geometry path). Every case above loads the
+# default blobs, and a vertex shader's default is now the NGG one (NAME.asb: 64 vertices / primitives
+# per subgroup, CU mode, the PS5's two choices), so the plan above is the NGG run: the same per-pixel
+# checks as on the legacy VS. Below, each draw again with the other blobs of its vertex shader,
+# through the same checks:
+#   NAME_legacy  the legacy hardware VS of Phase 3 (the path every run before 2026-11-05 used)
+#   NAME_radv    NGG in RADV's configuration (128 per subgroup, WGP mode): state = RADV's
+#   NAME_ps5v    NAME with the other values PS5 binaries carry (GS / ES VGPR_COMP_CNT 3 / 3,
+#                VGT_GS_INSTANCE_CNT 0)
+# Then the A/B: two runs of one draw, their [hash] lines (CRC-32 of every byte of the color image;
+# the cube: and of the raw depth surface) must be equal: the same image bit for bit, the pixels the
+# per-pixel checks do not judge (edges) included. Exit 3 = the images differ (or, for a control, do
+# not). Controls: a shifted triangle / another pose of the cube against the default must differ.
+# No case here leaves the geometry engine waiting on purpose (no missing primitive export): a hang
+# proves nothing the CPU comparison does not, and costs a reset.
+ngg-legacy-tri      | gfx-ok | 60 | ./tests/graphics/tri_test --iters 2 --vs tests/graphics/tri_vs_legacy.asb |
+ngg-legacy-zread    | gfx-ok | 60 | ./tests/graphics/tri_depth_test --readback --iters 2 --vs tests/graphics/tri_z_vs_legacy.asb |
+ngg-legacy-uv       | gfx-ok | 60 | ./tests/graphics/tri_uv_test --iters 2 --vs tests/graphics/tri_uv_vs_legacy.asb |
+ngg-legacy-tex      | gfx-ok | 60 | ./tests/graphics/tex_test --iters 2 --vs tests/graphics/tri_tex_vs_legacy.asb |
+ngg-legacy-cube     | gfx-ok | 60 | ./tests/graphics/cube_test --iters 2 --vs tests/graphics/cube_vs_legacy.asb |
+ngg-radv-tri        | gfx-ok | 60 | ./tests/graphics/tri_test --iters 2 --vs tests/graphics/tri_vs_radv.asb |
+ngg-radv-zread      | gfx-ok | 60 | ./tests/graphics/tri_depth_test --readback --iters 2 --vs tests/graphics/tri_z_vs_radv.asb |
+ngg-radv-uv         | gfx-ok | 60 | ./tests/graphics/tri_uv_test --iters 2 --vs tests/graphics/tri_uv_vs_radv.asb |
+ngg-radv-tex        | gfx-ok | 60 | ./tests/graphics/tex_test --iters 2 --vs tests/graphics/tri_tex_vs_radv.asb |
+ngg-radv-cube       | gfx-ok | 60 | ./tests/graphics/cube_test --iters 2 --vs tests/graphics/cube_vs_radv.asb |
+ngg-ps5v-tri        | gfx-ok | 60 | ./tests/graphics/tri_test --iters 2 --vs tests/graphics/tri_vs_ps5v.asb |
+ngg-ps5v-zread      | gfx-ok | 60 | ./tests/graphics/tri_depth_test --readback --iters 2 --vs tests/graphics/tri_z_vs_ps5v.asb |
+ngg-ps5v-uv         | gfx-ok | 60 | ./tests/graphics/tri_uv_test --iters 2 --vs tests/graphics/tri_uv_vs_ps5v.asb |
+ngg-ps5v-tex        | gfx-ok | 60 | ./tests/graphics/tex_test --iters 2 --vs tests/graphics/tri_tex_vs_ps5v.asb |
+ngg-ps5v-cube       | gfx-ok | 60 | ./tests/graphics/cube_test --iters 2 --vs tests/graphics/cube_vs_ps5v.asb |
+ngg-ab-ctl-tri      | gfx-ok | 60 | a=$(./tests/graphics/tri_test --iters 2 --vs tests/graphics/tri_vs_legacy.asb) && b=$(./tests/graphics/tri_test --iters 2 --dx 333) && ha=$(grep '^\[hash\]' <<< "$a") && hb=$(grep '^\[hash\]' <<< "$b") && echo "$ha" && echo "$hb" && if [ "$ha" = "$hb" ]; then exit 3; fi |
+ngg-ab-legacy-tri   | gfx-ok | 60 | a=$(./tests/graphics/tri_test --iters 2 --vs tests/graphics/tri_vs_legacy.asb) && b=$(./tests/graphics/tri_test --iters 2) && ha=$(grep '^\[hash\]' <<< "$a") && hb=$(grep '^\[hash\]' <<< "$b") && echo "$ha" && echo "$hb" && if [ "$ha" != "$hb" ]; then exit 3; fi |
+ngg-ab-radv-tri     | gfx-ok | 60 | a=$(./tests/graphics/tri_test --iters 2 --vs tests/graphics/tri_vs_radv.asb) && b=$(./tests/graphics/tri_test --iters 2) && ha=$(grep '^\[hash\]' <<< "$a") && hb=$(grep '^\[hash\]' <<< "$b") && echo "$ha" && echo "$hb" && if [ "$ha" != "$hb" ]; then exit 3; fi |
+ngg-ab-ps5v-tri     | gfx-ok | 60 | a=$(./tests/graphics/tri_test --iters 2 --vs tests/graphics/tri_vs_ps5v.asb) && b=$(./tests/graphics/tri_test --iters 2) && ha=$(grep '^\[hash\]' <<< "$a") && hb=$(grep '^\[hash\]' <<< "$b") && echo "$ha" && echo "$hb" && if [ "$ha" != "$hb" ]; then exit 3; fi |
+ngg-ab-ctl-cube     | gfx-ok | 60 | a=$(./tests/graphics/cube_test --iters 2 --vs tests/graphics/cube_vs_legacy.asb) && b=$(./tests/graphics/cube_test --iters 2 --poses 60) && ha=$(grep '^\[hash\]' <<< "$a") && hb=$(grep '^\[hash\]' <<< "$b") && echo "$ha" && echo "$hb" && if [ "$ha" = "$hb" ]; then exit 3; fi |
+ngg-ab-legacy-cube  | gfx-ok | 60 | a=$(./tests/graphics/cube_test --iters 2 --vs tests/graphics/cube_vs_legacy.asb) && b=$(./tests/graphics/cube_test --iters 2) && ha=$(grep '^\[hash\]' <<< "$a") && hb=$(grep '^\[hash\]' <<< "$b") && echo "$ha" && echo "$hb" && if [ "$ha" != "$hb" ]; then exit 3; fi |
+ngg-ab-radv-cube    | gfx-ok | 60 | a=$(./tests/graphics/cube_test --iters 2 --vs tests/graphics/cube_vs_radv.asb) && b=$(./tests/graphics/cube_test --iters 2) && ha=$(grep '^\[hash\]' <<< "$a") && hb=$(grep '^\[hash\]' <<< "$b") && echo "$ha" && echo "$hb" && if [ "$ha" != "$hb" ]; then exit 3; fi |
+ngg-ab-ps5v-cube    | gfx-ok | 60 | a=$(./tests/graphics/cube_test --iters 2 --vs tests/graphics/cube_vs_ps5v.asb) && b=$(./tests/graphics/cube_test --iters 2) && ha=$(grep '^\[hash\]' <<< "$a") && hb=$(grep '^\[hash\]' <<< "$b") && echo "$ha" && echo "$hb" && if [ "$ha" != "$hb" ]; then exit 3; fi |
+ngg-ab-cube-poses   | gfx-ok | 180 | a=$(./tests/graphics/cube_test --bgra --size 1000x600 --poses 0,60,92,175,180,720,900 --vs tests/graphics/cube_vs_legacy.asb) && b=$(./tests/graphics/cube_test --bgra --size 1000x600 --poses 0,60,92,175,180,720,900) && ha=$(grep '^\[hash\]' <<< "$a") && hb=$(grep '^\[hash\]' <<< "$b") && echo "$ha" && echo "$hb" && if [ "$ha" != "$hb" ]; then exit 3; fi |
+ngg-repeat-cube     | gfx-ok | 180 | ./tests/graphics/cube_test --spread 48 |
+# NGG step 3, more than one subgroup: the cube with each face cut into 4 x 4 quads (cube_test
+# --grid 4: 150 vertices, 192 triangles, 576 16-bit indices, the triangle list rotated by half a
+# face so the boundaries at draw triangles 64 and 128 fall inside a face). Three subgroups on the
+# NGG default (64 primitives each), two on RADV's configuration (128): the largest draw above (the
+# cube, 12 triangles) fills neither. Same surface, uv and checks as the cube; the reference is the
+# mesh's (192 triangles), the log gives the judged pixels per 64 draw triangles. Control first: a
+# wrong index in draw triangles 128 and later (the last subgroup in both configurations). Then the
+# A/B of the decision's condition (sdk/PROPOSAL-ngg.md): the same image bit for bit with 64 and with
+# 128 per subgroup, and against the legacy VS.
+cube-grid-ctl-index-last | gfx-ok | 120 | ./tests/graphics/cube_test --grid 4 --control index-last-subgroup --iters 2 |
+cube-grid           | gfx-ok | 120 | ./tests/graphics/cube_test --grid 4 --iters 2 |
+cube-grid-cull-none | gfx-ok | 120 | ./tests/graphics/cube_test --grid 4 --cull none --iters 2 |
+cube-grid-bgra-poses | gfx-ok | 180 | ./tests/graphics/cube_test --grid 4 --bgra --size 1000x600 --poses 0,60,92,175,180,720,900 |
+ngg-legacy-cube-grid | gfx-ok | 120 | ./tests/graphics/cube_test --grid 4 --iters 2 --vs tests/graphics/cube_vs_legacy.asb |
+ngg-radv-cube-grid  | gfx-ok | 120 | ./tests/graphics/cube_test --grid 4 --iters 2 --vs tests/graphics/cube_vs_radv.asb |
+ngg-ps5v-cube-grid  | gfx-ok | 120 | ./tests/graphics/cube_test --grid 4 --iters 2 --vs tests/graphics/cube_vs_ps5v.asb |
+ngg-ab-ctl-cube-grid | gfx-ok | 180 | a=$(./tests/graphics/cube_test --grid 4 --iters 2 --vs tests/graphics/cube_vs_radv.asb) && b=$(./tests/graphics/cube_test --grid 4 --iters 2 --poses 60) && ha=$(grep '^\[hash\]' <<< "$a") && hb=$(grep '^\[hash\]' <<< "$b") && echo "$ha" && echo "$hb" && if [ "$ha" = "$hb" ]; then exit 3; fi |
+ngg-ab-legacy-cube-grid | gfx-ok | 180 | a=$(./tests/graphics/cube_test --grid 4 --iters 2 --vs tests/graphics/cube_vs_legacy.asb) && b=$(./tests/graphics/cube_test --grid 4 --iters 2) && ha=$(grep '^\[hash\]' <<< "$a") && hb=$(grep '^\[hash\]' <<< "$b") && echo "$ha" && echo "$hb" && if [ "$ha" != "$hb" ]; then exit 3; fi |
+ngg-ab-radv-cube-grid | gfx-ok | 180 | a=$(./tests/graphics/cube_test --grid 4 --iters 2 --vs tests/graphics/cube_vs_radv.asb) && b=$(./tests/graphics/cube_test --grid 4 --iters 2) && ha=$(grep '^\[hash\]' <<< "$a") && hb=$(grep '^\[hash\]' <<< "$b") && echo "$ha" && echo "$hb" && if [ "$ha" != "$hb" ]; then exit 3; fi |
+ngg-ab-ps5v-cube-grid | gfx-ok | 180 | a=$(./tests/graphics/cube_test --grid 4 --iters 2 --vs tests/graphics/cube_vs_ps5v.asb) && b=$(./tests/graphics/cube_test --grid 4 --iters 2) && ha=$(grep '^\[hash\]' <<< "$a") && hb=$(grep '^\[hash\]' <<< "$b") && echo "$ha" && echo "$hb" && if [ "$ha" != "$hb" ]; then exit 3; fi |
+# Blending through the SDK's calls (sdk/PROPOSAL-blend.md, option A; tests/graphics/tri_blend_test.c): the
+# step 1 triangle with a constant color over two backgrounds, a blend control built by
+# ariel_blend_control_*() and bound with ariel_cmd_set_blend_control(), the blend color, the write
+# mask. Per pixel against tests/graphics/blend_ref.h (the model the raw-register probe matched on this
+# board: tests/plans/graphics-blendprobe.tests), tolerance 0 on channels whose result is exact in UNORM8 and
+# 1 LSB on rounded ones, the histogram printed. Every case runs on the default state that holds
+# SX_MRT0..7_BLEND_OPT = 0. Controls first: the GPU gets a planted state and every inside pixel must
+# be what the model predicts for THAT state (blending off, factors swapped, the SX word at RADV's
+# "disabled" value, the blend color missing, the mask not applied). Then the draws. make check runs
+# every line below with --ref-only (tools/plan_blend_ref.py): no rounding tie, each control visible.
+blend-ctl-off       | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset alpha --control off |
+blend-ctl-swap      | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset alpha --control swap |
+blend-ctl-sx-disabled | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset alpha --control sx-disabled |
+blend-ctl-no-color  | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset const --control no-color |
+blend-ctl-mask-all  | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset alpha --mask 7 --control mask-all |
+blend-none          | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset none |
+blend-ps5-default   | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset ps5-default |
+blend-alpha         | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset alpha |
+blend-alpha-bgra    | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset alpha --bgra |
+blend-alpha-1000x600 | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset alpha --size 1000x600 |
+blend-alpha-opaque  | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset alpha --src 1,0,1,1 --tol 0 |
+blend-alpha-clear   | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset alpha --src 1,0,1,0 --tol 0 |
+blend-premul        | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset premul |
+blend-add           | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset add --src 1,0,1,0 --tol 0 |
+blend-add-saturate  | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset add |
+blend-const         | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset const |
+blend-const-bgra    | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset const --bgra |
+blend-max           | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset max --src 1,0,1,0 --tol 0 |
+blend-max-src       | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset max-src --src 1,0,1,0 --tol 0 |
+blend-mask7         | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset alpha --mask 7 |
+blend-mask0         | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset alpha --mask 0 |
+blend-mask-none-5   | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset none --mask 5 |
+blend-alpha-legacy  | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset alpha --vs tests/graphics/tri_vs_legacy.asb |
+blend-alpha-radv    | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset alpha --vs tests/graphics/tri_vs_radv.asb |
+blend-ab-ctl        | gfx-ok | 90 | a=$(./tests/graphics/tri_blend_test --preset alpha) && b=$(./tests/graphics/tri_blend_test --preset premul) && ha=$(grep '^\[hash\]' <<< "$a") && hb=$(grep '^\[hash\]' <<< "$b") && echo "$ha" && echo "$hb" && if [ "$ha" = "$hb" ]; then exit 3; fi |
+blend-ab-alpha-legacy | gfx-ok | 90 | a=$(./tests/graphics/tri_blend_test --preset alpha --vs tests/graphics/tri_vs_legacy.asb) && b=$(./tests/graphics/tri_blend_test --preset alpha) && ha=$(grep '^\[hash\]' <<< "$a") && hb=$(grep '^\[hash\]' <<< "$b") && echo "$ha" && echo "$hb" && if [ "$ha" != "$hb" ]; then exit 3; fi |
+blend-ab-alpha-radv | gfx-ok | 90 | a=$(./tests/graphics/tri_blend_test --preset alpha --vs tests/graphics/tri_vs_radv.asb) && b=$(./tests/graphics/tri_blend_test --preset alpha) && ha=$(grep '^\[hash\]' <<< "$a") && hb=$(grep '^\[hash\]' <<< "$b") && echo "$ha" && echo "$hb" && if [ "$ha" != "$hb" ]; then exit 3; fi |
+# Killed pixels and the export a wave with no lane left owes (title H's missing interface,
+# docs/BOARD-FACTS/community-and-milestones.md; tests/graphics/kill/): tri_uv_vs hands the pixel shader vertex 0's barycentric
+# weight a, the pixel shader kills a > 0.5 with KILL_ENABLE set in DB_SHADER_CONTROL (raw, test
+# code), straight alpha over the two backgrounds. Inside, a > 0.5 must stay the background exactly
+# and a < 0.5 be the blend. kill-null makes the null export LLVM and ACO make when no lane is left;
+# kill-ctl-no-kill is tri_fs under the same check (draws the killed part: must fail with 3, the line
+# inverts it); kill-null-h50 writes H's own word 0x50 (DUAL_QUAD_DISABLE clear).
+# KNOWN TO HANG THE BOARD, kept out of the plan: tests/graphics/tri_kill_skip_fs.asb (no export when no
+# lane is left) froze the board on its first draw (20261115-135855-phase3, reset by the author)
+# and twice more as wave32. It was written as "H's shape", but that reading came from a dump cut at
+# the shader's first s_endpgm: H's shader has the null export after it (BOARD-FACTS/community-and-milestones, H's row). Only
+# with the author at the board, alone, one at a time, if ever needed again:
+#   ./tests/graphics/tri_blend_test --preset alpha --kill --ps tests/graphics/tri_kill_skip_fs.asb
+#   ./tests/graphics/tri_blend_test --preset alpha --kill --ps-wave32 --ps tests/graphics/tri_kill_skip_fs.asb
+#   ./tests/graphics/tri_blend_test --preset alpha --kill --ps-wave32 --db-shader-control 50 --ps tests/graphics/tri_kill_skip_fs.asb
+# kill-null-w32 / -h50: the same null-export control with the pixel shader as wave32 (PS_W32_EN raw).
+kill-ctl-no-kill    | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset alpha --kill --ps tests/graphics/tri_fs.asb; rc=$?; echo "tri_fs under --kill: exit $rc (3 expected)"; [ $rc -eq 3 ] |
+kill-null           | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset alpha --kill --ps tests/graphics/tri_kill_null_fs.asb |
+kill-null-h50       | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset alpha --kill --db-shader-control 50 --ps tests/graphics/tri_kill_null_fs.asb |
+kill-null-w32       | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset alpha --kill --ps-wave32 --ps tests/graphics/tri_kill_null_fs.asb |
+kill-null-w32-h50   | gfx-ok | 60 | ./tests/graphics/tri_blend_test --preset alpha --kill --ps-wave32 --db-shader-control 50 --ps tests/graphics/tri_kill_null_fs.asb |
+# HTILE (sdk/PROPOSAL-htile.md; the full set with the observations: tests/plans/graphics-htile.tests, run
+# 20261105-195544-phase3-htile, 22/22): TEXTURE and DEPTH_ONLY targets, the fast clear proven by the
+# frame's fill left in the raw surface, the depth through the texture in TEXTURE mode, the full-clear
+# controls; the cube with a TEXTURE HTILE (its [hash] color CRCs = cube-draw's).
+ht-tc-d32           | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile texture --readback --iters 2 |
+ht-tc-d16-1000x600  | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile texture --readback --format d16 --size 1000x600 --iters 2 |
+ht-tc-z0-less       | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile texture --readback --zclear 0 --iters 2 |
+ht-tc-zclear-half   | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile texture --readback --zclear 0.5 --iters 2 |
+ht-do-d32           | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile depth-only --iters 2 |
+ht-do-zclear-half   | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile depth-only --zclear 0.5 --iters 2 |
+ht-ctl-fullclear-tc | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile texture --readback --control full-clear --iters 2 |
+ht-ctl-fullclear-do | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile depth-only --control full-clear --iters 2 |
+cube-ht             | gfx-ok | 60 | ./tests/graphics/cube_test --htile texture --iters 2 |
+cube-ab-ht          | gfx-ok | 90 | a=$(./tests/graphics/cube_test --iters 2) && b=$(./tests/graphics/cube_test --htile texture --iters 2) && ha=$(grep -o 'color 0x[0-9a-f]*' <<< "$a") && hb=$(grep -o 'color 0x[0-9a-f]*' <<< "$b") && echo "$ha" && echo "$hb" && if [ -z "$ha" ]; then exit 3; fi && if [ "$ha" != "$hb" ]; then exit 3; fi |

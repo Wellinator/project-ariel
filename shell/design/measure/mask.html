@@ -1,0 +1,18 @@
+<!doctype html>
+<!-- The mask of the Library's grid window in shell/design/home.html (.gridwrap's mask-image), for shell/ui_layout_test
+     section 26, captured by brand.ps1 -Page mask into mask-1920.png. The .gridwrap rule is copied verbatim; over a
+     black ground it holds two columns of content: opaque white (the ramp itself, m x 255) and opaque grey #808080 (the
+     mask times a colour: Edge rounds the mask to 8 bits first). -->
+<html><head><meta charset="utf-8"><title>Mask reference</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; background: #000; overflow: hidden; }
+.gridwrap { position: absolute; left: 0; top: 240px; width: 1920px; height: 620px; overflow: hidden;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 20px, #000 calc(100% - 120px), transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0, #000 20px, #000 calc(100% - 120px), transparent 100%); }
+.c { position: absolute; top: 0; height: 620px; width: 400px; }
+#white { left: 96px; background: #fff; }
+#grey { left: 596px; background: #808080; }
+</style></head><body>
+<div class="gridwrap"><div class="c" id="white"></div><div class="c" id="grey"></div></div>
+</body></html>

@@ -1,0 +1,16 @@
+# ariel-dialog-host, a development aid (shell/ariel_dialog_host.c; research/libSceCommonDialog-spec.md,
+# "ariel-dialog-host"): built for ArielOS and put on the board in ~/ariel-lab/src/shell/ by this
+# plan, so a headless title run started afterwards from ~/ariel-lab/src can be wrapped in it. CPU
+# only: no GPU, no screen, no sudo; nothing of a title runs.
+#
+#   dialog-host-page   the host makes the page and runs sh, which sees ARIEL_DIALOG_FD naming an
+#                      open file; exit 7 from sh is passed on (the case expects exactly 7, turned
+#                      into 0); the host's log ends with "[dialog-host] sh ended: exit 7".
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = the page was named and open in the child, and the child's exit 7 came back
+#!exit 1 = the page missing in the child, or another exit status passed on
+#!exit 124 = runner timeout
+
+dialog-host-page | gfx-ok | 20 | ./shell/ariel-dialog-host -- sh -c 'test -n "$ARIEL_DIALOG_FD" && test -e "/proc/self/fd/$ARIEL_DIALOG_FD" && exit 7; exit 1'; test $? -eq 7 |

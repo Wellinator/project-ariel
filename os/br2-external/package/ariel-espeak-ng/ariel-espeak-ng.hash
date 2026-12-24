@@ -1,0 +1,6 @@
+# Locally calculated 2026-12-01 from GitHub's archive of the tag 1.52.0 (the release of 2024-12-12;
+# the release has no source tarball of its own, only an .apk and an .msi), downloaded from
+# https://github.com/espeak-ng/espeak-ng/archive/1.52.0/espeak-ng-1.52.0.tar.gz
+sha256  bb4338102ff3b49a81423da8a1a158b420124b055b60fa76cfb4b18677130a23  espeak-ng-1.52.0.tar.gz
+sha256  8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903  COPYING
+sha256  be029c50df83105a810e391778b6edcb522d6cb4b4e142332aca54437a499bf7  COPYING.UCD

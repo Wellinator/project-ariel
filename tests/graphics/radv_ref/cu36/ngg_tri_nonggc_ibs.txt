@@ -1,0 +1,1629 @@
+------------------ Preamble IB begin - GFX ------------------
+c0012800 CONTEXT_CONTROL:
+80000000         LOAD_GLOBAL_CONFIG <- 0
+                 LOAD_PER_CONTEXT_STATE <- 0
+                 LOAD_GLOBAL_UCONFIG <- 0
+                 LOAD_GFX_SH_REGS <- 0
+                 LOAD_CS_SH_REGS <- 0
+                 UPDATE_LOAD_ENABLES <- 1
+80000000         SHADOW_GLOBAL_CONFIG <- 0
+                 SHADOW_PER_CONTEXT_STATE <- 0
+                 SHADOW_GLOBAL_UCONFIG <- 0
+                 SHADOW_GFX_SH_REGS <- 0
+                 SHADOW_CS_SH_REGS <- 0
+                 UPDATE_SHADOW_ENABLES <- 1
+c0001200 CLEAR_STATE:
+00000000         CMD <- CLEAR_STATE
+c0017600 SET_SH_REG:
+00000007 
+003fffff         SPI_SHADER_PGM_RSRC3_PS <- 0x003fffff
+                                            CU_EN = 0xffff
+                                            WAVE_LIMIT = 63 (0x3f)
+                                            LOCK_LOW_THRESHOLD = 0
+c0017600 SET_SH_REG:
+00000030 
+00000007         SPI_SHADER_REQ_CTRL_PS <- 7
+                                           SOFT_GROUPING_EN = 1
+                                           NUMBER_OF_REQUESTS_PER_CU = 3
+                                           SOFT_GROUPING_ALLOCATION_TIMEOUT = 0
+                                           HARD_LOCK_HYSTERESIS = 0
+                                           HARD_LOCK_LOW_THRESHOLD = 0
+                                           PRODUCER_REQUEST_LOCKOUT = 0
+                                           GLOBAL_SCANNING_EN = 0
+                                           ALLOCATION_RATE_THROTTLING_THRESHOLD = 0
+c0047600 SET_SH_REG:
+00000032 
+00000000         SPI_SHADER_USER_ACCUM_PS_0 <- 0
+                                               CONTRIBUTION = 0
+00000000         SPI_SHADER_USER_ACCUM_PS_1 <- 0
+                                               CONTRIBUTION = 0
+00000000         SPI_SHADER_USER_ACCUM_PS_2 <- 0
+                                               CONTRIBUTION = 0
+00000000         SPI_SHADER_USER_ACCUM_PS_3 <- 0
+                                               CONTRIBUTION = 0
+c0017600 SET_SH_REG:
+00000041 
+0000ffff         SPI_SHADER_PGM_RSRC4_VS <- 0x0000ffff
+                                            CU_EN = 0xffff
+c0017600 SET_SH_REG:
+00000070 
+00000000         SPI_SHADER_REQ_CTRL_VS <- 0
+                                           SOFT_GROUPING_EN = 0
+                                           NUMBER_OF_REQUESTS_PER_CU = 0
+                                           SOFT_GROUPING_ALLOCATION_TIMEOUT = 0
+                                           HARD_LOCK_HYSTERESIS = 0
+                                           HARD_LOCK_LOW_THRESHOLD = 0
+                                           PRODUCER_REQUEST_LOCKOUT = 0
+                                           GLOBAL_SCANNING_EN = 0
+                                           ALLOCATION_RATE_THROTTLING_THRESHOLD = 0
+c0047600 SET_SH_REG:
+00000072 
+00000000         SPI_SHADER_USER_ACCUM_VS_0 <- 0
+                                               CONTRIBUTION = 0
+00000000         SPI_SHADER_USER_ACCUM_VS_1 <- 0
+                                               CONTRIBUTION = 0
+00000000         SPI_SHADER_USER_ACCUM_VS_2 <- 0
+                                               CONTRIBUTION = 0
+00000000         SPI_SHADER_USER_ACCUM_VS_3 <- 0
+                                               CONTRIBUTION = 0
+c0017600 SET_SH_REG:
+00000001 
+0000ffff         SPI_SHADER_PGM_RSRC4_PS <- 0x0000ffff
+                                            CU_EN = 0xffff
+c0017600 SET_SH_REG:
+00000101 
+0000ffff         SPI_SHADER_PGM_RSRC4_HS <- 0x0000ffff
+                                            CU_EN = 0xffff
+c0047600 SET_SH_REG:
+000000b2 
+00000000         SPI_SHADER_USER_ACCUM_ESGS_0 <- 0
+                                                 CONTRIBUTION = 0
+00000000         SPI_SHADER_USER_ACCUM_ESGS_1 <- 0
+                                                 CONTRIBUTION = 0
+00000000         SPI_SHADER_USER_ACCUM_ESGS_2 <- 0
+                                                 CONTRIBUTION = 0
+00000000         SPI_SHADER_USER_ACCUM_ESGS_3 <- 0
+                                                 CONTRIBUTION = 0
+c0017600 SET_SH_REG:
+000000c9 
+00000080         SPI_SHADER_PGM_HI_ES <- 128 (0x00000080)
+                                         MEM_BASE = 128 (0x80)
+c0017600 SET_SH_REG:
+00000107 
+ffff003f         SPI_SHADER_PGM_RSRC3_HS <- 0xffff003f
+                                            WAVE_LIMIT = 63 (0x3f)
+                                            LOCK_LOW_THRESHOLD = 0
+                                            GROUP_FIFO_DEPTH = 0
+                                            CU_EN = 0xffff
+c0047600 SET_SH_REG:
+00000132 
+00000000         SPI_SHADER_USER_ACCUM_LSHS_0 <- 0
+                                                 CONTRIBUTION = 0
+00000000         SPI_SHADER_USER_ACCUM_LSHS_1 <- 0
+                                                 CONTRIBUTION = 0
+00000000         SPI_SHADER_USER_ACCUM_LSHS_2 <- 0
+                                                 CONTRIBUTION = 0
+00000000         SPI_SHADER_USER_ACCUM_LSHS_3 <- 0
+                                                 CONTRIBUTION = 0
+c0017600 SET_SH_REG:
+00000149 
+00000080         SPI_SHADER_PGM_HI_LS <- 128 (0x00000080)
+                                         MEM_BASE = 128 (0x80)
+c0016900 SET_CONTEXT_REG:
+0000000e 
+00000002         DB_DFSM_CONTROL <- 2
+                                    PUNCHOUT_MODE = FORCE_OFF
+                                    POPS_DRAIN_PS_ON_OVERLAP = 0
+                                    DISALLOW_OVERFLOW = 0
+c0036900 SET_CONTEXT_REG:
+0000001f 
+00150055         DB_RMI_L2_CACHE_CONTROL <- 0x00150055
+                                            Z_WR_POLICY = CACHE_STREAM
+                                            S_WR_POLICY = CACHE_STREAM
+                                            HTILE_WR_POLICY = CACHE_STREAM
+                                            ZPCPSD_WR_POLICY = CACHE_STREAM
+                                            Z_RD_POLICY = CACHE_NOA
+                                            S_RD_POLICY = CACHE_NOA
+                                            HTILE_RD_POLICY = CACHE_NOA
+                                            Z_BIG_PAGE = 0
+                                            S_BIG_PAGE = 0
+00000000         TA_BC_BASE_ADDR <- 0
+00000000         TA_BC_BASE_ADDR_HI <- 0
+                                       ADDRESS = 0
+c0016900 SET_CONTEXT_REG:
+00000104 
+00550055         CB_RMI_GL2_CACHE_CONTROL <- 0x00550055
+                                             CMASK_WR_POLICY = CACHE_STREAM
+                                             FMASK_WR_POLICY = CACHE_STREAM
+                                             DCC_WR_POLICY = CACHE_STREAM
+                                             COLOR_WR_POLICY = CACHE_STREAM
+                                             CMASK_RD_POLICY = CACHE_NOA
+                                             FMASK_RD_POLICY = CACHE_NOA
+                                             DCC_RD_POLICY = CACHE_NOA
+                                             COLOR_RD_POLICY = CACHE_NOA
+                                             FMASK_BIG_PAGE = 0
+                                             COLOR_BIG_PAGE = 0
+c0016900 SET_CONTEXT_REG:
+0000020c 
+00000001         PA_SU_SMALL_PRIM_FILTER_CNTL <- 1
+                                                 SMALL_PRIM_FILTER_ENABLE = 1
+                                                 TRIANGLE_FILTER_DISABLE = 0
+                                                 LINE_FILTER_DISABLE = 0
+                                                 POINT_FILTER_DISABLE = 0
+                                                 RECTANGLE_FILTER_DISABLE = 0
+                                                 SRBSL_ENABLE = 0
+                                                 SC_1XMSAA_COMPATIBLE_DISABLE = 0
+c0016900 SET_CONTEXT_REG:
+00000286 
+42800000         VGT_HOS_MAX_TESS_LEVEL <- 64.0f (0x42800000)
+c0016900 SET_CONTEXT_REG:
+000002ab 
+00000001         VGT_ESGS_RING_ITEMSIZE <- 1
+                                           ITEMSIZE = 1
+c0016900 SET_CONTEXT_REG:
+000002d4 
+d8181e0c         VGT_TESS_DISTRIBUTION <- 0xd8181e0c
+                                          ACCUM_ISOLINE = 12 (0x0c)
+                                          ACCUM_TRI = 30 (0x1e)
+                                          ACCUM_QUAD = 24 (0x18)
+                                          DONUT_SPLIT = 24 (0x18)
+                                          TRAP_SPLIT = 6
+c0016900 SET_CONTEXT_REG:
+00000312 
+03ff0154         PA_SC_BINNER_CNTL_1 <- 0x03ff0154
+                                        MAX_ALLOC_COUNT = 340 (0x0154)
+                                        MAX_PRIM_PER_BATCH = 1023 (0x03ff)
+c0016900 SET_CONTEXT_REG:
+00000314 
+00000200         PA_SC_NGG_MODE_CNTL <- 512 (0x00000200)
+                                        MAX_DEALLOCS_IN_WAVE = 512 (0x200)
+                                        MAX_FPOVS_IN_WAVE = 0
+c0016900 SET_CONTEXT_REG:
+00000316 
+0000000e         VGT_VERTEX_REUSE_BLOCK_CNTL <- 14 (0x0000000e)
+                                                VTX_REUSE_DEPTH = 14 (0x0e)
+c0027900 SET_UCONFIG_REG:
+00000249 
+00000000         GE_MIN_VTX_INDX <- 0
+00000000         GE_INDX_OFFSET <- 0
+c0027900 SET_UCONFIG_REG:
+00000259 
+ffffffff         GE_MAX_VTX_INDX <- 0xffffffff
+00000000         VGT_INSTANCE_BASE_ID <- 0
+c0017900 SET_UCONFIG_REG:
+0000025f 
+00000000         GE_STEREO_CNTL <- 0
+                                   RT_SLICE = 0
+                                   VIEWPORT = 0
+                                   EN_STEREO = 0
+c0017900 SET_UCONFIG_REG:
+00000262 
+00000000         GE_USER_VGPR_EN <- 0
+                                    EN_USER_VGPR1 = 0
+                                    EN_USER_VGPR2 = 0
+                                    EN_USER_VGPR3 = 0
+c0027900 SET_UCONFIG_REG:
+00000280 
+00000000         PA_SU_LINE_STIPPLE_VALUE <- 0
+                                             LINE_STIPPLE_VALUE = 0
+00000000         PA_SC_LINE_STIPPLE_STATE <- 0
+                                             CURRENT_PTR = 0
+                                             CURRENT_COUNT = 0
+c0017600 SET_SH_REG:
+00000049 
+00000080         SPI_SHADER_PGM_HI_VS <- 128 (0x00000080)
+                                         MEM_BASE = 128 (0x80)
+c0016900 SET_CONTEXT_REG:
+0000020e 
+00000000         PA_CL_NGG_CNTL <- 0
+                                   VERTEX_REUSE_OFF = 0
+                                   INDEX_BUF_EDGE_FLAG_ENA = 0
+c0026900 SET_CONTEXT_REG:
+00000280 
+00080008         PA_SU_POINT_SIZE <- 0x00080008
+                                     HEIGHT = 8
+                                     WIDTH = 8
+ffff0000         PA_SU_POINT_MINMAX <- 0xffff0000
+                                       MIN_SIZE = 0
+                                       MAX_SIZE = 0xffff
+c0016900 SET_CONTEXT_REG:
+0000020c 
+00000041         PA_SU_SMALL_PRIM_FILTER_CNTL <- 65 (0x00000041)
+                                                 SMALL_PRIM_FILTER_ENABLE = 1
+                                                 TRIANGLE_FILTER_DISABLE = 0
+                                                 LINE_FILTER_DISABLE = 0
+                                                 POINT_FILTER_DISABLE = 0
+                                                 RECTANGLE_FILTER_DISABLE = 0
+                                                 SRBSL_ENABLE = 0
+                                                 SC_1XMSAA_COMPATIBLE_DISABLE = 1
+c0016900 SET_CONTEXT_REG:
+000001b5 
+0000086b         SPI_INTERP_CONTROL_0 <- 2155 (0x0000086b)
+                                         FLAT_SHADE_ENA = 1
+                                         PNT_SPRITE_ENA = 1
+                                         PNT_SPRITE_OVRD_X = SPI_PNT_SPRITE_SEL_S
+                                         PNT_SPRITE_OVRD_Y = SPI_PNT_SPRITE_SEL_T
+                                         PNT_SPRITE_OVRD_Z = SPI_PNT_SPRITE_SEL_0
+                                         PNT_SPRITE_OVRD_W = SPI_PNT_SPRITE_SEL_1
+                                         PNT_SPRITE_TOP_1 = 0
+c0016900 SET_CONTEXT_REG:
+000002f9 
+0000002d         PA_SU_VTX_CNTL <- 45 (0x0000002d)
+                                   PIX_CENTER = 1
+                                   ROUND_MODE = X_ROUND_TO_EVEN
+                                   QUANT_MODE = X_16_8_FIXED_POINT_1_256TH
+c0016900 SET_CONTEXT_REG:
+00000206 
+0000043f         PA_CL_VTE_CNTL <- 1087 (0x0000043f)
+                                   VPORT_X_SCALE_ENA = 1
+                                   VPORT_X_OFFSET_ENA = 1
+                                   VPORT_Y_SCALE_ENA = 1
+                                   VPORT_Y_OFFSET_ENA = 1
+                                   VPORT_Z_SCALE_ENA = 1
+                                   VPORT_Z_OFFSET_ENA = 1
+                                   VTX_XY_FMT = 0
+                                   VTX_Z_FMT = 0
+                                   VTX_W0_FMT = 1
+                                   PERFCOUNTER_REF = 0
+c0016900 SET_CONTEXT_REG:
+0000020a 
+3f800000         PA_SU_LINE_STIPPLE_SCALE <- 1.0f (0x3f800000)
+c0017900 SET_UCONFIG_REG:
+0000007b 
+00000020         CP_COHER_START_DELAY <- 32 (0x00000020)
+                                         START_DELAY_COUNT = 32 (0x20)
+c0027900 SET_UCONFIG_REG:
+00000380 
+00000000         TA_CS_BC_BASE_ADDR <- 0
+00000000         TA_CS_BC_BASE_ADDR_HI <- 0
+                                          ADDRESS = 0
+c0017600 SET_SH_REG:
+0000020d 
+00000080         COMPUTE_PGM_HI <- 128 (0x00000080)
+                                   DATA = 128 (0x80)
+c0027600 SET_SH_REG:
+00000216 
+ffffffff         COMPUTE_DESTINATION_EN_SE0 <- 0xffffffff
+ffffffff         COMPUTE_DESTINATION_EN_SE1 <- 0xffffffff
+c0027600 SET_SH_REG:
+00000219 
+00000000         COMPUTE_DESTINATION_EN_SE2 <- 0
+00000000         COMPUTE_DESTINATION_EN_SE3 <- 0
+c0047600 SET_SH_REG:
+00000224 
+00000000         COMPUTE_USER_ACCUM_0 <- 0
+                                         CONTRIBUTION = 0
+00000000         COMPUTE_USER_ACCUM_1 <- 0
+                                         CONTRIBUTION = 0
+00000000         COMPUTE_USER_ACCUM_2 <- 0
+                                         CONTRIBUTION = 0
+00000000         COMPUTE_USER_ACCUM_3 <- 0
+                                         CONTRIBUTION = 0
+c0017600 SET_SH_REG:
+0000027d 
+00000000         COMPUTE_DISPATCH_TUNNEL <- 0
+                                            OFF_DELAY = 0
+                                            IMMEDIATE = 0
+c0037600 SET_SH_REG:
+00000204 
+00000000         COMPUTE_START_X <- 0
+00000000         COMPUTE_START_Y <- 0
+00000000         COMPUTE_START_Z <- 0
+c0065800 ACQUIRE_MEM:
+00000000         CP_COHER_CNTL <- 0
+                                  TC_NC_ACTION_ENA = 0
+                                  TC_WC_ACTION_ENA = 0
+                                  TC_INV_METADATA_ACTION_ENA = 0
+                                  TCL1_VOL_ACTION_ENA = 0
+                                  TC_WB_ACTION_ENA = 0
+                                  TCL1_ACTION_ENA = 0
+                                  TC_ACTION_ENA = 0
+                                  CB_ACTION_ENA = 0
+                                  DB_ACTION_ENA = 0
+                                  SH_KCACHE_ACTION_ENA = 0
+                                  SH_KCACHE_VOL_ACTION_ENA = 0
+                                  SH_ICACHE_ACTION_ENA = 0
+                                  SH_KCACHE_WB_ACTION_ENA = 0
+                 [A]ENGINE_SEL <- PREFETCH_PARSER
+                 [B]PWS_STAGE_SEL <- PRE_DEPTH
+                 [B]PWS_COUNTER_SEL <- TS_SELECT
+                 [B]PWS_ENA2 <- PIXEL_WAIT_SYNC_DISABLE
+                 [B]PWS_COUNT <- 0
+ffffffff         [A]COHER_SIZE <- 0xffffffff
+                 [B]GCR_SIZE <- 0xffffffff
+000000ff         [A]COHER_SIZE_HI <- 255 (0x0000ff)
+                 [B]GCR_SIZE_HI <- 255 (0x0000ff)
+00000000         [A]COHER_BASE_LO <- 0
+                 [B]GCR_BASE_LO <- 0
+00000000         [A]COHER_BASE_HI <- 0
+                 [B]GCR_BASE_HI <- 0
+0000000a         [A]POLL_INTERVAL <- 10 (0x000a)
+                 [B]PWS_ENA <- PIXEL_WAIT_SYNC_DISABLE
+0000c3b1         GCR_CNTL <- 0x0000c3b1
+                             GLI_INV = GLI_ALL
+                             GL1_RANGE = GL1_ALL
+                             GLM_WB = 1
+                             GLM_INV = 1
+                             GLK_WB = 0
+                             GLK_INV = 1
+                             GLV_INV = 1
+                             GL1_INV = 1
+                             GL2_US = 0
+                             GL2_RANGE = GL2_ALL
+                             GL2_DISCARD = 0
+                             GL2_INV = 1
+                             GL2_WB = 1
+                             SEQ = SEQ_PARALLEL
+                             RANGE_IS_PA = 0
+c0004600 EVENT_WRITE:
+00000019         VGT_EVENT_INITIATOR <- 25 (0x00000019)
+                                        EVENT_TYPE = PIPELINESTAT_START
+                 EVENT_INDEX <- OTHER
+c0011000 NOP:
+00000000         (unused)
+00000000         (unused)
+         
+------------------- Preamble IB end - GFX -------------------
+
+------------------ Main IB begin - GFX ------------------
+c0043700 WRITE_DATA:
+40100500         DST_SEL <- MEMORY
+                 ADDR_INCR <- INCREMENT_ADDRESS
+                 WR_CONFIRM <- WAIT_FOR_WRITE_CONFIRMATION
+                 CACHE_POLICY <- LRU
+                 ENGINE_SEL <- PREFETCH_PARSER
+00041000         [A]DST_MMREG_ADDR <- 4096 (0x1000)
+                 [C]DST_MEM_ADDR_LO <- 0x00041000
+ffff8000         DST_MEM_ADDR_HI <- 0xffff8000
+                 (FULL ADDRESS) <- 0xffff800000041000
+00000000         (data)
+00000000 
+c0026900 SET_CONTEXT_REG:
+00000081 
+00000000         PA_SC_WINDOW_SCISSOR_TL <- 0
+                                            TL_X = 0
+                                            TL_Y = 0
+                                            WINDOW_OFFSET_DISABLE = 0
+04380a00         PA_SC_WINDOW_SCISSOR_BR <- 0x04380a00
+                                            BR_X = 2560 (0xa00)
+                                            BR_Y = 1080 (0x438)
+c0016900 SET_CONTEXT_REG:
+0000000d 
+04380a00         PA_SC_SCREEN_SCISSOR_BR <- 0x04380a00
+                                            BR_X = 2560 (0x0a00)
+                                            BR_Y = 1080 (0x0438)
+c0016900 SET_CONTEXT_REG:
+00000109 
+00000418         CB_DCC_CONTROL <- 1048 (0x00000418)
+                                   OVERWRITE_COMBINER_DISABLE = 0
+                                   OVERWRITE_COMBINER_WATERMARK = 6
+                                   DISABLE_CONSTANT_ENCODE_AC01 = 0
+                                   DISABLE_CONSTANT_ENCODE_SINGLE = 0
+                                   DISABLE_CONSTANT_ENCODE_REG = 1
+                                   DISABLE_ELIMFC_SKIP_OF_AC01 = 0
+                                   DISABLE_ELIMFC_SKIP_OF_SINGLE = 0
+                                   ENABLE_ELIMFC_SKIP_OF_REG = 0
+c00b6900 SET_CONTEXT_REG:
+00000318 
+01002000         CB_COLOR0_BASE <- 0x01002000
+00000000         CB_COLOR0_PITCH <- 0
+                                    TILE_MAX = 0
+                                    FMASK_TILE_MAX = 0
+00000000         CB_COLOR0_SLICE <- 0
+                                    TILE_MAX = 0
+00000000         CB_COLOR0_VIEW <- 0
+                                   SLICE_START = 0
+                                   SLICE_MAX = 0
+                                   MIP_LEVEL = 0
+00028028         CB_COLOR0_INFO <- 0x00028028
+                                   ENDIAN = ENDIAN_NONE
+                                   FORMAT = COLOR_8_8_8_8
+                                   LINEAR_GENERAL = 0
+                                   NUMBER_TYPE = NUMBER_UNORM
+                                   COMP_SWAP = SWAP_STD
+                                   FAST_CLEAR = 0
+                                   COMPRESSION = 0
+                                   BLEND_CLAMP = 1
+                                   BLEND_BYPASS = 0
+                                   SIMPLE_FLOAT = 1
+                                   ROUND_MODE = 0
+                                   CMASK_IS_LINEAR = 0
+                                   BLEND_OPT_DONT_RD_DST = FORCE_OPT_AUTO
+                                   BLEND_OPT_DISCARD_PIXEL = FORCE_OPT_AUTO
+                                   FMASK_COMPRESSION_DISABLE = 0
+                                   FMASK_COMPRESS_1FRAG_ONLY = 0
+                                   DCC_ENABLE = 0
+                                   CMASK_ADDR_TYPE = CMASK_ADDR_TILED
+                                   ALT_TILE_MODE = 0
+00000000         CB_COLOR0_ATTRIB <- 0
+                                     TILE_MODE_INDEX = 0
+                                     FMASK_TILE_MODE_INDEX = 0
+                                     FMASK_BANK_HEIGHT = 0
+                                     NUM_SAMPLES = 0
+                                     NUM_FRAGMENTS = 0
+                                     FORCE_DST_ALPHA_1 = 0
+                                     DISABLE_FMASK_NOFETCH_OPT = 0
+                                     LIMIT_COLOR_FETCH_TO_256B_MAX = 0
+00100038         CB_COLOR0_DCC_CONTROL <- 0x00100038
+                                          OVERWRITE_COMBINER_DISABLE = 0
+                                          KEY_CLEAR_ENABLE = 0
+                                          MAX_UNCOMPRESSED_BLOCK_SIZE = MAX_BLOCK_SIZE_256B
+                                          MIN_COMPRESSED_BLOCK_SIZE = MIN_BLOCK_SIZE_64B
+                                          MAX_COMPRESSED_BLOCK_SIZE = 1
+                                          COLOR_TRANSFORM = 0
+                                          INDEPENDENT_64B_BLOCKS = 0
+                                          LOSSY_RGB_PRECISION = 0
+                                          LOSSY_ALPHA_PRECISION = 0
+                                          DISABLE_CONSTANT_ENCODE_REG = 0
+                                          ENABLE_CONSTANT_ENCODE_REG_WRITE = 0
+                                          INDEPENDENT_128B_BLOCKS = 1
+01002000         CB_COLOR0_CMASK <- 0x01002000
+00000000         CB_COLOR0_CMASK_SLICE <- 0
+                                          TILE_MAX = 0
+01002000         CB_COLOR0_FMASK <- 0x01002000
+00000000         CB_COLOR0_FMASK_SLICE <- 0
+                                          TILE_MAX = 0
+c0016900 SET_CONTEXT_REG:
+00000325 
+00000000         CB_COLOR0_DCC_BASE <- 0
+c0016900 SET_CONTEXT_REG:
+00000390 
+00000080         CB_COLOR0_BASE_EXT <- 128 (0x00000080)
+                                       BASE_256B = 128 (0x80)
+c0016900 SET_CONTEXT_REG:
+00000398 
+00000080         CB_COLOR0_CMASK_BASE_EXT <- 128 (0x00000080)
+                                             BASE_256B = 128 (0x80)
+c0016900 SET_CONTEXT_REG:
+000003a0 
+00000080         CB_COLOR0_FMASK_BASE_EXT <- 128 (0x00000080)
+                                             BASE_256B = 128 (0x80)
+c0016900 SET_CONTEXT_REG:
+000003a8 
+00000000         CB_COLOR0_DCC_BASE_EXT <- 0
+                                           BASE_256B = 0
+c0016900 SET_CONTEXT_REG:
+000003b0 
+027fc437         CB_COLOR0_ATTRIB2 <- 0x027fc437
+                                      MIP0_HEIGHT = 1079 (0x437)
+                                      MIP0_WIDTH = 2559 (0x9ff)
+                                      MAX_MIP = 0
+c0016900 SET_CONTEXT_REG:
+000003b8 
+0d000000         CB_COLOR0_ATTRIB3 <- 0x0d000000
+                                      MIP0_DEPTH = 0
+                                      META_LINEAR = 0
+                                      COLOR_SW_MODE = 0
+                                      FMASK_SW_MODE = 0
+                                      RESOURCE_TYPE = 1
+                                      CMASK_PIPE_ALIGNED = 1
+                                      RESOURCE_LEVEL = 1
+                                      DCC_PIPE_ALIGNED = 0
+c0016900 SET_CONTEXT_REG:
+0000032b 
+00000000         CB_COLOR1_INFO <- 0
+                                   ENDIAN = ENDIAN_NONE
+                                   FORMAT = COLOR_INVALID
+                                   LINEAR_GENERAL = 0
+                                   NUMBER_TYPE = NUMBER_UNORM
+                                   COMP_SWAP = SWAP_STD
+                                   FAST_CLEAR = 0
+                                   COMPRESSION = 0
+                                   BLEND_CLAMP = 0
+                                   BLEND_BYPASS = 0
+                                   SIMPLE_FLOAT = 0
+                                   ROUND_MODE = 0
+                                   CMASK_IS_LINEAR = 0
+                                   BLEND_OPT_DONT_RD_DST = FORCE_OPT_AUTO
+                                   BLEND_OPT_DISCARD_PIXEL = FORCE_OPT_AUTO
+                                   FMASK_COMPRESSION_DISABLE = 0
+                                   FMASK_COMPRESS_1FRAG_ONLY = 0
+                                   DCC_ENABLE = 0
+                                   CMASK_ADDR_TYPE = CMASK_ADDR_TILED
+                                   ALT_TILE_MODE = 0
+c0016900 SET_CONTEXT_REG:
+0000033a 
+00000000         CB_COLOR2_INFO <- 0
+                                   ENDIAN = ENDIAN_NONE
+                                   FORMAT = COLOR_INVALID
+                                   LINEAR_GENERAL = 0
+                                   NUMBER_TYPE = NUMBER_UNORM
+                                   COMP_SWAP = SWAP_STD
+                                   FAST_CLEAR = 0
+                                   COMPRESSION = 0
+                                   BLEND_CLAMP = 0
+                                   BLEND_BYPASS = 0
+                                   SIMPLE_FLOAT = 0
+                                   ROUND_MODE = 0
+                                   CMASK_IS_LINEAR = 0
+                                   BLEND_OPT_DONT_RD_DST = FORCE_OPT_AUTO
+                                   BLEND_OPT_DISCARD_PIXEL = FORCE_OPT_AUTO
+                                   FMASK_COMPRESSION_DISABLE = 0
+                                   FMASK_COMPRESS_1FRAG_ONLY = 0
+                                   DCC_ENABLE = 0
+                                   CMASK_ADDR_TYPE = CMASK_ADDR_TILED
+                                   ALT_TILE_MODE = 0
+c0016900 SET_CONTEXT_REG:
+00000349 
+00000000         CB_COLOR3_INFO <- 0
+                                   ENDIAN = ENDIAN_NONE
+                                   FORMAT = COLOR_INVALID
+                                   LINEAR_GENERAL = 0
+                                   NUMBER_TYPE = NUMBER_UNORM
+                                   COMP_SWAP = SWAP_STD
+                                   FAST_CLEAR = 0
+                                   COMPRESSION = 0
+                                   BLEND_CLAMP = 0
+                                   BLEND_BYPASS = 0
+                                   SIMPLE_FLOAT = 0
+                                   ROUND_MODE = 0
+                                   CMASK_IS_LINEAR = 0
+                                   BLEND_OPT_DONT_RD_DST = FORCE_OPT_AUTO
+                                   BLEND_OPT_DISCARD_PIXEL = FORCE_OPT_AUTO
+                                   FMASK_COMPRESSION_DISABLE = 0
+                                   FMASK_COMPRESS_1FRAG_ONLY = 0
+                                   DCC_ENABLE = 0
+                                   CMASK_ADDR_TYPE = CMASK_ADDR_TILED
+                                   ALT_TILE_MODE = 0
+c0016900 SET_CONTEXT_REG:
+00000358 
+00000000         CB_COLOR4_INFO <- 0
+                                   ENDIAN = ENDIAN_NONE
+                                   FORMAT = COLOR_INVALID
+                                   LINEAR_GENERAL = 0
+                                   NUMBER_TYPE = NUMBER_UNORM
+                                   COMP_SWAP = SWAP_STD
+                                   FAST_CLEAR = 0
+                                   COMPRESSION = 0
+                                   BLEND_CLAMP = 0
+                                   BLEND_BYPASS = 0
+                                   SIMPLE_FLOAT = 0
+                                   ROUND_MODE = 0
+                                   CMASK_IS_LINEAR = 0
+                                   BLEND_OPT_DONT_RD_DST = FORCE_OPT_AUTO
+                                   BLEND_OPT_DISCARD_PIXEL = FORCE_OPT_AUTO
+                                   FMASK_COMPRESSION_DISABLE = 0
+                                   FMASK_COMPRESS_1FRAG_ONLY = 0
+                                   DCC_ENABLE = 0
+                                   CMASK_ADDR_TYPE = CMASK_ADDR_TILED
+                                   ALT_TILE_MODE = 0
+c0016900 SET_CONTEXT_REG:
+00000367 
+00000000         CB_COLOR5_INFO <- 0
+                                   ENDIAN = ENDIAN_NONE
+                                   FORMAT = COLOR_INVALID
+                                   LINEAR_GENERAL = 0
+                                   NUMBER_TYPE = NUMBER_UNORM
+                                   COMP_SWAP = SWAP_STD
+                                   FAST_CLEAR = 0
+                                   COMPRESSION = 0
+                                   BLEND_CLAMP = 0
+                                   BLEND_BYPASS = 0
+                                   SIMPLE_FLOAT = 0
+                                   ROUND_MODE = 0
+                                   CMASK_IS_LINEAR = 0
+                                   BLEND_OPT_DONT_RD_DST = FORCE_OPT_AUTO
+                                   BLEND_OPT_DISCARD_PIXEL = FORCE_OPT_AUTO
+                                   FMASK_COMPRESSION_DISABLE = 0
+                                   FMASK_COMPRESS_1FRAG_ONLY = 0
+                                   DCC_ENABLE = 0
+                                   CMASK_ADDR_TYPE = CMASK_ADDR_TILED
+                                   ALT_TILE_MODE = 0
+c0016900 SET_CONTEXT_REG:
+00000376 
+00000000         CB_COLOR6_INFO <- 0
+                                   ENDIAN = ENDIAN_NONE
+                                   FORMAT = COLOR_INVALID
+                                   LINEAR_GENERAL = 0
+                                   NUMBER_TYPE = NUMBER_UNORM
+                                   COMP_SWAP = SWAP_STD
+                                   FAST_CLEAR = 0
+                                   COMPRESSION = 0
+                                   BLEND_CLAMP = 0
+                                   BLEND_BYPASS = 0
+                                   SIMPLE_FLOAT = 0
+                                   ROUND_MODE = 0
+                                   CMASK_IS_LINEAR = 0
+                                   BLEND_OPT_DONT_RD_DST = FORCE_OPT_AUTO
+                                   BLEND_OPT_DISCARD_PIXEL = FORCE_OPT_AUTO
+                                   FMASK_COMPRESSION_DISABLE = 0
+                                   FMASK_COMPRESS_1FRAG_ONLY = 0
+                                   DCC_ENABLE = 0
+                                   CMASK_ADDR_TYPE = CMASK_ADDR_TILED
+                                   ALT_TILE_MODE = 0
+c0016900 SET_CONTEXT_REG:
+00000385 
+00000000         CB_COLOR7_INFO <- 0
+                                   ENDIAN = ENDIAN_NONE
+                                   FORMAT = COLOR_INVALID
+                                   LINEAR_GENERAL = 0
+                                   NUMBER_TYPE = NUMBER_UNORM
+                                   COMP_SWAP = SWAP_STD
+                                   FAST_CLEAR = 0
+                                   COMPRESSION = 0
+                                   BLEND_CLAMP = 0
+                                   BLEND_BYPASS = 0
+                                   SIMPLE_FLOAT = 0
+                                   ROUND_MODE = 0
+                                   CMASK_IS_LINEAR = 0
+                                   BLEND_OPT_DONT_RD_DST = FORCE_OPT_AUTO
+                                   BLEND_OPT_DISCARD_PIXEL = FORCE_OPT_AUTO
+                                   FMASK_COMPRESSION_DISABLE = 0
+                                   FMASK_COMPRESS_1FRAG_ONLY = 0
+                                   DCC_ENABLE = 0
+                                   CMASK_ADDR_TYPE = CMASK_ADDR_TILED
+                                   ALT_TILE_MODE = 0
+c0026900 SET_CONTEXT_REG:
+00000010 
+00000000         DB_Z_INFO <- 0
+                              FORMAT = Z_INVALID
+                              NUM_SAMPLES = 0
+                              SW_MODE = 0
+                              FAULT_BEHAVIOR = FAULT_ZERO
+                              ITERATE_FLUSH = 0
+                              PARTIALLY_RESIDENT = 0
+                              RESERVED_FIELD_1 = 0
+                              MAXMIP = 0
+                              ITERATE_256 = 0
+                              DECOMPRESS_ON_N_ZPLANES = 0
+                              ALLOW_EXPCLEAR = 0
+                              READ_SIZE = 0
+                              TILE_SURFACE_ENABLE = 0
+                              ZRANGE_PRECISION = 0
+00000000         DB_STENCIL_INFO <- 0
+                                    FORMAT = STENCIL_INVALID
+                                    SW_MODE = 0
+                                    FAULT_BEHAVIOR = FAULT_ZERO
+                                    ITERATE_FLUSH = 0
+                                    PARTIALLY_RESIDENT = 0
+                                    RESERVED_FIELD_1 = 0
+                                    ITERATE_256 = 0
+                                    ALLOW_EXPCLEAR = 0
+                                    TILE_STENCIL_DISABLE = 0
+c0016900 SET_CONTEXT_REG:
+00000000 
+00000000         DB_RENDER_CONTROL <- 0
+                                      DEPTH_CLEAR_ENABLE = 0
+                                      STENCIL_CLEAR_ENABLE = 0
+                                      DEPTH_COPY = 0
+                                      STENCIL_COPY = 0
+                                      RESUMMARIZE_ENABLE = 0
+                                      STENCIL_COMPRESS_DISABLE = 0
+                                      DEPTH_COMPRESS_DISABLE = 0
+                                      COPY_CENTROID = 0
+                                      COPY_SAMPLE = 0
+                                      DECOMPRESS_ENABLE = 0
+c0016900 SET_CONTEXT_REG:
+00000004 
+00000000         DB_RENDER_OVERRIDE2 <- 0
+                                        PARTIAL_SQUAD_LAUNCH_CONTROL = PSLC_AUTO
+                                        PARTIAL_SQUAD_LAUNCH_COUNTDOWN = 0
+                                        DISABLE_ZMASK_EXPCLEAR_OPTIMIZATION = 0
+                                        DISABLE_SMEM_EXPCLEAR_OPTIMIZATION = 0
+                                        DISABLE_COLOR_ON_VALIDATION = 0
+                                        DECOMPRESS_Z_ON_FLUSH = 0
+                                        DISABLE_REG_SNOOP = 0
+                                        DEPTH_BOUNDS_HIER_DEPTH_DISABLE = 0
+                                        SEPARATE_HIZS_FUNC_ENABLE = 0
+                                        HIZ_ZFUNC = FRAG_NEVER
+                                        HIS_SFUNC_FF = 0
+                                        HIS_SFUNC_BF = 0
+                                        PRESERVE_ZRANGE = 0
+                                        PRESERVE_SRESULTS = 0
+                                        DISABLE_FAST_PASS = 0
+                                        ALLOW_PARTIAL_RES_HIER_KILL = 0
+c0016900 SET_CONTEXT_REG:
+00000001 
+00000001         DB_COUNT_CONTROL <- 1
+                                     ZPASS_INCREMENT_DISABLE = 1
+                                     PERFECT_ZPASS_COUNTS = 0
+                                     DISABLE_CONSERVATIVE_ZPASS_COUNTS = 0
+                                     ENHANCED_CONSERVATIVE_ZPASS_COUNTS = 0
+                                     SAMPLE_RATE = 0
+                                     ZPASS_ENABLE = 0
+                                     ZFAIL_ENABLE = 0
+                                     SFAIL_ENABLE = 0
+                                     DBFAIL_ENABLE = 0
+                                     SLICE_EVEN_ENABLE = 0
+                                     SLICE_ODD_ENABLE = 0
+c0016900 SET_CONTEXT_REG:
+00000311 
+19fc01b0         PA_SC_BINNER_CNTL_0 <- 0x19fc01b0
+                                        BINNING_MODE = BINNING_ALLOWED
+                                        BIN_SIZE_X = 0
+                                        BIN_SIZE_Y = 0
+                                        BIN_SIZE_X_EXTEND = BIN_SIZE_256_PIXELS
+                                        BIN_SIZE_Y_EXTEND = BIN_SIZE_256_PIXELS
+                                        CONTEXT_STATES_PER_BIN = 0
+                                        PERSISTENT_STATES_PER_BIN = 0
+                                        DISABLE_START_OF_PRIM = 1
+                                        FPOVS_PER_BATCH = 63 (0x3f)
+                                        OPTIMAL_BIN_SELECTION = 1
+                                        FLUSH_ON_BINNING_TRANSITION = 1
+                                        BIN_MAPPING_MODE = BIN_MAP_MODE_NONE
+c0017600 SET_SH_REG:
+000000c8 
+00000010         SPI_SHADER_PGM_LO_ES <- 16 (0x00000010)
+c0027600 SET_SH_REG:
+0000008a 
+0a2c0002         SPI_SHADER_PGM_RSRC1_GS <- 0x0a2c0002
+                                            VGPRS = 2
+                                            SGPRS = 0
+                                            PRIORITY = 0
+                                            FLOAT_MODE = FP_16_64_DENORMS
+                                            PRIV = 0
+                                            DX10_CLAMP = 1
+                                            IEEE_MODE = 0
+                                            CU_GROUP_ENABLE = 0
+                                            MEM_ORDERED = 1
+                                            FWD_PROGRESS = 0
+                                            WGP_MODE = 1
+                                            GS_VGPR_COMP_CNT = 0
+                                            FP16_OVFL = 0
+00000010         SPI_SHADER_PGM_RSRC2_GS <- 16 (0x00000010)
+                                            SCRATCH_EN = 0
+                                            USER_SGPR = 8
+                                            TRAP_PRESENT = 0
+                                            EXCP_EN = 0
+                                            ES_VGPR_COMP_CNT = 0
+                                            OC_LDS_EN = 0
+                                            LDS_SIZE = 0
+                                            USER_SGPR_MSB = 0
+                                            SHARED_VGPR_CNT = 0
+c0016900 SET_CONTEXT_REG:
+00000207 
+00000000         PA_CL_VS_OUT_CNTL <- 0
+                                      CLIP_DIST_ENA_0 = 0
+                                      CLIP_DIST_ENA_1 = 0
+                                      CLIP_DIST_ENA_2 = 0
+                                      CLIP_DIST_ENA_3 = 0
+                                      CLIP_DIST_ENA_4 = 0
+                                      CLIP_DIST_ENA_5 = 0
+                                      CLIP_DIST_ENA_6 = 0
+                                      CLIP_DIST_ENA_7 = 0
+                                      CULL_DIST_ENA_0 = 0
+                                      CULL_DIST_ENA_1 = 0
+                                      CULL_DIST_ENA_2 = 0
+                                      CULL_DIST_ENA_3 = 0
+                                      CULL_DIST_ENA_4 = 0
+                                      CULL_DIST_ENA_5 = 0
+                                      CULL_DIST_ENA_6 = 0
+                                      CULL_DIST_ENA_7 = 0
+                                      USE_VTX_POINT_SIZE = 0
+                                      USE_VTX_EDGE_FLAG = 0
+                                      USE_VTX_RENDER_TARGET_INDX = 0
+                                      USE_VTX_VIEWPORT_INDX = 0
+                                      USE_VTX_KILL_FLAG = 0
+                                      VS_OUT_MISC_VEC_ENA = 0
+                                      VS_OUT_CCDIST0_VEC_ENA = 0
+                                      VS_OUT_CCDIST1_VEC_ENA = 0
+                                      VS_OUT_MISC_SIDE_BUS_ENA = 0
+                                      USE_VTX_GS_CUT_FLAG = 0
+                                      USE_VTX_SHD_OBJPRIM_ID = 0
+                                      USE_VTX_LINE_WIDTH = 0
+c0016900 SET_CONTEXT_REG:
+000002e4 
+00000004         VGT_GS_INSTANCE_CNT <- 4
+                                        ENABLE = 0
+                                        CNT = 1
+                                        EN_MAX_VERT_OUT_PER_GS_INSTANCE = 0
+c0016900 SET_CONTEXT_REG:
+000002a1 
+00000000         VGT_PRIMITIVEID_EN <- 0
+                                       PRIMITIVEID_EN = 0
+                                       DISABLE_RESET_ON_EOI = 0
+                                       NGG_DISABLE_PROVOK_REUSE = 0
+c0026900 SET_CONTEXT_REG:
+000001c2 
+00000001         SPI_SHADER_IDX_FORMAT <- 1
+                                          IDX0_EXPORT_FORMAT = SPI_SHADER_1COMP
+00000004         SPI_SHADER_POS_FORMAT <- 4
+                                          POS0_EXPORT_FORMAT = SPI_SHADER_4COMP
+                                          POS1_EXPORT_FORMAT = SPI_SHADER_NONE
+                                          POS2_EXPORT_FORMAT = SPI_SHADER_NONE
+                                          POS3_EXPORT_FORMAT = SPI_SHADER_NONE
+                                          POS4_EXPORT_FORMAT = SPI_SHADER_NONE
+c0016900 SET_CONTEXT_REG:
+000001b1 
+00000080         SPI_VS_OUT_CONFIG <- 128 (0x00000080)
+                                      VS_EXPORT_COUNT = 0
+                                      VS_HALF_PACK = 0
+                                      NO_PC_EXPORT = 1
+c0016900 SET_CONTEXT_REG:
+000001ff 
+00000080         GE_MAX_OUTPUT_PER_SUBGROUP <- 128 (0x00000080)
+                                               MAX_VERTS_PER_SUBGROUP = 128 (0x80)
+c0016900 SET_CONTEXT_REG:
+000002d3 
+00000001         GE_NGG_SUBGRP_CNTL <- 1
+                                       PRIM_AMP_FACTOR = 1
+                                       THDS_PER_SUBGRP = 0
+c0016900 SET_CONTEXT_REG:
+00000291 
+20040080         VGT_GS_ONCHIP_CNTL <- 0x20040080
+                                       ES_VERTS_PER_SUBGRP = 128 (0x80)
+                                       GS_PRIMS_PER_SUBGRP = 128 (0x80)
+                                       GS_INST_PRIMS_IN_SUBGRP = 128 (0x80)
+c0017900 SET_UCONFIG_REG:
+0000025b 
+0000f680         GE_CNTL <- 0x0000f680
+                            PRIM_GRP_SIZE = 128 (0x80)
+                            VERT_GRP_SIZE = 123 (0x7b)
+                            BREAK_WAVE_AT_EOI = 0
+                            PACKET_TO_ONE_PA = 0
+c0017600 SET_SH_REG:
+00000087 
+003ffff3         SPI_SHADER_PGM_RSRC3_GS <- 0x003ffff3
+                                            CU_EN = 0xfff3
+                                            WAVE_LIMIT = 63 (0x3f)
+                                            LOCK_LOW_THRESHOLD = 0
+                                            GROUP_FIFO_DEPTH = 0
+c0017600 SET_SH_REG:
+00000081 
+0020ffff         SPI_SHADER_PGM_RSRC4_GS <- 0x0020ffff
+                                            CU_EN = 0xffff
+                                            SPI_SHADER_LATE_ALLOC_GS = 32 (0x20)
+c0017900 SET_UCONFIG_REG:
+00000260 
+000001ff         GE_PC_ALLOC <- 511 (0x000001ff)
+                                OVERSUB_EN = 1
+                                NUM_PC_LINES = 255 (0xff)
+c0017600 SET_SH_REG:
+00000093 
+00000000         SPI_SHADER_USER_DATA_GS_7 <- 0
+c0047600 SET_SH_REG:
+00000008 
+00000012         SPI_SHADER_PGM_LO_PS <- 18 (0x00000012)
+00000080         SPI_SHADER_PGM_HI_PS <- 128 (0x00000080)
+                                         MEM_BASE = 128 (0x80)
+022c0000         SPI_SHADER_PGM_RSRC1_PS <- 0x022c0000
+                                            VGPRS = 0
+                                            SGPRS = 0
+                                            PRIORITY = 0
+                                            FLOAT_MODE = FP_16_64_DENORMS
+                                            PRIV = 0
+                                            DX10_CLAMP = 1
+                                            IEEE_MODE = 0
+                                            CU_GROUP_DISABLE = 0
+                                            MEM_ORDERED = 1
+                                            FWD_PROGRESS = 0
+                                            FP16_OVFL = 0
+0000000c         SPI_SHADER_PGM_RSRC2_PS <- 12 (0x0000000c)
+                                            SCRATCH_EN = 0
+                                            USER_SGPR = 6
+                                            TRAP_PRESENT = 0
+                                            WAVE_CNT_EN = 0
+                                            EXTRA_LDS_SIZE = 0
+                                            EXCP_EN = 0
+                                            LOAD_COLLISION_WAVEID = 0
+                                            LOAD_INTRAWAVE_COLLISION = 0
+                                            USER_SGPR_MSB = 0
+                                            SHARED_VGPR_CNT = 0
+c0016900 SET_CONTEXT_REG:
+000001b4 
+00000080         SPI_PS_INPUT_ADDR <- 128 (0x00000080)
+                                      PERSP_SAMPLE_ENA = 0
+                                      PERSP_CENTER_ENA = 0
+                                      PERSP_CENTROID_ENA = 0
+                                      PERSP_PULL_MODEL_ENA = 0
+                                      LINEAR_SAMPLE_ENA = 0
+                                      LINEAR_CENTER_ENA = 0
+                                      LINEAR_CENTROID_ENA = 0
+                                      LINE_STIPPLE_TEX_ENA = 1
+                                      POS_X_FLOAT_ENA = 0
+                                      POS_Y_FLOAT_ENA = 0
+                                      POS_Z_FLOAT_ENA = 0
+                                      POS_W_FLOAT_ENA = 0
+                                      FRONT_FACE_ENA = 0
+                                      ANCILLARY_ENA = 0
+                                      SAMPLE_COVERAGE_ENA = 0
+                                      POS_FIXED_PT_ENA = 0
+c0016900 SET_CONTEXT_REG:
+000001b6 
+00000000         SPI_PS_IN_CONTROL <- 0
+                                      NUM_INTERP = 0
+                                      PARAM_GEN = 0
+                                      OFFCHIP_PARAM_EN = 0
+                                      LATE_PC_DEALLOC = 0
+                                      BC_OPTIMIZE_DISABLE = 0
+                                      PS_W32_EN = 0
+c0016900 SET_CONTEXT_REG:
+00000310 
+00000000         PA_SC_SHADER_CONTROL <- 0
+                                         REALIGN_DQUADS_AFTER_N_WAVES = 0
+                                         LOAD_COLLISION_WAVEID = 0
+                                         LOAD_INTRAWAVE_COLLISION = 0
+                                         WAVE_BREAK_REGION_SIZE = 0
+c0016900 SET_CONTEXT_REG:
+000002d5 
+02012010         VGT_SHADER_STAGES_EN <- 0x02012010
+                                         LS_EN = LS_STAGE_OFF
+                                         HS_EN = HS_STAGE_OFF
+                                         ES_EN = ES_STAGE_REAL
+                                         GS_EN = GS_STAGE_OFF
+                                         VS_EN = VS_STAGE_REAL
+                                         DYNAMIC_HS = 0
+                                         DISPATCH_DRAW_EN = 0
+                                         DIS_DEALLOC_ACCUM_0 = 0
+                                         DIS_DEALLOC_ACCUM_1 = 0
+                                         VS_WAVE_ID_EN = 0
+                                         PRIMGEN_EN = 1
+                                         ORDERED_ID_MODE = 0
+                                         MAX_PRIMGRP_IN_WAVE = 2
+                                         GS_FAST_LAUNCH = 0
+                                         HS_W32_EN = 0
+                                         GS_W32_EN = 0
+                                         VS_W32_EN = 0
+                                         NGG_WAVE_ID_EN = 0
+                                         PRIMGEN_PASSTHRU_EN = 1
+c0016900 SET_CONTEXT_REG:
+0000008f 
+0000000f         CB_SHADER_MASK <- 15 (0x0000000f)
+                                   OUTPUT0_ENABLE = 15 (0xf)
+                                   OUTPUT1_ENABLE = 0
+                                   OUTPUT2_ENABLE = 0
+                                   OUTPUT3_ENABLE = 0
+                                   OUTPUT4_ENABLE = 0
+                                   OUTPUT5_ENABLE = 0
+                                   OUTPUT6_ENABLE = 0
+                                   OUTPUT7_ENABLE = 0
+c0026900 SET_CONTEXT_REG:
+000001c4 
+00000000         SPI_SHADER_Z_FORMAT <- 0
+                                        Z_EXPORT_FORMAT = SPI_SHADER_ZERO
+00000004         SPI_SHADER_COL_FORMAT <- 4
+                                          COL0_EXPORT_FORMAT = SPI_SHADER_FP16_ABGR
+                                          COL1_EXPORT_FORMAT = SPI_SHADER_ZERO
+                                          COL2_EXPORT_FORMAT = SPI_SHADER_ZERO
+                                          COL3_EXPORT_FORMAT = SPI_SHADER_ZERO
+                                          COL4_EXPORT_FORMAT = SPI_SHADER_ZERO
+                                          COL5_EXPORT_FORMAT = SPI_SHADER_ZERO
+                                          COL6_EXPORT_FORMAT = SPI_SHADER_ZERO
+                                          COL7_EXPORT_FORMAT = SPI_SHADER_ZERO
+c0046900 SET_CONTEXT_REG:
+000002fa 
+4272a315         PA_CL_GB_VERT_CLIP_ADJ <- 0x4272a315
+3f800000         PA_CL_GB_VERT_DISC_ADJ <- 1.0f (0x3f800000)
+41cccccd         PA_CL_GB_HORZ_CLIP_ADJ <- 25.6f (0x41cccccd)
+3f800000         PA_CL_GB_HORZ_DISC_ADJ <- 1.0f (0x3f800000)
+c0016900 SET_CONTEXT_REG:
+0000008d 
+00210050         PA_SU_HARDWARE_SCREEN_OFFSET <- 0x00210050
+                                                 HW_SCREEN_OFFSET_X = 80 (0x50)
+                                                 HW_SCREEN_OFFSET_Y = 33 (0x21)
+c0016900 SET_CONTEXT_REG:
+00000203 
+00008010         DB_SHADER_CONTROL <- 0x00008010
+                                      Z_EXPORT_ENABLE = 0
+                                      STENCIL_TEST_VAL_EXPORT_ENABLE = 0
+                                      STENCIL_OP_VAL_EXPORT_ENABLE = 0
+                                      Z_ORDER = EARLY_Z_THEN_LATE_Z
+                                      KILL_ENABLE = 0
+                                      COVERAGE_TO_MASK_ENABLE = 0
+                                      MASK_EXPORT_ENABLE = 0
+                                      EXEC_ON_HIER_FAIL = 0
+                                      EXEC_ON_NOOP = 0
+                                      ALPHA_TO_MASK_DISABLE = 0
+                                      DEPTH_BEFORE_SHADER = 0
+                                      CONSERVATIVE_Z_EXPORT = EXPORT_ANY_Z
+                                      DUAL_QUAD_DISABLE = 1
+                                      PRIMITIVE_ORDERED_PIXEL_SHADER = 0
+                                      EXEC_IF_OVERLAPPED = 0
+                                      POPS_OVERLAP_NUM_SAMPLES = 0
+                                      PRE_SHADER_DEPTH_COVERAGE_ENABLE = 0
+c0016900 SET_CONTEXT_REG:
+00000083 
+0000ffff         PA_SC_CLIPRECT_RULE <- 0x0000ffff
+                                        CLIP_RULE = 0xffff
+c0066900 SET_CONTEXT_REG:
+0000010f 
+44a00000         PA_CL_VPORT_XSCALE <- 1280.0f (0x44a00000)
+44a00000         PA_CL_VPORT_XOFFSET <- 1280.0f (0x44a00000)
+44070000         PA_CL_VPORT_YSCALE <- 540.0f (0x44070000)
+44070000         PA_CL_VPORT_YOFFSET <- 540.0f (0x44070000)
+3f800000         PA_CL_VPORT_ZSCALE <- 1.0f (0x3f800000)
+00000000         PA_CL_VPORT_ZOFFSET <- 0
+c0026900 SET_CONTEXT_REG:
+000000b4 
+00000000         PA_SC_VPORT_ZMIN_0 <- 0
+3f800000         PA_SC_VPORT_ZMAX_0 <- 1.0f (0x3f800000)
+c0016900 SET_CONTEXT_REG:
+00000003 
+00000000         DB_RENDER_OVERRIDE <- 0
+                                       FORCE_HIZ_ENABLE = FORCE_OFF
+                                       FORCE_HIS_ENABLE0 = FORCE_OFF
+                                       FORCE_HIS_ENABLE1 = FORCE_OFF
+                                       FORCE_SHADER_Z_ORDER = 0
+                                       FAST_Z_DISABLE = 0
+                                       FAST_STENCIL_DISABLE = 0
+                                       NOOP_CULL_DISABLE = 0
+                                       FORCE_COLOR_KILL = 0
+                                       FORCE_Z_READ = 0
+                                       FORCE_STENCIL_READ = 0
+                                       FORCE_FULL_Z_RANGE = FORCE_OFF
+                                       FORCE_QC_SMASK_CONFLICT = 0
+                                       DISABLE_VIEWPORT_CLAMP = 0
+                                       IGNORE_SC_ZRANGE = 0
+                                       DISABLE_FULLY_COVERED = 0
+                                       FORCE_Z_LIMIT_SUMM = FORCE_SUMM_OFF
+                                       MAX_TILES_IN_DTT = 0
+                                       DISABLE_TILE_RATE_TILES = 0
+                                       FORCE_Z_DIRTY = 0
+                                       FORCE_STENCIL_DIRTY = 0
+                                       FORCE_Z_VALID = 0
+                                       FORCE_STENCIL_VALID = 0
+                                       PRESERVE_COMPRESSION = 0
+c0026900 SET_CONTEXT_REG:
+00000094 
+80000000         PA_SC_VPORT_SCISSOR_0_TL <- -0.0f (0x80000000)
+                                             TL_X = 0
+                                             TL_Y = 0
+                                             WINDOW_OFFSET_DISABLE = 1
+04380a00         PA_SC_VPORT_SCISSOR_0_BR <- 0x04380a00
+                                             BR_X = 2560 (0xa00)
+                                             BR_Y = 1080 (0x438)
+c0017a00 SET_UCONFIG_REG_INDEX:
+10000242         INDEX <- 1
+00000004         VGT_PRIMITIVE_TYPE <- 4
+                                       PRIM_TYPE = DI_PT_TRILIST
+c0016900 SET_CONTEXT_REG:
+0000029b 
+00000002         VGT_GS_OUT_PRIM_TYPE <- 2
+                                         OUTPRIM_TYPE = TRISTRIP
+                                         OUTPRIM_TYPE_1 = POINTLIST
+                                         OUTPRIM_TYPE_2 = POINTLIST
+                                         OUTPRIM_TYPE_3 = POINTLIST
+                                         UNIQUE_TYPE_PER_STREAM = 0
+c0016900 SET_CONTEXT_REG:
+00000282 
+00000008         PA_SU_LINE_CNTL <- 8
+                                    WIDTH = 8
+c0016900 SET_CONTEXT_REG:
+00000283 
+40ff0000         PA_SC_LINE_STIPPLE <- 0x40ff0000
+                                       LINE_PATTERN = 0
+                                       REPEAT_COUNT = 255 (0xff)
+                                       PATTERN_BIT_ORDER = 0
+                                       AUTO_RESET_CNTL = 2
+c0016900 SET_CONTEXT_REG:
+000002f7 
+00000000         PA_SC_LINE_CNTL <- 0
+                                    EXPAND_LINE_WIDTH = 0
+                                    LAST_PIXEL = 0
+                                    PERPENDICULAR_ENDCAP_ENA = 0
+                                    DX10_DIAMOND_TEST_ENA = 0
+                                    EXTRA_DX_DY_PRECISION = 0
+c0016900 SET_CONTEXT_REG:
+00000204 
+01080000         PA_CL_CLIP_CNTL <- 0x01080000
+                                    UCP_ENA_0 = 0
+                                    UCP_ENA_1 = 0
+                                    UCP_ENA_2 = 0
+                                    UCP_ENA_3 = 0
+                                    UCP_ENA_4 = 0
+                                    UCP_ENA_5 = 0
+                                    PS_UCP_Y_SCALE_NEG = 0
+                                    PS_UCP_MODE = 0
+                                    CLIP_DISABLE = 0
+                                    UCP_CULL_ONLY_ENA = 0
+                                    BOUNDARY_EDGE_FLAG_ENA = 0
+                                    DX_CLIP_SPACE_DEF = 1
+                                    DIS_CLIP_ERR_DETECT = 0
+                                    VTX_KILL_OR = 0
+                                    DX_RASTERIZATION_KILL = 0
+                                    DX_LINEAR_ATTR_CLIP_ENA = 1
+                                    VTE_VPORT_PROVOKE_DISABLE = 0
+                                    ZCLIP_NEAR_DISABLE = 0
+                                    ZCLIP_FAR_DISABLE = 0
+                                    ZCLIP_PROG_NEAR_ENA = 0
+c0016900 SET_CONTEXT_REG:
+00000205 
+00000240         PA_SU_SC_MODE_CNTL <- 576 (0x00000240)
+                                       CULL_FRONT = 0
+                                       CULL_BACK = 0
+                                       FACE = 0
+                                       POLY_MODE = X_DISABLE_POLY_MODE
+                                       POLYMODE_FRONT_PTYPE = X_DRAW_TRIANGLES
+                                       POLYMODE_BACK_PTYPE = X_DRAW_TRIANGLES
+                                       POLY_OFFSET_FRONT_ENABLE = 0
+                                       POLY_OFFSET_BACK_ENABLE = 0
+                                       POLY_OFFSET_PARA_ENABLE = 0
+                                       VTX_WINDOW_OFFSET_ENABLE = 0
+                                       PROVOKING_VTX_LAST = 0
+                                       PERSP_CORR_DIS = 0
+                                       MULTI_PRIM_IB_ENA = 0
+                                       RIGHT_TRIANGLE_ALTERNATE_GRADIENT_REF = 0
+                                       NEW_QUAD_DECOMPOSITION = 0
+                                       KEEP_TOGETHER_ENABLE = 0
+c0056900 SET_CONTEXT_REG:
+000002df 
+00000000         PA_SU_POLY_OFFSET_CLAMP <- 0
+00000000         PA_SU_POLY_OFFSET_FRONT_SCALE <- 0
+00000000         PA_SU_POLY_OFFSET_FRONT_OFFSET <- 0
+00000000         PA_SU_POLY_OFFSET_BACK_SCALE <- 0
+00000000         PA_SU_POLY_OFFSET_BACK_OFFSET <- 0
+c0016900 SET_CONTEXT_REG:
+000002de 
+00000000         PA_SU_POLY_OFFSET_DB_FMT_CNTL <- 0
+                                                  POLY_OFFSET_NEG_NUM_DB_BITS = 0
+                                                  POLY_OFFSET_DB_IS_FLOAT_FMT = 0
+c0016900 SET_CONTEXT_REG:
+00000200 
+00700770         DB_DEPTH_CONTROL <- 0x00700770
+                                     STENCIL_ENABLE = 0
+                                     Z_ENABLE = 0
+                                     Z_WRITE_ENABLE = 0
+                                     DEPTH_BOUNDS_ENABLE = 0
+                                     ZFUNC = FRAG_ALWAYS
+                                     BACKFACE_ENABLE = 0
+                                     STENCILFUNC = FRAG_ALWAYS
+                                     STENCILFUNC_BF = FRAG_ALWAYS
+                                     ENABLE_COLOR_WRITES_ON_DEPTH_FAIL = 0
+                                     DISABLE_COLOR_WRITES_ON_DEPTH_PASS = 0
+c0086900 SET_CONTEXT_REG:
+000001e0 
+00000000         CB_BLEND0_CONTROL <- 0
+                                      COLOR_SRCBLEND = BLEND_ZERO
+                                      COLOR_COMB_FCN = COMB_DST_PLUS_SRC
+                                      COLOR_DESTBLEND = BLEND_ZERO
+                                      ALPHA_SRCBLEND = BLEND_ZERO
+                                      ALPHA_COMB_FCN = COMB_DST_PLUS_SRC
+                                      ALPHA_DESTBLEND = BLEND_ZERO
+                                      SEPARATE_ALPHA_BLEND = 0
+                                      ENABLE = 0
+                                      DISABLE_ROP3 = 0
+00000000         CB_BLEND1_CONTROL <- 0
+                                      COLOR_SRCBLEND = BLEND_ZERO
+                                      COLOR_COMB_FCN = COMB_DST_PLUS_SRC
+                                      COLOR_DESTBLEND = BLEND_ZERO
+                                      ALPHA_SRCBLEND = BLEND_ZERO
+                                      ALPHA_COMB_FCN = COMB_DST_PLUS_SRC
+                                      ALPHA_DESTBLEND = BLEND_ZERO
+                                      SEPARATE_ALPHA_BLEND = 0
+                                      ENABLE = 0
+                                      DISABLE_ROP3 = 0
+00000000         CB_BLEND2_CONTROL <- 0
+                                      COLOR_SRCBLEND = BLEND_ZERO
+                                      COLOR_COMB_FCN = COMB_DST_PLUS_SRC
+                                      COLOR_DESTBLEND = BLEND_ZERO
+                                      ALPHA_SRCBLEND = BLEND_ZERO
+                                      ALPHA_COMB_FCN = COMB_DST_PLUS_SRC
+                                      ALPHA_DESTBLEND = BLEND_ZERO
+                                      SEPARATE_ALPHA_BLEND = 0
+                                      ENABLE = 0
+                                      DISABLE_ROP3 = 0
+00000000         CB_BLEND3_CONTROL <- 0
+                                      COLOR_SRCBLEND = BLEND_ZERO
+                                      COLOR_COMB_FCN = COMB_DST_PLUS_SRC
+                                      COLOR_DESTBLEND = BLEND_ZERO
+                                      ALPHA_SRCBLEND = BLEND_ZERO
+                                      ALPHA_COMB_FCN = COMB_DST_PLUS_SRC
+                                      ALPHA_DESTBLEND = BLEND_ZERO
+                                      SEPARATE_ALPHA_BLEND = 0
+                                      ENABLE = 0
+                                      DISABLE_ROP3 = 0
+00000000         CB_BLEND4_CONTROL <- 0
+                                      COLOR_SRCBLEND = BLEND_ZERO
+                                      COLOR_COMB_FCN = COMB_DST_PLUS_SRC
+                                      COLOR_DESTBLEND = BLEND_ZERO
+                                      ALPHA_SRCBLEND = BLEND_ZERO
+                                      ALPHA_COMB_FCN = COMB_DST_PLUS_SRC
+                                      ALPHA_DESTBLEND = BLEND_ZERO
+                                      SEPARATE_ALPHA_BLEND = 0
+                                      ENABLE = 0
+                                      DISABLE_ROP3 = 0
+00000000         CB_BLEND5_CONTROL <- 0
+                                      COLOR_SRCBLEND = BLEND_ZERO
+                                      COLOR_COMB_FCN = COMB_DST_PLUS_SRC
+                                      COLOR_DESTBLEND = BLEND_ZERO
+                                      ALPHA_SRCBLEND = BLEND_ZERO
+                                      ALPHA_COMB_FCN = COMB_DST_PLUS_SRC
+                                      ALPHA_DESTBLEND = BLEND_ZERO
+                                      SEPARATE_ALPHA_BLEND = 0
+                                      ENABLE = 0
+                                      DISABLE_ROP3 = 0
+00000000         CB_BLEND6_CONTROL <- 0
+                                      COLOR_SRCBLEND = BLEND_ZERO
+                                      COLOR_COMB_FCN = COMB_DST_PLUS_SRC
+                                      COLOR_DESTBLEND = BLEND_ZERO
+                                      ALPHA_SRCBLEND = BLEND_ZERO
+                                      ALPHA_COMB_FCN = COMB_DST_PLUS_SRC
+                                      ALPHA_DESTBLEND = BLEND_ZERO
+                                      SEPARATE_ALPHA_BLEND = 0
+                                      ENABLE = 0
+                                      DISABLE_ROP3 = 0
+00000000         CB_BLEND7_CONTROL <- 0
+                                      COLOR_SRCBLEND = BLEND_ZERO
+                                      COLOR_COMB_FCN = COMB_DST_PLUS_SRC
+                                      COLOR_DESTBLEND = BLEND_ZERO
+                                      ALPHA_SRCBLEND = BLEND_ZERO
+                                      ALPHA_COMB_FCN = COMB_DST_PLUS_SRC
+                                      ALPHA_DESTBLEND = BLEND_ZERO
+                                      SEPARATE_ALPHA_BLEND = 0
+                                      ENABLE = 0
+                                      DISABLE_ROP3 = 0
+c0086900 SET_CONTEXT_REG:
+000001d8 
+06000600         SX_MRT0_BLEND_OPT <- 0x06000600
+                                      COLOR_SRC_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      COLOR_DST_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      COLOR_COMB_FCN = OPT_COMB_BLEND_DISABLED
+                                      ALPHA_SRC_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      ALPHA_DST_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      ALPHA_COMB_FCN = OPT_COMB_BLEND_DISABLED
+06000600         SX_MRT1_BLEND_OPT <- 0x06000600
+                                      COLOR_SRC_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      COLOR_DST_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      COLOR_COMB_FCN = OPT_COMB_BLEND_DISABLED
+                                      ALPHA_SRC_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      ALPHA_DST_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      ALPHA_COMB_FCN = OPT_COMB_BLEND_DISABLED
+06000600         SX_MRT2_BLEND_OPT <- 0x06000600
+                                      COLOR_SRC_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      COLOR_DST_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      COLOR_COMB_FCN = OPT_COMB_BLEND_DISABLED
+                                      ALPHA_SRC_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      ALPHA_DST_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      ALPHA_COMB_FCN = OPT_COMB_BLEND_DISABLED
+06000600         SX_MRT3_BLEND_OPT <- 0x06000600
+                                      COLOR_SRC_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      COLOR_DST_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      COLOR_COMB_FCN = OPT_COMB_BLEND_DISABLED
+                                      ALPHA_SRC_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      ALPHA_DST_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      ALPHA_COMB_FCN = OPT_COMB_BLEND_DISABLED
+06000600         SX_MRT4_BLEND_OPT <- 0x06000600
+                                      COLOR_SRC_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      COLOR_DST_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      COLOR_COMB_FCN = OPT_COMB_BLEND_DISABLED
+                                      ALPHA_SRC_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      ALPHA_DST_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      ALPHA_COMB_FCN = OPT_COMB_BLEND_DISABLED
+06000600         SX_MRT5_BLEND_OPT <- 0x06000600
+                                      COLOR_SRC_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      COLOR_DST_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      COLOR_COMB_FCN = OPT_COMB_BLEND_DISABLED
+                                      ALPHA_SRC_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      ALPHA_DST_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      ALPHA_COMB_FCN = OPT_COMB_BLEND_DISABLED
+06000600         SX_MRT6_BLEND_OPT <- 0x06000600
+                                      COLOR_SRC_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      COLOR_DST_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      COLOR_COMB_FCN = OPT_COMB_BLEND_DISABLED
+                                      ALPHA_SRC_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      ALPHA_DST_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      ALPHA_COMB_FCN = OPT_COMB_BLEND_DISABLED
+06000600         SX_MRT7_BLEND_OPT <- 0x06000600
+                                      COLOR_SRC_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      COLOR_DST_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      COLOR_COMB_FCN = OPT_COMB_BLEND_DISABLED
+                                      ALPHA_SRC_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      ALPHA_DST_OPT = BLEND_OPT_PRESERVE_NONE_IGNORE_ALL
+                                      ALPHA_COMB_FCN = OPT_COMB_BLEND_DISABLED
+c0016900 SET_CONTEXT_REG:
+0000008e 
+0000000f         CB_TARGET_MASK <- 15 (0x0000000f)
+                                   TARGET0_ENABLE = 15 (0xf)
+                                   TARGET1_ENABLE = 0
+                                   TARGET2_ENABLE = 0
+                                   TARGET3_ENABLE = 0
+                                   TARGET4_ENABLE = 0
+                                   TARGET5_ENABLE = 0
+                                   TARGET6_ENABLE = 0
+                                   TARGET7_ENABLE = 0
+c0016900 SET_CONTEXT_REG:
+00000202 
+00cc0010         CB_COLOR_CONTROL <- 0x00cc0010
+                                     DISABLE_DUAL_QUAD = 0
+                                     DEGAMMA_ENABLE = 0
+                                     MODE = CB_NORMAL
+                                     ROP3 = ROP3_COPY
+c0026900 SET_CONTEXT_REG:
+0000030e 
+ffffffff         PA_SC_AA_MASK_X0Y0_X1Y0 <- 0xffffffff
+                                            AA_MASK_X0Y0 = 0xffff
+                                            AA_MASK_X1Y0 = 0xffff
+ffffffff         PA_SC_AA_MASK_X0Y1_X1Y1 <- 0xffffffff
+                                            AA_MASK_X0Y1 = 0xffff
+                                            AA_MASK_X1Y1 = 0xffff
+c0016900 SET_CONTEXT_REG:
+000002f8 
+00000000         PA_SC_AA_CONFIG <- 0
+                                    MSAA_NUM_SAMPLES = 0
+                                    AA_MASK_CENTROID_DTMN = 0
+                                    MAX_SAMPLE_DIST = 0
+                                    MSAA_EXPOSED_SAMPLES = 0
+                                    DETAIL_TO_EXPOSED_MODE = 0
+                                    COVERAGE_TO_SHADER_SELECT = INPUT_COVERAGE
+c0016900 SET_CONTEXT_REG:
+00000292 
+00000022         PA_SC_MODE_CNTL_0 <- 34 (0x00000022)
+                                      MSAA_ENABLE = 0
+                                      VPORT_SCISSOR_ENABLE = 1
+                                      LINE_STIPPLE_ENABLE = 0
+                                      SEND_UNLIT_STILES_TO_PKR = 0
+                                      SCALE_LINE_WIDTH_PAD = 0
+                                      ALTERNATE_RBS_PER_TILE = 1
+                                      COARSE_TILE_STARTS_ON_EVEN_RB = 0
+c0016900 SET_CONTEXT_REG:
+000002dc 
+00018700         DB_ALPHA_TO_MASK <- 0x00018700
+                                     ALPHA_TO_MASK_ENABLE = 0
+                                     ALPHA_TO_MASK_OFFSET0 = 3
+                                     ALPHA_TO_MASK_OFFSET1 = 1
+                                     ALPHA_TO_MASK_OFFSET2 = 0
+                                     ALPHA_TO_MASK_OFFSET3 = 2
+                                     OFFSET_ROUND = 1
+c0016900 SET_CONTEXT_REG:
+00000201 
+00130000         DB_EQAA <- 0x00130000
+                            MAX_ANCHOR_SAMPLES = 0
+                            PS_ITER_SAMPLES = 0
+                            MASK_EXPORT_NUM_SAMPLES = 0
+                            ALPHA_TO_MASK_NUM_SAMPLES = 0
+                            HIGH_QUALITY_INTERSECTIONS = 1
+                            INCOHERENT_EQAA_READS = 1
+                            INTERPOLATE_COMP_Z = 0
+                            INTERPOLATE_SRC_Z = 0
+                            STATIC_ANCHOR_ASSOCIATIONS = 1
+                            ALPHA_TO_MASK_EQAA_DISABLE = 0
+                            OVERRASTERIZATION_AMOUNT = 0
+                            ENABLE_POSTZ_OVERRASTERIZATION = 0
+c0016900 SET_CONTEXT_REG:
+00000313 
+00100000         PA_SC_CONSERVATIVE_RASTERIZATION_CNTL <- 0x00100000
+                                                          OVER_RAST_ENABLE = 0
+                                                          OVER_RAST_SAMPLE_SELECT = 0
+                                                          UNDER_RAST_ENABLE = 0
+                                                          UNDER_RAST_SAMPLE_SELECT = 0
+                                                          PBB_UNCERTAINTY_REGION_ENABLE = 0
+                                                          ZMM_TRI_EXTENT = 0
+                                                          ZMM_TRI_OFFSET = 0
+                                                          OVERRIDE_OVER_RAST_INNER_TO_NORMAL = 0
+                                                          OVERRIDE_UNDER_RAST_INNER_TO_NORMAL = 0
+                                                          DEGENERATE_OVERRIDE_INNER_TO_NORMAL_DISABLE = 0
+                                                          UNCERTAINTY_REGION_MODE = SC_HALF_LSB
+                                                          OUTER_UNCERTAINTY_EDGERULE_OVERRIDE = 0
+                                                          INNER_UNCERTAINTY_EDGERULE_OVERRIDE = 0
+                                                          NULL_SQUAD_AA_MASK_ENABLE = 1
+                                                          COVERAGE_AA_MASK_ENABLE = 0
+                                                          PREZ_AA_MASK_ENABLE = 0
+                                                          POSTZ_AA_MASK_ENABLE = 0
+                                                          CENTROID_SAMPLE_OVERRIDE = 0
+                                                          UNCERTAINTY_REGION_MULT = 0
+                                                          UNCERTAINTY_REGION_PBB_MULT = 0
+c0016900 SET_CONTEXT_REG:
+000002fe 
+00000000         PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y0_0 <- 0
+                                                      S0_X = 0
+                                                      S0_Y = 0
+                                                      S1_X = 0
+                                                      S1_Y = 0
+                                                      S2_X = 0
+                                                      S2_Y = 0
+                                                      S3_X = 0
+                                                      S3_Y = 0
+c0016900 SET_CONTEXT_REG:
+00000302 
+00000000         PA_SC_AA_SAMPLE_LOCS_PIXEL_X1Y0_0 <- 0
+                                                      S0_X = 0
+                                                      S0_Y = 0
+                                                      S1_X = 0
+                                                      S1_Y = 0
+                                                      S2_X = 0
+                                                      S2_Y = 0
+                                                      S3_X = 0
+                                                      S3_Y = 0
+c0016900 SET_CONTEXT_REG:
+00000306 
+00000000         PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y1_0 <- 0
+                                                      S0_X = 0
+                                                      S0_Y = 0
+                                                      S1_X = 0
+                                                      S1_Y = 0
+                                                      S2_X = 0
+                                                      S2_Y = 0
+                                                      S3_X = 0
+                                                      S3_Y = 0
+c0016900 SET_CONTEXT_REG:
+0000030a 
+00000000         PA_SC_AA_SAMPLE_LOCS_PIXEL_X1Y1_0 <- 0
+                                                      S0_X = 0
+                                                      S0_Y = 0
+                                                      S1_X = 0
+                                                      S1_Y = 0
+                                                      S2_X = 0
+                                                      S2_Y = 0
+                                                      S3_X = 0
+                                                      S3_Y = 0
+c0016900 SET_CONTEXT_REG:
+0000020b 
+c0000000         PA_SU_PRIM_FILTER_CNTL <- -2.0f (0xc0000000)
+                                           TRIANGLE_FILTER_DISABLE = 0
+                                           LINE_FILTER_DISABLE = 0
+                                           POINT_FILTER_DISABLE = 0
+                                           RECTANGLE_FILTER_DISABLE = 0
+                                           TRIANGLE_EXPAND_ENA = 0
+                                           LINE_EXPAND_ENA = 0
+                                           POINT_EXPAND_ENA = 0
+                                           RECTANGLE_EXPAND_ENA = 0
+                                           PRIM_EXPAND_CONSTANT = 0
+                                           XMAX_RIGHT_EXCLUSION = 1
+                                           YMAX_BOTTOM_EXCLUSION = 1
+c0026900 SET_CONTEXT_REG:
+000002f5 
+00000000         PA_SC_CENTROID_PRIORITY_0 <- 0
+                                              DISTANCE_0 = 0
+                                              DISTANCE_1 = 0
+                                              DISTANCE_2 = 0
+                                              DISTANCE_3 = 0
+                                              DISTANCE_4 = 0
+                                              DISTANCE_5 = 0
+                                              DISTANCE_6 = 0
+                                              DISTANCE_7 = 0
+00000000         PA_SC_CENTROID_PRIORITY_1 <- 0
+                                              DISTANCE_8 = 0
+                                              DISTANCE_9 = 0
+                                              DISTANCE_10 = 0
+                                              DISTANCE_11 = 0
+                                              DISTANCE_12 = 0
+                                              DISTANCE_13 = 0
+                                              DISTANCE_14 = 0
+                                              DISTANCE_15 = 0
+c0016900 SET_CONTEXT_REG:
+000001b8 
+00000000         SPI_BARYC_CNTL <- 0
+                                   PERSP_CENTER_CNTL = 0
+                                   PERSP_CENTROID_CNTL = 0
+                                   LINEAR_CENTER_CNTL = 0
+                                   LINEAR_CENTROID_CNTL = 0
+                                   POS_FLOAT_LOCATION = 0
+                                   POS_FLOAT_ULC = 0
+                                   FRONT_FACE_ALL_BITS = 0
+c0016900 SET_CONTEXT_REG:
+00000293 
+760201bc         PA_SC_MODE_CNTL_1 <- 0x760201bc
+                                      WALK_SIZE = 0
+                                      WALK_ALIGNMENT = 0
+                                      WALK_ALIGN8_PRIM_FITS_ST = 1
+                                      WALK_FENCE_ENABLE = 1
+                                      WALK_FENCE_SIZE = 3
+                                      SUPERTILE_WALK_ORDER_ENABLE = 1
+                                      TILE_WALK_ORDER_ENABLE = 1
+                                      TILE_COVER_DISABLE = 0
+                                      TILE_COVER_NO_SCISSOR = 0
+                                      ZMM_LINE_EXTENT = 0
+                                      ZMM_LINE_OFFSET = 0
+                                      ZMM_RECT_EXTENT = 0
+                                      KILL_PIX_POST_HI_Z = 0
+                                      KILL_PIX_POST_DETAIL_MASK = 0
+                                      PS_ITER_SAMPLE = 0
+                                      MULTI_SHADER_ENGINE_PRIM_DISCARD_ENABLE = 1
+                                      MULTI_GPU_SUPERTILE_ENABLE = 0
+                                      GPU_ID_OVERRIDE_ENABLE = 0
+                                      GPU_ID_OVERRIDE = 0
+                                      MULTI_GPU_PRIM_DISCARD_ENABLE = 0
+                                      FORCE_EOV_CNTDWN_ENABLE = 1
+                                      FORCE_EOV_REZ_ENABLE = 1
+                                      OUT_OF_ORDER_PRIMITIVE_ENABLE = 0
+                                      OUT_OF_ORDER_WATER_MARK = 7
+c0016900 SET_CONTEXT_REG:
+000001b3 
+00000080         SPI_PS_INPUT_ENA <- 128 (0x00000080)
+                                     PERSP_SAMPLE_ENA = 0
+                                     PERSP_CENTER_ENA = 0
+                                     PERSP_CENTROID_ENA = 0
+                                     PERSP_PULL_MODEL_ENA = 0
+                                     LINEAR_SAMPLE_ENA = 0
+                                     LINEAR_CENTER_ENA = 0
+                                     LINEAR_CENTROID_ENA = 0
+                                     LINE_STIPPLE_TEX_ENA = 1
+                                     POS_X_FLOAT_ENA = 0
+                                     POS_Y_FLOAT_ENA = 0
+                                     POS_Z_FLOAT_ENA = 0
+                                     POS_W_FLOAT_ENA = 0
+                                     FRONT_FACE_ENA = 0
+                                     ANCILLARY_ENA = 0
+                                     SAMPLE_COVERAGE_ENA = 0
+                                     POS_FIXED_PT_ENA = 0
+c0004600 EVENT_WRITE:
+00000026         VGT_EVENT_INITIATOR <- 38 (0x00000026)
+                                        EVENT_TYPE = SQ_NON_EVENT
+                 EVENT_INDEX <- OTHER
+c0017900 SET_UCONFIG_REG:
+0000024b 
+00000000         GE_MULTI_PRIM_IB_RESET_EN <- 0
+                                              RESET_EN = 0
+                                              MATCH_ALL_BITS = 0
+c0067600 SET_SH_REG:
+0000008d 
+bf000000         SPI_SHADER_USER_DATA_GS_1 <- -0.5f (0xbf000000)
+bf000000         SPI_SHADER_USER_DATA_GS_2 <- -0.5f (0xbf000000)
+3f000000         SPI_SHADER_USER_DATA_GS_3 <- 0.5f (0x3f000000)
+bf000000         SPI_SHADER_USER_DATA_GS_4 <- -0.5f (0xbf000000)
+00000000         SPI_SHADER_USER_DATA_GS_5 <- 0
+3f000000         SPI_SHADER_USER_DATA_GS_6 <- 0.5f (0x3f000000)
+c0047600 SET_SH_REG:
+0000000e 
+bf000000         SPI_SHADER_USER_DATA_PS_2 <- -0.5f (0xbf000000)
+bf000000         SPI_SHADER_USER_DATA_PS_3 <- -0.5f (0xbf000000)
+3f000000         SPI_SHADER_USER_DATA_PS_4 <- 0.5f (0x3f000000)
+bf000000         SPI_SHADER_USER_DATA_PS_5 <- -0.5f (0xbf000000)
+c0004600 EVENT_WRITE:
+00000024         VGT_EVENT_INITIATOR <- 36 (0x00000024)
+                                        EVENT_TYPE = VGT_FLUSH
+                 EVENT_INDEX <- OTHER
+c0055000 DMA_DATA:
+60200000 
+00001000 
+ffff8000 
+00001000 
+ffff8000 
+800000c0         ENGINE_SEL <- MICRO_ENGINE
+                 SRC_INDIRECT <- 0
+                 DST_INDIRECT <- 0
+                 SRC_CACHE_POLICY <- LRU
+                 DST_SEL <- DST_NOWHERE
+                 DST_CACHE_POLICY <- LRU
+                 SRC_SEL <- SRC_ADDR_USING_L2
+                 CP_SYNC <- 0
+                 SRC_ADDR_LO_OR_DATA <- 4096 (0x00001000)
+                 SRC_ADDR_HI <- 0xffff8000
+                 (FULL ADDRESS) <- 0xffff800000001000
+                 DST_ADDR_LO <- 4096 (0x00001000)
+                 DST_ADDR_HI <- 0xffff8000
+                 BYTE_COUNT <- 192 (0x0000c0)
+                 SAS <- MEMORY
+                 DAS <- MEMORY
+                 SAIC <- INCREMENT
+                 DAIC <- INCREMENT
+                 RAW_WAIT <- 0
+                 DIS_WC <- 1
+                 DISABLE_WR_CONFIRM <- 1
+c0002f00 NUM_INSTANCES:
+00000001         NUM_INSTANCES <- 1
+c0017600 SET_SH_REG:
+0000008c 
+00000000         SPI_SHADER_USER_DATA_GS_0 <- 0
+c0012d00 DRAW_INDEX_AUTO:
+00000003         INDEX_COUNT <- 3
+00000002         VGT_DRAW_INITIATOR <- 2
+                                       SOURCE_SELECT = DI_SRC_SEL_AUTO_INDEX
+                                       MAJOR_MODE = DI_MAJOR_MODE_0
+                                       SPRITE_EN_R6XX = 0
+                                       NOT_EOP = 0
+                                       USE_OPAQUE = 0
+                                       UNROLLED_INST = 0
+                                       GRBM_SKEW_NO_DEC = 0
+                                       REG_RT_INDEX = 0
+c0055000 DMA_DATA:
+60200000 
+00001200 
+ffff8000 
+00001200 
+ffff8000 
+80000040         ENGINE_SEL <- MICRO_ENGINE
+                 SRC_INDIRECT <- 0
+                 DST_INDIRECT <- 0
+                 SRC_CACHE_POLICY <- LRU
+                 DST_SEL <- DST_NOWHERE
+                 DST_CACHE_POLICY <- LRU
+                 SRC_SEL <- SRC_ADDR_USING_L2
+                 CP_SYNC <- 0
+                 SRC_ADDR_LO_OR_DATA <- 4608 (0x00001200)
+                 SRC_ADDR_HI <- 0xffff8000
+                 (FULL ADDRESS) <- 0xffff800000001200
+                 DST_ADDR_LO <- 4608 (0x00001200)
+                 DST_ADDR_HI <- 0xffff8000
+                 BYTE_COUNT <- 64 (0x000040)
+                 SAS <- MEMORY
+                 DAS <- MEMORY
+                 SAIC <- INCREMENT
+                 DAIC <- INCREMENT
+                 RAW_WAIT <- 0
+                 DIS_WC <- 1
+                 DISABLE_WR_CONFIRM <- 1
+ffff1000 NOP:
+         
+------------------- Main IB end - GFX -------------------
+

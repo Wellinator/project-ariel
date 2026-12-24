@@ -1,0 +1,27 @@
+{
+  "name": "res_layout",
+  "target": "gfx1013",
+  "wave": 64,
+  "vgprs": 12,
+  "sgprs": 108,
+  "tgid": "x",
+  "tidig_comp_cnt": 0,
+  "block": [64, 1, 1],
+  "mode": ["float_mode=0xc0", "dx10_clamp", "mem_ordered", "wgp_mode"],
+  "user": [
+    { "kind": "table32", "arg": 0 },
+    { "kind": "u32", "arg": 8 }
+  ],
+  "args": 12,
+  "arg_align": 8,
+  "resources": {
+    "address32_hi": "0xffff8000",
+    "table_bytes": 192,
+    "bindings": [
+      { "binding": 0, "kind": "buffer", "count": 1, "offset": 128 },
+      { "binding": 1, "kind": "image", "count": 2, "offset": 0 },
+      { "binding": 3, "kind": "buffer", "count": 2, "offset": 144 },
+      { "binding": 5, "kind": "sampler", "count": 1, "offset": 176 }
+    ]
+  }
+}

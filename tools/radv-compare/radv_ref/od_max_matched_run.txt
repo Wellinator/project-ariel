@@ -1,0 +1,6 @@
+[ref] max, 2 layers over 0x10403020 (word 0x61610161): every pixel 0xa2bbd4ed, tolerance R 1 G 1 B 1 A 1 LSB
+[cfg] vk overdraw 1920x1080 R8G8B8A8_UNORM LINEAR tiling, 2 full-screen layers, mode max (blend MAX), 1 frames, 2 in flight, loadOp CLEAR; RADV_DEBUG=dumpibs,noibchaining,nohiz,nonggc; clock auto (not locked: not judged)  NOT JUDGED (--no-check)
+[mem] target: 8294400 bytes (row pitch 7680), memory type 0
+[mem] readback: 8294400 bytes, memory type 5 (heap 0) host-visible coherent
+[info] 1 timed frame recorded and submitted (no judged frame), NOT judged and NOT timed (--no-check)
+[end] exit code 0

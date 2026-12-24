@@ -1,0 +1,44 @@
+# Phase 2, step 4: first dispatch of compiler-made code (the LLVM fill, then the ACO fill
+# from tools/shaderc, tests/compute/aco/).
+# PHYSICAL ACCESS TO THE BOARD ONLY (a hang may need a power cycle). No screen, no sudo.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+# Order: control without dispatch, smallest dispatch, then the sizes of step 1,
+# then the measurements. --compiled replaces the identity lock with an interface
+# check (v2, kernarg, wave64, 64x1x1, TGID_X, 12-byte arguments).
+#
+# Measurements (timestamps after an L2 write-back, 50 iterations, min/p50/max):
+#  (a) hand-written fill (6 instructions) vs LLVM fill (12): 4 MiB and 64 MiB
+#  (b) LLVM fill in WGP mode (as compiled) vs CU mode (fill_cl_cu.asb: only RSRC1.WGP_MODE cleared)
+#  (c) ACO fill (8 instructions, arguments in SGPRs like the hand-written one) vs both
+#  Clocks are on 'auto' (DPM): the hand-written 64 MiB run is repeated at the end
+#  (A-B-C-D-A) so drift between runs shows up instead of passing as a difference.
+#
+#!exit 0 = ok
+#!exit 1 = setup error, blob refused, or --compiled interface check failed (nothing dispatched)
+#!exit 2 = fence did not signal: likely GPU hang (bad shader or dispatch state)
+#!exit 3 = destination wrong
+#!exit 5 = guard corrupted: the shader wrote out of bounds
+#!exit 124 = runner timeout
+
+llvm-no-dispatch    | gfx-ok | 60 | ./tests/compute/compute_test --blob tests/compute/fill_cl.asb --compiled --kib 4096 --iters 3 --no-dispatch |
+llvm-odd            | gfx-ok | 60 | ./tests/compute/compute_test --blob tests/compute/fill_cl.asb --compiled --kib 1 --iters 5 |
+llvm-vram           | gfx-ok | 60 | ./tests/compute/compute_test --blob tests/compute/fill_cl.asb --compiled --kib 4096 --iters 20 |
+llvm-gtt            | gfx-ok | 60 | ./tests/compute/compute_test --blob tests/compute/fill_cl.asb --compiled --kib 4096 --iters 20 --gtt |
+llvm-cu-vram        | gfx-ok | 60 | ./tests/compute/compute_test --blob tests/compute/fill_cl_cu.asb --compiled --kib 4096 --iters 20 |
+aco-no-dispatch     | gfx-ok | 60 | ./tests/compute/compute_test --blob tests/compute/fill_aco.asb --compiled --kib 4096 --iters 3 --no-dispatch |
+aco-odd             | gfx-ok | 60 | ./tests/compute/compute_test --blob tests/compute/fill_aco.asb --compiled --kib 1 --iters 5 |
+aco-vram            | gfx-ok | 60 | ./tests/compute/compute_test --blob tests/compute/fill_aco.asb --compiled --kib 4096 --iters 20 |
+aco-gtt             | gfx-ok | 60 | ./tests/compute/compute_test --blob tests/compute/fill_aco.asb --compiled --kib 4096 --iters 20 --gtt |
+
+# (a) + (b) + (c): 4 MiB
+m4-hand             | gfx-ok | 60 | ./tests/compute/compute_test --blob tests/compute/fill.asb --kib 4096 --iters 50 |
+m4-llvm-wgp         | gfx-ok | 60 | ./tests/compute/compute_test --blob tests/compute/fill_cl.asb --compiled --kib 4096 --iters 50 |
+m4-llvm-cu          | gfx-ok | 60 | ./tests/compute/compute_test --blob tests/compute/fill_cl_cu.asb --compiled --kib 4096 --iters 50 |
+m4-aco              | gfx-ok | 60 | ./tests/compute/compute_test --blob tests/compute/fill_aco.asb --compiled --kib 4096 --iters 50 |
+# (a) + (b) + (c): 64 MiB, A-B-C-D-A
+m64-hand            | gfx-ok | 90 | ./tests/compute/compute_test --blob tests/compute/fill.asb --kib 65536 --iters 50 |
+m64-llvm-wgp        | gfx-ok | 90 | ./tests/compute/compute_test --blob tests/compute/fill_cl.asb --compiled --kib 65536 --iters 50 |
+m64-llvm-cu         | gfx-ok | 90 | ./tests/compute/compute_test --blob tests/compute/fill_cl_cu.asb --compiled --kib 65536 --iters 50 |
+m64-aco             | gfx-ok | 90 | ./tests/compute/compute_test --blob tests/compute/fill_aco.asb --compiled --kib 65536 --iters 50 |
+m64-hand-again      | gfx-ok | 90 | ./tests/compute/compute_test --blob tests/compute/fill.asb --kib 65536 --iters 50 |

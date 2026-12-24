@@ -1,0 +1,33 @@
+# Phase 5, step 1: the ALU workload through Vulkan on the board's RADV (tools/radv-compare/vkwork.c,
+# sdk/PROPOSAL-radv-compare.md). gfx-ok: render node, no screen, no sudo, may run remotely. Clock
+# auto here: only the judging is read (no number from this run is compared; the locked run is the
+# closing plan).
+#
+# The same kernel as Ariel's calibration (tests/perf/alu.comp -> tools/radv-compare/alu.spv; RADV's code has the
+# same loop body as tests/perf/alu_aco.asb, tools/radv-compare/README/workloads.md), 4096 workgroups x 64 threads, 4096
+# iterations, bit-exact against tests/perf/alu_ref.h on 1024 sampled threads per repetition, the
+# 64 KiB guard intact, timed TOP to BOTTOM (RADV's form).
+#
+#   vk-alu-all     a small grid checked on EVERY thread (256 workgroups, 256 iterations)
+#   vk-alu         the calibration's size, 100 repetitions, the frame and telemetry CSVs
+#   vk-alu-nodisp  control: no dispatch, the check must fail on every repetition (exit 0 then)
+#   vk-alu-cutoff  the cutoff under load: --cutoff 30 must stop the run with exit 7
+#   ariel-alu-ts   Ariel's side of the same interval: alu_test --ts both (RADV's form inside the
+#                  flushed pair), its CSV holding RADV's pair
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error, no Vulkan device, telemetry missing
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = results not bit-exact
+#!exit 4 = timestamps out of order
+#!exit 5 = guard corrupted: the shader wrote out of bounds
+#!exit 7 = thermal cutoff
+#!exit 124 = runner timeout
+
+vk-alu-all    | gfx-ok | 60  | ./tools/radv-compare/vkwork alu --arith split --groups 256 --iters 256 --reps 5 --samples 0 |
+vk-alu        | gfx-ok | 120 | ./tools/radv-compare/vkwork alu --arith split --groups 4096 --iters 4096 --reps 100 --csv "$ARIEL_TESTS_DIR/vk-alu.csv" --tele-csv "$ARIEL_TESTS_DIR/vk-alu.tele.csv" |
+vk-alu-nodisp | gfx-ok | 60  | ./tools/radv-compare/vkwork alu --arith split --groups 4096 --iters 4096 --reps 5 --no-dispatch |
+vk-alu-cutoff | gfx-ok | 60  | ./tools/radv-compare/vkwork alu --arith split --groups 4096 --iters 4096 --reps 300 --cutoff 30; test $? -eq 7 |
+ariel-alu-ts  | gfx-ok | 120 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 100 --ts both --csv "$ARIEL_TESTS_DIR/ariel-alu-ts.csv" |

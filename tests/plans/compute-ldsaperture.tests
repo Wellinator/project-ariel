@@ -1,0 +1,30 @@
+# Title F, 2026-12-23: the PS5's flat LDS and private apertures (sdk/PROPOSAL-ps5-apertures.md,
+# option A: kernel patch 0007, amdgpu.ariel_ps5_apertures=1 from the bring-up). Does a graphics VMID
+# read the PS5's apertures (shared 0x8000000000000000, private 0x7000000000000000, 4 GiB each), and
+# does a flat store with address high dword 0x80000000 reach LDS? (tests/compute/lds_aperture_test.c;
+# no screen, no sudo)
+#
+# Not safe on every image. On an image without the fix (Linux's 0x2000... / 0x1000...) the test
+# stops with exit 3 before case c. On the new image case c (the store at 0x80000000) runs for the
+# first time once (a) has read the PS5's starts: if the hardware does not take the new bases, c is
+# the old hanging store, and the recovery is a power-cycle at the plug. Under Linux's apertures case
+# c hung the wave and the GPU reset took the board offline (20261223-213915-compute-ldsaperture);
+# that run is `lds_aperture_test --old-base`, by hand only, never in this plan.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok: the PS5's apertures read, b-control, b-mutant and c-control passed, c landed in LDS
+#!         64 of 64 (lds-aperture)
+#!exit 1 = setup or usage error
+#!exit 2 = a fence did not signal
+#!exit 3 = the apertures read are not the expected ones; case c NOT run. Expected for lds-aperture
+#!         on an image without patch 0007 or with /system_data/priv/arielos/ps5-apertures-off
+#!exit 4 = a control failed, or c did not land in LDS dwords 64..127
+#!exit 124 = runner timeout
+#! The runner marks every non-zero exit FAIL. lds-aperture-mutant (--expect-linux) is inverted: it
+#! PASSes when the test exits 3, i.e. when the gate refuses Linux's starts on an image with the fix.
+#! New image: both lines PASS. Old image: lds-aperture exits 3 (FAIL, expected), and the inverted
+#! mutant FAILs too (--expect-linux reads Linux's starts there and exits 0).
+
+lds-aperture        | gfx-ok | 60 | ./tests/compute/lds_aperture_test |
+lds-aperture-mutant | gfx-ok | 60 | ./tests/compute/lds_aperture_test --expect-linux; rc=$?; echo "expectation mutant: exit $rc (3 expected on the new image: the gate refuses Linux's starts)"; [ $rc -eq 3 ] |

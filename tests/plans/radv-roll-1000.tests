@@ -1,0 +1,72 @@
+# Phase 5 follow-up: the shape of the context-roll effect on the MAX layer (tools/radv-compare/README/max-layer-roll.md, "The
+# MAX layer and the context roll"). Locked (20261106-212719-phase5-layersep-1000): a context register
+# written between overlapping MAX layers makes each 9.6 % cheaper (237 -> 214 us); the mechanism is not
+# established. Two instruments on tests/perf/overdraw, MAX only:
+#   --layer-ts: a bottom-of-pipe timestamp after every layer; the completion profile of the layers
+#     inside a frame, with (ctx) and without (none) the roll. Does the roll change every layer alike,
+#     or the shape (a slow start, bursts)? Compare with the plain cases: does the timestamp itself cost?
+#   --sep-every N, N in 1 2 3 4 6 8 12 16, with ctx: the roll only before every N-th layer. A gain
+#     that falls off smoothly with 1/N says each roll saves a fixed amount; a knee says a threshold
+#     (so many draws in flight in one context).
+# Every case judges its frame first. Per layer = (P(64) - P(16)) / 48, the p50 bottom-to-bottom periods.
+# Locked 1000 MHz, the graphical session stopped (`kms` only for that): the author (sudo). calib /
+# calib-after prove the clock (exit 6). The gfx-ok twin is tests/plans/radv-roll.tests.
+#
+#!clock 1000
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error, blob refused
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = pixels wrong
+#!exit 4 = timestamps not written or out of order
+#!exit 6 = a calibration repetition outside 1 % of R: the clock is not in the locked state
+#!exit 7 = thermal cutoff
+
+calib           | kms | 60  | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 60 --expect-us 18181.4 --tolerance 1 |
+max-none-ts-16-a      | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep none --layer-ts --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-none-ts-16-a.csv" |
+max-none-ts-64-a      | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep none --layer-ts --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-none-ts-64-a.csv" |
+max-ctx-ts-16-a       | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --layer-ts --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-ts-16-a.csv" |
+max-ctx-ts-64-a       | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --layer-ts --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-ts-64-a.csv" |
+max-none-16-a         | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep none --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-none-16-a.csv" |
+max-none-64-a         | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep none --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-none-64-a.csv" |
+max-ctx-e1-16-a       | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --sep-every 1 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e1-16-a.csv" |
+max-ctx-e1-64-a       | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --sep-every 1 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e1-64-a.csv" |
+max-ctx-e2-16-a       | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --sep-every 2 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e2-16-a.csv" |
+max-ctx-e2-64-a       | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --sep-every 2 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e2-64-a.csv" |
+max-ctx-e3-16-a       | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --sep-every 3 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e3-16-a.csv" |
+max-ctx-e3-64-a       | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --sep-every 3 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e3-64-a.csv" |
+max-ctx-e4-16-a       | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --sep-every 4 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e4-16-a.csv" |
+max-ctx-e4-64-a       | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --sep-every 4 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e4-64-a.csv" |
+max-ctx-e6-16-a       | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --sep-every 6 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e6-16-a.csv" |
+max-ctx-e6-64-a       | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --sep-every 6 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e6-64-a.csv" |
+max-ctx-e8-16-a       | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --sep-every 8 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e8-16-a.csv" |
+max-ctx-e8-64-a       | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --sep-every 8 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e8-64-a.csv" |
+max-ctx-e12-16-a      | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --sep-every 12 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e12-16-a.csv" |
+max-ctx-e12-64-a      | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --sep-every 12 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e12-64-a.csv" |
+max-ctx-e16-16-a      | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --sep-every 16 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e16-16-a.csv" |
+max-ctx-e16-64-a      | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --sep-every 16 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e16-64-a.csv" |
+max-ctx-e16-16-b      | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --sep-every 16 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e16-16-b.csv" |
+max-ctx-e16-64-b      | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --sep-every 16 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e16-64-b.csv" |
+max-ctx-e12-16-b      | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --sep-every 12 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e12-16-b.csv" |
+max-ctx-e12-64-b      | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --sep-every 12 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e12-64-b.csv" |
+max-ctx-e8-16-b       | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --sep-every 8 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e8-16-b.csv" |
+max-ctx-e8-64-b       | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --sep-every 8 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e8-64-b.csv" |
+max-ctx-e6-16-b       | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --sep-every 6 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e6-16-b.csv" |
+max-ctx-e6-64-b       | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --sep-every 6 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e6-64-b.csv" |
+max-ctx-e4-16-b       | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --sep-every 4 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e4-16-b.csv" |
+max-ctx-e4-64-b       | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --sep-every 4 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e4-64-b.csv" |
+max-ctx-e3-16-b       | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --sep-every 3 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e3-16-b.csv" |
+max-ctx-e3-64-b       | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --sep-every 3 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e3-64-b.csv" |
+max-ctx-e2-16-b       | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --sep-every 2 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e2-16-b.csv" |
+max-ctx-e2-64-b       | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --sep-every 2 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e2-64-b.csv" |
+max-ctx-e1-16-b       | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --sep-every 1 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e1-16-b.csv" |
+max-ctx-e1-64-b       | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --sep-every 1 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-e1-64-b.csv" |
+max-none-16-b         | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep none --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-none-16-b.csv" |
+max-none-64-b         | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep none --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-none-64-b.csv" |
+max-ctx-ts-16-b       | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --layer-ts --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-ts-16-b.csv" |
+max-ctx-ts-64-b       | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --layer-ts --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-ctx-ts-64-b.csv" |
+max-none-ts-16-b      | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep none --layer-ts --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-none-ts-16-b.csv" |
+max-none-ts-64-b      | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep none --layer-ts --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-none-ts-64-b.csv" |
+calib-after     | kms | 60  | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 30 --expect-us 18181.4 --tolerance 1 |

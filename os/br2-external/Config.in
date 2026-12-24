@@ -1,0 +1,8 @@
+source "$BR2_EXTERNAL_ARIELOS_PATH/package/ariel-firmware/Config.in"
+source "$BR2_EXTERNAL_ARIELOS_PATH/package/ariel-sdk/Config.in"
+source "$BR2_EXTERNAL_ARIELOS_PATH/package/ariel-ffmpeg/Config.in"
+source "$BR2_EXTERNAL_ARIELOS_PATH/package/ariel-launcher/Config.in"
+source "$BR2_EXTERNAL_ARIELOS_PATH/package/ariel-run/Config.in"
+source "$BR2_EXTERNAL_ARIELOS_PATH/package/ariel-espeak-ng/Config.in"
+source "$BR2_EXTERNAL_ARIELOS_PATH/package/ariel-init/Config.in"
+source "$BR2_EXTERNAL_ARIELOS_PATH/package/ariel-gamecontrollerdb/Config.in"

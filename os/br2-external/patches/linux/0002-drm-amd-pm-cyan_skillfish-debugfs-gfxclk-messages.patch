@@ -1,0 +1,158 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Project Ariel <ariel@invalid>
+Date: Fri, 27 Nov 2026 00:00:00 +0000
+Subject: [PATCH 2/2] drm/amd/pm: cyan_skillfish: debugfs readers of the
+ gfxclk messages
+
+Map two firmware messages of smu_v11_8_ppsmc.h that the driver does not
+send today: PPSMC_MSG_QueryGfxclk (0xF), through a new generic
+SMU_MSG_QueryGfxclk, and PPSMC_MSG_GetGfxFrequency (0x37), through the
+existing SMU_MSG_GetGfxclkFrequency (Van Gogh's form, vangogh_ppt.c).
+
+Add two read-only debugfs files in the DRM device's debugfs directory,
+on this chip only (MP1 11.0.8, the version smu_set_funcs() picks
+cyan_skillfish for), one message each: amdgpu_smu_gfxclk_freq sends
+GetGfxFrequency, amdgpu_smu_gfxclk_query sends QueryGfxclk. Each read
+sends its one message with argument 0, under adev->pm.mutex as the
+amdgpu_dpm_* readers do (the message lock is taken in smu_cmn), and
+prints one line: the message name, the raw 32-bit answer and the status
+of the send. One file per message, so the first send of each can be
+made alone. What the firmware answers is not documented, so no
+existing reading changes.
+
+Project Ariel: sdk/PROPOSAL-power-telemetry.md, option 2A, patch 1
+(the debugfs files are for the clock judgement only; one file per
+message for To decide 4, each first send a run of its own).
+---
+diff --git a/drivers/gpu/drm/amd/pm/swsmu/inc/smu_types.h b/drivers/gpu/drm/amd/pm/swsmu/inc/smu_types.h
+--- a/drivers/gpu/drm/amd/pm/swsmu/inc/smu_types.h
++++ b/drivers/gpu/drm/amd/pm/swsmu/inc/smu_types.h
+@@ -279,7 +279,8 @@
+ 	__SMU_DUMMY_MAP(ResetSDMA), \
+ 	__SMU_DUMMY_MAP(ResetVCN), \
+ 	__SMU_DUMMY_MAP(GetStaticMetricsTable), \
+-	__SMU_DUMMY_MAP(GetSystemMetricsTable),
++	__SMU_DUMMY_MAP(GetSystemMetricsTable), \
++	__SMU_DUMMY_MAP(QueryGfxclk),
+ 
+ #undef __SMU_DUMMY_MAP
+ #define __SMU_DUMMY_MAP(type)	SMU_MSG_##type
+diff --git a/drivers/gpu/drm/amd/pm/swsmu/amdgpu_smu.c b/drivers/gpu/drm/amd/pm/swsmu/amdgpu_smu.c
+--- a/drivers/gpu/drm/amd/pm/swsmu/amdgpu_smu.c
++++ b/drivers/gpu/drm/amd/pm/swsmu/amdgpu_smu.c
+@@ -4087,6 +4087,9 @@ void amdgpu_smu_stb_debug_fs_init(struct
+ 
+ 	struct smu_context *smu = adev->powerplay.pp_handle;
+ 
++	if (smu && amdgpu_ip_version(adev, MP1_HWIP, 0) == IP_VERSION(11, 0, 8))
++		cyan_skillfish_debugfs_init(smu);
++
+ 	if (!smu || (!smu->stb_context.stb_buf_size))
+ 		return;
+ 
+diff --git a/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_ppt.h b/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_ppt.h
+--- a/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_ppt.h
++++ b/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_ppt.h
+@@ -25,5 +25,6 @@
+ #define __CYAN_SKILLFISH_PPT_H__
+ 
+ extern void cyan_skillfish_set_ppt_funcs(struct smu_context *smu);
++extern void cyan_skillfish_debugfs_init(struct smu_context *smu);
+ 
+ #endif
+diff --git a/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_ppt.c b/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_ppt.c
+--- a/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_ppt.c
++++ b/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_ppt.c
+@@ -23,6 +23,10 @@
+ 
+ #define SWSMU_CODE_LAYER_L2
+ 
++#include <linux/debugfs.h>
++#include <linux/pm_runtime.h>
++#include <linux/seq_file.h>
++
+ #include "amdgpu.h"
+ #include "amdgpu_smu.h"
+ #include "smu_v11_0.h"
+@@ -78,6 +82,8 @@ static struct cmn2asic_msg_mapping cyan_
+ 	MSG_MAP(RequestGfxclk,                  PPSMC_MSG_RequestGfxclk,		0),
+ 	MSG_MAP(ForceGfxVid,                    PPSMC_MSG_ForceGfxVid,			0),
+ 	MSG_MAP(UnforceGfxVid,                  PPSMC_MSG_UnforceGfxVid,		0),
++	MSG_MAP(QueryGfxclk,                    PPSMC_MSG_QueryGfxclk,			0),
++	MSG_MAP(GetGfxclkFrequency,             PPSMC_MSG_GetGfxFrequency,		0),
+ };
+ 
+ static struct cmn2asic_mapping cyan_skillfish_table_map[SMU_TABLE_COUNT] = {
+@@ -642,3 +648,72 @@ void cyan_skillfish_set_ppt_funcs(struct
+ 	smu->is_apu = true;
+ 	smu_v11_0_set_smu_mailbox_registers(smu);
+ }
++
++#if defined(CONFIG_DEBUG_FS)
++
++/*
++ * Sends one message with argument 0 and prints its raw answer and the
++ * status of the send. No reading is derived from it: what the firmware
++ * answers is not documented.
++ */
++static int cyan_skillfish_msg_show(struct seq_file *m,
++				   enum smu_message_type msg, const char *name)
++{
++	struct smu_context *smu = m->private;
++	struct amdgpu_device *adev = smu->adev;
++	uint32_t value = 0;
++	int ret;
++
++	if (!smu->pm_enabled || !adev->pm.dpm_enabled)
++		return -EOPNOTSUPP;
++
++	if (amdgpu_in_reset(adev))
++		return -EBUSY;
++
++	if (adev->in_suspend && !adev->in_runpm)
++		return -EBUSY;
++
++	ret = pm_runtime_resume_and_get(adev->dev);
++	if (ret < 0)
++		return ret;
++
++	mutex_lock(&adev->pm.mutex);
++	ret = smu_cmn_send_smc_msg_with_param(smu, msg, 0, &value);
++	mutex_unlock(&adev->pm.mutex);
++
++	pm_runtime_mark_last_busy(adev->dev);
++	pm_runtime_put_autosuspend(adev->dev);
++
++	seq_printf(m, "%s 0x%08x ret %d\n", name, value, ret);
++
++	return 0;
++}
++
++static int cyan_skillfish_gfxclk_freq_show(struct seq_file *m, void *unused)
++{
++	return cyan_skillfish_msg_show(m, SMU_MSG_GetGfxclkFrequency,
++				       "GetGfxFrequency");
++}
++
++DEFINE_SHOW_ATTRIBUTE(cyan_skillfish_gfxclk_freq);
++
++static int cyan_skillfish_gfxclk_query_show(struct seq_file *m, void *unused)
++{
++	return cyan_skillfish_msg_show(m, SMU_MSG_QueryGfxclk, "QueryGfxclk");
++}
++
++DEFINE_SHOW_ATTRIBUTE(cyan_skillfish_gfxclk_query);
++
++#endif
++
++void cyan_skillfish_debugfs_init(struct smu_context *smu)
++{
++#if defined(CONFIG_DEBUG_FS)
++	struct dentry *root = adev_to_drm(smu->adev)->primary->debugfs_root;
++
++	debugfs_create_file("amdgpu_smu_gfxclk_freq", 0444, root, smu,
++			    &cyan_skillfish_gfxclk_freq_fops);
++	debugfs_create_file("amdgpu_smu_gfxclk_query", 0444, root, smu,
++			    &cyan_skillfish_gfxclk_query_fops);
++#endif
++}

@@ -1,0 +1,18 @@
+# Pinned Mesa tools on the board (docker/mesa/Dockerfile). Safe remotely: no submission.
+# Before deploying, inside ariel-mesa: make -C tools/mesa && make -C tools/aco_probe
+# (the bench's own build step skips tools/: no Makefile there).
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+# mesa-dump: read-only AMDGPU_INFO queries; the output becomes the drm-shim entry for gfx1013.
+# aco-probe: creates one compute pipeline with the board's own RADV and prints ACO's statistics
+#            and IR; nothing is submitted (what any Vulkan app does at pipeline creation).
+#
+#!exit 0 = ok
+#!exit 1 = setup error
+#!exit 2 = no RADV device
+#!exit 3 = pipeline creation failed
+#!exit 124 = runner timeout
+
+mesa-dump           | gfx-ok | 30 | ./tools/mesa/amdgpu_dump_states |
+aco-probe           | gfx-ok | 60 | ./tools/aco_probe/aco_probe tools/aco_probe/fill.spv --device RADV |

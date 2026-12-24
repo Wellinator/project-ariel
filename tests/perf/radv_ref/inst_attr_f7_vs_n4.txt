@@ -1,0 +1,3 @@
+# ../../tests/perf/radv_ref/inst_attr_n4 -> ../../tests/perf/radv_ref/inst_attr_n4_f7: 1 registers differ at draw 1
+SPI_SHADER_USER_DATA_GS_2            0x0b238  0x00000000 -> 0x00000007
+# other packets: the same 13 (opcode sequence)

@@ -1,0 +1,19 @@
+# Phase 4: the instanced cube's VS in its three forms through tests/perf/cubes (--vs), gfx-ok, clock
+# auto: correctness first (checks 1-3 of cubes.c judge every form before it is timed). The timed
+# A/B (NGG 64 / CU, the PS5's; NGG 128 / WGP, RADV's; the legacy VS) is in tests/plans/perf-final.tests.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error, blob refused
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = pixels or images wrong
+#!exit 4 = timestamps not written or out of order
+#!exit 124 = runner timeout
+
+vs-radv-draws   | gfx-ok | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 100 --vs tests/perf/cube_inst_vs_radv.asb |
+vs-legacy-draws | gfx-ok | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 100 --vs tests/perf/cube_inst_vs_legacy.asb |
+vs-legacy-inst  | gfx-ok | 120 | ./tests/perf/cubes --mode inst --instances 16384 --frames 100 --vs tests/perf/cube_inst_vs_legacy.asb |
+vs-ngg-inst32k    | gfx-ok | 120 | ./tests/perf/cubes --mode inst --instances 32768 --frames 100 --phase-ts |
+vs-radv-inst32k   | gfx-ok | 120 | ./tests/perf/cubes --mode inst --instances 32768 --frames 100 --phase-ts --vs tests/perf/cube_inst_vs_radv.asb |
+vs-legacy-inst32k | gfx-ok | 120 | ./tests/perf/cubes --mode inst --instances 32768 --frames 100 --phase-ts --vs tests/perf/cube_inst_vs_legacy.asb |

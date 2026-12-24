@@ -1,0 +1,14 @@
+# ../../tests/graphics/radv_ref/tri -> ../../tests/graphics/radv_ref/tri_tex: 10 registers differ at draw 1
+SPI_SHADER_PGM_RSRC2_PS              0x0b02c  0x0000000c -> 0x00000006   USER_SGPR 6 -> 3
+SPI_SHADER_USER_DATA_PS_2            0x0b038  0xbf000000 -> 0x00041000
+SPI_SHADER_USER_DATA_PS_3            0x0b03c  0xbf000000 -> unset
+SPI_SHADER_USER_DATA_PS_4            0x0b040  0x3f000000 -> unset
+SPI_SHADER_USER_DATA_PS_5            0x0b044  0xbf000000 -> unset
+SPI_PS_INPUT_CNTL_0                  0x28644  unset -> 0x00000000
+SPI_VS_OUT_CONFIG                    0x286c4  0x00000080 -> 0x00000000   NO_PC_EXPORT 1 -> 0
+SPI_PS_INPUT_ENA                     0x286cc  0x00000080 -> 0x00000002   PERSP_CENTER_ENA 0 -> 1; LINE_STIPPLE_TEX_ENA 1 -> 0
+SPI_PS_INPUT_ADDR                    0x286d0  0x00000080 -> 0x00000002   PERSP_CENTER_ENA 0 -> 1; LINE_STIPPLE_TEX_ENA 1 -> 0
+SPI_PS_IN_CONTROL                    0x286d8  0x00000000 -> 0x00000001   NUM_INTERP 0 -> 1
+# other packets differ: 11 vs 12
+  A: preamble:0x28 preamble:0x12 preamble:0x58 preamble:0x46 preamble:0x10 main:0x37 main:0x46 main:0x46 main:0x50 main:0x2f main:0x2d
+  B: preamble:0x28 preamble:0x12 preamble:0x58 preamble:0x46 preamble:0x10 main:0x37 main:0x46 main:0x46 main:0x58 main:0x50 main:0x2f main:0x2d

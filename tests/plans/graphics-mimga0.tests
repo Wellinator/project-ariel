@@ -1,0 +1,67 @@
+# Does the BC-250's gfx1013 execute MIMG opcode 0xa0? Attended: the answer may be a frozen board.
+#
+# A PS5 title's pixel shaders use MIMG opcode 0xa0 (title word 0xf0800809 0x00a30503); the title
+# freezes the GPU the first time draws with that instruction run. gfx10 MIMG puts op{6-0} in word 0
+# [24:18] and op{7} in bit 0 (LLVM llvmorg-22 SIInstrFormats.td MIMGe_gfx10); LLVM, ACO and AMD's
+# RDNA1 / RDNA2 ISA XML define no 0xa0 (llvm-mc -mcpu=gfx1013 calls 0xf0800809 "invalid instruction
+# encoding"; with bit 0 cleared, 0xf0800808, it is image_sample).
+# Third-party claims, level 3, unverified on this board: Kyty (MIT,
+# source/emulator/src/Graphics/ShaderParse.cpp:3162-3163) names 0xa0 image_sample_a and 0xa1
+# image_sample_cl_a; AnyPS5 (GPL, facts only) decodes 0xa0 as image_sample with an "adjust" flag
+# that changes how S# dword 3's reserved bits are read, and its docs/dev/debt/shader.md:96 reports a
+# gfx1036 measurement with the same texels as 0x20. gfx1013 is unmeasured.
+#
+# The cases draw the same as graphics.tests' lod-r8-256-k0, with the default blobs named so ArielOS
+# ships them: tex_test --atx --implicit with tri_tex_mip_fs.asb, whose one MIMG instruction is
+# image_sample v[0:3], v[2:3], s[8:15], s[16:19] dmask:0xf dim:SQ_RSRC_IMG_2D (0xf0800f08 0x00820002).
+# Level k = 0 of the r8 256x256 chain: every inside pixel = its texel, bit-exact. The patch is made in
+# the heap's copy of the code after the loader's checks; tex_test prints the dword offset and words.
+#   mimg-ctl-0x20   the unpatched shader (opcode 0x20): must pass, or nothing below can be judged
+#   mimg-ctl-patch  --control mimg-dmask1 (tex_test's control pattern: exit 0 = the checks saw the
+#                   planted defect): the same word patched to DMASK 0x1, a legal image_sample
+#                   (0xf0800108, llvm-mc: image_sample v0 ... dmask:0x1) that writes only R, so the
+#                   pixels differ. Proves a patch of the heap's copy reaches the GPU.
+#   tex-mimg-a0     --mimg-patch a0: the word gets bit 0 (0xf0800f09: opcode 0xa0)
+#     exit 0  gfx1013 executes 0xa0 as image_sample for these texels (S# dword 3's reserved bits are
+#             0 here, so an "adjust" reading of them is not exercised)
+#     exit 3  wrong texels: 0xa0 executes as something else, or gfx1013 skips the illegal opcode
+#             (v0..v3 keep the interpolants); the log's pixels tell which
+#     exit 2, or the SSH connection drops: the wave did not finish (likely parked on the illegal
+#             instruction, no trap handler). Reset the board.
+#     exit 1  no image_sample found or the length walk refused the code (nothing ran on the GPU)
+#
+# S# word 3 (added 2026-12-11). Right before its 0xa0 sample the title's shader loads the S#
+# (s_load_dwordx4 s[20:23]) and rewrites word 3: s_mov_b32 s30, s23; s_quadmask_b64 vcc, s[28:29];
+# s_lshl_b32 vcc_lo, vcc_lo, 12; s_or_b32 s23, s30, vcc_lo. So 0xa0 samples with word 3 bits 12 and
+# up set to a per-quad mask. gfx10 defines in word 3 only BORDER_COLOR_PTR [11:0] and
+# BORDER_COLOR_TYPE [31:30] (Mesa 26.2.6 src/amd/registers/gfx10-rsrc.json:499-504; gfx10.3 has no
+# file of its own and uses it; ac_descriptors.c:131-157 writes nothing else below GFX11, where
+# gfx11-rsrc.json:375-380 moves BORDER_COLOR_PTR to [29:18]). tex_test --samp-w3-or 0x0ffff000 ORs
+# bits 12-27 into the sampler descriptor it builds (only bits 12-29 accepted), prints the word before
+# and after, and reads it back from each table in the heap (exit 1 if the bits are not there).
+#   mimg-0x20-sw3  image_sample (0x20) with those bits
+#   mimg-a0-sw3    0xa0 with those bits
+#   Reading the pair: a hang only in mimg-a0-sw3 = the 0xa0 "adjust" reading of word 3 is the
+#   title's freeze candidate; a hang in mimg-0x20-sw3 too = the undefined S# bits alone hang the
+#   sampler, whatever the opcode; exact pixels in both = in this form (all-ones mask, DMASK 0xf,
+#   R8, the test's own T#/S#) the bits neither hang nor change texels; the title's form (a per-quad
+#   mask, DMASK 0x8, its own descriptors) stays untested: an unlikely cause, not ruled out;
+#   exit 3 in one or both = the bits change the texels (an answer: the log's pixels).
+# Stop after a failed control; run only with the author at the board.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+# See tests/plans/hello.tests for the mode definitions.
+#
+#!attended MIMG opcode 0xa0 and undefined S# word 3 bits on gfx1013: a draw may freeze the board (reset by hand)
+#!exit 0 = ok, or for a control the checks saw the planted defect (tex-mimg-a0: 0xa0 runs as image_sample)
+#!exit 1 = setup error, or no image_sample to patch (nothing judged)
+#!exit 2 = fence did not signal: the wave did not finish (a GPU hang)
+#!exit 3 = pixels wrong, or a control not detected (tex-mimg-a0: 0xa0 runs differently or is skipped)
+#!exit 5 = guard or row padding corrupted: the CB wrote outside the target
+#!exit 124 = runner timeout
+
+mimg-ctl-0x20  | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --implicit --size 256x256 --iters 2 --vs tests/graphics/tri_tex_vs.asb --ps tests/graphics/tri_tex_mip_fs.asb |
+mimg-ctl-patch | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --implicit --size 256x256 --iters 2 --vs tests/graphics/tri_tex_vs.asb --ps tests/graphics/tri_tex_mip_fs.asb --control mimg-dmask1 |
+tex-mimg-a0    | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --implicit --size 256x256 --iters 2 --vs tests/graphics/tri_tex_vs.asb --ps tests/graphics/tri_tex_mip_fs.asb --mimg-patch a0 |
+mimg-0x20-sw3  | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --implicit --size 256x256 --iters 2 --vs tests/graphics/tri_tex_vs.asb --ps tests/graphics/tri_tex_mip_fs.asb --samp-w3-or 0x0ffff000 |
+mimg-a0-sw3    | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --implicit --size 256x256 --iters 2 --vs tests/graphics/tri_tex_vs.asb --ps tests/graphics/tri_tex_mip_fs.asb --mimg-patch a0 --samp-w3-or 0x0ffff000 |

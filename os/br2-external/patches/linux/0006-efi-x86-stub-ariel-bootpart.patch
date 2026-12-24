@@ -1,0 +1,168 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Project Ariel <ariel@invalid>
+Date: Wed, 16 Dec 2026 00:00:00 +0000
+Subject: [PATCH] efi/x86-stub: ariel.bootpart, the GPT GUID of the partition
+ the firmware booted
+
+ArielOS decides which disk is the running system by the disk the
+firmware booted (sdk/PROPOSAL-ssd-install.md, "Which disk is the
+system"). Every Ariel disk carries the same labels, and the firmware's
+BootCurrent needs EFI runtime services, which ArielOS leaves off. The
+EFI stub still runs under boot services and holds the answer: the
+loaded image's DeviceHandle (EFI_LOADED_IMAGE_PROTOCOL, UEFI 2.10
+section 9.1), whose device path (EFI_DEVICE_PATH_PROTOCOL, the GUID
+include/linux/efi.h already defines) ends in a Hard Drive media node
+for the partition the image was read from.
+
+ariel_add_bootpart() runs in efi_allocate_bootparams(), the PE entry
+path (the firmware loading BOOTX64.EFI directly), after the load
+options are converted: it walks at most 64 nodes up to the end node,
+keeps the last Hard Drive node (type 4, sub-type 1, include/linux/efi.h
+EFI_DEV_MEDIA / EFI_DEV_MEDIA_HARD_DRIVE) with partition format 0x02
+(GPT) and signature type 0x02 (GUID), its layout from UEFI 2.10 section
+10.3.5.1 (length 42: number u32, start u64, size u64, signature 16
+bytes, format u8, signature type u8), and appends
+" ariel.bootpart=<GUID>" to the boot loader's command line. The GUID is
+printed as blkid prints PARTUUID: the first three fields byte-swapped
+from the GPT's little-endian layout, lower case. The x86 setup code
+appends this line to the built-in CONFIG_CMDLINE
+(arch/x86/kernel/setup.c:919-924, no CMDLINE_OVERRIDE), so
+/proc/cmdline carries it; a parameter with a dot that no module owns is
+not passed to init.
+
+No device path, no GPT node, a node shorter than its header, no pool
+memory, CONFIG_CMDLINE_OVERRIDE (which drops the boot loader's line),
+or a line that with the built-in CONFIG_CMDLINE and its separating
+space would pass COMMAND_LINE_SIZE (2048 on x86, where setup_arch()
+cuts the joined line): the line is left unchanged with one efi_warn,
+and user space applies its fallback rule.
+The handover entry (a boot loader passing boot_params) is not touched.
+
+Signed-off-by: Project Ariel <ariel@invalid>
+---
+--- a/drivers/firmware/efi/libstub/x86-stub.c
++++ b/drivers/firmware/efi/libstub/x86-stub.c
+@@ -400,6 +400,113 @@
+ }
+ 
+ /*
++ * Project Ariel: the Hard Drive media device path node, UEFI
++ * Specification 2.10, 10.3.5.1 "Hard Drive Media Device Path"
++ * (type 4, sub-type 1, length 42).
++ */
++struct ariel_hd_dev_path {
++	struct efi_generic_dev_path	header;
++	u32				partition_number;
++	u64				partition_start;
++	u64				partition_size;
++	u8				partition_signature[16];
++	u8				partition_format;	/* 0x02: GPT */
++	u8				signature_type;		/* 0x02: GUID */
++} __packed;
++
++#define ARIEL_BOOTPART		" ariel.bootpart="
++#define ARIEL_GUID_LEN		36
++#define ARIEL_MAX_NODES		64
++
++/*
++ * Project Ariel: append ariel.bootpart=<GPT partition GUID> to the
++ * command line, the GUID of the partition the firmware loaded this
++ * image from (EFI_LOADED_IMAGE_PROTOCOL.DeviceHandle, its device path's
++ * last GPT Hard Drive node). The GUID is printed as blkid prints
++ * PARTUUID: the first three fields little endian (the GPT on-disk
++ * order), lower case. No GPT node, a malformed path or a line that
++ * would pass COMMAND_LINE_SIZE: the line is returned unchanged, with
++ * one message, and the system falls back to its own rule.
++ */
++static char *ariel_add_bootpart(efi_loaded_image_t *img, char *cmdline)
++{
++	efi_guid_t dp_proto = EFI_DEVICE_PATH_PROTOCOL_GUID;
++	const struct ariel_hd_dev_path *hd = NULL;
++	const struct efi_generic_dev_path *node;
++	efi_handle_t dev;
++	unsigned long len, builtin;
++	const u8 *g;
++	char *out;
++	int i;
++
++	dev = efi_table_attr(img, device_handle);
++	if (!dev || efi_bs_call(handle_protocol, dev, &dp_proto,
++				(void **)&node) != EFI_SUCCESS || !node) {
++		efi_warn("ariel: the boot device has no device path\n");
++		return cmdline;
++	}
++
++	for (i = 0; i < ARIEL_MAX_NODES; i++) {
++		if (node->type == EFI_DEV_END_PATH ||
++		    node->type == EFI_DEV_END_PATH2)
++			break;
++		if (node->length < sizeof(*node)) {
++			efi_warn("ariel: a malformed device path node\n");
++			return cmdline;
++		}
++		if (node->type == EFI_DEV_MEDIA &&
++		    node->sub_type == EFI_DEV_MEDIA_HARD_DRIVE &&
++		    node->length >= sizeof(*hd)) {
++			const struct ariel_hd_dev_path *h = (const void *)node;
++
++			if (h->partition_format == 0x02 &&
++			    h->signature_type == 0x02)
++				hd = h;
++		}
++		node = (const void *)((const u8 *)node + node->length);
++	}
++	if (!hd) {
++		efi_warn("ariel: no GPT partition in the boot device path\n");
++		return cmdline;
++	}
++
++	/*
++	 * setup_arch() puts the built-in line first, then " " and this
++	 * line, cut at COMMAND_LINE_SIZE (arch/x86/kernel/setup.c:915-927):
++	 * the whole must fit, or the GUID would be cut without a word.
++	 */
++	builtin = 0;
++#ifdef CONFIG_CMDLINE_BOOL
++	if (IS_ENABLED(CONFIG_CMDLINE_OVERRIDE)) {
++		efi_warn("ariel: CONFIG_CMDLINE_OVERRIDE drops ariel.bootpart\n");
++		return cmdline;
++	}
++	if (CONFIG_CMDLINE[0])
++		builtin = strlen(CONFIG_CMDLINE) + 1;
++#endif
++	len = strlen(cmdline) + strlen(ARIEL_BOOTPART) + ARIEL_GUID_LEN + 1;
++	if (builtin + len > COMMAND_LINE_SIZE) {
++		efi_warn("ariel: the command line is too long for ariel.bootpart\n");
++		return cmdline;
++	}
++	if (efi_bs_call(allocate_pool, EFI_LOADER_DATA, len,
++			(void **)&out) != EFI_SUCCESS) {
++		efi_warn("ariel: no memory for ariel.bootpart\n");
++		return cmdline;
++	}
++
++	g = hd->partition_signature;
++	snprintf(out, len,
++		 "%s" ARIEL_BOOTPART
++		 "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
++		 cmdline, g[3], g[2], g[1], g[0], g[5], g[4], g[7], g[6],
++		 g[8], g[9], g[10], g[11], g[12], g[13], g[14], g[15]);
++	efi_bs_call(free_pool, cmdline);
++	efi_info("ariel: boot partition %s\n", out + len - 1 - ARIEL_GUID_LEN);
++	return out;
++}
++
++/*
+  * Because the x86 boot code expects to be passed a boot_params we
+  * need to create one ourselves (usually the bootloader would create
+  * one for us).
+@@ -440,6 +547,7 @@
+ 		efi_free(PARAM_SIZE, alloc);
+ 		return EFI_OUT_OF_RESOURCES;
+ 	}
++	cmdline_ptr = ariel_add_bootpart(image, cmdline_ptr);
+ 
+ 	efi_set_u64_split((unsigned long)cmdline_ptr, &hdr->cmd_line_ptr,
+ 			  &boot_params->ext_cmd_line_ptr);
+-- 
+2.43.0

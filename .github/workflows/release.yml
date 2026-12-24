@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: MIT
+# Builds the ArielOS image from a clean clone and puts it, its SHA-256 and the GPL sources in a
+# GitHub release (docs/RELEASE.md; docs/DECISIONS.md 2026-12-22):
+#   a tag daily-YYYY-MM-DD   a published pre-release "Daily Build YYYY-MM-DD"
+#   a tag v<version>         a DRAFT release: the author tests its image and publishes it
+#   run by hand              a rehearsal: the same build and checks, nothing published
+# Nothing runs by itself; a tag is made after the board test.
+#
+# One job, because the sources (about 1.4 GB) are over the artifact storage of a free account
+# (500 MB, docs.github.com, "Actions limits"), so they cannot be handed to a second job. What is built
+# runs in containers that never see the token: two steps have it in their environment, the tag's
+# check (it reads the releases) and the last one (it makes the release).
+name: Release
+
+on:
+  push:
+    tags: ["v*", "daily-*"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  image:
+    # A fork's tag builds nothing (a rehearsal by hand still runs there).
+    if: github.event_name != 'push' || !github.event.repository.fork
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355   # GitHub stops a job at 6 hours
+    permissions:
+      contents: write      # create the release
+    env:
+      TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0   # git describe names the commit in the image; the tag must be on main
+          persist-credentials: false
+
+      - name: The release scripts' own test
+        run: os/release-test.sh
+
+      # The last step looks for a release of this tag again: hours pass between the two.
+      - name: The tag and etc/arielos-version agree, and the tag has no release yet
+        id: check
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          os/release.sh check "$TAG" | tee -a "$GITHUB_OUTPUT"
+          os/release-publish.sh free "$TAG"
+
+      # The build needs about 24 GB (docs/RELEASE.md, "What the build needs"); GitHub promises 14.
+      # What the runner's image brings and this build never uses is removed, then the room is checked.
+      - name: Room on the disk
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /opt/ghc \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+          free=$(df --output=avail -BG "$(docker info --format '{{.DockerRootDir}}')" | tail -1 | tr -dc 0-9)
+          [ "$free" -ge 26 ] || { echo "::error::$free GB free, the build needs 26"; exit 1; }
+
+      # The builder runs as uid 1000 and the runner's user is another one: os/out must take both.
+      - name: Build the image
+        run: |
+          mkdir -p os/out && chmod 0777 os/out
+          os/build.sh image
+          time os/build.sh build
+          df -h /
+
+      - name: Check the image's contents
+        run: |
+          version=$(cat os/br2-external/board/arielos/rootfs-overlay/etc/arielos-version)
+          docker run --rm -v "$(os/build.sh volume-name):/build:ro" -v "$PWD/os:/work/os:ro" \
+            "ariel-os-builder:$(sed -n 's/^ARG BR_VERSION=//p' os/docker/Dockerfile)" \
+            python3 -I /work/os/image/check-image.py \
+            "/build/arielos/images/arielos-$version.img" /build/arielos/images
+
+      # The image built here is not the one tested on the board (the build is not reproducible byte
+      # for byte): it boots in QEMU before anyone can download it.
+      - name: Boot the image in QEMU
+        env:
+          ARIEL_QEMU_TIMEOUT: "600"
+        run: time os/build.sh test --force
+
+      - name: The GPL sources
+        run: |
+          os/release.sh sources
+          ls -l os/out
+          df -h /
+
+      - name: Create the release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          KIND: ${{ steps.check.outputs.kind }}
+          VERSION: ${{ steps.check.outputs.version }}
+          TITLE: ${{ steps.check.outputs.title }}
+        run: |
+          os/release.sh notes "$TAG" > "$RUNNER_TEMP/notes.md"
+          os/release-publish.sh create "$TAG" "$KIND" "$VERSION" "$TITLE" "$RUNNER_TEMP/notes.md"

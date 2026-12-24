@@ -1,0 +1,56 @@
+# Phase 3 after the cube: HTILE on the board (sdk/PROPOSAL-htile.md step 2). gfx-ok (render node, no
+# screen, no sudo). First board run of HTILE: the DB reads and writes metadata the SDK set up, so a
+# wrong word could hang the DB (exit 2) instead of drawing wrong; the order puts the plain cases
+# first, the controls next, the observations last.
+#
+# tri_depth_test (tests/graphics/tri_depth_test.c): triangle A (near, z 0.25) then B (far, z 0.75) into a D32 /
+# D16 64KB_Z_X target with an HTILE right after it; color per pixel against the CPU simulation of
+# the depth test, the depth per pixel through the texture (TEXTURE mode, --readback: the TC
+# decompresses), the fast clear proven by the frame's fill left in the raw surface (every element of
+# the 8x8 tiles no triangle reaches, plus the block padding; none after a full clear).
+#   ht-tc-*    ARIEL_HTILE_TEXTURE (TC-compatible, Z/S encoding, ZRANGE_PRECISION from the fast-clear
+#              value: the gfx1013 workaround), fast clear to 1.0 unless said
+#   ht-do-*    ARIEL_HTILE_DEPTH_ONLY (Z encoding, any fast-clear value, no texture read)
+#   ht-tc-zclear-half: a TEXTURE target cannot fast-clear to 0.5: the full clear (surface + HTILE
+#              uncompressed), the marker gone, the image right
+#   ht-tc-z0-less: the fast clear to 0.0, nothing passes LESS: the texture read must give 0.0
+#              everywhere (the case the TC Z clear bug breaks with the wrong ZRANGE_PRECISION)
+#   ht-ctl-*   controls: full-clear (the marker check must see it), greater / no-write (the depth
+#              test must still act through HTILE)
+#   ht-obs-*   recorded, not judged (exit 0 unless a guard changed): hiz-lie (the HTILE says "cleared
+#              to 0.0", DB_DEPTH_CLEAR 1.0: how much A and B still draw), zrange-wrong (the bug probe)
+# cube_test --htile texture: the step 5c cube with a TEXTURE HTILE, color and depth per pixel; its
+# [hash] color CRCs must equal those of cube-noht (the same run without HTILE: tools/hash_cmp.py on
+# the two cases' logs).
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok (or, for a control, the checks saw the planted defect; for an observation, recorded)
+#!exit 1 = setup error
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = pixels or depth wrong, or a control was not detected
+#!exit 5 = guard or row padding corrupted
+#!exit 124 = runner timeout
+
+ht-tc-d32           | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile texture --readback --iters 2 |
+ht-tc-d16           | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile texture --readback --format d16 --iters 2 |
+ht-tc-1000x600      | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile texture --readback --size 1000x600 --iters 2 |
+ht-tc-d16-1000x600  | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile texture --readback --format d16 --size 1000x600 --iters 2 |
+ht-tc-greater-z0    | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile texture --readback --func greater --zclear 0 --iters 2 |
+ht-tc-z0-less       | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile texture --readback --zclear 0 --iters 2 |
+ht-tc-zclear-half   | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile texture --readback --zclear 0.5 --iters 2 |
+ht-tc-nowrite       | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile texture --readback --no-write --iters 2 |
+ht-do-d32           | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile depth-only --iters 2 |
+ht-do-zclear-half   | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile depth-only --zclear 0.5 --iters 2 |
+ht-do-d16-1000x600  | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile depth-only --format d16 --size 1000x600 --iters 2 |
+ht-ctl-fullclear-tc | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile texture --readback --control full-clear --iters 2 |
+ht-ctl-fullclear-do | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile depth-only --control full-clear --iters 2 |
+ht-ctl-greater      | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile texture --readback --control greater --iters 2 |
+ht-ctl-nowrite      | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile depth-only --control no-write --iters 2 |
+ht-tc-repeat        | gfx-ok | 120 | ./tests/graphics/tri_depth_test --htile texture --readback --iters 10 |
+cube-noht           | gfx-ok | 60 | ./tests/graphics/cube_test --iters 2 |
+cube-ht             | gfx-ok | 60 | ./tests/graphics/cube_test --htile texture --iters 2 |
+cube-ht-1000x600    | gfx-ok | 60 | ./tests/graphics/cube_test --htile texture --size 1000x600 --iters 2 |
+ht-obs-hiz-tc       | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile texture --observe hiz-lie --iters 2 |
+ht-obs-hiz-do       | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile depth-only --observe hiz-lie --iters 2 |
+ht-obs-zrange       | gfx-ok | 60 | ./tests/graphics/tri_depth_test --htile texture --observe zrange-wrong --zclear 0 --iters 2 |

@@ -1,0 +1,79 @@
+name: Problem report
+description: Something in Ariel went wrong (the launcher, the system, a pad, sound, the display, a USB drive).
+title: "[Problem] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. If a title or the launcher stopped on its error screen, choose
+        **Save report** there first: the launcher writes a zip to `ARIEL-REPORTS` on your USB
+        drive. Addresses, serial numbers and keys are removed from it before it is written; you
+        can open it and read every file before you attach it. The site's
+        [Report a problem](https://wellinator.github.io/project-ariel/#report) page reads that report in your browser and fills this form in.
+
+        For a title that does not start or stops, use the **Title compatibility** form instead.
+        What each error code means: [docs/ERROR-CODES.md](https://github.com/Wellinator/project-ariel/blob/main/docs/ERROR-CODES.md).
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Where the problem shows.
+      options:
+        - Launcher (home screen, settings, Home menu)
+        - Boot and the system image
+        - Pad or other input
+        - Sound
+        - Display
+        - USB drive, copying or SFTP
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: error_code
+    attributes:
+      label: Error code
+      description: The code on the error screen, if there was one.
+      placeholder: AR-203
+    validations:
+      required: false
+  - type: input
+    id: image
+    attributes:
+      label: Ariel image
+      description: Settings > System > About shows the version and the commit it was built from.
+      placeholder: 0.1.0 (v0.1.0)
+    validations:
+      required: true
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened
+      description: What you did, step by step, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Your setup
+      description: The pad, the display (and its resolution), the USB drive, anything plugged into the board. Leave out what is not related.
+      placeholder: |
+        Pad: DualSense, USB
+        Display: 1920x1080 TV over HDMI
+        USB drive: 64 GB exFAT
+    validations:
+      required: false
+  - type: textarea
+    id: report
+    attributes:
+      label: Error report
+      description: The text of the report's report.txt (the site's Report a problem page fills it in), then drag the report zip (AR-<code>_<title>_<time>.zip) from ARIEL-REPORTS into this box for the logs.
+    validations:
+      required: false
+  - type: checkboxes
+    id: no_game_files
+    attributes:
+      label: Before you submit
+      options:
+        - label: I attached no game files, dumps, keys, firmware, extracted shaders or screenshots of a title (CONTRIBUTING.md, "The limits that never move").
+          required: true

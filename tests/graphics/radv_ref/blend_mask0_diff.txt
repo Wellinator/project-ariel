@@ -1,0 +1,12 @@
+# ../../tests/graphics/radv_ref/ngg_tri_nonggc -> ../../tests/graphics/radv_ref/blend_mask0: 10 registers differ at draw 1
+SPI_SHADER_PGM_RSRC2_PS              0x0b02c  0x0000000c -> 0x00000004   USER_SGPR 6 -> 2
+SPI_SHADER_USER_DATA_PS_2            0x0b038  0xbf000000 -> unset
+SPI_SHADER_USER_DATA_PS_3            0x0b03c  0xbf000000 -> unset
+SPI_SHADER_USER_DATA_PS_4            0x0b040  0x3f000000 -> unset
+SPI_SHADER_USER_DATA_PS_5            0x0b044  0xbf000000 -> unset
+CB_TARGET_MASK                       0x28238  0x0000000f -> 0x00000000   TARGET0_ENABLE 15 -> 0
+CB_SHADER_MASK                       0x2823c  0x0000000f -> 0x00000000   OUTPUT0_ENABLE 15 -> 0
+SPI_SHADER_COL_FORMAT                0x28714  0x00000004 -> 0x00000000   COL0_EXPORT_FORMAT 4 (SPI_SHADER_FP16_ABGR) -> 0 (SPI_SHADER_ZERO)
+CB_COLOR_CONTROL                     0x28808  0x00cc0010 -> 0x00cc0000   MODE 1 (CB_NORMAL) -> 0 (CB_DISABLE)
+PA_SC_BINNER_CNTL_0                  0x28c44  0x19fc01b0 -> 0x19fc0240   BIN_SIZE_X_EXTEND 3 (BIN_SIZE_256_PIXELS) -> 4 (BIN_SIZE_512_PIXELS); BIN_SIZE_Y_EXTEND 3 (BIN_SIZE_256_PIXELS) -> 4 (BIN_SIZE_512_PIXELS)
+# other packets: the same 11 (opcode sequence)

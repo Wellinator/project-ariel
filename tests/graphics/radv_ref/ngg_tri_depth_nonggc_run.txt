@@ -1,0 +1,4 @@
+[img] 2560x1080 linear, 11059200 bytes, row pitch 10240
+[depth] D32_SFLOAT 2560x1080 optimal, 11796480 bytes, alignment 65536
+[ok] one draw recorded and submitted (dumpibs output on stderr)
+[end] exit code 0

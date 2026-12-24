@@ -1,0 +1,36 @@
+# Phase 4, the second workload: full-screen overdraw, the fill rate (tests/perf/overdraw.c). gfx-ok:
+# render node, no screen, no sudo, may run remotely. Clock auto and the session up: the numbers
+# are a first look (p50s hold with the session, docs/BOARD-FACTS.md; the clock state does not);
+# the locked, quiet run is tests/plans/perf-final.tests.
+#
+# Each frame: a CP DMA fill of the 1920x1080 R8G8B8A8 target, then K triangles covering it, each
+# layer its own color; opaque (blending off) or max (MAX ONE ONE: the CB reads the destination).
+# Judged first, every pixel, against tests/graphics/blend_ref.h chained over the layers (0 or 1 LSB).
+# Timed: TOP after the fill (CP_SYNC) to BOTTOM = the K layers alone ([layers], Gpx/s).
+#
+#   od-ctl-opaque, od-ctl-max  control: the GPU draws K-1 layers; the check must see it (exit 0)
+#   od-cutoff                  the cutoff under load: --cutoff 30 (below the board's ~50 C) must
+#                              stop the running workload with exit 7 (the case passes only then)
+#   od-opaque-K, od-max-K      K = 1, 4, 16, 64 layers, 300 frames, CSVs in $ARIEL_TESTS_DIR
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok (or, for a control, the defect seen)
+#!exit 1 = setup error, blob refused, telemetry missing
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = pixels wrong (or a control not seen)
+#!exit 4 = timestamps not written or out of order
+#!exit 7 = thermal cutoff
+#!exit 124 = runner timeout
+
+od-ctl-opaque | gfx-ok | 60  | ./tests/perf/overdraw --mode opaque --layers 16 --control skip-last |
+od-ctl-max    | gfx-ok | 60  | ./tests/perf/overdraw --mode max --layers 16 --control skip-last |
+od-cutoff     | gfx-ok | 60  | ./tests/perf/overdraw --mode max --layers 64 --frames 20000 --cutoff 30; test $? -eq 7 |
+od-opaque-1   | gfx-ok | 120 | ./tests/perf/overdraw --mode opaque --layers 1 --csv "$ARIEL_TESTS_DIR/od-opaque-1.csv" |
+od-max-1      | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 1 --csv "$ARIEL_TESTS_DIR/od-max-1.csv" |
+od-opaque-4   | gfx-ok | 120 | ./tests/perf/overdraw --mode opaque --layers 4 --csv "$ARIEL_TESTS_DIR/od-opaque-4.csv" |
+od-max-4      | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 4 --csv "$ARIEL_TESTS_DIR/od-max-4.csv" |
+od-opaque-16  | gfx-ok | 120 | ./tests/perf/overdraw --mode opaque --layers 16 --csv "$ARIEL_TESTS_DIR/od-opaque-16.csv" |
+od-max-16     | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 16 --csv "$ARIEL_TESTS_DIR/od-max-16.csv" |
+od-opaque-64  | gfx-ok | 120 | ./tests/perf/overdraw --mode opaque --layers 64 --csv "$ARIEL_TESTS_DIR/od-opaque-64.csv" --tele-csv "$ARIEL_TESTS_DIR/od-opaque-64.tele.csv" |
+od-max-64     | gfx-ok | 120 | ./tests/perf/overdraw --mode max --layers 64 --csv "$ARIEL_TESTS_DIR/od-max-64.csv" --tele-csv "$ARIEL_TESTS_DIR/od-max-64.tele.csv" |

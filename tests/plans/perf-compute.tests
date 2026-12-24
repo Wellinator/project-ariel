@@ -1,0 +1,25 @@
+# Phase 4, the third workload: compute on every CU (tests/perf/alu_test.c, the workload form: --csv,
+# --tele-csv, --cutoff). gfx-ok: render node, no screen, no sudo, may run remotely. Clock auto
+# here: a first look; the locked, quiet run is tests/plans/perf-final.tests.
+#
+# The ALU kernel already validated (tests/plans/perf-alu.tests, the calibration's kernel): 4096
+# workgroups of 64 threads = 262,144 threads over the 24 CUs, 4096 iterations of 16 FMA, every
+# repetition's results bit-exact on 1024 sampled threads and the guard intact; one repetition =
+# one frame (submit, wait, check), timed by the flushed pair around the dispatch.
+#
+#   cu-workload  300 repetitions, the frame CSV and the telemetry CSV, the 85 C cutoff
+#   cu-cutoff    the cutoff under load: --cutoff 30 (below the board's ~50 C) must stop the run
+#                with exit 7 (the case passes only then)
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error, blob refused, telemetry missing
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = results not bit-exact
+#!exit 5 = guard corrupted: the shader wrote out of bounds
+#!exit 7 = thermal cutoff
+#!exit 124 = runner timeout
+
+cu-workload | gfx-ok | 120 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 300 --csv "$ARIEL_TESTS_DIR/cu-workload.csv" --tele-csv "$ARIEL_TESTS_DIR/cu-workload.tele.csv" |
+cu-cutoff   | gfx-ok | 60  | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 300 --cutoff 30; test $? -eq 7 |

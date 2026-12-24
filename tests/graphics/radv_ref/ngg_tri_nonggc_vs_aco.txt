@@ -1,0 +1,47 @@
+# RADV_DEBUG=nonggc,shaders radv_draw_ref ../shaderc/tri_vs.spv ../shaderc/tri_fs.spv  (gfx1013 drm-shim): ACO's NGG VS
+After lowering to hw instructions:
+ACO shader stage: SW (VS), HW (NEXT_GEN_GEOMETRY_SHADER)
+BB0
+/* logical preds: / linear preds: / kind: uniform, top-level, */
+	s_setprio imm:3
+	s_barrier
+	 s1: %4:s[0],  s1: %63:scc = s_and_b32 %39:s[3], 0xf000000
+	s_cbranch_scc1 block:BB3
+BB1
+/* logical preds: BB0, / linear preds: BB0, / kind: uniform, */
+	 s1: %10:s[0],  s1: %67:scc = s_bfe_u32 %38:s[2], 0x90016
+	 s1: %12:s[0],  s1: %68:scc = s_lshl_b32 (is16bit)%10:s[0], 12
+	 s1: %13:s[2],  s1: %69:scc = s_bfe_u32 %38:s[2], 0x9000c
+	 s1: %14:m0,  s1: %70:scc = s_or_b32 %12:s[0], %13:s[2]
+	s_sendmsg %14:m0 sendmsg(gs_alloc_req)
+BB3
+/* logical preds: BB1, BB0, / linear preds: BB1, BB0, / kind: top-level, branch, */
+	 s1: %71:s[0] = s_pack_ll_b32_b16 0, %39:s[3]
+	 s2: %0:exec,  s1: %72:scc = s_bfe_u64 -1, %71:s[0]
+	s_cbranch_execz block:BB9
+BB4
+/* logical preds: BB3, / linear preds: BB3, / kind: uniform, export_end, */
+	 v1: %18:v[5] = v_add_u32 %44:s[8], %57:v[5]
+	 v1: %0:v[1] = v_mov_b32 %47:s[11]
+	 v1: %0:v[2] = v_mov_b32 %48:s[12]
+	 v1: %0:v[3] = v_mov_b32 0
+	 v1: %0:v[4] = v_mov_b32 1.0
+	 s2: %26:vcc = v_cmp_eq_i32 1, %18:v[5]
+	 v1: %27:v[1] = v_cndmask_b32 %49:s[13], %74:v[1], %26:vcc
+	 v1: %28:v[2] = v_cndmask_b32 %50:s[14], %76:v[2], %26:vcc
+	 s2: %29:vcc = v_cmp_eq_i32 0, %18:v[5]
+	 v1: %30:v[1] = v_cndmask_b32 %27:v[1], %45:s[9], %29:vcc
+	 v1: %31:v[2] = v_cndmask_b32 %28:v[2], %46:s[10], %29:vcc
+	exp %30:v[1], %31:v[2], %80:v[3], %81:v[4] done vm pos0
+BB9
+/* logical preds: BB4, BB3, / linear preds: BB4, BB3, / kind: top-level, branch, merge, */
+	 s1: %83:s[3],  s1: %82:scc = s_lshl_b32 %39:s[3], 8
+	s_waitcnt expcnt(0)
+	 s2: %0:exec,  s1: %84:scc = s_bfe_u64 -1, %83:s[3]
+	s_cbranch_execz block:BB15
+BB10
+/* logical preds: BB9, / linear preds: BB9, / kind: uniform, */
+	exp %52:v[0],  v1: undef,  v1: undef,  v1: undef en:r*** done prim
+BB15
+/* logical preds: BB10, BB9, / linear preds: BB10, BB9, / kind: uniform, top-level, merge, */
+	s_endpgm

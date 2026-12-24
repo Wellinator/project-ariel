@@ -1,0 +1,269 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ArielOS: your BC-250, as a small console</title>
+<meta name="description" content="Download ArielOS, the system that boots the AMD BC-250 straight into a console launcher. Write it to a USB drive, power on, play.">
+<meta name="theme-color" content="#020A10">
+<meta property="og:title" content="ArielOS: your BC-250, as a small console">
+<meta property="og:description" content="The system that boots the AMD BC-250 straight into a console launcher.">
+<meta property="og:image" content="https://wellinator.github.io/project-ariel/img/home-1280.webp">
+<link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/NotoSans-SemiBold-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/site.css">
+<script>document.documentElement.classList.add("js");</script>
+</head>
+<body>
+<a class="skip" href="#pages">Skip to the content</a>
+
+<header class="top">
+	<div class="brand">
+		<!-- shell/design/brand/ariel-lockup.svg: the name and the orbit -->
+		<svg class="lockup" viewBox="-38.75 -24.75 161.5 105.5" role="img" aria-label="Ariel" focusable="false"><path class="o" d="M53.43 -2.75A50 50 0 1 0 59.81 48.04"/><path class="w" d="M62.54 16.00A50 50 0 0 1 62.54 40.00"/><path class="w" d="M26 16V40M26 28A12 12 0 1 1 2 28A12 12 0 1 1 26 28"/><path class="w" d="M40 40V16M40 28C40 20 45 16 52 16"/><path class="w" d="M76 28H100A12 12 0 1 0 96.5 36.5"/><path class="w" d="M112 2V33C112 38 115 40 119 40"/><circle class="m" cx="58.75" cy="5.70" r="4.25"/></svg>
+		<p class="tagline">Your BC-250, as a small console.</p>
+	</div>
+	<nav class="tabs" aria-label="Sections">
+		<a href="#home" data-cat="home" aria-current="true">Home</a>
+		<a href="#download" data-cat="download">Download</a>
+		<a href="#compat" data-cat="compat">Compatibility</a>
+		<a href="#install" data-cat="install">Install</a>
+		<a href="#source" data-cat="source">Source</a>
+	</nav>
+	<a class="bar-link" href="https://github.com/Wellinator/project-ariel">GitHub</a>
+</header>
+
+<main class="pages" id="pages" data-pages>
+	<section class="page" id="home" aria-labelledby="home-h">
+		<div class="hero">
+			<div class="hero-text">
+				<h1 id="home-h">ArielOS</h1>
+				<p class="sub">Boots the BC-250 straight into a console launcher. Write it to a USB drive, power on, play the games you own.</p>
+			</div>
+			<div class="hero-get" data-latest data-state="loading">
+				<a class="get get-main" href="https://github.com/Wellinator/project-ariel/releases" data-latest-get>Download</a>
+				<p class="hero-meta"><span data-latest-meta></span> <a href="#download" data-latest-all>All daily builds</a></p>
+			</div>
+		</div>
+		<section class="tour" aria-roledescription="carousel" aria-labelledby="tour-h" data-tour>
+			<h2 class="tour-h" id="tour-h">Inside the launcher</h2>
+			<div class="tour-track" tabindex="0" role="region" aria-label="Launcher captures; arrow keys move between them" data-tour-track>
+			<figure class="slide" id="tour-home" role="group" aria-roledescription="slide" aria-label="1 of 3: Home screen">
+				<picture>
+					<source media="(max-width: 760px)" srcset="img/home-crop-780.webp 780w, img/home-crop-1180.webp 1180w" sizes="92vw" width="1180" height="870">
+					<img src="img/home-1280.webp" srcset="img/home-1280.webp 1280w, img/home-2560.webp 2560w" sizes="(min-width: 1480px) 1320px, 92vw" width="2560" height="1080" alt="The launcher's Home on the BC-250: the ariel wordmark, Home, Library and Settings tabs, and a row of title covers with Minecraft focused and marked Ready.">
+				</picture>
+			</figure>
+			<figure class="slide" id="tour-library" role="group" aria-roledescription="slide" aria-label="2 of 3: Library">
+				<picture>
+					<source media="(max-width: 760px)" srcset="img/library-crop-780.webp 780w, img/library-crop-1180.webp 1180w" sizes="92vw" width="1180" height="870">
+					<img src="img/library-1280.webp" srcset="img/library-1280.webp 1280w, img/library-2560.webp 2560w" sizes="(min-width: 1480px) 1320px, 92vw" width="2560" height="1080" loading="lazy" alt="The Library: a grid of twelve titles, one of them focused.">
+				</picture>
+			</figure>
+			<figure class="slide" id="tour-settings" role="group" aria-roledescription="slide" aria-label="3 of 3: Settings">
+				<picture>
+					<source media="(max-width: 760px)" srcset="img/settings-crop-780.webp 780w, img/settings-crop-1180.webp 1180w" sizes="92vw" width="1180" height="870">
+					<img src="img/settings-1280.webp" srcset="img/settings-1280.webp 1280w, img/settings-2560.webp 2560w" sizes="(min-width: 1480px) 1320px, 92vw" width="2560" height="1080" loading="lazy" alt="Settings, Display: the output DP-1, the mode 2560 by 1080 at 59.98 Hz, and a panel explaining the focused row.">
+				</picture>
+			</figure>
+			</div>
+			<div class="tour-bar">
+				<ol class="tour-list">
+					<li><button type="button" data-tour-go="0" aria-label="Home screen" aria-controls="tour-home" aria-describedby="tour-d-home" aria-current="true"><span class="t-name">Home screen</span> <span class="t-desc" id="tour-d-home">Your titles in one row, the last played first.</span></button></li>
+					<li><button type="button" data-tour-go="1" aria-label="Library" aria-controls="tour-library" aria-describedby="tour-d-library"><span class="t-name">Library</span> <span class="t-desc" id="tour-d-library">Every title the board found, in a grid.</span></button></li>
+					<li><button type="button" data-tour-go="2" aria-label="Settings" aria-controls="tour-settings" aria-describedby="tour-d-settings"><span class="t-name">Settings</span> <span class="t-desc" id="tour-d-settings">Display, sound, controllers, storage and power, each row explained beside it.</span></button></li>
+				</ol>
+				<div class="tour-arrows">
+					<button type="button" class="round" data-tour-step="-1" aria-label="Previous screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg></button>
+					<button type="button" class="round" data-tour-step="1" aria-label="Next screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button>
+				</div>
+			</div>
+			<p class="visually-hidden" aria-live="polite" data-tour-said></p>
+			<p class="tour-note">Captured from the BC-250's own 2560 × 1080 monitor on 20 December 2026.</p>
+		</section>
+		<section class="play" aria-labelledby="play-h">
+			<div class="play-head">
+				<h2 id="play-h">In game, on the board</h2>
+				<a class="play-more" href="#compat">How far each title gets</a>
+			</div>
+			<ul class="play-grid" role="list">
+				<li><figure>
+					<img src="img/play-minecraft-960.webp" srcset="img/play-minecraft-960.webp 960w, img/play-minecraft-1920.webp 1920w" sizes="(min-width: 1480px) 650px, (min-width: 761px) 46vw, 92vw" width="1920" height="1080" loading="lazy" alt="Minecraft running on the BC-250: In a Survival world, with the HUD and hotbar.">
+					<figcaption>Minecraft</figcaption>
+				</figure></li>
+				<li><figure>
+					<img src="img/play-re4-960.webp" srcset="img/play-re4-960.webp 960w, img/play-re4-1920.webp 1920w" sizes="(min-width: 1480px) 650px, (min-width: 761px) 46vw, 92vw" width="1920" height="1080" loading="lazy" alt="Resident Evil 4 running on the BC-250: Leon on the night trail.">
+					<figcaption>Resident Evil 4</figcaption>
+				</figure></li>
+				<li><figure>
+					<img src="img/play-silksong-960.webp" srcset="img/play-silksong-960.webp 960w, img/play-silksong-1920.webp 1920w" sizes="(min-width: 1480px) 650px, (min-width: 761px) 46vw, 92vw" width="1920" height="1080" loading="lazy" alt="Hollow Knight: Silksong running on the BC-250: Hornet in the moss forest.">
+					<figcaption>Hollow Knight: Silksong</figcaption>
+				</figure></li>
+				<li><figure>
+					<img src="img/play-deadcells-960.webp" srcset="img/play-deadcells-960.webp 960w, img/play-deadcells-1920.webp 1920w" sizes="(min-width: 1480px) 650px, (min-width: 761px) 46vw, 92vw" width="1920" height="1080" loading="lazy" alt="Dead Cells running on the BC-250: The first dungeon.">
+					<figcaption>Dead Cells</figcaption>
+				</figure></li>
+			</ul>
+			<p class="tour-note">Frames the BC-250 drew under ArielOS on 20 December 2026, at the games' own 1920 × 1080. The games are the author's own dumps; their art belongs to its owners.</p>
+		</section>
+		<section class="news" aria-labelledby="news-h">
+			<div class="news-head">
+				<h2 id="news-h">What's new</h2>
+				<p class="sub">In the daily builds of December 2026.</p>
+			</div>
+			<ol class="news-trail" role="list">
+				<li><h3>Sony controllers over USB</h3><p>DualShock 4 works over USB, touch pad click and Create button included. DualSense support is in, not yet tried on the board.</p></li>
+				<li><h3>More USB gamepads</h3><p>Many USB controllers work out of the box, matched against the community SDL controller database.</p></li>
+				<li><h3>Frame limiter</h3><p>Cap a game at 30 or 20 fps from the Home menu or the game's options, for steadier pacing.</p></li>
+				<li><h3>Error reports</h3><p>When a game stops with an error, save a report to the USB drive to share it.</p></li>
+				<li><h3>USB loading sign</h3><p>A USB icon pulses while a drive is read, then a message says what was found.</p></li>
+				<li><h3>Performance HUD</h3><p>Frame time, GPU clock and load, and temperature, in three sizes, in any corner, with adjustable opacity.</p></li>
+				<li><h3>GPU clock and temperature limit</h3><p>Settings, Advanced sets the GPU clock and a temperature limit, with a warning as values get riskier.</p></li>
+				<li><h3>About</h3><p>Settings, System shows the version, the credits and the licence of every open-source part inside.</p></li>
+			</ol>
+		</section>
+	</section>
+
+	<section class="page" id="download" aria-labelledby="download-h" data-release data-state="loading">
+		<div class="page-head">
+			<h2 id="download-h">Daily builds</h2>
+			<p class="sub">There is no stable release yet, only daily builds. Each one is a single image for a USB drive.</p>
+		</div>
+		<p class="builds-status" data-builds-status aria-live="polite"><span></span> <a href="https://github.com/Wellinator/project-ariel/releases">All builds on GitHub</a></p>
+		<article class="newest" data-newest aria-labelledby="newest-h" hidden></article>
+		<h3 class="sec-h" data-older-h hidden>Earlier builds</h3>
+		<ol class="older" data-builds hidden></ol>
+		<p class="more" data-more hidden><a href="https://github.com/Wellinator/project-ariel/releases">All builds on GitHub</a></p>
+	</section>
+
+	<section class="page" id="compat" aria-labelledby="compat-h" data-compat data-state="loading">
+		<div class="page-head">
+			<h2 id="compat-h">Compatibility</h2>
+			<p class="sub" data-compat-sub>How far each title gets, tested on the board with the owner's own dumps. Each title shows the build it was last tested on.</p>
+		</div>
+		<div class="levels" role="group" aria-label="Show titles by level" data-compat-filters hidden>
+			<button type="button" data-level="" aria-pressed="true">All <span data-count=""></span></button>
+			<button type="button" data-level="playable" aria-pressed="false"><i class="meter m4 lv-playable" aria-hidden="true"></i>Playable <span data-count="playable"></span></button>
+			<button type="button" data-level="ingame" aria-pressed="false"><i class="meter m3 lv-ingame" aria-hidden="true"></i>In-game <span data-count="ingame"></span></button>
+			<button type="button" data-level="menu" aria-pressed="false"><i class="meter m2 lv-menu" aria-hidden="true"></i>Menu <span data-count="menu"></span></button>
+			<button type="button" data-level="nothing" aria-pressed="false"><i class="meter m1 lv-nothing" aria-hidden="true"></i>Doesn't start <span data-count="nothing"></span></button>
+		</div>
+		<p class="builds-status" data-compat-status aria-live="polite"><span></span></p>
+		<ul class="titles" data-compat-list role="list" hidden></ul>
+		<p class="compat-report">A title stopped on your board? <a href="#report">Report it</a>: the page checks for an open issue first.</p>
+		<dl class="legend">
+			<div><dt class="lv-playable"><i class="meter m4" aria-hidden="true"></i>Playable</dt><dd>Plays from start to end without a serious problem.</dd></div>
+			<div><dt class="lv-ingame"><i class="meter m3" aria-hidden="true"></i>In-game</dt><dd>Gets into the game; it has problems, or was not played to the end.</dd></div>
+			<div><dt class="lv-menu"><i class="meter m2" aria-hidden="true"></i>Menu</dt><dd>Reaches the title's menus, not the game.</dd></div>
+			<div><dt class="lv-nothing"><i class="meter m1" aria-hidden="true"></i>Doesn't start</dt><dd>Stops before its first screen.</dd></div>
+		</dl>
+	</section>
+
+	<section class="page" id="report" aria-labelledby="report-h" data-report>
+		<div class="page-head">
+			<h2 id="report-h">Report a problem</h2>
+			<p class="sub">Drop the report the launcher saved in <code>ARIEL-REPORTS</code> on your USB drive. It is read here, in your browser: nothing leaves your PC until you open the issue on GitHub yourself.</p>
+		</div>
+		<label class="drop" data-report-drop>
+			<input type="file" accept=".zip,.txt,text/plain,application/zip" data-report-file>
+			<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 14v4.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V14"/></svg>
+			<span class="drop-main">Drop the report here, or choose it</span>
+			<span class="drop-sub">The <code>.zip</code> from <code>ARIEL-REPORTS</code>, or its <code>report.txt</code></span>
+		</label>
+		<p class="builds-status" data-report-status aria-live="polite" hidden><span></span></p>
+		<div class="found" data-report-found hidden>
+			<dl class="facts" data-report-facts></dl>
+			<div class="verdict" data-report-verdict aria-live="polite"></div>
+		</div>
+		<p class="report-alt">No report? Open the <a href="https://github.com/Wellinator/project-ariel/issues/new?template=title-compat.yml">Title compatibility</a> or the <a href="https://github.com/Wellinator/project-ariel/issues/new?template=bug-report.yml">Problem report</a> form on GitHub.</p>
+	</section>
+
+	<section class="page" id="install" aria-labelledby="install-h">
+		<div class="page-head">
+			<h2 id="install-h">Install</h2>
+			<p class="sub">Four steps from the download to the launcher. You need the BC-250 with its power supply, a monitor, a USB gamepad and a USB drive.</p>
+		</div>
+		<div class="install">
+		<div class="trail">
+			<ol class="trail-steps" role="list">
+				<li class="stop">
+					<span class="node" aria-hidden="true">1</span>
+					<div class="stop-body">
+						<h3>Download the image</h3>
+						<p>One <code>.img.xz</code> file.</p>
+						<p class="stop-note">To check it, compare its SHA-256 with the one on Daily builds: <code>Get-FileHash</code> in PowerShell, <code>sha256sum</code> on Linux.</p>
+						<p class="stop-acts"><a class="act" href="#download">Open Daily builds <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 7l5 5-5 5"/></svg></a></p>
+					</div>
+				</li>
+				<li class="stop">
+					<span class="node" aria-hidden="true">2</span>
+					<div class="stop-body">
+						<h3>Write it to the drive</h3>
+						<p>With Rufus or balenaEtcher. Both take the <code>.img.xz</code> as it is. In Rufus, pick DD mode if it asks.</p>
+						<p class="stop-acts"><a class="act" href="https://rufus.ie/">Rufus <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h9v9M18 6 6 18"/></svg></a> <a class="act" href="https://etcher.balena.io/">balenaEtcher <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h9v9M18 6 6 18"/></svg></a></p>
+						<p class="heads-up"><strong><span class="visually-hidden">Warning: </span>Everything on the drive is erased.</strong> Check which drive you picked.</p>
+					</div>
+				</li>
+				<li class="stop">
+					<span class="node" aria-hidden="true">3</span>
+					<div class="stop-body">
+						<h3>Boot the board from it</h3>
+						<ul class="do">
+							<li>Plug in the drive and the gamepad.</li>
+							<li>Power on and choose the drive in the firmware's boot menu, or put it first in the boot order.</li>
+						</ul>
+						<p class="stop-note">The first boot gives the rest of the drive to a games partition. The board's own SSD is left as it is.</p>
+					</div>
+				</li>
+				<li class="stop">
+					<span class="node" aria-hidden="true">4</span>
+					<div class="stop-body">
+						<h3>Add your games</h3>
+						<p>Power the board off, take the drive out and plug it into a PC. Its <code>ARIEL-GAMES</code> partition takes one folder per game, holding its <code>eboot.bin</code> and <code>sce_sys/param.json</code>.</p>
+						<p class="heads-up"><strong><span class="visually-hidden">Warning: </span>If Windows offers to format a partition, choose Cancel.</strong> That is <code>ARIEL-DATA</code>, which holds your saves.</p>
+						<p class="stop-note">Games can also sit on a second USB drive in exFAT, FAT32 or NTFS.</p>
+					</div>
+				</li>
+			</ol>
+			<div class="stop stop-end">
+				<span class="node" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5 10 17 19 7"/></svg></span>
+				<div class="stop-body">
+					<h3>Play</h3>
+					<p>Put the drive back in the board and power on. Your games are in Home and Library.</p>
+				</div>
+			</div>
+		</div>
+		<aside class="install-notes" aria-labelledby="notes-h">
+			<h3 class="sec-h" id="notes-h">Good to know</h3>
+		<dl class="limits">
+			<div><dt>No games inside</dt><dd>ArielOS ships no games, keys or console firmware, and never will. It runs games you own and dumped from your own console.</dd></div>
+			<div><dt>Early software</dt><dd>A few PS5 titles already run from the launcher, unmodified. Others are brought up one missing system library at a time.</dd></div>
+			<div><dt>Daily builds</dt><dd>There is no stable release yet. If a build misbehaves, an earlier one is on Daily builds, a download away.</dd></div>
+		</dl>
+		</aside>
+		</div>
+	</section>
+
+	<section class="page" id="source" aria-labelledby="source-h">
+		<div class="page-head"><h2 id="source-h">Source</h2></div>
+		<dl class="limits">
+			<div><dt><a href="https://github.com/Wellinator/project-ariel">Wellinator/project-ariel</a></dt><dd>The system, the launcher and the SDK, in one repository.</dd></div>
+			<div><dt><a href="https://github.com/Wellinator/project-ariel/blob/main/THIRD-PARTY.md">MIT licence</a></dt><dd>A few files keep their own licence, listed in THIRD-PARTY.md. Every build carries the GPL sources of the kernel and packages inside the image.</dd></div>
+			<div><dt><a href="fonts/OFL.txt">Noto Sans</a></dt><dd>The face the console draws with, under the SIL Open Font License.</dd></div>
+		</dl>
+	</section>
+</main>
+
+<footer class="foot">
+	<p><a href="#report">Report a problem</a></p>
+	<p>Not affiliated with AMD or Sony Interactive Entertainment.</p>
+</footer>
+
+<script src="js/tabs.js" defer></script>
+<script src="js/tour.js" defer></script>
+<script src="js/release.js" defer></script>
+<script src="js/compat.js" defer></script>
+<script src="js/report.js" defer></script>
+</body>
+</html>

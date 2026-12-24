@@ -1,0 +1,21 @@
+# Phase 4, sdk/PROPOSAL-telemetry.md steps 1-2: telemetry beside a run and the thermal cutoff, on
+# the board. No GPU work, no screen, no sudo: gfx-ok, may run remotely.
+#
+#   tele-selftest   the CPU test (tests/perf/tele_test: fake sysfs, CSV, percentiles, cutoff) on the
+#                   board's own build
+#   tele-sample     5 s at 10 Hz on the real card: every source present (edge, PPT, gpu_metrics
+#                   v2.2), min / max per column, the CSV in the capture (tele-sample.csv)
+#   tele-cutoff     control: a 30 C cutoff (below the idle edge, about 48-50 C) must trip within
+#                   200 ms: exit 7, the code a workload returns; the case passes only then
+#   tele-quiet      the 85 C cutoff at idle for 2 s: no trip (exit 0)
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error, a source missing, or (tele-cutoff) the control not seen
+#!exit 7 = thermal cutoff reached
+
+tele-selftest | gfx-ok | 30 | ./tests/perf/tele_test |
+tele-sample   | gfx-ok | 20 | ./tests/perf/tele_run --seconds 5 --csv "$ARIEL_TESTS_DIR/tele-sample.csv" |
+tele-cutoff   | gfx-ok | 20 | ./tests/perf/tele_run --seconds 2 --cutoff 30 --max-trip-ms 200; test $? -eq 7 |
+tele-quiet    | gfx-ok | 20 | ./tests/perf/tele_run --seconds 2 --cutoff 85 |

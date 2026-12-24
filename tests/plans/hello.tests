@@ -1,0 +1,22 @@
+# Phase 0 test plan
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#   mode gfx-ok -> runs with the graphical session active (render node, no DRM master)
+#   mode kms    -> the runner stops the graphical session first (systemctl isolate multi-user.target)
+# Tests run in file order. By default a failure skips the remaining tests
+# (use --keep-going to continue).
+# Commands run from the project root on the board (~/ariel-lab/src).
+# Hold times are long on purpose: with a single shared monitor, switching the
+# input and waiting for DisplayPort to sync takes a few seconds (see --lead).
+#
+# Exit code meanings (shown in the report):
+#!exit 0 = ok
+#!exit 1 = setup error (open device, allocation, modeset, submit)
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = readback mismatch: the GPU ran, but the contents are wrong
+#!exit 4 = scanout check failed: our framebuffer was not the one on the CRTC
+#!exit 124 = runner timeout (the program did not finish)
+
+gpu-only | gfx-ok | 30 | ./samples/hello/ariel_hello --no-kms --dump-ib |
+kms-cpu  | kms    | 40 | sudo ./samples/hello/ariel_hello --cpu-only --seconds 12 | Did the screen turn RED for ~12 s?
+full     | kms    | 60 | sudo ./samples/hello/ariel_hello --red-seconds 8 --seconds 15 | Did the screen turn RED (~8 s) and then GREEN (~15 s)?

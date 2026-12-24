@@ -1,0 +1,77 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Project Ariel <ariel@invalid>
+Date: Fri, 27 Nov 2026 00:00:00 +0000
+Subject: [PATCH 1/2] drm/amd/pm: cyan_skillfish: add get_pm_metrics
+
+Export the firmware's whole metrics table (SmuMetrics_t, 244 bytes:
+Current, Average, SampleStartTime, SampleStopTime, Accnt) through the
+upstream pm_metrics sysfs file, raw, after the 16-byte
+amdgpu_pmmetrics_header. gpu_metrics truncates the powers to 16 bits
+and leaves out the rails and the sample window.
+
+The function is smu_v13_0_6_get_pm_metrics() (smu_v13_0_6_ppt.c) in
+the form of this chip: the table is fetched bypassing the cache with
+smu_cmn_get_metrics_table(), as cyan_skillfish_get_gpu_metrics() does;
+pmmetrics_version is the table's version, which
+cyan_skillfish_tables_init() leaves at 0. A build-time check pins the
+table's size, so a header change cannot silently change the layout
+that user space parses.
+
+Project Ariel: sdk/PROPOSAL-power-telemetry.md, option 1A.
+---
+diff --git a/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_ppt.c b/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_ppt.c
+--- a/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_ppt.c
++++ b/drivers/gpu/drm/amd/pm/swsmu/smu11/cyan_skillfish_ppt.c
+@@ -435,6 +435,44 @@ static ssize_t cyan_skillfish_get_gpu_me
+ 	return sizeof(struct gpu_metrics_v2_2);
+ }
+ 
++static ssize_t cyan_skillfish_get_pm_metrics(struct smu_context *smu,
++					     void *metrics, size_t max_size)
++{
++	struct smu_table_context *smu_tbl_ctxt = &smu->smu_table;
++	uint32_t table_version = smu_tbl_ctxt->tables[SMU_TABLE_SMU_METRICS].version;
++	uint32_t table_size = smu_tbl_ctxt->tables[SMU_TABLE_SMU_METRICS].size;
++	struct amdgpu_pm_metrics *pm_metrics = metrics;
++	uint32_t pmfw_version;
++	int ret;
++
++	/* The raw layout user space parses: smu11_driver_if_cyan_skillfish.h */
++	BUILD_BUG_ON(sizeof(SmuMetrics_t) != 244);
++
++	if (!pm_metrics || !max_size)
++		return -EINVAL;
++
++	if (max_size < (table_size + sizeof(pm_metrics->common_header)))
++		return -EOVERFLOW;
++
++	/* Don't use cached metrics data */
++	ret = smu_cmn_get_metrics_table(smu, pm_metrics->data, true);
++	if (ret)
++		return ret;
++
++	smu_cmn_get_smc_version(smu, NULL, &pmfw_version);
++
++	memset(&pm_metrics->common_header, 0,
++	       sizeof(pm_metrics->common_header));
++	pm_metrics->common_header.mp1_ip_discovery_version =
++		amdgpu_ip_version(smu->adev, MP1_HWIP, 0);
++	pm_metrics->common_header.pmfw_version = pmfw_version;
++	pm_metrics->common_header.pmmetrics_version = table_version;
++	pm_metrics->common_header.structure_size =
++		sizeof(pm_metrics->common_header) + table_size;
++
++	return pm_metrics->common_header.structure_size;
++}
++
+ static int cyan_skillfish_od_edit_dpm_table(struct smu_context *smu,
+ 					enum PP_OD_DPM_TABLE_COMMAND type,
+ 					long input[], uint32_t size)
+@@ -585,6 +623,7 @@ static const struct pptable_funcs cyan_s
+ 	.get_enabled_mask = cyan_skillfish_get_enabled_mask,
+ 	.is_dpm_running = cyan_skillfish_is_dpm_running,
+ 	.get_gpu_metrics = cyan_skillfish_get_gpu_metrics,
++	.get_pm_metrics = cyan_skillfish_get_pm_metrics,
+ 	.od_edit_dpm_table = cyan_skillfish_od_edit_dpm_table,
+ 	.get_dpm_ultimate_freq = cyan_skillfish_get_dpm_ultimate_freq,
+ 	.register_irq_handler = smu_v11_0_register_irq_handler,

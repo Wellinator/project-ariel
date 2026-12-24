@@ -1,0 +1,55 @@
+# Phase 4 preparation: ALU-heavy compute, ACO vs LLVM (tests/perf/README/alu-aco-llvm.md).
+# PHYSICAL ACCESS TO THE BOARD ONLY: first dispatch of these four compiler-made kernels
+# (a hang may need a power cycle). No screen, no sudo. Run tests/plans/perf.tests first.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+# Blobs (same kernel, same 20-byte argument block, same 64x1x1 workgroups):
+#   alu_aco.asb         ACO, GLSL fma -> v_mad_f32 (split: product rounded), FLOAT_MODE 0xc0
+#   alu_aco_fused.asb   ACO, OpFmaKHR -> v_fma_f32 (fused), FLOAT_MODE 0xc0
+#   alu_aco_denorm.asb  ACO, GLSL fma + DenormPreserve -> v_fma_f32 (fused), FLOAT_MODE 0xf0
+#   alu_cl.asb          LLVM, OpenCL fma -> v_fma_f32 (fused), FLOAT_MODE 0xf0, IEEE_MODE
+# --arith is the arithmetic the code must reproduce bit for bit (alu_ref.h); the run also
+# reports how many threads match the other arithmetic (~14% expected: alu_selftest).
+#
+# Order: controls without dispatch, 1 workgroup x 1 iteration, every thread of a small grid,
+# every thread of the full grid at 64 iterations, then the measurement (4096 workgroups =
+# 262,144 threads, 4096 iterations, 20 repetitions; 1024 sampled threads checked each time)
+# in the order A B C D A, so DPM drift between runs shows up instead of passing as a
+# difference. The GPU clock levels are read before and after (pp_dpm_sclk, read-only).
+#
+# What to record (tests/perf/README/alu-aco-llvm.md): p50/min/max per blob, GFLOP/s, the sclk level, and
+# whether (1) aco = aco-fused in time (MAD and FMA F32 both full rate on gfx10, Mesa
+# ac_nir.c), (2) aco-fused = aco-denorm (the FLOAT_MODE bit alone, same instructions),
+# (3) llvm vs aco (v_mad_u64_u32 vs v_mul_lo_u32 + v_add, one extra v_mov).
+#
+#!exit 0 = ok
+#!exit 1 = setup error, blob refused, or not the ALU kernel's interface (nothing dispatched)
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = results not bit-exact (or the no-dispatch control missed it)
+#!exit 5 = guard corrupted: the shader wrote out of bounds
+#!exit 124 = runner timeout
+
+sclk-before         | gfx-ok | 10  | cat /sys/class/drm/card*/device/pp_dpm_sclk |
+alu-nd-aco          | gfx-ok | 30  | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 24 --iters 64 --reps 3 --no-dispatch |
+alu-nd-llvm         | gfx-ok | 30  | ./tests/perf/alu_test --blob tests/perf/alu_cl.asb --arith fused --groups 24 --iters 64 --reps 3 --no-dispatch |
+alu-one-aco         | gfx-ok | 30  | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 1 --iters 1 --reps 2 |
+alu-one-aco-fused   | gfx-ok | 30  | ./tests/perf/alu_test --blob tests/perf/alu_aco_fused.asb --arith fused --groups 1 --iters 1 --reps 2 |
+alu-one-aco-denorm  | gfx-ok | 30  | ./tests/perf/alu_test --blob tests/perf/alu_aco_denorm.asb --arith fused --groups 1 --iters 1 --reps 2 |
+alu-one-llvm        | gfx-ok | 30  | ./tests/perf/alu_test --blob tests/perf/alu_cl.asb --arith fused --groups 1 --iters 1 --reps 2 |
+alu-small-aco       | gfx-ok | 60  | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 96 --iters 256 --reps 5 |
+alu-small-aco-fused | gfx-ok | 60  | ./tests/perf/alu_test --blob tests/perf/alu_aco_fused.asb --arith fused --groups 96 --iters 256 --reps 5 |
+alu-small-aco-denorm| gfx-ok | 60  | ./tests/perf/alu_test --blob tests/perf/alu_aco_denorm.asb --arith fused --groups 96 --iters 256 --reps 5 |
+alu-small-llvm      | gfx-ok | 60  | ./tests/perf/alu_test --blob tests/perf/alu_cl.asb --arith fused --groups 96 --iters 256 --reps 5 |
+alu-full-aco        | gfx-ok | 120 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 64 --reps 3 |
+alu-full-aco-fused  | gfx-ok | 120 | ./tests/perf/alu_test --blob tests/perf/alu_aco_fused.asb --arith fused --groups 4096 --iters 64 --reps 3 |
+alu-full-aco-denorm | gfx-ok | 120 | ./tests/perf/alu_test --blob tests/perf/alu_aco_denorm.asb --arith fused --groups 4096 --iters 64 --reps 3 |
+alu-full-llvm       | gfx-ok | 120 | ./tests/perf/alu_test --blob tests/perf/alu_cl.asb --arith fused --groups 4096 --iters 64 --reps 3 |
+
+# measurement, A B C D A
+m-aco               | gfx-ok | 120 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 20 |
+m-aco-fused         | gfx-ok | 120 | ./tests/perf/alu_test --blob tests/perf/alu_aco_fused.asb --arith fused --groups 4096 --iters 4096 --reps 20 |
+m-aco-denorm        | gfx-ok | 120 | ./tests/perf/alu_test --blob tests/perf/alu_aco_denorm.asb --arith fused --groups 4096 --iters 4096 --reps 20 |
+m-llvm              | gfx-ok | 120 | ./tests/perf/alu_test --blob tests/perf/alu_cl.asb --arith fused --groups 4096 --iters 4096 --reps 20 |
+m-aco-again         | gfx-ok | 120 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 20 |
+sclk-after          | gfx-ok | 10  | cat /sys/class/drm/card*/device/pp_dpm_sclk |

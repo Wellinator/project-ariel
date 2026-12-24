@@ -1,0 +1,13 @@
+config BR2_PACKAGE_ARIEL_FFMPEG
+	bool "ariel-ffmpeg"
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	depends on !BR2_PACKAGE_FFMPEG
+	help
+	  FFmpeg 8.1.3, the board's version, trimmed to what libSceAvPlayer
+	  (system/libs/avplayer.c) decodes: the h264, hevc, vp9, aac and
+	  opus decoders, the mov and matroska demuxers, the file protocol,
+	  libswscale and libswresample. LGPL only, shared libraries, no
+	  programs (sdk/PROPOSAL-image-libraries.md, options 1B and 2).
+
+comment "ariel-ffmpeg replaces Buildroot's ffmpeg: turn BR2_PACKAGE_FFMPEG off"
+	depends on BR2_PACKAGE_FFMPEG

@@ -1,0 +1,38 @@
+# Phase 5, step 2b: thousands of instanced cubes through Vulkan on the board's RADV
+# (tools/radv-compare/vkwork.c `cubes`, sdk/PROPOSAL-radv-compare.md). gfx-ok: render node, no screen, no
+# sudo, may run remotely. Clock auto here: only the judging is read; the numbers come from the
+# locked closing plan.
+#
+# tests/perf/cubes' scene and checks (tests/perf/cubes_scene.h), each case before it times: (1) the small
+# grid, 16 cubes x 2 poses, per pixel against tests/perf/inst_ref.h in both modes; (2) the large grid
+# in the view volume (CPU); (3) one draw of N and N draws of one give equal images, with cubes and
+# the clear color. Then 300 frames, 2 in flight, TOP / BOTTOM, the 85 C cutoff.
+# inst = vkCmdDrawIndexed(36, N); draws = vkCmdDrawIndexed(36, 1, 0, 0, i) per cube.
+#
+# Two configurations (option 2A):
+#   m-*  matched: LINEAR color target, D32 without HTILE, NGG passthrough (RADV_DEBUG=nohiz,nonggc)
+#   s-*  as shipped: OPTIMAL color (DCC), D32 with HTILE, NGG culling (RADV's defaults)
+#   *-skip1  control: cube N/2 left out of the N draws, the images must differ (exit 0 then)
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok (or the control seen)
+#!exit 1 = setup error, no Vulkan device, telemetry missing
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = pixels or images wrong, or the control missed
+#!exit 4 = timestamps not written or out of order
+#!exit 7 = thermal cutoff
+#!exit 124 = runner timeout
+
+m-skip1        | gfx-ok | 60  | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork cubes --tiling linear --mode draws --instances 4096 --control skip1 |
+m-inst-4096    | gfx-ok | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork cubes --tiling linear --mode inst --instances 4096 --csv "$ARIEL_TESTS_DIR/m-inst-4096.csv" |
+m-draws-4096   | gfx-ok | 120 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork cubes --tiling linear --mode draws --instances 4096 --csv "$ARIEL_TESTS_DIR/m-draws-4096.csv" |
+m-inst-16384   | gfx-ok | 180 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork cubes --tiling linear --mode inst --instances 16384 --csv "$ARIEL_TESTS_DIR/m-inst-16384.csv" |
+m-draws-16384  | gfx-ok | 180 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork cubes --tiling linear --mode draws --instances 16384 --csv "$ARIEL_TESTS_DIR/m-draws-16384.csv" --tele-csv "$ARIEL_TESTS_DIR/m-draws-16384.tele.csv" |
+m-inst-32768   | gfx-ok | 180 | RADV_DEBUG=nohiz,nonggc ./tools/radv-compare/vkwork cubes --tiling linear --mode inst --instances 32768 --csv "$ARIEL_TESTS_DIR/m-inst-32768.csv" |
+s-skip1        | gfx-ok | 60  | ./tools/radv-compare/vkwork cubes --tiling optimal --mode draws --instances 4096 --control skip1 |
+s-inst-4096    | gfx-ok | 120 | ./tools/radv-compare/vkwork cubes --tiling optimal --mode inst --instances 4096 --csv "$ARIEL_TESTS_DIR/s-inst-4096.csv" |
+s-draws-4096   | gfx-ok | 120 | ./tools/radv-compare/vkwork cubes --tiling optimal --mode draws --instances 4096 --csv "$ARIEL_TESTS_DIR/s-draws-4096.csv" |
+s-inst-16384   | gfx-ok | 180 | ./tools/radv-compare/vkwork cubes --tiling optimal --mode inst --instances 16384 --csv "$ARIEL_TESTS_DIR/s-inst-16384.csv" |
+s-draws-16384  | gfx-ok | 180 | ./tools/radv-compare/vkwork cubes --tiling optimal --mode draws --instances 16384 --csv "$ARIEL_TESTS_DIR/s-draws-16384.csv" --tele-csv "$ARIEL_TESTS_DIR/s-draws-16384.tele.csv" |
+s-inst-32768   | gfx-ok | 180 | ./tools/radv-compare/vkwork cubes --tiling optimal --mode inst --instances 32768 --csv "$ARIEL_TESTS_DIR/s-inst-32768.csv" |

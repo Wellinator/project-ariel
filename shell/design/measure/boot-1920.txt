@@ -1,0 +1,49 @@
+# Edg/157.0.4341.60; shell/design/measure/boot.mjs: the boot screen: the lockup's box, the layer's transitions, its fade out (opacity)
+start 1 transitions: opacity 300+0 cubic-bezier(0.2, 0.8, 0.2, 1)
+lockup 684.4609 340.0000 551.0781 360.0000 viewBox -38.75 -24.75 161.5 105.5 background rgb(2, 10, 16) opacity 1.000000
+orbit from -321.3456 lift -14.3219 dur 1300
+off by itself 2007.8 ms after startBoot
+end 2 transitions: opacity 400+0 cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0+400 ease
+t end 0 1.000000
+t end 10 0.899164
+t end 20 0.797759
+t end 30 0.698120
+t end 40 0.603306
+t end 50 0.516427
+t end 60 0.439679
+t end 70 0.373791
+t end 80 0.318208
+t end 90 0.271667
+t end 100 0.232716
+t end 110 0.200000
+t end 120 0.172369
+t end 130 0.148889
+t end 140 0.128814
+t end 150 0.111552
+t end 160 0.096635
+t end 170 0.083688
+t end 180 0.072409
+t end 190 0.062553
+t end 200 0.053921
+t end 210 0.046346
+t end 220 0.039693
+t end 230 0.033846
+t end 240 0.028708
+t end 250 0.024197
+t end 260 0.020242
+t end 270 0.016783
+t end 280 0.013768
+t end 290 0.011151
+t end 300 0.008892
+t end 310 0.006956
+t end 320 0.005313
+t end 330 0.003936
+t end 340 0.002800
+t end 350 0.001885
+t end 360 0.001170
+t end 370 0.000639
+t end 380 0.000276
+t end 390 0.000067
+t end 400 0.000000
+key at 508.1 ms: off 0.7 ms after the key
+key end 2 transitions: opacity 400+0 cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0+400 ease

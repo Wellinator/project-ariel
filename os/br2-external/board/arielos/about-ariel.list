@@ -1,0 +1,54 @@
+# Ariel's own entries of the image's open-source list (sdk/PROPOSAL-about-data.md, 2A) and the decision
+# for each row of THIRD-PARTY.md, read by about-licences.sh (run by post-build.sh). Fields are
+# separated by "|", spaces around them ignored; "#" starts a comment line.
+#
+#   entry | ID | NAME | LICENCE | SOURCE [| FIRST]
+#       one entry of /usr/share/arielos/about/projects, in this order, before the Buildroot packages
+#       (Ariel itself first). Its text is installed as /usr/share/licenses/ID/<SOURCE's file name>.
+#       SOURCE is a file of the repository (the packages' site, /work/tree in the builder). With
+#       FIRST the text is the notice inside a source file: from the line holding FIRST to the end
+#       of that comment ("*/"), the comment's " * " prefix removed.
+#   row | KEY | ID
+#       the THIRD-PARTY.md row whose first cell starts with `KEY` ships in the image; ID is its entry
+#   row | KEY | - | WHY
+#       that row does not ship in the image, and why (where its files are used instead)
+#
+# Every THIRD-PARTY.md table row must have a "row" line, and a shipping row an entry: a new row
+# fails the build until it is decided here. Whether a row ships is decided by reading which
+# package builds its files (os/br2-external/package/ariel-*/ariel-*.mk and the Makefiles they run).
+
+entry | ariel | Ariel | MIT | LICENSE
+entry | libatrac9 | LibAtrac9 | MIT | system/libs/libatrac9/LICENSE
+entry | vgm-atrac9 | vgmstream ATRAC9 decoder | ISC | system/libs/vgm_atrac9/COPYING
+entry | noto-sans | Noto Sans | OFL-1.1 | shell/font/OFL.txt
+entry | kyty | Kyty register defaults | MIT | system/libs/LICENSE.kyty
+entry | chromium-keycodes | Chromium key code tables | BSD-3-Clause | system/libs/convert_keycode_base.h | Copyright 2015 The Chromium Authors
+entry | libopus-mappings | libopus surround mappings | BSD-3-Clause | system/libs/ajm.c | Copyright 2001-2023 Xiph.Org
+entry | freebsd-errlst | FreeBSD error texts | BSD-3-Clause | system/libs/libc_stdio.c | Copyright (c) 1982, 1985, 1993
+entry | freebsd-makecontext | FreeBSD makecontext | BSD-2-Clause | system/libs/kernel_context.c | Copyright (c) 2003 Marcel Moolenaar
+entry | mesa-guardband | Mesa viewport guardband | MIT | system/libs/LICENSE.mesa-guardband
+entry | sdl-gamecontroller | SDL game controller mappings | Zlib | system/libs/LICENSE.sdl
+
+# ariel-run (system/Makefile LOADER, built by the package ariel-run)
+row | system/libs/agc_regdefs.c | kyty
+row | system/libs/convert_keycode_base.h | chromium-keycodes
+row | system/libs/libatrac9/ | libatrac9
+row | system/libs/vgm_atrac9/ | vgm-atrac9
+row | system/libs/ajm.c | libopus-mappings
+row | system/libs/libc_stdio.c | freebsd-errlst
+row | system/libs/kernel_context.c | freebsd-makecontext
+# libariel.a (package ariel-sdk, sdk/Makefile SRCS), linked into the launcher and ariel-run
+row | sdk/src/draw.c | mesa-guardband
+row | sdk/src/pad.c | sdl-gamecontroller
+# the launcher's atlases (package ariel-launcher installs shell/font/ui.atx, ui.afn, hud.afn)
+row | shell/font/ui.atx | noto-sans
+row | tests/graphics/kernel/clearstate_defs.h | - | included only by tests/graphics/draw_ib_test.c, a test the image does not build or install (ariel-launcher.mk builds tri_kms, cube_kms)
+row | tools/fontc/stb_truetype.h | - | compiled only into fontc, which runs on the build host (HOSTCC in ariel-launcher.mk); only the atlas it renders ships
+row | tools/shaderc/ariel_shaderc.c | - | the shader compiler runs on the development PC (the ariel-mesa container); the image takes the shader code it wrote (shell/aco/)
+row | tests/graphics/radv_ref/tri_regs.inc | - | included only by tests/graphics/draw_ib_test.c, a test the image does not build or install
+row | tests/graphics/bvh_test.c | - | a test the image does not build or install (ariel-launcher.mk builds tri_kms, cube_kms)
+row | shell/pad_sdl_test.c | - | a CPU test the image does not build or install; the database in the image is the package ariel-gamecontrollerdb, with its own entry
+row | tools/ps5scan/ps5scan.py | - | a tool of the development PC, not installed
+row | os/br2-external/patches/linux/ | - | no entry of its own: the patches are part of the image's kernel, whose entry and text are the Buildroot package linux's
+row | shell/design/home.html | - | the prototype of the launcher, a page for the development PC, not installed
+row | site/fonts/NotoSans-Regular-latin.woff2 | - | the website's fonts, not installed; the image's atlases are the row shell/font/ui.atx

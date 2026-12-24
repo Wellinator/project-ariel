@@ -1,0 +1,54 @@
+{
+  "name": "cube_vs_radv",
+  "target": "gfx1013",
+  "stage": "vs",
+  "hw_stage": "ngg",
+  "wave": 64,
+  "vgprs": 12,
+  "sgprs": 108,
+  "mode": ["float_mode=0xc0", "dx10_clamp", "mem_ordered", "wgp_mode"],
+  "user": [
+    { "kind": "vb_table32", "arg": 0 },
+    { "kind": "vertex_offset" },
+    { "kind": "table32", "arg": 8 },
+    { "kind": "ngg_lds_layout" }
+  ],
+  "args": 16,
+  "arg_align": 8,
+  "resources": {
+    "address32_hi": "0xffff8000",
+    "table_bytes": 16,
+    "bindings": [
+      { "binding": 2, "kind": "buffer", "count": 1, "offset": 0 }
+    ]
+  },
+  "vertex_input": {
+    "address32_hi": "0xffff8000",
+    "bindings": [
+      { "binding": 0, "stride": 20 }
+    ],
+    "attribs": [
+      { "location": 0, "binding": 0, "format": "R32G32B32_SFLOAT", "hw_format": 74, "offset": 0 },
+      { "location": 1, "binding": 0, "format": "R32G32_SFLOAT", "hw_format": 64, "offset": 12 }
+    ]
+  },
+  "gs_vgpr_comp_cnt": 0,
+  "es_vgpr_comp_cnt": 0,
+  "pos_exports": 1,
+  "param_exports": 1,
+  "param_mask": "0x00000001",
+  "ngg": {
+    "subgroup": 128,
+    "user_sgpr_base": 8,
+    "vgt_shader_stages_en": "0x02012010",
+    "ge_cntl": "0x0000f680",
+    "vgt_gs_onchip_cntl": "0x20040080",
+    "ge_max_output_per_subgroup": "0x00000080",
+    "ge_ngg_subgrp_cntl": "0x00000001",
+    "vgt_gs_instance_cnt": "0x00000004",
+    "spi_shader_idx_format": "0x00000001",
+    "vgt_primitiveid_en": "0x00000000",
+    "ge_pc_alloc": "0x000001ff",
+    "spi_shader_pgm_rsrc4_gs": "0x0018ffff"
+  }
+}

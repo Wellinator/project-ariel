@@ -1,0 +1,2 @@
+[error] no compute-only queue family
+[end] exit code 1

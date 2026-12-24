@@ -1,0 +1,26 @@
+# The board's own RADV compiles every shader radv_cmp.py checks (tools/shaderc/board_cmp.py).
+# Safe remotely: pipeline creation only, nothing is submitted (what any Vulkan app does when it
+# creates a pipeline), as tests/plans/tools-mesa.tests.
+# Before deploying, inside ariel-mesa: make -C tools/aco_probe aco_probe, and
+#   python3 tools/shaderc/board_cmp.py --emit   (the SPIR-V below, and a check that these lines
+#                                                still carry radv_cmp's options)
+# After the run, inside ariel-mesa: python3 tools/shaderc/board_cmp.py captures/<run>
+# RADV_DEBUG=nongg: the legacy VS, as the SDK and radv_cmp (RADV's default on gfx1013 is NGG).
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok (pipeline created, listing printed)
+#!exit 1 = setup error
+#!exit 2 = no RADV device
+#!exit 3 = pipeline creation failed
+#!exit 124 = runner timeout
+
+aco-desc-read       | gfx-ok | 60 | RADV_DEBUG=nongg ./tools/aco_probe/aco_probe tools/shaderc/board/desc_read.spv --device RADV --set0 0:ssbo,1:texture,2:sampler --ir Assembly |
+aco-depth-read      | gfx-ok | 60 | RADV_DEBUG=nongg ./tools/aco_probe/aco_probe tools/shaderc/board/depth_read.spv --device RADV --set0 0:ssbo,1:texture,2:sampler --ir Assembly |
+aco-res-ssbo        | gfx-ok | 60 | RADV_DEBUG=nongg ./tools/aco_probe/aco_probe tools/shaderc/board/res_ssbo.spv --device RADV --set0 0:ssbo --ir Assembly |
+aco-res-length      | gfx-ok | 60 | RADV_DEBUG=nongg ./tools/aco_probe/aco_probe tools/shaderc/board/res_length.spv --device RADV --set0 0:ssbo --ir Assembly |
+aco-res-layout      | gfx-ok | 60 | RADV_DEBUG=nongg ./tools/aco_probe/aco_probe tools/shaderc/board/res_layout.spv --device RADV --set0 0:ssbo,1:texturex2,3:ubox2,5:sampler --ir Assembly |
+aco-res-fs          | gfx-ok | 60 | RADV_DEBUG=nongg ./tools/aco_probe/aco_probe tools/shaderc/board/res_fs_vs.spv tools/shaderc/board/res_fs.spv --device RADV --set0 0:texture,1:sampler --ir Assembly |
+aco-tri-uv          | gfx-ok | 60 | RADV_DEBUG=nongg ./tools/aco_probe/aco_probe tools/shaderc/board/tri_uv_vs.spv tools/shaderc/board/tri_uv.spv --device RADV --ir Assembly |
+aco-tri-tex         | gfx-ok | 60 | RADV_DEBUG=nongg ./tools/aco_probe/aco_probe tools/shaderc/board/tri_tex_vs.spv tools/shaderc/board/tri_tex.spv --device RADV --set0 0:texture,1:sampler --ir Assembly |
+aco-cube            | gfx-ok | 60 | RADV_DEBUG=nongg ./tools/aco_probe/aco_probe tools/shaderc/board/cube_vs.spv tools/shaderc/board/cube.spv --device RADV --set0 2:ubo --vertex-binding 0:20 --vertex-attrib 0:0:R32G32B32_SFLOAT:0 --vertex-attrib 1:0:R32G32_SFLOAT:12 --ir Assembly |

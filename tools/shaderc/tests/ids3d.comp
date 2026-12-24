@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: MIT
+// Project Ariel - ariel-shaderc regression: 3D workgroup (4x4x4) and 3D workgroup ids:
+// TGID_X/Y/Z and TIDIG_COMP_CNT 2 (v0, v1, v2 = local x, y, z).
+// dst[linear id] = packed (wg.x, wg.y, wg.z, local x | y << 2 | z << 4)
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer U32s { uint v[]; };
+
+layout(push_constant, std430) uniform Args {
+	uint64_t dst;
+	uint groups_x, groups_y;
+} args;
+
+void main()
+{
+	uvec3 w = gl_WorkGroupID;
+	uvec3 l = gl_LocalInvocationID;
+	uint wg = (w.z * args.groups_y + w.y) * args.groups_x + w.x;
+	uint i = wg * 64u + (l.z * 16u + l.y * 4u + l.x);
+	U32s(args.dst).v[i] = (w.x & 255u) | (w.y & 255u) << 8 | (w.z & 255u) << 16 | (l.x | l.y << 2 | l.z << 4) << 24;
+}

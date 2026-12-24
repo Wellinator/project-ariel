@@ -1,0 +1,31 @@
+{
+  "name": "many_push",
+  "target": "gfx1013",
+  "wave": 64,
+  "vgprs": 8,
+  "sgprs": 108,
+  "tgid": "xy",
+  "tidig_comp_cnt": 1,
+  "block": [8, 8, 1],
+  "mode": ["float_mode=0xc0", "dx10_clamp", "mem_ordered", "wgp_mode"],
+  "user": [
+    { "kind": "u32", "arg": 0 },
+    { "kind": "u32", "arg": 4 },
+    { "kind": "u32", "arg": 8 },
+    { "kind": "u32", "arg": 12 },
+    { "kind": "u32", "arg": 16 },
+    { "kind": "u32", "arg": 20 },
+    { "kind": "u32", "arg": 24 },
+    { "kind": "u32", "arg": 28 },
+    { "kind": "u32", "arg": 32 },
+    { "kind": "u32", "arg": 36 },
+    { "kind": "u32", "arg": 40 },
+    { "kind": "u32", "arg": 44 },
+    { "kind": "u32", "arg": 48 },
+    { "kind": "u32", "arg": 52 },
+    { "kind": "u32", "arg": 56 },
+    { "kind": "u32", "arg": 60 }
+  ],
+  "args": 64,
+  "arg_align": 4
+}

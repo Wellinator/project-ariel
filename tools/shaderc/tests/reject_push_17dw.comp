@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: MIT
+// Project Ariel - ariel-shaderc regression: MUST BE REFUSED (17 push-constant dwords > 16 user SGPRs).
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer U32s { uint v[]; };
+layout(local_size_x = 64) in;
+layout(push_constant, std430) uniform Args {
+	uint64_t dst;
+	uint w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14;
+} args;
+void main()
+{
+	U32s(args.dst).v[gl_WorkGroupID.x * 64u + gl_LocalInvocationID.x] =
+		args.w0 + args.w1 + args.w2 + args.w3 + args.w4 + args.w5 + args.w6 + args.w7 +
+		args.w8 + args.w9 + args.w10 + args.w11 + args.w12 + args.w13 + args.w14;
+}

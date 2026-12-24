@@ -1,0 +1,7 @@
+# ArielOS's busybox settings over Buildroot's own (package/busybox/busybox.config), merged by
+# BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES when busybox is configured; a change here configures it
+# again (package/pkg-kconfig.mk: the merged .config depends on this file).
+#
+# sync -f <file>: syncfs(2) of that file's file system only (coreutils/sync.c). Plain sync waits for every
+# drive, one that does not answer too (shell/docs/slow-drives.md). Used by usr/lib/arielos/ext1-write.
+CONFIG_FEATURE_SYNC_FANCY=y

@@ -1,0 +1,41 @@
+# Phase 4, the first workload: thousands of instanced cubes, the cost of a draw call (tests/perf/cubes.c,
+# docs/ROADMAP.md section 3). gfx-ok: render node, no screen, no sudo, may run remotely. The clock
+# is NOT locked here (auto: the board takes 1000 or 2000 MHz by itself), so these numbers are a
+# first look, not judged; tests/plans/perf-cubes-1000.tests is the locked run.
+#
+# Every case judges before it times (exit 3 if not):
+#   1. the small grid (16 cubes, 2 poses) per pixel against tests/perf/inst_ref.h, in both modes
+#      (one draw of 16, 16 draws of one);
+#   2. the large grid on the CPU: every vertex of every cube inside the view volume;
+#   3. the large grid on the GPU: the one-draw and the N-draw images equal bit for bit, with cubes
+#      and the clear color on screen.
+# Then 300 frames of the mode, two in flight, timed TOP / BOTTOM in the IB (RADV's form), the
+# per-frame CSV and the telemetry CSV in $ARIEL_TESTS_DIR, the 85 C cutoff (exit 7).
+#
+#   cubes-ctl-skip1  control: the N-draw frame leaves out cube N/2; check 3 must see it (exit 0 then)
+#   cubes-inst-N     one instanced draw of N cubes
+#   cubes-draws-N    N draws of one cube (set_start_instance(i) + draw_index per cube: 15 dwords)
+#   cubes-inst-4096-again  the first measurement repeated last: drift shows up instead of passing
+#                          as a difference
+# The draw-call cost: (gpu p50 of draws-N - gpu p50 of inst-N) / N, per N; CPU likewise.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok (or, for the control, the defect seen)
+#!exit 1 = setup error, blob refused, telemetry missing for the cutoff
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = pixels or images wrong (or the control not seen)
+#!exit 4 = a frame's timestamps not written or out of order
+#!exit 7 = thermal cutoff (edge >= 85 C)
+#!exit 124 = runner timeout
+
+cubes-ctl-skip1       | gfx-ok | 60  | ./tests/perf/cubes --mode draws --instances 4096 --control skip1 |
+cubes-inst-4096       | gfx-ok | 120 | ./tests/perf/cubes --mode inst --instances 4096 --frames 300 --csv "$ARIEL_TESTS_DIR/cubes-inst-4096.csv" --tele-csv "$ARIEL_TESTS_DIR/cubes-inst-4096.tele.csv" |
+cubes-draws-4096      | gfx-ok | 120 | ./tests/perf/cubes --mode draws --instances 4096 --frames 300 --csv "$ARIEL_TESTS_DIR/cubes-draws-4096.csv" --tele-csv "$ARIEL_TESTS_DIR/cubes-draws-4096.tele.csv" |
+cubes-inst-256        | gfx-ok | 120 | ./tests/perf/cubes --mode inst --instances 256 --frames 300 --csv "$ARIEL_TESTS_DIR/cubes-inst-256.csv" --tele-csv "$ARIEL_TESTS_DIR/cubes-inst-256.tele.csv" |
+cubes-draws-256       | gfx-ok | 120 | ./tests/perf/cubes --mode draws --instances 256 --frames 300 --csv "$ARIEL_TESTS_DIR/cubes-draws-256.csv" --tele-csv "$ARIEL_TESTS_DIR/cubes-draws-256.tele.csv" |
+cubes-inst-1024       | gfx-ok | 120 | ./tests/perf/cubes --mode inst --instances 1024 --frames 300 --csv "$ARIEL_TESTS_DIR/cubes-inst-1024.csv" --tele-csv "$ARIEL_TESTS_DIR/cubes-inst-1024.tele.csv" |
+cubes-draws-1024      | gfx-ok | 120 | ./tests/perf/cubes --mode draws --instances 1024 --frames 300 --csv "$ARIEL_TESTS_DIR/cubes-draws-1024.csv" --tele-csv "$ARIEL_TESTS_DIR/cubes-draws-1024.tele.csv" |
+cubes-inst-16384      | gfx-ok | 180 | ./tests/perf/cubes --mode inst --instances 16384 --frames 300 --csv "$ARIEL_TESTS_DIR/cubes-inst-16384.csv" --tele-csv "$ARIEL_TESTS_DIR/cubes-inst-16384.tele.csv" |
+cubes-draws-16384     | gfx-ok | 180 | ./tests/perf/cubes --mode draws --instances 16384 --frames 300 --csv "$ARIEL_TESTS_DIR/cubes-draws-16384.csv" --tele-csv "$ARIEL_TESTS_DIR/cubes-draws-16384.tele.csv" |
+cubes-inst-4096-again | gfx-ok | 120 | ./tests/perf/cubes --mode inst --instances 4096 --frames 300 --csv "$ARIEL_TESTS_DIR/cubes-inst-4096-again.csv" --tele-csv "$ARIEL_TESTS_DIR/cubes-inst-4096-again.tele.csv" |

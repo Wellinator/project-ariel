@@ -1,0 +1,42 @@
+# Phase 5: the ALU control, test of the code-placement explanation (tools/radv-compare/README/locked-run.md). In
+# 20261106-150605-phase5-alu-diag RADV's dispatch was ~0.1 % longer than Ariel's in proportion to
+# the work (iterations and workgroups alike): the loop itself runs slower. RADV's loop starts at
+# byte 184 of its code (4 lines of 64 bytes), Ariel's at 192 (3 lines). Here Ariel's own blob is
+# moved by s_nop at the entry (tools/radv-compare/asb_shift.py):
+#   orig   tests/perf/alu_aco.asb           loop at 192 (aligned)
+#   nop14  tools/radv-compare/alu_aco_nop14.asb     loop at 248 = 184 mod 64, RADV's placement: predicted +0.1 %
+#   nop16  tools/radv-compare/alu_aco_nop16.asb     loop at 256, aligned again: the control, predicted = orig
+#   nop62  tools/radv-compare/alu_aco_nop62.asb     loop at 440 = 184 mod 256: RADV's offset in a 256-byte block
+#          (both code bases are 256-aligned: ARIEL_ASB_CODE_ALIGN; RADV's PGM_LO = VA >> 8)
+#   vk     tools/radv-compare/vkwork alu            RADV
+# gfx-ok, clock auto, the four interleaved (reversed in rep b): the ratios are read, not the times.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error, blob refused, no Vulkan device
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = results not bit-exact
+#!exit 4 = timestamps out of order
+#!exit 5 = guard corrupted
+
+orig-i4096-a  | gfx-ok | 120 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 50 --ts both --csv "$ARIEL_TESTS_DIR/orig-i4096-a.csv" |
+nop14-i4096-a | gfx-ok | 120 | ./tests/perf/alu_test --blob tools/radv-compare/alu_aco_nop14.asb --arith split --groups 4096 --iters 4096 --reps 50 --ts both --csv "$ARIEL_TESTS_DIR/nop14-i4096-a.csv" |
+nop16-i4096-a | gfx-ok | 120 | ./tests/perf/alu_test --blob tools/radv-compare/alu_aco_nop16.asb --arith split --groups 4096 --iters 4096 --reps 50 --ts both --csv "$ARIEL_TESTS_DIR/nop16-i4096-a.csv" |
+nop62-i4096-a | gfx-ok | 120 | ./tests/perf/alu_test --blob tools/radv-compare/alu_aco_nop62.asb --arith split --groups 4096 --iters 4096 --reps 50 --ts both --csv "$ARIEL_TESTS_DIR/nop62-i4096-a.csv" |
+vk-i4096-a    | gfx-ok | 120 | ./tools/radv-compare/vkwork alu --arith split --groups 4096 --iters 4096 --reps 50 --csv "$ARIEL_TESTS_DIR/vk-i4096-a.csv" |
+orig-i16384-a | gfx-ok | 120 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 16384 --reps 50 --ts both --csv "$ARIEL_TESTS_DIR/orig-i16384-a.csv" |
+nop14-i16384-a| gfx-ok | 120 | ./tests/perf/alu_test --blob tools/radv-compare/alu_aco_nop14.asb --arith split --groups 4096 --iters 16384 --reps 50 --ts both --csv "$ARIEL_TESTS_DIR/nop14-i16384-a.csv" |
+nop16-i16384-a| gfx-ok | 120 | ./tests/perf/alu_test --blob tools/radv-compare/alu_aco_nop16.asb --arith split --groups 4096 --iters 16384 --reps 50 --ts both --csv "$ARIEL_TESTS_DIR/nop16-i16384-a.csv" |
+nop62-i16384-a| gfx-ok | 120 | ./tests/perf/alu_test --blob tools/radv-compare/alu_aco_nop62.asb --arith split --groups 4096 --iters 16384 --reps 50 --ts both --csv "$ARIEL_TESTS_DIR/nop62-i16384-a.csv" |
+vk-i16384-a   | gfx-ok | 120 | ./tools/radv-compare/vkwork alu --arith split --groups 4096 --iters 16384 --reps 50 --csv "$ARIEL_TESTS_DIR/vk-i16384-a.csv" |
+vk-i4096-b    | gfx-ok | 120 | ./tools/radv-compare/vkwork alu --arith split --groups 4096 --iters 4096 --reps 50 --csv "$ARIEL_TESTS_DIR/vk-i4096-b.csv" |
+nop62-i4096-b | gfx-ok | 120 | ./tests/perf/alu_test --blob tools/radv-compare/alu_aco_nop62.asb --arith split --groups 4096 --iters 4096 --reps 50 --ts both --csv "$ARIEL_TESTS_DIR/nop62-i4096-b.csv" |
+nop16-i4096-b | gfx-ok | 120 | ./tests/perf/alu_test --blob tools/radv-compare/alu_aco_nop16.asb --arith split --groups 4096 --iters 4096 --reps 50 --ts both --csv "$ARIEL_TESTS_DIR/nop16-i4096-b.csv" |
+nop14-i4096-b | gfx-ok | 120 | ./tests/perf/alu_test --blob tools/radv-compare/alu_aco_nop14.asb --arith split --groups 4096 --iters 4096 --reps 50 --ts both --csv "$ARIEL_TESTS_DIR/nop14-i4096-b.csv" |
+orig-i4096-b  | gfx-ok | 120 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 50 --ts both --csv "$ARIEL_TESTS_DIR/orig-i4096-b.csv" |
+vk-i16384-b   | gfx-ok | 120 | ./tools/radv-compare/vkwork alu --arith split --groups 4096 --iters 16384 --reps 50 --csv "$ARIEL_TESTS_DIR/vk-i16384-b.csv" |
+nop62-i16384-b| gfx-ok | 120 | ./tests/perf/alu_test --blob tools/radv-compare/alu_aco_nop62.asb --arith split --groups 4096 --iters 16384 --reps 50 --ts both --csv "$ARIEL_TESTS_DIR/nop62-i16384-b.csv" |
+nop16-i16384-b| gfx-ok | 120 | ./tests/perf/alu_test --blob tools/radv-compare/alu_aco_nop16.asb --arith split --groups 4096 --iters 16384 --reps 50 --ts both --csv "$ARIEL_TESTS_DIR/nop16-i16384-b.csv" |
+nop14-i16384-b| gfx-ok | 120 | ./tests/perf/alu_test --blob tools/radv-compare/alu_aco_nop14.asb --arith split --groups 4096 --iters 16384 --reps 50 --ts both --csv "$ARIEL_TESTS_DIR/nop14-i16384-b.csv" |
+orig-i16384-b | gfx-ok | 120 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 16384 --reps 50 --ts both --csv "$ARIEL_TESTS_DIR/orig-i16384-b.csv" |

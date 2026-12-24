@@ -1,0 +1,4 @@
+[queue] family 0: flags 0xf, 1 queue(s)
+[queue] family 1: flags 0x8, 1 queue(s)
+[ok] the Acb jobs submitted on general family 0 (dumpibs output on stderr)
+[end] exit code 0

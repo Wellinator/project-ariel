@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: MIT
+// Project Ariel - ariel-shaderc regression: one SSBO through the resource table (set 0, binding 0).
+#version 460
+layout(local_size_x = 64) in;
+layout(std430, set = 0, binding = 0) buffer Dst { uint v[]; } dst;
+void main()
+{
+	dst.v[gl_WorkGroupID.x * 64u + gl_LocalInvocationID.x] = 7u;
+}

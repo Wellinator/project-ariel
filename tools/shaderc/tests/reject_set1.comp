@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: MIT
+// Project Ariel - ariel-shaderc regression: MUST BE REFUSED (a resource in descriptor set 1).
+#version 460
+layout(local_size_x = 64) in;
+layout(std430, set = 1, binding = 0) buffer Dst { uint v[]; } dst;
+void main()
+{
+	dst.v[gl_LocalInvocationID.x] = 1u;
+}

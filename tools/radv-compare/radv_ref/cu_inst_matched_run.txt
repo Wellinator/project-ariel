@@ -1,0 +1,13 @@
+[ok] large grid: 4 cubes, camera at 7.00 (grid radius 2.40, near 2.30, far 11.81), w 5.67 .. 8.33, smallest view-volume margin 0.1007 of w
+[cfg] vk cubes 1000x600 R8G8B8A8_UNORM LINEAR + D32_SFLOAT; large grid 4 cubes (48 triangles), mode inst (one draw), 1 frames, 2 in flight, loadOp CLEAR; RADV_DEBUG=dumpibs,noibchaining,nohiz,nonggc; clock auto (not locked: not judged)  NOT JUDGED (--no-check)
+[mem] color target 2457600 bytes, depth target 2621440 bytes (RADV's sizes: with HTILE unless nohiz)
+[mem] readback: 2400000 bytes, memory type 5 (heap 0) host-visible coherent
+[mem] cube vertices: 480 bytes, memory type 3 (heap 1) device-local host-visible coherent
+[mem] cube indices (16-bit): 72 bytes, memory type 3 (heap 1) device-local host-visible coherent
+[mem] texture staging: 384 bytes, memory type 2 (heap 0) host-visible coherent
+[mem] small grid instances: 256 bytes, memory type 3 (heap 1) device-local host-visible coherent
+[mem] small grid matrix: 256 bytes, memory type 3 (heap 1) device-local host-visible coherent
+[mem] large grid instances: 64 bytes, memory type 3 (heap 1) device-local host-visible coherent
+[mem] large grid matrix: 256 bytes, memory type 3 (heap 1) device-local host-visible coherent
+[info] 1 timed frame recorded and submitted (no judged frame), NOT judged and NOT timed (--no-check)
+[end] exit code 0

@@ -1,0 +1,12 @@
+config BR2_PACKAGE_ARIEL_ESPEAK_NG
+	bool "ariel-espeak-ng"
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	depends on BR2_USE_WCHAR
+	depends on BR2_USE_MMU # fork()
+	help
+	  eSpeak NG 1.52.0, Fedora 44's version, the speech engine of
+	  libSceTextToSpeech2 (sdk/PROPOSAL-text-to-speech.md, 1A): the
+	  espeak-ng program only, run as its own process (text on stdin,
+	  a WAV stream on stdout). No audio output, no MBROLA, no Klatt or
+	  speechPlayer, no sonic; the voice data trimmed to the 16 voices
+	  the runtime selects. GPL-3.0+; nothing in Ariel links to it.

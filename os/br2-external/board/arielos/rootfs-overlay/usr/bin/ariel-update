@@ -1,0 +1,146 @@
+#!/bin/sh
+# ArielOS: the system replaced by a new one, without writing the pendrive again (TODO/part1-phase6-image.md,
+# "Image 0.4", item 7; the author, 2026-11-22: the safe update over SSH / SFTP).
+#
+#   ariel-update [--reboot] FILE [SHA256]
+#
+# The whole system is one file, EFI/BOOT/BOOTX64.EFI on the boot partition (the kernel with its
+# initramfs and its command line, os/README/kernel-image/image-and-boot-test.md "The image"); FILE is a new one, the
+# arielos-<version>.efi of `os/build.sh build`, sent by SFTP / scp (to /tmp: RAM). SHA256 is its
+# hash as the build printed it; without it the first field of FILE.sha256 is taken. The data
+# partition (the titles, the saves) is never touched.
+#
+# In order, and anything wrong refuses with the old system still in place:
+#   1. FILE hashes to SHA256 and starts with "MZ" (an EFI program, as check-image.py asks);
+#   2. the boot partition has room for it beside the old one;
+#   3. FILE is copied to EFI/BOOT/BOOTX64.NEW and synced; the partition is unmounted and mounted
+#      again, so the copy is read back from the drive, not from memory, and hashed again;
+#   4. the swap: BOOTX64.EFI -> BOOTX64.OLD, BOOTX64.NEW -> BOOTX64.EFI, sync, BOOTX64.OLD
+#      removed, sync.
+# The running system is in RAM and reads neither file, so nothing is stopped for the swap; the
+# new system starts at the next boot (--reboot: busybox reboot, where PID 1 stops the launcher
+# first, os/init/init.c).
+#
+# What is not covered: FAT has no atomic rename. A power cut between the two renames of step 4
+# leaves BOOTX64.OLD and BOOTX64.NEW and no BOOTX64.EFI: the firmware then finds nothing to boot
+# on the pendrive. The next run of this script (from another boot) puts BOOTX64.OLD back; on a
+# PC, rename either file to BOOTX64.EFI. There is no fallback to the previous version after a
+# swap (the firmware loads only BOOTX64.EFI; not decided, TODO/part1-phase6-image.md item 7).
+#
+# Exit: 0 swapped, 1 refused (the old system in place), 2 usage. Each line "ARIEL-UPDATE: ..."
+# also goes to /run/ariel/init.log (ARIEL/boot.log at the init's next save).
+#
+# ARIEL_UPDATE_ESP (the offline test, os/image/update-test.sh): a directory used as the boot
+# partition, already "mounted"; nothing is mounted or unmounted then.
+LOG=/run/ariel/init.log
+MNT=/run/ariel/update-esp
+LOCK=/run/ariel/update.lock
+mounted=0
+locked=0
+
+say() {
+    echo "ARIEL-UPDATE: $*"
+    [ -w "$LOG" ] && echo "ARIEL-UPDATE: $*" >> "$LOG"
+    return 0
+}
+cleanup() {
+    [ "$mounted" = 1 ] && umount "$MNT" 2>/dev/null && mounted=0
+    [ "$locked" = 1 ] && rmdir "$LOCK" 2>/dev/null
+    return 0
+}
+refuse() {
+    [ -n "$boot" ] && rm -f "$boot/BOOTX64.NEW" 2>/dev/null
+    [ -n "$boot" ] && sync
+    say "refused: $*"
+    cleanup
+    exit 1
+}
+hash_of() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
+esp_mount() {
+    [ -n "$ARIEL_UPDATE_ESP" ] && return 0
+    mount -t vfat "$dev" "$MNT" 2>/dev/null && mounted=1
+}
+esp_umount() {
+    [ -n "$ARIEL_UPDATE_ESP" ] && return 0
+    umount "$MNT" && mounted=0
+}
+
+boot=
+reboot=0
+[ "$1" = --reboot ] && { reboot=1; shift; }
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+    echo "usage: ariel-update [--reboot] FILE [SHA256]" >&2
+    exit 2
+fi
+file="$1"
+want="$2"
+
+# 1. The file and its hash.
+[ -f "$file" ] || refuse "no file $file"
+[ -z "$want" ] && [ -f "$file.sha256" ] && want="$(cut -d' ' -f1 "$file.sha256")"
+want="$(echo "$want" | tr 'A-F' 'a-f')"
+case "$want" in
+    *[!0-9a-f]*) refuse "the SHA-256 given is not hexadecimal" ;;
+esac
+[ "${#want}" = 64 ] || refuse "no SHA-256 given (64 hexadecimal digits, or $file.sha256)"
+got="$(hash_of "$file")"
+[ "$got" = "$want" ] || refuse "$file hashes to ${got:-nothing}, not to the SHA-256 given"
+[ "$(head -c 2 "$file")" = MZ ] || refuse "$file is not an EFI program (no MZ at its start)"
+size="$(wc -c < "$file")"
+
+# 2. The boot partition.
+if [ -n "$ARIEL_UPDATE_ESP" ]; then
+    esp="$ARIEL_UPDATE_ESP"
+else
+    mkdir -p /run/ariel
+    mkdir "$LOCK" 2>/dev/null || refuse "another ariel-update is running ($LOCK)"
+    locked=1
+    dev="$(cat /run/ariel/esp-dev 2>/dev/null)"
+    [ -b "$dev" ] || refuse "no boot partition (/run/ariel/esp-dev)"
+    esp="$MNT"
+    mkdir -p "$MNT"
+    esp_mount || refuse "the boot partition $dev does not mount"
+fi
+boot="$esp/EFI/BOOT"
+rm -f "$boot/BOOTX64.NEW"
+if [ ! -f "$boot/BOOTX64.EFI" ] && [ -f "$boot/BOOTX64.OLD" ]; then
+    # An earlier swap was cut between its two renames.
+    mv "$boot/BOOTX64.OLD" "$boot/BOOTX64.EFI" && sync
+    say "an interrupted update found: BOOTX64.OLD put back as BOOTX64.EFI"
+fi
+[ -f "$boot/BOOTX64.EFI" ] || { boot=; refuse "no EFI/BOOT/BOOTX64.EFI on the boot partition"; }
+old="$(hash_of "$boot/BOOTX64.EFI")"
+if [ "$old" = "$want" ]; then
+    say "nothing to do: the boot partition already holds this system (SHA-256 $want)"
+    cleanup
+    exit 0
+fi
+free_kb="$(df -k "$esp" | tail -n 1 | tr -s ' ' | cut -d' ' -f4)"
+need_kb=$(( size / 1024 + 1024 ))
+[ "${free_kb:-0}" -ge "$need_kb" ] ||
+    refuse "the boot partition has ${free_kb:-0} KiB free, the new system needs $need_kb"
+
+# 3. The copy, read back from the drive.
+cp "$file" "$boot/BOOTX64.NEW" && sync || refuse "the copy to the boot partition failed"
+esp_umount || refuse "the boot partition does not unmount"
+esp_mount || { boot=; refuse "the boot partition does not mount again (BOOTX64.NEW left there)"; }
+back="$(hash_of "$boot/BOOTX64.NEW")"
+[ "$back" = "$want" ] || refuse "the copy on the boot partition hashes to ${back:-nothing}"
+
+# 4. The swap.
+if mv "$boot/BOOTX64.EFI" "$boot/BOOTX64.OLD" && mv "$boot/BOOTX64.NEW" "$boot/BOOTX64.EFI"; then
+    sync
+else
+    [ -f "$boot/BOOTX64.EFI" ] || mv "$boot/BOOTX64.OLD" "$boot/BOOTX64.EFI"
+    sync
+    refuse "the swap failed, the old system put back"
+fi
+rm -f "$boot/BOOTX64.OLD"
+sync
+say "done: BOOTX64.EFI is now $size bytes, SHA-256 $want (was $old); it starts at the next boot"
+cleanup
+if [ "$reboot" = 1 ]; then
+    say "rebooting"
+    reboot
+fi
+exit 0

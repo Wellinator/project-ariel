@@ -1,0 +1,26 @@
+# Phase 4, sdk/PROPOSAL-instancing.md step 4: instanced cubes on the board, per pixel (tests/perf/inst_test,
+# reference tests/perf/inst_ref.h). gfx-ok: render node, no screen, no sudo, may run remotely.
+#
+# ONE draw of N cubes through tests/perf/cube_inst.vert (location 2 per instance from binding 1): the
+# SDK's ariel_cmd_set_num_instances(N) and ariel_cmd_set_start_instance(F); every judged pixel must
+# be its texel exactly, the clear color outside; each instance >= 100 judged px every iteration.
+#
+#   inst-16          16 instances (a 4 x 4 grid), first instance 0, 4 poses
+#   inst-16-f5       the same from entry 5 (entries 0..4 decoys): the start instance reaches the fetch
+#   inst-1           one instance through the instanced path (count 1 set explicitly)
+#   inst-ctl-count1  control: set_num_instances(1) with 16 expected: must show wrong pixels (exit 0 then)
+#   inst-ctl-start0  control: set_start_instance(0) with F = 5 expected: must show wrong pixels
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok (or, for a control, the defect seen)
+#!exit 1 = setup error, blob refused
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = pixels wrong (or a control not seen)
+#!exit 124 = runner timeout
+
+inst-16         | gfx-ok | 60 | ./tests/perf/inst_test --instances 16 --iters 4 |
+inst-16-f5      | gfx-ok | 60 | ./tests/perf/inst_test --instances 16 --first-instance 5 --iters 4 |
+inst-1          | gfx-ok | 60 | ./tests/perf/inst_test --instances 1 --iters 2 |
+inst-ctl-count1 | gfx-ok | 60 | ./tests/perf/inst_test --instances 16 --iters 2 --control count1 |
+inst-ctl-start0 | gfx-ok | 60 | ./tests/perf/inst_test --instances 16 --first-instance 5 --iters 2 --control start0 |

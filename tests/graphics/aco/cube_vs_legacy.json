@@ -1,0 +1,37 @@
+{
+  "name": "cube_vs_legacy",
+  "target": "gfx1013",
+  "stage": "vs",
+  "wave": 64,
+  "vgprs": 12,
+  "sgprs": 108,
+  "mode": ["float_mode=0xc0", "dx10_clamp", "mem_ordered"],
+  "user": [
+    { "kind": "vb_table32", "arg": 0 },
+    { "kind": "vertex_offset" },
+    { "kind": "table32", "arg": 8 }
+  ],
+  "args": 16,
+  "arg_align": 8,
+  "resources": {
+    "address32_hi": "0xffff8000",
+    "table_bytes": 16,
+    "bindings": [
+      { "binding": 2, "kind": "buffer", "count": 1, "offset": 0 }
+    ]
+  },
+  "vertex_input": {
+    "address32_hi": "0xffff8000",
+    "bindings": [
+      { "binding": 0, "stride": 20 }
+    ],
+    "attribs": [
+      { "location": 0, "binding": 0, "format": "R32G32B32_SFLOAT", "hw_format": 74, "offset": 0 },
+      { "location": 1, "binding": 0, "format": "R32G32_SFLOAT", "hw_format": 64, "offset": 12 }
+    ]
+  },
+  "vgpr_comp_cnt": 0,
+  "pos_exports": 1,
+  "param_exports": 1,
+  "param_mask": "0x00000001"
+}

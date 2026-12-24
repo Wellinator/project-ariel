@@ -1,0 +1,61 @@
+# Blending probe (sdk/PROPOSAL-blend.md, before the decision): raw CB_BLEND0_CONTROL and
+# SX_MRT0_BLEND_OPT writes on tri_test's triangle (NGG default blob), tests/graphics/blend_probe.c. gfx-ok
+# (render node, no screen, no sudo).
+#
+# Question 1: is SX_MRT0_BLEND_OPT read on gfx1013 (RB+ present, not allowed, DUAL_QUAD_DISABLE
+# set)? RADV writes it (has_rbplus), radeonsi never does on this chip (rbplus_allowed), PS5 command
+# buffers were never seen writing it (Kyty, level 3). The same blend runs with SX =
+#   RADV's word (option A), 0 (the kernel's clear state: radeonsi, and probably the PS5),
+#   "default" (0x06000600, BLEND_DISABLED: what the SDK's default state leaves, option B as
+#   written), and two words that lie: 0x01010101 (destination ignored: if honored the result is
+#   the source) and 0x01100110 (source ignored: the result is the destination).
+# Each is judged per pixel against the blend reference, and the A/B cases require the [hash] lines
+# (CRC-32 of the whole color image) to be equal to RADV's word's.
+# Reading: every case passes = the SX word is not read on this board; the blend API can carry
+# CB_BLENDn_CONTROL only, as PS5 command buffers do. A lying word that changes the image (exit 3
+# in its case) = the SX word is read: then the other rows say which values are safe.
+#
+# Result 2026-11-05 (runs 20261105-150727-phase3-blendprobe, cases 1-9, and
+# 20261105-151918-phase3-blendprobe, 10-16; the first run of the A/B cases hung in the runner on
+# their "||", fixed and linted since: tools/plan_lint.py): THE SX WORD IS READ. SX at "default"
+# (0x06000600) gives the image of blending off bit for bit, both lying words are obeyed exactly,
+# SX 0 = RADV's word bit for bit. So bp-*-sxdefault and bp-*-sxlie-* exit 3 by the finding, not
+# by a defect of the probe. MIN / MAX apply the factors. No hang, no kernel message.
+# docs/BOARD-FACTS/hardware-ngg-cp-shaders.md ("Blending"), sdk/PROPOSAL-blend.md ("Board probe").
+#
+# Question 2: under COMB_MAX with factors ZERO / ZERO, does the CB ignore the factors (Vulkan's and
+# D3D's definition) or apply them? bp-minmax prints which model the image matches (exit 0 for
+# either; 3 for neither).
+#
+# Inputs: "add" = ONE, ONE, ADD (0x40000101) with the source 1, 0, 1, 0: every result exact in
+# UNORM8, tolerance 0. "alpha" = the launcher's straight alpha (0x65010504: SRC_ALPHA,
+# ONE_MINUS_SRC_ALPHA; alpha ONE, ONE_MINUS_SRC_ALPHA; separate) with the source 1, 0, 0.5, 0.25:
+# results between bytes, tolerance 1 LSB, the histogram of got - expected recorded. "max" =
+# 0x40000060 (COMB_MAX, ZERO, ZERO) with the source 1, 0, 1, 0. Backgrounds: two, per iteration.
+# Order: the control, the safe words (RADV's, 0, default), the A/B, then the lying words last.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok (or, for a control, the checks saw the planted defect)
+#!exit 1 = setup error
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = pixels wrong / the A/B images differ (a lying SX word: the SX word is read), or a control was not detected
+#!exit 5 = guard or row padding corrupted
+#!exit 124 = runner timeout
+
+bp-ctl-off          | gfx-ok | 60 | ./tests/graphics/blend_probe --cb 40000101 --sx 01110111 --src 1,0,1,0 --tol 0 --control off |
+bp-add-radv         | gfx-ok | 60 | ./tests/graphics/blend_probe --cb 40000101 --sx 01110111 --src 1,0,1,0 --tol 0 |
+bp-add-sx0          | gfx-ok | 60 | ./tests/graphics/blend_probe --cb 40000101 --sx 0 --src 1,0,1,0 --tol 0 |
+bp-add-sxdefault    | gfx-ok | 60 | ./tests/graphics/blend_probe --cb 40000101 --sx default --src 1,0,1,0 --tol 0 |
+bp-alpha-radv       | gfx-ok | 60 | ./tests/graphics/blend_probe --cb 65010504 --sx 01510154 |
+bp-alpha-sx0        | gfx-ok | 60 | ./tests/graphics/blend_probe --cb 65010504 --sx 0 |
+bp-alpha-sxdefault  | gfx-ok | 60 | ./tests/graphics/blend_probe --cb 65010504 --sx default |
+bp-alpha-bgra-radv  | gfx-ok | 60 | ./tests/graphics/blend_probe --cb 65010504 --sx 01510154 --bgra |
+bp-minmax           | gfx-ok | 60 | ./tests/graphics/blend_probe --cb 40000060 --sx 0 --src 1,0,1,0 --tol 0 |
+bp-ab-ctl           | gfx-ok | 90 | a=$(./tests/graphics/blend_probe --cb 65010504 --sx 01510154) && b=$(./tests/graphics/blend_probe --cb 65010504 --sx 01510154 --src 0,1,0.5,0.25) && ha=$(grep '^\[hash\]' <<< "$a") && hb=$(grep '^\[hash\]' <<< "$b") && echo "$ha" && echo "$hb" && if [ "$ha" = "$hb" ]; then exit 3; fi |
+bp-ab-alpha-sx0     | gfx-ok | 90 | a=$(./tests/graphics/blend_probe --cb 65010504 --sx 01510154) && b=$(./tests/graphics/blend_probe --cb 65010504 --sx 0) && ha=$(grep '^\[hash\]' <<< "$a") && hb=$(grep '^\[hash\]' <<< "$b") && echo "$ha" && echo "$hb" && if [ "$ha" != "$hb" ]; then exit 3; fi |
+bp-ab-alpha-sxdefault | gfx-ok | 90 | a=$(./tests/graphics/blend_probe --cb 65010504 --sx 01510154) && b=$(./tests/graphics/blend_probe --cb 65010504 --sx default) && ha=$(grep '^\[hash\]' <<< "$a") && hb=$(grep '^\[hash\]' <<< "$b") && echo "$ha" && echo "$hb" && if [ "$ha" != "$hb" ]; then exit 3; fi |
+bp-ab-bgra-sx0      | gfx-ok | 90 | a=$(./tests/graphics/blend_probe --cb 65010504 --sx 01510154 --bgra) && b=$(./tests/graphics/blend_probe --cb 65010504 --sx 0 --bgra) && ha=$(grep '^\[hash\]' <<< "$a") && hb=$(grep '^\[hash\]' <<< "$b") && echo "$ha" && echo "$hb" && if [ "$ha" != "$hb" ]; then exit 3; fi |
+bp-add-sxlie-dst    | gfx-ok | 60 | ./tests/graphics/blend_probe --cb 40000101 --sx 01010101 --src 1,0,1,0 --tol 0 |
+bp-add-sxlie-src    | gfx-ok | 60 | ./tests/graphics/blend_probe --cb 40000101 --sx 01100110 --src 1,0,1,0 --tol 0 |
+bp-ab-alpha-sxlie-dst | gfx-ok | 90 | a=$(./tests/graphics/blend_probe --cb 65010504 --sx 01510154) && b=$(./tests/graphics/blend_probe --cb 65010504 --sx 01010101) && ha=$(grep '^\[hash\]' <<< "$a") && hb=$(grep '^\[hash\]' <<< "$b") && echo "$ha" && echo "$hb" && if [ "$ha" != "$hb" ]; then exit 3; fi |

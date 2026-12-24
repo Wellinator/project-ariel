@@ -1,0 +1,14 @@
+# ../../tests/graphics/radv_ref/ngg_tri_nonggc -> ../../tests/graphics/radv_ref/ngg_tri: 12 registers differ at draw 1
+SPI_SHADER_PGM_LO_PS                 0x0b020  0x00000012 -> 0x00000016
+SPI_SHADER_PGM_RSRC4_GS              0x0b204  0x0018ffff -> 0x003cffff   SPI_SHADER_LATE_ALLOC_GS 24 -> 60
+SPI_SHADER_PGM_RSRC1_GS              0x0b228  0x0a2c0002 -> 0x222c0004   VGPRS 2 -> 4; WGP_MODE 1 -> 0; GS_VGPR_COMP_CNT 0 -> 1
+SPI_SHADER_PGM_RSRC2_GS              0x0b22c  0x00000010 -> 0x0040001a   USER_SGPR 8 -> 13; LDS_SIZE 0 -> 8
+SPI_SHADER_USER_DATA_GS_7            0x0b24c  0x00000000 -> 0x00000e04
+SPI_SHADER_USER_DATA_GS_8            0x0b250  unset -> 0xf800000c
+SPI_SHADER_USER_DATA_GS_9            0x0b254  unset -> 0x44a00000
+SPI_SHADER_USER_DATA_GS_10           0x0b258  unset -> 0x44070000
+SPI_SHADER_USER_DATA_GS_11           0x0b25c  unset -> 0x44a00000
+SPI_SHADER_USER_DATA_GS_12           0x0b260  unset -> 0x44070000
+VGT_SHADER_STAGES_EN                 0x28b54  0x02012010 -> 0x00012010   PRIMGEN_PASSTHRU_EN 1 -> 0
+GE_PC_ALLOC                          0x30980  0x000001ff -> 0x000003ff   NUM_PC_LINES 255 -> 511
+# other packets: the same 11 (opcode sequence)

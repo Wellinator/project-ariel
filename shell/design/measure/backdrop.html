@@ -1,0 +1,37 @@
+<!doctype html>
+<!-- The Home's backdrop stack of shell/design/home.html in Aurora (.bg, .bg img.on, .depth, .scrim), for
+     shell/ui_layout_test section 19, captured by brand.ps1 -Page backdrop into backdrop-1920.png. The rules are
+     copied verbatim; the picture is backdrop-src.png, a synthetic test picture (no title's art), shown at once
+     (opacity --art-opacity, no fade). The shafts and the particles are left out: the launcher does not draw them
+     yet. -->
+<html data-palette="aurora"><head><meta charset="utf-8"><title>Backdrop reference</title>
+<style>
+[data-palette="aurora"] {
+  --ground: #07141C; --glass: rgba(10, 36, 48, .50); --glass-strong: rgba(10, 36, 48, .74);
+  --ink: #EAF7F5; --dim: #93B7BA; --line: rgba(160, 255, 235, .12);
+  --accent: #5EE1C9;
+  --bg-filter: blur(8px) brightness(.75) saturate(.8) hue-rotate(-12deg);
+  --water: 120, 235, 215; --dust: 205, 245, 238; --art-opacity: .9; --deep: #020A10;
+  --empty: #0F2430;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; background: var(--ground); overflow: hidden; }
+/* home.html's rules, verbatim (the transition left out: the picture is on at once) */
+.bg { position: fixed; inset: 0; overflow: hidden; background: var(--ground); }
+.bg img {
+  position: absolute; inset: -8%; width: 116%; height: 116%; object-fit: cover;
+  filter: var(--bg-filter); opacity: 0; }
+.bg img.on { opacity: var(--art-opacity); }
+.depth { position: fixed; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, rgba(var(--water), .10) 0%, transparent 38%, color-mix(in srgb, var(--deep) 55%, transparent) 100%); }
+.scrim {
+  position: fixed; inset: 0; pointer-events: none;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--ground) 45%, transparent) 0%, color-mix(in srgb, var(--ground) 25%, transparent) 30%,
+                    color-mix(in srgb, var(--ground) 72%, transparent) 72%, var(--ground) 100%);
+}
+</style></head><body>
+<div class="bg"><img class="on" src="backdrop-src.png" alt=""></div>
+<div class="depth"></div>
+<div class="scrim"></div>
+</body></html>

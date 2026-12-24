@@ -1,0 +1,3 @@
+# ../../tests/graphics/radv_ref/cube -> ../../tests/graphics/radv_ref/cube_nocull: 1 registers differ at draw 1
+PA_SU_SC_MODE_CNTL                   0x28814  0x00000242 -> 0x00000240   CULL_BACK 1 -> 0
+# other packets: the same 13 (opcode sequence)

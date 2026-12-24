@@ -1,0 +1,58 @@
+# Power track, S11: the per-WGP health test (research/bc250-cu-count/facts.md section 5, "Detection (a
+# per-CU test)"; tests/compute/README.md, "Per-WGP health test"). tests/compute/wgp_health.s,
+# hand-written: every wave runs VALU float and integer chains, an LDS write and cross-lane read, a
+# global load and store, and writes each lane's answers next to its HW_ID1; wgp_health_test checks
+# every word against the CPU's reference and judges per (SE, SA, WGP) against the kernel's
+# cu_bitmap. The dispatch is sized from the kernel's count (512 waves per active WGP), so the same
+# cases serve 24, 36 and 40 CUs.
+#
+# gfx-ok: render node, no screen. The clock is set only by gpu-clock-set with clk_pairs/<MHz>.pair,
+# always 1000 mV, inside the 2026-11-26 envelope (1000-2000 MHz; docs/DECISIONS.md). One dispatch
+# is an estimated ~4 ms of GPU time at 1000 MHz (512 waves per WGP x 2048 iterations x 5 VALU
+# instructions, each wave64 instruction 2+ clocks on a SIMD32, 4 SIMDs per WGP; not measured); the
+# fence timeout is 3 s. The CPU's reference (65536 seeds x 2048 iterations) takes about a second
+# before the first dispatch (estimate).
+#
+# Why the clock cases are chained: gpu-clock-set writes one clock pair ("vc 0 MHZ 1000", "c") and
+# the clock stays there until the next write, so each judged case runs right after its set case
+# and the run ends with wh-set-1000-end (the boot's 1000 MHz). THE RUNNER STOPS AT THE FIRST FAILING
+# CASE: if wh-1000, wh-set-2000 or wh-2000 fails, wh-set-1000-end never runs and the board stays at
+# the clock last set (2000 MHz after wh-set-2000). After any failure in run 2, run this alone:
+#     python tools/ariel.py test compute-health wh-set-1000-end
+#
+# ONE RUN AT A TIME (the cases by name after the plan):
+#   run 1 (the selftest, the blob, the three controls on real records; any CU count, the boot's clock):
+#     python tools/ariel.py test compute-health wh-selftest wh-parse wh-no-dispatch wh-inject wh-extra-wgp
+#     expect: 5/5 PASS (exit 0 each). wh-no-dispatch: every header missing, seen; wh-inject: "the
+#     judge names the planted wrong word's WGP"; wh-extra-wgp: SE1 SA1 WGP4 the only LOW WGP. A
+#     control's exit 3 means the judge missed its defect: do not trust run 2.
+#   run 2 (the verdict at 1000, then 2000 MHz, back to 1000):
+#     python tools/ariel.py test compute-health wh-set-1000 wh-1000 wh-set-2000 wh-2000 wh-set-1000-end
+#     expect: 5/5 PASS; wh-1000 and wh-2000 print "[topo] judged: N WGPs = 2N CUs" equal to the
+#     kernel's cu_active_number (24, 36 or 40), one "[wgp] ... ok" line per WGP and "[verdict] PASS".
+#     Exit 6 names the WRONG WGPs (a bad WGP: leave it off); exit 7 the LOW ones (not reached
+#     enough in some repetition: the dispatcher, or a WGP the kernel reports but the SPI does not use).
+# wh-extra-wgp adds SE1 SA1 WGP4 to the judged bitmap: valid while that WGP is off (24 and 36 CUs);
+# at 40 CUs every WGP is on and the case exits 1 (setup), which is expected there and says so.
+# The kernel log of every case read after each run (a ring timeout or a GPU reset ends the plan).
+#
+#!exit 0 = PASS (or, for a control, the judge saw the planted defect)
+#!exit 1 = setup error or blob refused (nothing dispatched); gpu-clock-set: the pair refused
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = headers missing or wrong (or a control NOT seen)
+#!exit 4 = a wave ran on a WGP outside the kernel's cu_bitmap
+#!exit 5 = guard corrupted: the shader wrote out of bounds
+#!exit 6 = WRONG RESULTS: the [wgp] lines marked WRONG name the WGPs
+#!exit 7 = coverage below the rule (>= 64 waves per WGP, >= 8 per SIMD, in every repetition): the [wgp] lines marked LOW
+#!exit 124 = runner timeout
+
+wh-selftest      | gfx-ok | 60 | ./tests/compute/wgp_health_selftest |
+wh-parse         | gfx-ok | 30 | ./tests/compute/blob_test --generic tests/compute/wgp_health_w4_cu.asb |
+wh-no-dispatch   | gfx-ok | 30 | ./tests/compute/wgp_health_test --blob tests/compute/wgp_health_w4_cu.asb --reps 2 --no-dispatch |
+wh-inject        | gfx-ok | 60 | ./tests/compute/wgp_health_test --blob tests/compute/wgp_health_w4_cu.asb --reps 2 --inject |
+wh-extra-wgp     | gfx-ok | 60 | ./tests/compute/wgp_health_test --blob tests/compute/wgp_health_w4_cu.asb --reps 2 --extra-wgp 1.1.4 |
+wh-set-1000      | gfx-ok | 30 | ARIEL_GPU_CEIL=2000 sh os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set tests/perf/clk_pairs/1000.pair |
+wh-1000          | gfx-ok | 120 | ./tests/compute/wgp_health_test --blob tests/compute/wgp_health_w4_cu.asb --reps 10 |
+wh-set-2000      | gfx-ok | 30 | ARIEL_GPU_CEIL=2000 sh os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set tests/perf/clk_pairs/2000.pair |
+wh-2000          | gfx-ok | 120 | ./tests/compute/wgp_health_test --blob tests/compute/wgp_health_w4_cu.asb --reps 10 |
+wh-set-1000-end  | gfx-ok | 30 | ARIEL_GPU_CEIL=2000 sh os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set tests/perf/clk_pairs/1000.pair |

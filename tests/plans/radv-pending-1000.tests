@@ -1,0 +1,62 @@
+# Phase 5 follow-up: is "fast" the ring having an IB queued behind the one the CP is in? (tools/radv-compare/
+# README.md, "The MAX layer and the context roll"). 20261106-224946-phase5-throttle (smoke): holding
+# the CP without a roll (--throttle) gives the roll's rate; with one frame in flight nothing helps.
+# The layers were fast exactly while the CP sat inside an IB with another IB queued behind it.
+# Here: --in-flight 1 (no queued IB: predicted slow, 162 us at auto clock, hold or not);
+# --in-flight 2 --pending-ib (an empty IB queued behind every frame, frames not overlapping:
+# predicted fast with ctx / thr7, slow with none); --in-flight 3 (two frames queued: predicted the
+# roll's slow tail of 7 layers gone, --layer-ts shows it). MAX, 16 and 64 layers, repeats a / b.
+# Every case judges its frame first. Per layer = (P(64) - P(16)) / 48, the p50 bottom-to-bottom periods.
+# Locked 1000 MHz, the graphical session stopped (`kms` only for that): the author (sudo). calib /
+# calib-after prove the clock (exit 6). The gfx-ok twin is tests/plans/radv-pending.tests.
+#
+#!clock 1000
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = setup error, blob refused
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = pixels wrong
+#!exit 4 = timestamps not written or out of order
+#!exit 6 = a calibration repetition outside 1 % of R: the clock is not in the locked state
+#!exit 7 = thermal cutoff
+
+calib           | kms | 60  | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 60 --expect-us 18181.4 --tolerance 1 |
+max-if1-none-16-a       | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep none --in-flight 1 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-if1-none-16-a.csv" |
+max-if1-none-64-a       | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep none --in-flight 1 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-if1-none-64-a.csv" |
+max-if1-ctx-16-a        | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --in-flight 1 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-if1-ctx-16-a.csv" |
+max-if1-ctx-64-a        | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --in-flight 1 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-if1-ctx-64-a.csv" |
+max-pend-none-16-a      | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep none --in-flight 2 --pending-ib --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-pend-none-16-a.csv" |
+max-pend-none-64-a      | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep none --in-flight 2 --pending-ib --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-pend-none-64-a.csv" |
+max-pend-ctx-16-a       | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --in-flight 2 --pending-ib --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-pend-ctx-16-a.csv" |
+max-pend-ctx-64-a       | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --in-flight 2 --pending-ib --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-pend-ctx-64-a.csv" |
+max-pend-thr7-16-a      | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --throttle 7 --in-flight 2 --pending-ib --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-pend-thr7-16-a.csv" |
+max-pend-thr7-64-a      | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --throttle 7 --in-flight 2 --pending-ib --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-pend-thr7-64-a.csv" |
+max-pend-ctx-ts-16-a    | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --in-flight 2 --pending-ib --layer-ts --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-pend-ctx-ts-16-a.csv" |
+max-pend-ctx-ts-64-a    | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --in-flight 2 --pending-ib --layer-ts --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-pend-ctx-ts-64-a.csv" |
+max-if3-none-16-a       | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep none --in-flight 3 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-if3-none-16-a.csv" |
+max-if3-none-64-a       | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep none --in-flight 3 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-if3-none-64-a.csv" |
+max-if3-ctx-16-a        | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --in-flight 3 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-if3-ctx-16-a.csv" |
+max-if3-ctx-64-a        | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --in-flight 3 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-if3-ctx-64-a.csv" |
+max-if3-ctx-ts-16-a     | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --in-flight 3 --layer-ts --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-if3-ctx-ts-16-a.csv" |
+max-if3-ctx-ts-64-a     | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --in-flight 3 --layer-ts --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-if3-ctx-ts-64-a.csv" |
+max-if3-ctx-ts-16-b     | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --in-flight 3 --layer-ts --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-if3-ctx-ts-16-b.csv" |
+max-if3-ctx-ts-64-b     | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --in-flight 3 --layer-ts --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-if3-ctx-ts-64-b.csv" |
+max-if3-ctx-16-b        | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --in-flight 3 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-if3-ctx-16-b.csv" |
+max-if3-ctx-64-b        | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --in-flight 3 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-if3-ctx-64-b.csv" |
+max-if3-none-16-b       | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep none --in-flight 3 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-if3-none-16-b.csv" |
+max-if3-none-64-b       | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep none --in-flight 3 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-if3-none-64-b.csv" |
+max-pend-ctx-ts-16-b    | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --in-flight 2 --pending-ib --layer-ts --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-pend-ctx-ts-16-b.csv" |
+max-pend-ctx-ts-64-b    | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --in-flight 2 --pending-ib --layer-ts --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-pend-ctx-ts-64-b.csv" |
+max-pend-thr7-16-b      | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --throttle 7 --in-flight 2 --pending-ib --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-pend-thr7-16-b.csv" |
+max-pend-thr7-64-b      | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --throttle 7 --in-flight 2 --pending-ib --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-pend-thr7-64-b.csv" |
+max-pend-ctx-16-b       | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --in-flight 2 --pending-ib --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-pend-ctx-16-b.csv" |
+max-pend-ctx-64-b       | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --in-flight 2 --pending-ib --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-pend-ctx-64-b.csv" |
+max-pend-none-16-b      | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep none --in-flight 2 --pending-ib --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-pend-none-16-b.csv" |
+max-pend-none-64-b      | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep none --in-flight 2 --pending-ib --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-pend-none-64-b.csv" |
+max-if1-ctx-16-b        | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep ctx --in-flight 1 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-if1-ctx-16-b.csv" |
+max-if1-ctx-64-b        | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep ctx --in-flight 1 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-if1-ctx-64-b.csv" |
+max-if1-none-16-b       | kms | 120 | ./tests/perf/overdraw --mode max --layers 16 --layer-sep none --in-flight 1 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-if1-none-16-b.csv" |
+max-if1-none-64-b       | kms | 120 | ./tests/perf/overdraw --mode max --layers 64 --layer-sep none --in-flight 1 --clock "locked 1000 MHz, session stopped" --csv "$ARIEL_TESTS_DIR/max-if1-none-64-b.csv" |
+calib-after     | kms | 60  | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 30 --expect-us 18181.4 --tolerance 1 |

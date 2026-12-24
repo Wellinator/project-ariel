@@ -1,0 +1,22 @@
+# Phase 4, the telemetry survey (before sdk/PROPOSAL-telemetry.md): which of the board's
+# sensors read the GPU's real clock, temperature and power. gfx-ok: no screen, no sudo, remote.
+# tools/gpu_metrics.py samples gpu_metrics (v2.2) and hwmon every 100 ms; the load is the ALU
+# kernel already proven on the board (tests/perf/README/alu-aco-llvm.md), 1000 repetitions with one sampled
+# thread checked each, so the GPU stays busy and the CPU check stays short.
+#
+#   telem-idle   10 s, nothing running: the idle values
+#   telem-alu    18 s: 3 s idle, then the ALU kernel (about 9 s at 2 GHz, 18 s at 1 GHz, the
+#                two states under 'auto'), then idle. Read: does avg_gfxclk move to about
+#                1000 or 2000 MHz under the load (a real average clock) or not; does the
+#                kernel's own time (alu_test's p50) agree with the state avg_gfxclk shows
+#                (9.17 ms at 2 GHz, tests/perf/README/alu-aco-llvm.md); temperature and power rise.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok (a record: the numbers are read, not judged)
+#!exit 1 = setup error (gpu_metrics not v2.2, blob refused)
+#!exit 2 = fence did not signal: likely GPU hang
+#!exit 3 = ALU results not bit-exact
+
+telem-idle | gfx-ok | 30 | python3 -I tools/gpu_metrics.py --seconds 10 |
+telem-alu  | gfx-ok | 90 | python3 -I tools/gpu_metrics.py --seconds 26 & sleep 3; ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --arith split --groups 4096 --iters 4096 --reps 1000 --samples 1; r=$?; wait; exit $r |

@@ -1,0 +1,29 @@
+# Phase 4: ALU and LDS kernels, CPU-only checks on the board (tests/perf/README.md).
+# SAFE REMOTELY: nothing here opens the GPU for a dispatch (alu_test --check-only and
+# --expect-refusal never open the device). No screen, no sudo.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = ok
+#!exit 1 = blob refused / interface check failed (setup)
+#!exit 3 = a check failed
+#!exit 124 = runner timeout
+
+alu-selftest        | gfx-ok | 60 | ./tests/perf/alu_selftest |
+alu-parse-aco       | gfx-ok | 30 | ./tests/compute/blob_test --generic tests/perf/alu_aco.asb |
+alu-parse-aco-fused | gfx-ok | 30 | ./tests/compute/blob_test --generic tests/perf/alu_aco_fused.asb |
+alu-parse-aco-denorm| gfx-ok | 30 | ./tests/compute/blob_test --generic tests/perf/alu_aco_denorm.asb |
+alu-parse-llvm      | gfx-ok | 30 | ./tests/compute/blob_test --generic tests/perf/alu_cl.asb |
+alu-iface-aco       | gfx-ok | 10 | ./tests/perf/alu_test --blob tests/perf/alu_aco.asb --check-only |
+alu-iface-llvm      | gfx-ok | 10 | ./tests/perf/alu_test --blob tests/perf/alu_cl.asb --check-only |
+alu-iface-refuse    | gfx-ok | 10 | ./tests/perf/alu_test --blob tests/compute/fill_aco.asb --expect-refusal |
+sclk-levels         | gfx-ok | 10 | cat /sys/class/drm/card*/device/pp_dpm_sclk |
+lds-parse-1k        | gfx-ok | 30 | ./tests/compute/blob_test --generic tests/perf/lds_aco.asb |
+lds-parse-32k       | gfx-ok | 30 | ./tests/compute/blob_test --generic tests/perf/lds_aco_big.asb |
+lds-parse-32k-wgp   | gfx-ok | 30 | ./tests/compute/blob_test --generic tests/perf/lds_aco_big_wgp.asb |
+lds-parse-llvm      | gfx-ok | 30 | ./tests/compute/blob_test --generic tests/perf/lds_cl_big.asb |
+lds-parse-llvm-cu   | gfx-ok | 30 | ./tests/compute/blob_test --generic tests/perf/lds_cl_big_cu.asb |
+lds-iface-1k        | gfx-ok | 10 | ./tests/perf/lds_test --blob tests/perf/lds_aco.asb --words 256 --check-only |
+lds-iface-llvm      | gfx-ok | 10 | ./tests/perf/lds_test --blob tests/perf/lds_cl_big.asb --words 8192 --check-only |
+lds-iface-llvm-cu   | gfx-ok | 10 | ./tests/perf/lds_test --blob tests/perf/lds_cl_big_cu.asb --words 8192 --check-only |
+lds-iface-refuse    | gfx-ok | 10 | ./tests/perf/lds_test --blob tests/perf/lds_aco.asb --words 8192 --expect-refusal |

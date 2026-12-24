@@ -1,0 +1,41 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "buried-raster",
+        "value": "*",
+        "files": [
+          "shell/design/home.html"
+        ],
+        "createdAt": "2026-11-06T14:33:14.735Z",
+        "reason": "Claude's triage: the two backdrop layers cross-fade and each card keeps its wide art at opacity 0 until it takes the focus; every image is shown in some state"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/decision/keyboard.html"
+        ],
+        "createdAt": "2026-11-14T02:04:58.721Z",
+        "reason": "model: detector measures against #ffffff, but body is var(--deep) #020A10 and the stage is the Aurora ground; same tokens as DESIGN.md"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          ".impeccable/mocks/decision/keyboard.html"
+        ],
+        "createdAt": "2026-11-14T12:02:13.030Z",
+        "reason": "model: .stagebox is a scaled 1920x1080 console screen; its content is meant to run edge to edge like a monitor"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "sans",
+        "createdAt": "2026-12-18T13:36:47.702Z",
+        "reason": "false positive: the mocks use Noto Sans, DESIGN.md's documented face (typography.hud-*); the detector reads the family word 'sans'"
+      }
+    ]
+  }
+}

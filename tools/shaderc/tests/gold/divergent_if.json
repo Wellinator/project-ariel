@@ -1,0 +1,20 @@
+{
+  "name": "divergent_if",
+  "target": "gfx1013",
+  "wave": 64,
+  "vgprs": 8,
+  "sgprs": 108,
+  "tgid": "x",
+  "tidig_comp_cnt": 0,
+  "block": [64, 1, 1],
+  "mode": ["float_mode=0xc0", "dx10_clamp", "mem_ordered", "wgp_mode"],
+  "user": [
+    { "kind": "u32", "arg": 0 },
+    { "kind": "u32", "arg": 4 },
+    { "kind": "u32", "arg": 8 },
+    { "kind": "u32", "arg": 12 },
+    { "kind": "u32", "arg": 16 }
+  ],
+  "args": 20,
+  "arg_align": 4
+}

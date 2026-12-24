@@ -1,0 +1,450 @@
+#!/bin/sh
+# ArielOS bring-up (sdk/PROPOSAL-system-image.md point 6; sdk/PROPOSAL-boot-to-launcher.md 1A):
+# steps 2 to 7 of the boot, run by PID 1 (os/init/init.c) as its first child once it has mounted
+# the kernel's file systems (step 1), set the console as stdin / stdout / stderr and armed the
+# watchdog. PID 1 feeds the watchdog meanwhile, reaps the daemons started here when this script
+# ends, and owns the shutdown. Until 2026-11-19 this was the sh init itself.
+#
+# Every step prints "ARIEL-INIT: <step> ok|FAIL [detail]" to the serial line and the screen and
+# keeps it for ARIEL/boot.log on the ESP. The offline test (point 10) reads these markers.
+# No "set -e": every failure is a marker and the boot goes on.
+
+# PATH and ARIEL_ROOT=/ come from PID 1 (the console's tree at its own paths, point 5A:
+# system/libs/root_rule.h); ARIEL_ROOT is passed on to SSH sessions (step 5).
+VERSION="$(cat /etc/arielos-version)"
+ESP_LABEL=ARIELBOOT
+DATA_LABEL=ARIEL-DATA
+DATA=/mnt/ariel
+ESP=/mnt/esp
+LOG=/run/ariel/init.log
+# How long the boot disk may take to appear: USB storage is probed after the init starts.
+DISK_WAIT=30
+# Set by ARIEL/watchdog-test on the ESP (step 2): written to /run/ariel/watchdog-test, which PID 1
+# reads when this script ends; it then stops feeding the watchdog.
+wd_test=0
+
+say() {   # one line to the serial line, the screen and the log
+    echo "$*" >> "$LOG"
+    # The serial line in the background: on the board each close of /dev/ttyS0 waited about 30 s
+    # (the second boot, 2026-11-12: every line from "disk ok" on cost 30 s, 452 s to "ready"),
+    # the tty's closing_wait of 30 s (drivers/tty/tty_port.c, tty_port_init) for output that
+    # never drained. Probable, not confirmed: /proc/tty/driver/serial over SSH will tell.
+    ( echo "$*" > /dev/ttyS0 ) 2>/dev/null &
+    echo "$*" > /dev/tty1 2>/dev/null
+}
+# Each marker ends with the seconds since the kernel started, so a boot log (or a photo of the
+# screen) dates every step: the first board boot left no way to tell how far it got or when.
+mark() { say "ARIEL-INIT: $* [t=$(cut -d' ' -f1 /proc/uptime)s]"; }
+
+# ARIEL/boot.log on the ESP, written again after each stage (data, network, the end), so a boot
+# that stops later still leaves the log up to its last stage. The first board boot (2026-11-10)
+# wrote it only at the end and left none.
+save_log() {   # $1 the stage just finished
+    [ -n "$esp_dev" ] || return 1
+    echo "ARIEL-LOG: saved after $1 [t=$(cut -d' ' -f1 /proc/uptime)s]" >> "$LOG"
+    mount -t vfat "$esp_dev" "$ESP" || { say "ARIEL-LOG: not saved after $1 (mount $esp_dev)"; return 1; }
+    mkdir -p "$ESP/ARIEL"
+    { cat "$LOG"; echo "---- kernel log ----"; dmesg; } > "$ESP/ARIEL/boot.log"
+    sync
+    umount "$ESP" || { say "ARIEL-LOG: not saved after $1 (umount)"; return 1; }
+}
+
+# 1p. The boot picture, first (power track S11, approved by the author 2026-12-14): amdgpu is a
+#     module loaded in step 2w, so until then the screen is the firmware's GOP buffer, shown by the
+#     kernel's simpledrm (os/kernel/arielos.fragment). usr/lib/arielos/boot-picture
+#     (os/init/boot-picture.c) puts tty1 in KD_GRAPHICS (fbcon and the kernel's messages draw
+#     nothing over it) and writes the launcher's boot screen at rest (shell/launcher/boot.h) to
+#     /dev/fb0; the picture stays after it exits, until amdgpu's probe removes simpledrm. No
+#     framebuffer: "picture skipped: ..."; never a reason to stop the boot. Step 2w puts the text
+#     console back once amdgpu has the screen. The program's line starts with ok, skipped: or FAIL.
+pic="$(/usr/lib/arielos/boot-picture draw 2>&1)"
+mark picture "${pic:-FAIL boot-picture printed nothing (exit $?)}"
+
+# 2. The data partition. Both partitions by label, on the same disk (the one the system booted
+#    from). The kernel sees the board's NVMe SSD (sdk/PROPOSAL-nvme-games.md, 1A), which holds
+#    Bazzite and could carry the same labels: usr/lib/arielos/find-label never returns an nvme*
+#    device, the disk step refuses one again, and the grow refuses an nvme* disk. Nothing here
+#    mounts, grows or writes the SSD (step 2b mounts its games folder read only).
+find_label() {   # $1 label [find-label's options] -> device path, waiting for the disk (the USB
+                 # disk can come after the SSD: a label only on the SSD is waited past, never
+                 # taken). find-label's refusals go to /run/ariel/label-<label>, reported after.
+    n=0
+    while [ "$n" -lt "${fl_wait:-$DISK_WAIT}" ]; do
+        dev="$(/usr/lib/arielos/find-label "$@" 2>"/run/ariel/label-$1")" && { echo "$dev"; return 0; }
+        sleep 1; n=$((n + 1))
+    done
+    return 1
+}
+parent_disk() { basename "$(readlink -f "/sys/class/block/${1##*/}/..")"; }
+is_nvme() { case "${1##*/}" in nvme*) return 0 ;; esac; return 1; }
+
+# Which disk is the system (sdk/PROPOSAL-ssd-install.md, section 2): the disk the firmware booted.
+# Kernel patch 0006 appends ariel.bootpart=<GUID> to the command line, the GPT unique GUID of the
+# partition BOOTX64.EFI was read from; the system's ARIELBOOT is the one with that PARTUUID, and
+# ARIEL-DATA is taken on the same disk only. The rule by presence (the first ARIELBOOT found that
+# is not on an NVMe disk) applies when the command line has no ariel.bootpart (the stub could not
+# read it: its efi_warn names why), when no ARIELBOOT has it within DISK_WAIT, when it is on
+# several (disks of one image before their first boot renews the GUIDs, usr/lib/arielos/live-layout)
+# or only on an NVMe disk (refused until the install, the proposal's step 8). The disk marker says
+# which rule chose the disk and why.
+bootpart=""
+for w in $(cat /proc/cmdline); do
+    case "$w" in ariel.bootpart=*) bootpart="${w#ariel.bootpart=}" ;; esac
+done
+esp_dev=""
+rule=""
+if [ -z "$bootpart" ]; then
+    rule="by presence: no ariel.bootpart on the command line"
+else
+    n=0
+    while [ "$n" -lt "$DISK_WAIT" ]; do
+        esp_dev="$(/usr/lib/arielos/find-label "$ESP_LABEL" --partuuid "$bootpart" 2>"/run/ariel/label-$ESP_LABEL")"
+        case $? in
+            0) rule="ariel.bootpart=$bootpart"; break ;;
+            3|4) rule="by presence: $(tail -n 1 "/run/ariel/label-$ESP_LABEL")"; esp_dev=""; break ;;
+        esac
+        esp_dev=""
+        sleep 1; n=$((n + 1))
+    done
+    [ -n "$rule" ] || rule="by presence: ariel.bootpart=$bootpart is on no $ESP_LABEL after ${DISK_WAIT}s"
+    # one wait for the disk in all: after the GUID's, the presence rule looks once
+    [ "$n" -ge "$DISK_WAIT" ] && fl_wait=1
+fi
+[ -n "$esp_dev" ] || esp_dev="$(find_label "$ESP_LABEL")" || esp_dev=""
+fl_wait=""
+# ARIEL-DATA on the ESP's disk only; with no ESP it is still looked for, to name it in the marker.
+if [ -n "$esp_dev" ]; then
+    data_dev="$(find_label "$DATA_LABEL" --disk "$(parent_disk "$esp_dev")")" || data_dev=""
+else
+    data_dev="$(find_label "$DATA_LABEL")" || data_dev=""
+fi
+for l in "$ESP_LABEL" "$DATA_LABEL"; do
+    [ -s "/run/ariel/label-$l" ] && say "ARIEL-NVME: $(cat "/run/ariel/label-$l") (never the system disk)"
+done
+# Which rule chose the system disk, on its own line whatever the disk step says (its FAIL lines
+# keep their text).
+say "ARIEL-SYSTEM-DISK: $rule"
+# PID 1 copies the launcher's log to the ESP (on a give-up and at the shutdown).
+is_nvme "$esp_dev" || { [ -n "$esp_dev" ] && echo "$esp_dev" > /run/ariel/esp-dev; }
+data_ok=0
+disk=""
+if [ -z "$esp_dev" ] || [ -z "$data_dev" ]; then
+    mark disk FAIL "no $ESP_LABEL ($esp_dev) or no $DATA_LABEL ($data_dev) after ${DISK_WAIT}s$(cat "/run/ariel/label-$ESP_LABEL" "/run/ariel/label-$DATA_LABEL" 2>/dev/null | sed 's/^/; /' | tr -d '\n')"
+elif is_nvme "$esp_dev" || is_nvme "$data_dev"; then
+    mark disk FAIL "refused: $esp_dev / $data_dev on an NVMe disk, never the system disk"
+    esp_dev=""; data_dev=""
+elif [ "$(parent_disk "$esp_dev")" != "$(parent_disk "$data_dev")" ]; then
+    mark disk FAIL "$esp_dev and $data_dev are on different disks"
+else
+    disk="/dev/$(parent_disk "$data_dev")"
+    partnum="$(cat "/sys/class/block/${data_dev##*/}/partition")"
+    mark disk ok "$disk: $esp_dev $data_dev (system disk: $rule)"
+
+    # The ESP read once before anything on the disk changes: the grow marker and the SSH key.
+    grown=0
+    if mount -t vfat -o ro "$esp_dev" "$ESP"; then
+        [ -f "$ESP/ARIEL/grown" ] && grown=1
+        [ -f "$ESP/ARIEL/authorized_keys" ] && tr -d '\r' < "$ESP/ARIEL/authorized_keys" > /run/ariel/authorized_keys
+        [ -f "$ESP/ARIEL/watchdog-test" ] && wd_test=1 && : > /run/ariel/watchdog-test
+        # The launcher's two switches, read by PID 1 when this script ends
+        # (sdk/PROPOSAL-boot-to-launcher.md 6): the safe mode (no launcher, the text screen and
+        # SSH only) and the offline test's stand-in in the launcher's place.
+        [ -f "$ESP/ARIEL/no-launcher" ] && : > /run/ariel/no-launcher
+        [ -f "$ESP/ARIEL/launcher-test" ] && : > /run/ariel/launcher-test
+        # The WGP map's "fused" switch (sdk/PROPOSAL-cu-map-boot.md, amendment 1, point 3): with
+        # ARIEL/wgp-fused on the ESP (writable from any PC) step 2w loads amdgpu with the fused
+        # map, the map file not read, whatever the file or the command line says.
+        [ -f "$ESP/ARIEL/wgp-fused" ] && : > /run/ariel/wgp-fused
+        # The board case V3b's test switch (the proposal's amendment 1, "Checks and board cases"):
+        # with ARIEL/wgp-test-crash, wgp-boot reboots the board through sysrq b right after it
+        # has durably written the tried mark of a pending or one-shot map, before modprobe.
+        [ -f "$ESP/ARIEL/wgp-test-crash" ] && : > /run/ariel/wgp-test-crash
+        # The S11 board batch's test switch (os/README/boot-system.md, step 3d): with
+        # ARIEL/wgp-test-fail, step 3d's 1000 MHz health run of a pending map judges one WGP that
+        # is off in the map as well (--judge-wgp), so the run fails and the map is rejected.
+        [ -f "$ESP/ARIEL/wgp-test-fail" ] && : > /run/ariel/wgp-test-fail
+        # The live layout's test switch (usr/lib/arielos/live-layout): a first boot cut after the
+        # table, before any format.
+        [ -f "$ESP/ARIEL/layout-test-cut" ] && : > /run/ariel/layout-test-cut
+        umount "$ESP"
+    else
+        mark esp FAIL "mount $esp_dev"
+    fi
+
+    # First boot: the live layout (sdk/PROPOSAL-ssd-install.md, point 1; usr/lib/arielos/live-layout):
+    # ARIEL-DATA grown to 1/16 of the disk (256 MiB to 4 GiB), ARIEL-GAMES (exFAT) made in the rest,
+    # ARIEL/grown written last. Nothing of the disk is mounted here, so sfdisk can make the kernel
+    # re-read the whole table. A disk with ARIEL/grown is never changed: a live disk already laid
+    # out, or one grown to its end by a system before 2026-12-16 (its titles stay in /user/app).
+    # Never an NVMe disk (sdk/PROPOSAL-nvme-games.md): the disk step already refuses one; this
+    # guard stands on its own in case that step changes. Until the layout is final,
+    # /run/ariel/games-unready keeps this disk's ARIEL-GAMES unmounted (usr/lib/arielos/usb-mount).
+    if [ "$grown" = 1 ]; then
+        mark grow ok "already grown (ARIEL/grown)"
+    elif is_nvme "$disk"; then
+        mark grow FAIL "refused: $disk is an NVMe disk, never grown"
+        : > /run/ariel/games-unready
+    elif [ -f /usr/lib/arielos/live-layout ]; then
+        . /usr/lib/arielos/live-layout
+        live_layout
+    else
+        mark grow FAIL "/usr/lib/arielos/live-layout missing, nothing changed"
+        : > /run/ariel/games-unready
+    fi
+
+    # e2fsck -p: 0 clean, 1 errors corrected; anything else is not mounted.
+    e2fsck -p "$data_dev" >> "$LOG" 2>&1
+    rc=$?
+    if [ "$rc" -le 1 ] && mount -t ext4 -o noatime "$data_dev" "$DATA"; then
+        # The PS5 tree at the console's own paths (point 5A, ARIEL_ROOT=/).
+        for d in user system_data data; do
+            mkdir -p "$DATA/$d" && mount --bind "$DATA/$d" "/$d"
+        done
+        # The launcher's library (/user/app: the dumps, and the homebrew links it registers,
+        # sdk/PROPOSAL-homebrew-install.md) and the homebrew stores' install folder
+        # (/data/homebrew, option 1A). Root owns both; the launcher runs as root.
+        mkdir -p /user/app /data/homebrew
+        data_ok=1
+        mark data ok "$data_dev at $DATA, /user /system_data /data bound, /user/app /data/homebrew (e2fsck $rc)"
+    else
+        mark data FAIL "e2fsck $rc or mount $data_dev"
+    fi
+fi
+save_log data
+
+# 2w. The GPU driver, loaded with the user's WGP map (sdk/PROPOSAL-cu-map-boot.md, amendment 1,
+#     approved 2026-12-14: amdgpu is a module). usr/lib/arielos/wgp-boot (os/init/wgp-boot.c)
+#     decides from the ESP switch (/run/ariel/wgp-fused, step 2), the command line's
+#     amdgpu.ariel_wgp_mask and the file /system_data/priv/arielos/wgp-map (system/libs/wgp_var.h),
+#     writes the file first when the decision needs it, then runs `modprobe amdgpu
+#     [ariel_wgp_mask=...]`, checks the CU count and records the outcome in /run/ariel/wgp-source.
+#     Without the data partition: --no-data, the fused map (`ariel_wgp_mask=`). Nothing before
+#     this point uses the GPU; the screen shows step 1p's boot picture until amdgpu's probe.
+#     amdgpu's delayed_init_work (its IB tests, 2 s after the probe: amdgpu_device.c) now runs
+#     beside steps 3b and 3c; no wait is added here: gpu-clock-set already waits for the overdrive
+#     file (ARIEL_GPU_WAIT). If wgp-boot could not run at all, amdgpu is still loaded with the fused
+#     map so the screen and the launcher come up. amdgpu is never unloaded (amendment 1, point 7).
+# The PS5's flat apertures (sdk/PROPOSAL-ps5-apertures.md, option A; kernel patch 0007): amdgpu
+# gets ariel_ps5_apertures=1 on every modprobe of it, wgp-boot's and the fallback's below, through
+# an "options" line in /etc/modprobe.d (busybox 1.37.0 modprobe reads /etc/modprobe.d at
+# modutils/modprobe.c:657-658 and keeps only the *.conf files there, :262-269, takes
+# "options <module> <option...>", :307-312, and puts those first on the module's insmod line,
+# before /proc/cmdline's and its own arguments, :468-473), so
+# wgp-boot's own modprobe line and its records stay as they are. On by default. The rollback needs
+# no new image: the file /system_data/priv/arielos/ps5-apertures-off on the data partition (made
+# over SSH) leaves the line out, and amdgpu keeps Linux's apertures (the parameter's default 0). Without the data partition
+# the file cannot be read, and the default (on) applies. The value amdgpu took is read back from
+# /sys/module/amdgpu/parameters after the load and added to the wgp marker.
+ap_conf=/etc/modprobe.d/ariel-ps5-apertures.conf
+ap_off=/system_data/priv/arielos/ps5-apertures-off
+if [ "$data_ok" = 1 ] && [ -e "$ap_off" ]; then
+    rm -f "$ap_conf"; ap_want=0; ap_why="off by $ap_off"
+elif mkdir -p /etc/modprobe.d && echo "options amdgpu ariel_ps5_apertures=1" > "$ap_conf"; then
+    ap_want=1; ap_why="on"
+else
+    ap_want=1; ap_why="FAILED to write $ap_conf"
+fi
+if [ "$data_ok" = 1 ]; then wg="$(/usr/lib/arielos/wgp-boot boot 2>&1)"
+else wg="$(/usr/lib/arielos/wgp-boot boot --no-data 2>&1)"; fi
+rc=$?
+if [ ! -d /sys/module/amdgpu ]; then
+    modprobe amdgpu ariel_wgp_mask= >> "$LOG" 2>&1
+    wg="$wg; wgp-boot exit $rc and amdgpu not loaded: modprobe amdgpu ariel_wgp_mask= exit $?"
+    rc=1
+fi
+# The module file out of RAM once the driver is loaded (the author, 2026-12-15): the initramfs stays
+# resident (sdk/PROPOSAL-system-image.md point 4, 64 MiB) and amdgpu.ko alone is 22 MB, a second
+# copy beside the loaded driver. amdgpu is never unloaded (amendment 1, point 7), so its file is
+# not needed again; only that file goes, its dependencies stay (modules.dep still names them).
+# Its path is the one modules.dep gives (kernel/drivers/gpu/drm/amd/amdgpu/amdgpu.ko in the image).
+if [ -d /sys/module/amdgpu ]; then
+    mdir="/lib/modules/$(uname -r)"
+    ko="$(sed -n 's|^\([^:]*/amdgpu\.ko\):.*|\1|p' "$mdir/modules.dep" 2>/dev/null)"
+    if [ -n "$ko" ] && [ -f "$mdir/$ko" ]; then
+        kb="$(wc -c < "$mdir/$ko")"
+        if rm -f "$mdir/$ko"; then wg="$wg; amdgpu.ko removed ($kb bytes, the module stays loaded)"
+        else wg="$wg; amdgpu.ko NOT removed (rm $mdir/$ko failed)"; rc=1; fi
+    else
+        wg="$wg; amdgpu.ko not found (modules.dep: '${ko:-no amdgpu.ko line}')"; rc=1
+    fi
+    # The apertures as amdgpu took them: a value other than the one asked for is a failure (an old
+    # kernel without patch 0007 has no such parameter).
+    ap_got="$(cat /sys/module/amdgpu/parameters/ariel_ps5_apertures 2>/dev/null || echo none)"
+    wg="$wg; ps5 apertures $ap_why, amdgpu.ariel_ps5_apertures=$ap_got"
+    [ "$ap_got" = "$ap_want" ] || rc=1
+fi
+if [ "$rc" = 0 ]; then mark wgp ok "$wg"; else mark wgp FAIL "$wg"; fi
+# The console's text back (step 1p left tty1 in KD_GRAPHICS): once amdgpu has the screen (its probe
+# removed simpledrm and its own fbdev took fbcon), and when this step failed, so the markers show on
+# whatever screen there is. With no amdgpu device and the step ok (QEMU), the picture stays.
+amd=0
+for d in /sys/class/drm/card*/device/driver; do
+    [ "$(basename "$(readlink "$d" 2>/dev/null)")" = amdgpu ] && amd=1
+done
+if [ "$amd" = 1 ] || [ "$rc" != 0 ]; then
+    say "ARIEL-REPORT: picture $(/usr/lib/arielos/boot-picture text 2>&1)"
+fi
+
+# 2a. USB drives with games (sdk/PROPOSAL-usb-sftp.md 2A): busybox mdev as the hotplug handler,
+#     in daemon mode (netlink uevents). It first walks the devices already there with ACTION=add
+#     (util-linux/mdev.c:1136-1150, 1185-1189), then forks away, so a drive plugged in before
+#     power on is mounted before this step's marker. etc/mdev.conf runs usr/lib/arielos/usb-mount
+#     for each sd* device on arrival and removal: read only at /mnt/usb0..7, never the system disk
+#     (its name written first), and never touches /dev itself (devtmpfs owns the nodes).
+[ -n "$disk" ] && echo "${disk##*/}" > /run/ariel/system-disk
+if mdev -d >> "$LOG" 2>&1; then
+    mark usb ok "mdev -d, system disk ${disk:-unknown}, mounted: $(grep -o ' /mnt/usb[0-7] [a-z0-9]*' /proc/mounts | tr '\n' ' ' | grep . || echo none)"
+else
+    mark usb FAIL "mdev -d did not start"
+fi
+
+# 2b. The games on the board's NVMe SSD (sdk/PROPOSAL-nvme-games.md, 2D, 3A, step 3): the `ariel`
+#     folder at the top of Bazzite's btrfs `home` subvolume shown read only at /mnt/ext1 (the
+#     PS5's M.2 expansion SSD path) by usr/lib/arielos/ext1-mount: mounted ro,rescue=nologreplay (no
+#     log replayed, nothing written), never read-write. Only once the system's own disk is taken:
+#     a boot that could not tell its own disk leaves the SSD alone. Reported in step 3.
+if [ -n "$disk" ]; then
+    ext1="$(/usr/lib/arielos/ext1-mount)"
+else
+    ext1="none (no system disk taken: the NVMe SSD is left alone)"
+fi
+
+# 3. The report.
+say "ARIEL-REPORT: kernel $(uname -r)"
+say "ARIEL-REPORT: initramfs $(du -sxk / | cut -f1) KiB resident"
+say "ARIEL-REPORT: $(grep MemTotal /proc/meminfo)"
+for f in /sys/class/drm/card*/device/mem_info_vram_total; do
+    [ -f "$f" ] && say "ARIEL-REPORT: vram_total $(cat "$f") ($f)"
+done
+dmesg | grep "Direct firmware load" | while read -r l; do say "ARIEL-REPORT: $l"; done
+# Each card with its driver (since 2026-12-14 simpledrm's card can be there too: no amdgpu device,
+# as in QEMU, or before amdgpu's probe removed it): "/dev/dri/cardN (driver)".
+dri=""
+for c in /dev/dri/card*; do
+    [ -e "$c" ] || continue
+    dri="$dri $c ($(basename "$(readlink "/sys/class/drm/${c##*/}/device/driver" 2>/dev/null)"))"
+done
+say "ARIEL-REPORT: dri${dri:- none}"
+# amdgpu's feature mask as the driver took it (module_param ppfeaturemask, hexint): the kernel's
+# default, no overdrive bit (sdk/PROPOSAL-gpu-clock.md, amendment 1).
+say "ARIEL-REPORT: ppfeaturemask $(cat /sys/module/amdgpu/parameters/ppfeaturemask 2>/dev/null || echo none)"
+# The sound devices: the playback nodes (the launcher's titles.conf names "audio = card,device").
+say "ARIEL-REPORT: snd $(echo $(ls /dev/snd/pcmC*p 2>/dev/null) | grep . || echo none)"
+# The NVMe disks the kernel sees (sdk/PROPOSAL-nvme-games.md step 1), names only, read from
+# /sys/class/block: nvme<ctrl>n<ns> (drivers/nvme/host/core.c:4185-4188), not the partitions
+# (p<N>) nor the multipath paths (nvme<sub>c<ctrl>n<ns>). Nothing on them is opened.
+say "ARIEL-REPORT: nvme $(echo $(ls /sys/class/block 2>/dev/null | grep -E '^nvme[0-9]+n[0-9]+$') | grep . || echo none)"
+# Step 2b's answer: "<device> home/ariel ro" or "none (<reason>)".
+say "ARIEL-REPORT: ext1 $ext1"
+mark report ok
+
+# 3a. The hardware watchdog (sdk/PROPOSAL-watchdog.md) is PID 1's: armed before this script and
+#     fed by PID 1 every 20 s (its "watchdog" marker comes right after "mounts"). The test hook
+#     (ARIEL/watchdog-test on the ESP, read in step 2) makes PID 1 stop feeding it after "ready":
+#     the board must reset by itself.
+[ "$wd_test" = 1 ] && mark watchdog test: ARIEL/watchdog-test on the ESP, the feeding stops after ready
+
+# 3b. The GPU clock: one fixed state, written once, before anything can use the GPU
+#     (sdk/PROPOSAL-gpu-clock.md, approved 2026-11-13). usr/lib/arielos/gpu-clock-set checks the
+#     built-in pair (usr/lib/arielos/gpu-clock), writes "vc 0 MHZ MV" and "c", and reads OD_VDDC
+#     back; on a failure the firmware's own state stays and nothing else is tried. No AMD GPU
+#     (QEMU): "skipped". amdgpu's lines for the writes are in the kernel log of ARIEL/boot.log.
+gc="$(/usr/lib/arielos/gpu-clock-set)"
+gc_rc=$?
+case $gc_rc in
+    0) mark gpuclock ok "$gc" ;;
+    2) mark gpuclock "$gc" ;;
+    *) mark gpuclock FAIL "$gc" ;;
+esac
+for f in /sys/class/drm/card*/device/pp_od_clk_voltage; do
+    [ -f "$f" ] && say "ARIEL-REPORT: pp_od_clk_voltage $(tr '\n' ' ' < "$f")($f)"
+done
+
+# 3c. The sound output: the screen's digital audio output on, once, before the launcher
+#     (os/init/sound-out.c: every "IEC958 Playback Switch" written on and read back; the kernel
+#     starts it at the hardware's value, off on the board, and a PCM open does not change it).
+#     No sound card (QEMU): "skipped".
+so="$(/usr/lib/arielos/sound-out)"
+case $? in
+    0) mark sound ok "$so" ;;
+    2) mark sound "$so" ;;
+    *) mark sound FAIL "$so" ;;
+esac
+
+# 3d. The WGP map's check (sdk/PROPOSAL-cu-map-boot.md, "Step 3 as built", point 4): a pending
+#     map's health test at 1000 and 2000 MHz, then promoted, or rejected and the board restarted
+#     once; a validated boot's counter cleared; a fused boot's factory map recorded. The step is
+#     usr/lib/arielos/wgp-check, sourced here (it uses mark, save_log and step 3b's gc / gc_rc; its
+#     host test, os/image/wgp-check-test.sh, sources it on a fake tree); its header says why each
+#     path does what it does. Its only exit is the restart after a rejected map.
+if [ -f /usr/lib/arielos/wgp-check ]; then . /usr/lib/arielos/wgp-check
+else mark wgpcheck FAIL "/usr/lib/arielos/wgp-check missing, nothing checked"; fi
+
+# 4. The network: DHCP on the first physical Ethernet interface with a link (net-pick: not
+#    sit0 or another virtual interface).
+hostname -F /etc/hostname
+ip link set lo up
+for i in $(/usr/lib/arielos/net-pick up); do ip link set "$i" up; done
+iface=""
+n=0
+while [ -z "$iface" ] && [ "$n" -lt 10 ]; do
+    iface="$(/usr/lib/arielos/net-pick carrier)"
+    [ -z "$iface" ] && { sleep 1; n=$((n + 1)); }
+done
+addr=""
+if [ -z "$iface" ]; then
+    mark network FAIL "no Ethernet interface with a link in 10 s (ethernet: $(/usr/lib/arielos/net-pick up | tr '\n' ' ')all: $(ls /sys/class/net | tr '\n' ' '))"
+else
+    # -b: on no lease within the tries, go on in the background (it keeps trying). A lease that
+    # comes later is shown on the screen by /usr/share/udhcpc/default.script.d/ariel-lease.
+    udhcpc -i "$iface" -b -t 5 -T 2 -x hostname:arielos >> "$LOG" 2>&1
+    addr="$(ip -4 -o addr show dev "$iface" | awk '{print $4}' | cut -d/ -f1 | head -1)"
+    if [ -n "$addr" ]; then mark network ok "$iface $addr"
+    else mark network FAIL "$iface: no DHCP lease yet"; fi
+fi
+save_log network
+
+# 5. SSH: dropbear, root by key only (-s: no password logins). The host key lives on the data
+#    partition so it survives system updates; without the data partition, in RAM for this boot.
+keydir=/system_data/priv/arielos/dropbear
+[ "$data_ok" = 1 ] || keydir=/run/ariel/dropbear
+mkdir -p "$keydir" && chmod 700 "$keydir"
+hostkey="$keydir/dropbear_ed25519_host_key"
+[ -f "$hostkey" ] || dropbearkey -t ed25519 -f "$hostkey" >> "$LOG" 2>&1
+mkdir -p /root/.ssh && chmod 700 /root/.ssh
+keys=0
+if [ -s /run/ariel/authorized_keys ]; then
+    cp /run/ariel/authorized_keys /root/.ssh/authorized_keys
+    chmod 600 /root/.ssh/authorized_keys
+    keys="$(grep -c '^ssh-\|^ecdsa-' /root/.ssh/authorized_keys)"
+fi
+# The default login (etc/arielos-login, a second name of uid 0 made by post-build.sh; its password
+# is public): by password only while the boot partition holds no key. With a key, -s turns every
+# password login off, and the same account answers to the key. root itself has no password.
+read -r login_user login_pass < /etc/arielos-login
+nopass=-s
+[ "$keys" -gt 0 ] || nopass=
+# dropbear clears a
+# session's environment unless -e (dropbear 2026.93 svr-chansession.c:985-998); env -i gives it
+# only ARIEL_ROOT to pass on, beside the USER / HOME / PATH it always sets.
+env -i ARIEL_ROOT="$ARIEL_ROOT" /usr/sbin/dropbear -e $nopass -r "$hostkey" -p 22 -P /run/dropbear.pid >> "$LOG" 2>&1
+sleep 1
+if [ -f /run/dropbear.pid ] && kill -0 "$(cat /run/dropbear.pid)" 2>/dev/null; then
+    if [ "$keys" -gt 0 ]; then mark ssh ok "dropbear on 22, $keys key(s), password logins off"
+    else mark ssh ok "dropbear on 22, no key in ARIEL/authorized_keys: the default login $login_user (password $login_pass) is on"; fi
+else
+    mark ssh FAIL "dropbear did not start"
+fi
+
+# 6. The boot log on the ESP, readable on the PC if SSH never comes up.
+if [ -z "$esp_dev" ]; then mark bootlog FAIL "no ESP"
+elif save_log ssh; then mark bootlog ok "ARIEL/boot.log"
+else mark bootlog FAIL "see the line above"; fi
+
+# 7. The screen: version, address, how to log in. No shell on the screen.
+if [ -n "$addr" ]; then say "ArielOS $VERSION   address $addr   $(sh /usr/lib/arielos/login-hint "$addr")"
+else say "ArielOS $VERSION   no network address (see ARIEL/boot.log)"; fi
+[ -f /run/ariel/no-launcher ] && say "ArielOS: ARIEL/no-launcher on the ESP: no launcher this boot (remove the file and restart for the launcher)"
+mark ready ok
+# The end: PID 1 takes over (the watchdog's test hook, the launcher, the orphans, the shutdown).
+exit 0

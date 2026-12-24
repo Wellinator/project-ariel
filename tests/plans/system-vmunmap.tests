@@ -1,0 +1,42 @@
+# Title D's stall: a GPU unmap + map holding a later compute submission behind a running graphics
+# job (TODO/part3-title-d.md, "Why #19935 did not start"; sdk/PROPOSAL-vm-unmap-sync/proposal.md,
+# "Steps and checks" 2, after the author's answer to its "To decide" 3).
+#
+# Mode gfx-ok: no screen, no sudo. One case per run (the board's one-test-at-a-time rule); each
+# line below is its own command. Each run hands over two small buffers of its own and ends them
+# itself: the CPU releases the graphics wait at most 800 ms after the memory change, under Ariel's
+# 2 s stop. The labels the CPU writes and polls have the mapping of Ariel's gate labels, which the
+# CP is known to see (AMDGPU_VM_MTYPE_UC, system/libs/agc_submit_gpu.c:19-25, 121-134; the probe's
+# header says how). The warm-up hands over the case's graphics shape and releases it first; were the
+# release not seen, the run would end at the 2 s stop (exit 7) with the job left for the kernel's
+# 10 s ring timeout. The first run is `vmunmap-none`.
+#
+# vm_unmap_probe (system/vm_unmap_probe.c; its judge checked by `vm_unmap_probe --selftest` in
+# `make -C system check`). The kernel's mode is read from
+# /sys/module/amdgpu/parameters/vm_unmap_explicit_sync (absent or 0: stock; 1: the draft patch).
+# Pre-registered:
+#   stock:    map HELD, unmap FREE, none FREE
+#   explicit: map FREE, unmap FREE, none FREE
+# FREE: compute wrote C before the CPU released the graphics wait; HELD: only after it.
+#   - none:  the control that the probe sees compute run while graphics waits; a map result stands
+#            only with none FREE on the same image.
+#   - map:   on stock, HELD is the defect seen; on the patch, FREE is the fix.
+#   - unmap: an unmap with no map after it does not hold compute.
+# Expected in each log, before the case: "[probe] warm-up: graphics S seen ... E before the release
+# 0, E seen ... after the CPU wrote L" and Ariel's "[waits] the graphics queue's buffer #N: a wait on
+# memory after the buffer's first packet that sets or uses register state (W2-a) stays on the GPU"
+# (the wait is on the GPU, not carried out on the CPU). Last line: "[probe] verdict: PASS ...".
+# Failure: exit 3 with a [bad] line naming the outcome (FREE, HELD or INVALID and why), or exit 7.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+# See tests/plans/hello.tests for the mode definitions.
+#
+#!exit 0 = the case gave its pre-registered outcome on this kernel
+#!exit 1 = setup error (device, memory, the mode file unreadable or not 0/1, usage)
+#!exit 3 = a check failed: the outcome not the expected one, or the case could not judge ([bad] lines)
+#!exit 7 = a stop by name ([stop]: the walk, a cut or a fence not reached in 2 s)
+#!exit 124 = runner timeout
+
+vmunmap-none             | gfx-ok | 30 | ./system/vm_unmap_probe none |
+vmunmap-map              | gfx-ok | 30 | ./system/vm_unmap_probe map |
+vmunmap-unmap            | gfx-ok | 30 | ./system/vm_unmap_probe unmap |

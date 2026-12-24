@@ -1,0 +1,45 @@
+# .atx probe (sdk/PROPOSAL-mips-tiling.md step 2, tools/texc/README.md "The open difference"):
+# textures written offline by tools/texc, loaded by ariel_texture_blob_parse() and sampled by the
+# texture unit (tests/graphics/tex_test.c --atx: textureLod(uv, 0), nearest, every pixel inside the scissor
+# judged bit-exact against level 0 of the known pattern). gfx-ok (render node, no screen, no sudo).
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+# Question: texc (addrlib's ac_surface_addr_from_coord()) and RADV's host image copy (addrlib's
+# CopyMemToSurface, experimental on GFX10) agree byte for byte on 41 of the 45 tiled chains and
+# disagree on R8G8_UNORM in SW_64KB_R_X (27): the same elements, 256-byte blocks in another order.
+# The two r8g8-256 cases load the same header with each one's bytes: the texture unit reads one of
+# the layouts, so exactly one of them is expected to pass, and that one is right. Both passing =
+# the test cannot see the layout (invalid); both failing = neither layout (investigate).
+# The other cases check texc's layout where both paths agree, in each mode texc writes, and the
+# loader's linear chain; the controls show the checks see a wrong layout or texture.
+#
+# Result 2026-11-05 (run 20261105-173200-phase3-atxprobe, commit of the same day, 13 s, no kernel message):
+# TEXC'S LAYOUT IS THE ONE THE TEXTURE UNIT READS. atx-r8g8-256-texc: 0 of 145 161 pixels wrong;
+# atx-r8g8-256-radvhic: 72 390 wrong, so it exits 3 by the finding (RADV's host image copy is wrong
+# on GFX10 for R8G8 in SW_64KB_R_X), not by a defect of the probe. Every other case right, every
+# control seen. docs/BOARD-FACTS/hardware-memory-raster.md ("Surfaces"), tools/texc/README.md.
+#
+#!exit 0 = ok (or, for a control, the checks saw the planted defect)
+#!exit 1 = setup error (open device, heap creation, blob refused, sizes do not match)
+#!exit 2 = fence timeout (GPU hang)
+#!exit 3 = pixels wrong (or a control not detected)
+#!exit 5 = a guard or the target's row padding corrupted
+
+# Controls first: each must make the checks fail (exit 0 = seen)
+atx-ctl-sw0-r8        | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --size 512x512 --iters 2 --control sw0 |
+atx-ctl-sw0-r8g8      | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8g8_256x256_1.atx --size 512x512 --iters 2 --control sw0 |
+atx-ctl-sw0-rgba8     | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/rgba8_64x64_7.atx --size 128x128 --iters 2 --control sw0 |
+atx-ctl-other-table   | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8g8_64x64_7_linear.atx --size 128x128 --iters 2 --control other-table |
+atx-ctl-linear-filter | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/rgba8_64x64_7.atx --size 128x128 --iters 2 --control linear |
+
+# Where texc and RADV's host image copy agree: level 0 of chains in SW_4KB_D_X (22), SW_64KB_R_X (27)
+# and linear
+atx-rgba8-64x64-7     | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/rgba8_64x64_7.atx --size 128x128 --iters 2 |
+atx-r8-256x256-9      | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8_256x256_9.atx --size 512x512 --iters 2 |
+atx-r8g8-300x7-4      | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8g8_300x7_4.atx --size 600x14 --iters 2 |
+atx-r8g8-linear       | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8g8_64x64_7_linear.atx --size 128x128 --iters 2 |
+
+# The open difference: R8G8_UNORM 256x256 in SW_64KB_R_X. Exactly one is expected to pass.
+atx-r8g8-256-texc     | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8g8_256x256_1.atx --size 512x512 --iters 2 |
+atx-r8g8-256-radvhic  | gfx-ok | 60 | ./tests/graphics/tex_test --atx tests/graphics/atx/r8g8_256x256_1_radvhic.atx --size 512x512 --iters 2 |

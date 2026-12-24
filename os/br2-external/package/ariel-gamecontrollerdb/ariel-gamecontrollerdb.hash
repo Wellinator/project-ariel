@@ -1,0 +1,6 @@
+# Locally calculated 2026-12-20 from GitHub's archive of the commit (70,105 bytes), downloaded from
+# https://github.com/mdqinc/SDL_GameControllerDB/archive/3fcd764d7663159540146fc2840e044938581c1e/ariel-gamecontrollerdb-3fcd764d7663159540146fc2840e044938581c1e.tar.gz
+# Inside it LICENSE and gamecontrollerdb.txt have the SHA-256 of the commit's blobs
+# (gamecontrollerdb.txt 701c4f7ecb5d00a5cb40129aeb225601a1028868e94fa69c6d06d58b5ead322a).
+sha256  db0310d448d99791d8a5bd46020deb0469034edcb6d4b7786f95fa7cc21faff4  ariel-gamecontrollerdb-3fcd764d7663159540146fc2840e044938581c1e.tar.gz
+sha256  97f35b302b361680ec1e891e95d2d52097bb95abff361434916d99dc1305f127  LICENSE

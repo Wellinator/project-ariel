@@ -1,0 +1,82 @@
+#!/bin/sh
+# ArielOS: the games folder on the board's NVMe SSD shown read only at /mnt/ext1, the PS5's
+# M.2 expansion SSD path (sdk/PROPOSAL-nvme-games.md, 2D and 3A, step 3, Amendment 2). Run once by the bring-up
+# (usr/lib/arielos/bringup, step 2b) after the system disk is taken.
+#
+# Bazzite keeps its storage in one btrfs volume with the subvolumes root, home and var (Fedora's
+# layout, read on the board 2026-11-25: docs/BOARD-FACTS/sound-titles-image.md, "The board's NVMe
+# SSD as ArielOS sees it"). The games live in the folder `ariel` at the top of the `home`
+# subvolume (Bazzite's /home/ariel), so no Bazzite user has to be picked.
+#
+#   - The candidates: every btrfs file system util-linux blkid finds (-t TYPE=btrfs -o device;
+#     -c /dev/null: no cache file, every device probed), NVMe devices only (nvme<ctrl>n<ns> and
+#     their partitions p<N>, drivers/nvme/host/core.c:4185-4188, 6.18.62). A btrfs volume on a USB
+#     disk (sd*) or anything else is never used here.
+#   - Each candidate is mounted with OPTS at a probe folder and unmounted again: the mount works
+#     only when `home` is a subvolume (fs/btrfs/super.c:1207-1211, mount_subvol: "is not a valid
+#     subvolume", EINVAL; the path is resolved from the volume's top level, super.c:2109).
+#     Exactly one candidate with a home subvolume is used; none or several: nothing is shown.
+#   - OPTS: ro, and rescue=nologreplay so a log left by an unclean Bazzite shutdown is not
+#     replayed (a replay writes; fs/btrfs/disk-io.c:3661-3663 "do not make disk changes in broken
+#     FS or nologreplay is given"); the kernel refuses nologreplay without ro (super.c:693,
+#     check_ro_option: "nologreplay must be used with ro mount option"). The option's name:
+#     super.c:187, 600-602. nosuid, nodev. Nothing in this script mounts the SSD read-write.
+#   - The chosen volume's home subvolume at HOME_MP (out of sight, mode 0700), then its `ariel`
+#     folder (a real folder, never a symbolic link: one could point anywhere) bound at EXT1 and
+#     the bind remounted ro,nosuid,nodev. Both stay mounted; PID 1 unmounts EXT1 then HOME_MP at
+#     the shutdown (os/init/init.c, shutdown_now).
+#   - Without the folder (or on any failure) nothing stays mounted and EXT1 does not exist.
+#   - The chosen device's name is written to DEVF, also when the folder is missing: the copy's
+#     helper (usr/lib/arielos/ext1-write, step 3b) writes only to the device this script chose,
+#     and its "end" runs this script again to return to exactly this read-only state.
+#
+# Prints the bring-up's report text: "<device> home/ariel ro" and exits 0 when shown, or
+# "none (<reason>)" and exits 1.
+HOME_MP=/run/ariel/ext1-home
+PROBE=/run/ariel/ext1-probe
+EXT1=/mnt/ext1
+DEVF=/run/ariel/ext1-device
+OPTS=ro,rescue=nologreplay,subvol=home,nosuid,nodev
+none() { echo "none ($*)"; exit 1; }
+
+cands=""
+for d in $(blkid -c /dev/null -t TYPE=btrfs -o device 2>/dev/null); do
+    case "${d##*/}" in
+        nvme*) cands="$cands $d" ;;
+    esac
+done
+[ -n "$cands" ] || none "no btrfs file system on an NVMe device"
+
+mkdir -p "$PROBE" && chmod 700 "$PROBE" || none "no probe folder $PROBE"
+homes=""
+for d in $cands; do
+    if mount -t btrfs -o "$OPTS" "$d" "$PROBE" 2>/dev/null; then
+        homes="$homes ${d##*/}"
+        umount "$PROBE" || none "${d##*/}: the probe mount at $PROBE did not come off"
+    fi
+done
+rmdir "$PROBE" 2>/dev/null
+set -- $homes
+[ "$#" -gt 0 ] || none "no btrfs volume with a home subvolume on NVMe:$(for d in $cands; do printf ' %s' "${d##*/}"; done)"
+[ "$#" -eq 1 ] || none "$# btrfs volumes with a home subvolume on NVMe:$homes"
+dev="$1"
+echo "$dev" > "$DEVF" 2>/dev/null
+
+mkdir -p "$HOME_MP" && chmod 700 "$HOME_MP" || none "no folder $HOME_MP"
+if ! mount -t btrfs -o "$OPTS" "/dev/$dev" "$HOME_MP"; then
+    rmdir "$HOME_MP" 2>/dev/null
+    none "$dev: the read-only mount of home failed"
+fi
+if [ -L "$HOME_MP/ariel" ] || [ ! -d "$HOME_MP/ariel" ]; then
+    umount "$HOME_MP" && rmdir "$HOME_MP" 2>/dev/null
+    none "no ariel folder in home on $dev"
+fi
+mkdir -p "$EXT1" || { umount "$HOME_MP"; rmdir "$HOME_MP" 2>/dev/null; none "no folder $EXT1"; }
+if mount -o bind "$HOME_MP/ariel" "$EXT1" && mount -o remount,bind,ro,nosuid,nodev "$EXT1"; then
+    echo "$dev home/ariel ro"
+    exit 0
+fi
+umount "$EXT1" 2>/dev/null
+rmdir "$EXT1" 2>/dev/null
+umount "$HOME_MP" && rmdir "$HOME_MP" 2>/dev/null
+none "$dev: the read-only bind at $EXT1 failed"

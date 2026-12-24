@@ -1,0 +1,6 @@
+# ../../tests/graphics/radv_ref/ngg_tri_nonggc -> ../../tests/graphics/radv_ref/blend_mask3: 4 registers differ at draw 1
+SPI_SHADER_PGM_RSRC2_PS              0x0b02c  0x0000000c -> 0x00000008   USER_SGPR 6 -> 4
+SPI_SHADER_USER_DATA_PS_4            0x0b040  0x3f000000 -> unset
+SPI_SHADER_USER_DATA_PS_5            0x0b044  0xbf000000 -> unset
+CB_TARGET_MASK                       0x28238  0x0000000f -> 0x00000003   TARGET0_ENABLE 15 -> 3
+# other packets: the same 11 (opcode sequence)

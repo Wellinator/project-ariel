@@ -1,0 +1,4 @@
+[img] 2560x1080 linear, 11059200 bytes, row pitch 10240
+[img] format B8G8R8A8_UNORM
+[ok] one draw recorded and submitted (dumpibs output on stderr)
+[end] exit code 0

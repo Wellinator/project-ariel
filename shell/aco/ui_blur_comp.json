@@ -1,0 +1,37 @@
+{
+  "name": "ui_blur_comp",
+  "target": "gfx1013",
+  "wave": 64,
+  "vgprs": 32,
+  "sgprs": 108,
+  "tgid": "xy",
+  "tidig_comp_cnt": 1,
+  "block": [8, 8, 1],
+  "mode": ["float_mode=0xc0", "dx10_clamp", "mem_ordered", "wgp_mode"],
+  "user": [
+    { "kind": "table32", "arg": 0 },
+    { "kind": "u32", "arg": 8 },
+    { "kind": "u32", "arg": 12 },
+    { "kind": "u32", "arg": 16 },
+    { "kind": "u32", "arg": 20 },
+    { "kind": "u32", "arg": 24 },
+    { "kind": "u32", "arg": 28 },
+    { "kind": "u32", "arg": 32 },
+    { "kind": "u32", "arg": 36 },
+    { "kind": "u32", "arg": 40 },
+    { "kind": "u32", "arg": 44 },
+    { "kind": "u32", "arg": 48 },
+    { "kind": "u32", "arg": 52 }
+  ],
+  "args": 56,
+  "arg_align": 8,
+  "resources": {
+    "address32_hi": "0xffff8000",
+    "table_bytes": 48,
+    "bindings": [
+      { "binding": 0, "kind": "buffer", "count": 1, "offset": 0 },
+      { "binding": 1, "kind": "buffer", "count": 1, "offset": 16 },
+      { "binding": 2, "kind": "buffer", "count": 1, "offset": 32 }
+    ]
+  }
+}

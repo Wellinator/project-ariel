@@ -1,0 +1,69 @@
+# Edg/157.0.4341.60, shell/design/home.html?input=pad&sec=settings&cat=6&srow=N&drives=3, 1920 x 1080, scale 1
+# boxes: left top width height on the stage; a text's: a Range over its characters (unkerned: font-kerning none)
+state console
+input total 1000 titles 8 used 674.60 other 22.4 free 303.00 fs "ext4" ro 0
+input note "The console's own disk: its titles, every user's saves and the system."
+note 1321.00 256.00 422.83 38.00 "The console's own disk: its titles,"
+note 1321.00 292.00 452.23 38.00 "every user's saves and the system."
+vis 1321.00 357.00 470.00 320.00
+bar 1321.00 357.00 472.00 16.00
+part ti 1321.00 357.00 318.41 16.00 css 67.46%
+part ot 1639.41 357.00 10.56 16.00 css 2.24%
+key dot 1321.00 401.00 12.00 12.00 text 1343.00 388.00 69.33 38.00 "Titles" unkerned 69.33
+key dot 1440.33 401.00 12.00 12.00 text 1462.33 388.00 76.64 38.00 "Other" unkerned 76.64
+fact 0 label 1321.00 456.00 63.59 38.00 "Total" unkerned 65.56 value 1681.06 456.00 109.94 38.00 "1000 GB" unkerned 109.94
+fact 1 label 1321.00 502.00 69.33 38.00 "Titles" unkerned 69.33 value 1595.13 502.00 195.88 38.00 "8 titles, 675 GB" unkerned 195.88
+fact 2 label 1321.00 548.00 137.20 38.00 "Other files" unkerned 137.20 value 1689.58 548.00 101.42 38.00 "22.4 GB" unkerned 101.42
+fact 3 label 1321.00 594.00 57.13 38.00 "Free" unkerned 57.69 value 1697.08 594.00 93.92 38.00 "303 GB" unkerned 93.92
+fact 4 label 1321.00 640.00 145.25 38.00 "File system" unkerned 145.25 value 1734.83 640.00 56.17 38.00 "ext4" unkerned 56.73
+state usb0
+input total 1000 titles 2 used 137.70 other 0 free 862.30 fs "exFAT" ro 0
+input note "Read only, so it can be removed at any time. Written only while a title moves onto it."
+note 1321.00 256.00 448.80 38.00 "Read only, so it can be removed at"
+note 1321.00 292.00 447.11 38.00 "any time. Written only while a title"
+note 1321.00 328.00 186.69 38.00 "moves onto it."
+vis 1321.00 393.00 470.00 320.00
+bar 1321.00 393.00 472.00 16.00
+part ti 1321.00 393.00 64.98 16.00 css 13.77%
+part ot 1385.98 393.00 0.00 16.00 css 0%
+key dot 1321.00 437.00 12.00 12.00 text 1343.00 424.00 69.33 38.00 "Titles" unkerned 69.33
+key dot 1440.33 437.00 12.00 12.00 text 1462.33 424.00 76.64 38.00 "Other" unkerned 76.64
+fact 0 label 1321.00 492.00 63.59 38.00 "Total" unkerned 65.56 value 1681.06 492.00 109.94 38.00 "1000 GB" unkerned 109.94
+fact 1 label 1321.00 538.00 69.33 38.00 "Titles" unkerned 69.33 value 1595.13 538.00 195.88 38.00 "2 titles, 138 GB" unkerned 195.88
+fact 2 label 1321.00 584.00 137.20 38.00 "Other files" unkerned 137.20 value 1719.67 584.00 71.33 38.00 "None" unkerned 71.33
+fact 3 label 1321.00 630.00 57.13 38.00 "Free" unkerned 57.69 value 1697.08 630.00 93.92 38.00 "862 GB" unkerned 93.92
+fact 4 label 1321.00 676.00 145.25 38.00 "File system" unkerned 145.25 value 1715.47 676.00 75.53 38.00 "exFAT" unkerned 78.61
+state usb1
+input total 500 titles 1 used 61.20 other 210.6 free 228.20 fs "NTFS" ro 1
+input note "NTFS is never written: its titles play from it and copy to the console. It can be removed at any time."
+note 1321.00 256.00 455.84 38.00 "NTFS is never written: its titles play"
+note 1321.00 292.00 442.02 38.00 "from it and copy to the console. It"
+note 1321.00 328.00 372.38 38.00 "can be removed at any time."
+vis 1321.00 393.00 470.00 320.00
+bar 1321.00 393.00 472.00 16.00
+part ti 1321.00 393.00 57.77 16.00 css 12.24%
+part ot 1378.77 393.00 198.80 16.00 css 42.12%
+key dot 1321.00 437.00 12.00 12.00 text 1343.00 424.00 69.33 38.00 "Titles" unkerned 69.33
+key dot 1440.33 437.00 12.00 12.00 text 1462.33 424.00 76.64 38.00 "Other" unkerned 76.64
+fact 0 label 1321.00 492.00 63.59 38.00 "Total" unkerned 65.56 value 1697.08 492.00 93.92 38.00 "500 GB" unkerned 93.92
+fact 1 label 1321.00 538.00 69.33 38.00 "Titles" unkerned 69.33 value 1601.05 538.00 189.95 38.00 "1 title, 61.2 GB" unkerned 189.95
+fact 2 label 1321.00 584.00 137.20 38.00 "Other files" unkerned 137.20 value 1697.08 584.00 93.92 38.00 "211 GB" unkerned 93.92
+fact 3 label 1321.00 630.00 57.13 38.00 "Free" unkerned 57.69 value 1697.08 630.00 93.92 38.00 "228 GB" unkerned 93.92
+fact 4 label 1321.00 676.00 145.25 38.00 "File system" unkerned 145.25 value 1579.42 676.00 211.58 38.00 "NTFS · read only" unkerned 212.14
+state usb2
+input total 64 titles 0 used 0.00 other 3.1 free 60.90 fs "FAT32" ro 0
+input note "Read only, so it can be removed at any time. Written only while a title moves onto it."
+note 1321.00 256.00 448.80 38.00 "Read only, so it can be removed at"
+note 1321.00 292.00 447.11 38.00 "any time. Written only while a title"
+note 1321.00 328.00 186.69 38.00 "moves onto it."
+vis 1321.00 393.00 470.00 320.00
+bar 1321.00 393.00 472.00 16.00
+part ti 1321.00 393.00 0.00 16.00 css 0%
+part ot 1321.00 393.00 22.84 16.00 css 4.84%
+key dot 1321.00 437.00 12.00 12.00 text 1343.00 424.00 69.33 38.00 "Titles" unkerned 69.33
+key dot 1440.33 437.00 12.00 12.00 text 1462.33 424.00 76.64 38.00 "Other" unkerned 76.64
+fact 0 label 1321.00 492.00 63.59 38.00 "Total" unkerned 65.56 value 1713.09 492.00 77.91 38.00 "64 GB" unkerned 77.91
+fact 1 label 1321.00 538.00 69.33 38.00 "Titles" unkerned 69.33 value 1627.17 538.00 163.83 38.00 "0 titles, 0 GB" unkerned 163.83
+fact 2 label 1321.00 584.00 137.20 38.00 "Other files" unkerned 137.20 value 1705.59 584.00 85.41 38.00 "3.1 GB" unkerned 85.41
+fact 3 label 1321.00 630.00 57.13 38.00 "Free" unkerned 57.69 value 1689.58 630.00 101.42 38.00 "60.9 GB" unkerned 101.42
+fact 4 label 1321.00 676.00 145.25 38.00 "File system" unkerned 145.25 value 1713.48 676.00 77.52 38.00 "FAT32" unkerned 80.03

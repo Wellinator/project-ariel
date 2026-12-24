@@ -1,0 +1,5 @@
+ARIEL_CU_BITMAP=0x3ff,0x3ff,0x3ff,0x3ff (SE0.SA0, SE0.SA1, SE1.SA0, SE1.SA1)
+    num_cu = 40
+    max_good_cu_per_sa = 10
+    min_good_cu_per_sa = 10
+    num_cu_per_sh = 10

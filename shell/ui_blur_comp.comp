@@ -1,0 +1,122 @@
+#version 450
+// SPDX-License-Identifier: MIT
+// Project Ariel - the blurred backdrop on the GPU, pass 2 of 2 (launcher/backdrop.h, "the blurred backdrop"): columns
+// and compose. Each screen pixel from the reduced copy, bilinear: at each of the four positions it reads, the kernel
+// down the scratch copy (pass 1's, 16 bits a channel read as q / 65535), zero outside the reduced copy; unpremultiplied; brightness, saturate and hue-rotate (each
+// clamped, the spec's feComponentTransfer / feColorMatrix); the opacity over the ground; .depth and .scrim; rounded to
+// 8 bits into the slot's blurred picture in the backdrop texture, opaque. The same operations, in the same order, as
+// back_blur_comp, the CPU's reference.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) readonly buffer Src { uvec2 v[]; } src;    // the scratch copy, cw x ch, 4 x 16 bits
+layout(set = 0, binding = 1) writeonly buffer Dst { uint px[]; } dst;   // the backdrop texture, a pixel a word
+layout(set = 0, binding = 2) readonly buffer Par {                      // launcher/backdrop.h struct back_blur_par
+	float k[64];
+	vec4 ms[3];     // saturate's matrix, rows
+	vec4 mh[3];     // hue-rotate's
+	vec4 ground;
+	vec4 water;
+	vec4 deep;
+	vec4 look;      // brightness, opacity, .depth's water alpha, its deep alpha
+	vec4 geo;       // 1 / step^2, 1 / step, 1 with .scrim, 1 / h
+} p;
+layout(push_constant) uniform Args {
+	uint w, h;      // the screen
+	uint mx, my;    // the frame's margin
+	uint lw, lh;    // the reduced copy
+	uint base;      // the blurred picture's first pixel in the texture
+	uint pitch;     // the texture's row, pixels
+	uint r;         // the kernel's reach: 2 r + 1 taps, k[t] at offset t - r
+	uint cx, cy;    // the scratch copy's first column and row in the reduced copy
+	uint cw;        // its width
+} a;
+
+float sat(float v)
+{
+	return v < 0.0 ? 0.0 : v > 1.0 ? 1.0 : v;
+}
+
+// .scrim's alpha at t: 45 % at 0, 25 % at .30, 72 % at .72, 100 % at 1, linear between (back_stops)
+float scrim(float t)
+{
+	if (t <= 0.0)
+		return 0.45;
+	if (t < 0.30)
+		return 0.45 + (0.25 - 0.45) * (t - 0.0) / (0.30 - 0.0);
+	if (t < 0.72)
+		return 0.25 + (0.72 - 0.25) * (t - 0.30) / (0.72 - 0.30);
+	if (t < 1.0)
+		return 0.72 + (1.0 - 0.72) * (t - 0.72) / (1.0 - 0.72);
+	return 1.0;
+}
+
+// the kernel down the scratch copy at the reduced copy's (u, v) (back_blur_col)
+vec4 col(uint u, uint v)
+{
+	vec4 s = vec4(0.0);
+	for (uint t = 0u; t <= 2u * a.r; t++) {
+		int j = int(v) + int(t) - int(a.r);
+		if (j < 0 || j >= int(a.lh))
+			continue;
+		uvec2 q = src.v[(uint(j) - a.cy) * a.cw + (u - a.cx)];
+		vec4 f = vec4(float(q.x & 65535u), float(q.x >> 16), float(q.y & 65535u), float(q.y >> 16)) * (1.0 / 65535.0);
+		s += p.k[t] * f;
+	}
+	return s;
+}
+
+vec3 mat3x(vec4 m0, vec4 m1, vec4 m2, vec3 c)
+{
+	return vec3(sat(m0.x * c.x + m0.y * c.y + m0.z * c.z), sat(m1.x * c.x + m1.y * c.y + m1.z * c.z),
+	            sat(m2.x * c.x + m2.y * c.y + m2.z * c.z));
+}
+
+void main()
+{
+	uvec2 id = gl_GlobalInvocationID.xy;
+	if (id.x >= a.w || id.y >= a.h)
+		return;
+	float ty = (float(id.y) + 0.5) * p.geo.w;
+	vec3 dc;
+	float da;
+	if (ty < 0.38) {
+		da = p.look.z * (1.0 - ty / 0.38);
+		dc = p.water.rgb * da;
+	} else {
+		float u = (ty - 0.38) / 0.62;
+		da = p.look.w * (u > 1.0 ? 1.0 : u);
+		dc = p.deep.rgb * da;
+	}
+	float sa = p.geo.z * scrim(ty);
+	float v = (float(id.y + a.my) + 0.5) * p.geo.y - 0.5;
+	v = v < 0.0 ? 0.0 : v > float(a.lh - 1u) ? float(a.lh - 1u) : v;
+	uint v0 = uint(v), v1 = v0 + 1u < a.lh ? v0 + 1u : v0;
+	float fv = v - float(v0);
+	float u = (float(id.x + a.mx) + 0.5) * p.geo.y - 0.5;
+	u = u < 0.0 ? 0.0 : u > float(a.lw - 1u) ? float(a.lw - 1u) : u;
+	uint u0 = uint(u), u1 = u0 + 1u < a.lw ? u0 + 1u : u0;
+	float fu = u - float(u0);
+	// a position the bilinear does not weigh (fu or fv 0: always at a reduction of 1, the title page's sweep) is not
+	// read: (q01 - q00) 0 is 0 for any finite q01, the same result (back_blur_comp does the same)
+	vec4 q00 = col(u0, v0);
+	vec4 q01 = fu != 0.0 ? col(u1, v0) : q00;
+	vec4 q10 = q00, q11 = q01;
+	if (fv != 0.0) {
+		q10 = col(u0, v1);
+		q11 = fu != 0.0 ? col(u1, v1) : q10;
+	}
+	vec4 top = q00 + (q01 - q00) * fu, bot = q10 + (q11 - q10) * fu;
+	vec4 q = top + (bot - top) * fv;
+	float al = sat(q.a);
+	vec3 col = vec3(0.0);
+	if (al > 0.0)
+		col = vec3(sat(q.r / al), sat(q.g / al), sat(q.b / al));
+	col = vec3(sat(col.r * p.look.x), sat(col.g * p.look.x), sat(col.b * p.look.x));
+	col = mat3x(p.ms[0], p.ms[1], p.ms[2], col);
+	col = mat3x(p.mh[0], p.mh[1], p.mh[2], col);
+	float A = al * p.look.y;
+	vec3 r = col * A + p.ground.rgb * (1.0 - A);    // .bg img over .bg's ground
+	r = dc + r * (1.0 - da);                        // .depth
+	r = p.ground.rgb * sa + r * (1.0 - sa);         // .scrim
+	uvec3 o = uvec3(vec3(sat(r.r), sat(r.g), sat(r.b)) * 255.0 + 0.5);
+	dst.px[a.base + id.y * a.pitch + id.x] = o.r | (o.g << 8) | (o.b << 16) | 0xff000000u;
+}
