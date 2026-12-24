@@ -1,8 +1,8 @@
 # Contributing to Ariel
 
 Thank you for your interest in Ariel. This page explains how to report a problem, how to propose
-a change, and the rules every change to this repository follows. Ariel has not had its first
-public release yet, and it is kept by a small team on a single board, so please read the parts
+a change, and the rules every change to this repository follows. Ariel is early
+software, kept by a small team on a single board, so please read the parts
 that apply to you before you open an issue or a pull request.
 
 ## The limits that never move

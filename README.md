@@ -43,10 +43,10 @@ Ariel is made of three parts that live in this repository:
 - Pressing Home takes you back to the launcher while the game stays open behind it, as on a
   console.
 - A few PS5 titles already run from the launcher, unmodified; others are being brought up one
-  missing library at a time. The list will be published on the compatibility page as titles
-  are tested.
+  missing library at a time. The list is on the site's
+  [compatibility page](https://wellinator.github.io/project-ariel/#compat).
 
-Not there yet: the first public release. Where things stand right now is in
+The first public release is 0.1.0. Where things stand right now is in
 [`TODO.md`](TODO.md).
 
 ## What Ariel is not
@@ -68,8 +68,11 @@ their products are their owners' trademarks and are used only to describe compat
 
 ## Getting started
 
-There is no ready-to-flash release yet; it will appear on GitHub Releases. Until then, you can
-build everything from source.
+The ready-to-flash image is on the [Releases page](https://github.com/Wellinator/project-ariel/releases).
+How to write it to a USB drive: [`os/README/board.md`](os/README/board.md), "Booting the board",
+step 2, or the [project's site](https://wellinator.github.io/project-ariel/#install).
+
+You can also build everything from source.
 
 You need Python 3.8+, OpenSSH and Docker (or podman). One command line works on Windows, Linux
 and macOS, run from the repository root (`.\ariel` on Windows, `./ariel` elsewhere):

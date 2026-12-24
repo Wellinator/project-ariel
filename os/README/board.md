@@ -12,8 +12,9 @@ it (the bring-up never takes an `nvme*` device as its own disk, `usb-mount` refu
 [kernel-image/kernel.md](kernel-image/kernel.md), "The kernel"), and the init writes no EFI variable (it never mounts `efivarfs`). What the firmware itself records
 about a USB disk it boots is the firmware's doing.
 
-**1. Check the file.** On Windows, `Get-FileHash os\out\arielos-0.3.img.xz` (SHA256) must equal
-the first word of `os\out\arielos-0.3.img.xz.sha256`; on Linux, `sha256sum -c` in `os/out/`.
+**1. Check the file.** On Windows, `Get-FileHash arielos-0.1.0.img.xz` (SHA256), in the folder the
+release's files were downloaded to, must equal the first word of `arielos-0.1.0.img.xz.sha256`; on
+Linux, `sha256sum -c arielos-0.1.0.img.xz.sha256`. An image you built yourself is in `os/out/`.
 
 **2. Write it to the USB disk, with your own program.** No tool of this project writes a disk.
 The program erases the whole disk you pick, everything on it: check the drive letter, the size
