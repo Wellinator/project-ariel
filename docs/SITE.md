@@ -20,7 +20,7 @@ console." small beside it, a GitHub link top right, and the launcher's top tabs:
 | Tab | What it holds |
 |---|---|
 | Home | "ArielOS", one sentence, the newest build's mint Download; the launcher carousel; "In game, on the board"; "What's new" |
-| Download | the daily builds: the newest on one glass panel, earlier ones listed |
+| Download | the builds: the newest on one glass panel, earlier ones listed |
 | Compatibility | how far each title gets, four levels, filters, a link to Report a problem |
 | Install | a vertical trail of four steps and a Play end node; "Good to know" beside it |
 | Source | the repository, the MIT licence and THIRD-PARTY.md, Noto Sans under the OFL |
@@ -41,7 +41,7 @@ tab kept in view.
 - **The hero.** `h1` "ArielOS", the sentence "Boots the BC-250 straight into a console launcher.
   Write it to a USB drive, power on, play the games you own.", and beside it the newest build's
   Download (`site/js/release.js`, `latest()`): mint while there is an image, its date, size and
-  file kind under it and a link to all daily builds; otherwise a glass pill "Follow on GitHub"
+  file kind under it and a link to all builds; otherwise a glass pill "Follow on GitHub"
   (no build), "Builds on GitHub" (error or limit) or "Open the newest build" (a build without an
   image).
 - **The carousel "Inside the launcher"** (`site/js/tour.js`): Home, Library and Settings
@@ -78,9 +78,9 @@ tracks").
 ## The download
 
 The Download tab and the Home button are filled at page load from the GitHub API, so a new
-build appears with no change to the page (`site/js/release.js`). Daily builds only: there is no
-stable release, and every published release, pre-release or not, is shown as a daily build (the
-author, 2026-12-20).
+build appears with no change to the page (`site/js/release.js`). Every published
+release, pre-release or not, is listed; the Home button's line says "Release", or "Daily build" for a
+`daily-*` tag (until 0.1.0 every one was called a daily build).
 
 - One request, `GET https://api.github.com/repos/Wellinator/project-ariel/releases?per_page=10`,
   `Accept: application/vnd.github+json`; drafts are never visible to it and are filtered anyway.
@@ -156,7 +156,7 @@ not decided: a draft exists, awaiting the author.
 
 A vertical trail, four numbered steps and a Play end node, the line running node to node; the
 warnings sit inline in the step they belong to; "Good to know" (No games inside, Early software,
-Daily builds) is beside the trail from 1200 px up and under it below. The "Not a PS5" item was
+Other builds) is beside the trail from 1200 px up and under it below. The "Not a PS5" item was
 removed (the author, 2026-12-20: some BC-250 boards can unlock compute units and clocks); the
 same claim is still in `README.md`, "What Ariel is not" ("Requests to other tracks").
 
@@ -230,7 +230,7 @@ Chrome; phones through an iframe harness, since headless Chrome will not lay out
 | The launcher's screens: titles in one row, the last played first; Library a grid; Settings rows explained beside them | the captures ("Images"); `DESIGN.md` |
 | Four titles in game on the board | the frames ("Images"), 2026-12-20 |
 | What's new, eight items | "What's new: the items and their sources", above |
-| Daily builds only, no stable release | the author, 2026-12-20 |
+| The first public release is 0.1.0 | `docs/RELEASE-NOTES-0.1.0.md`; until it, "daily builds only" (the author, 2026-12-20) |
 | The compatibility levels and the list | the author, 2026-12-20; the list from `compatibility.json` |
 | Write the image with Rufus (DD mode if asked) or balenaEtcher; both take the `.img.xz` as it is; the whole drive is erased | `os/README/board.md`, "Booting the board", step 2 |
 | Check the SHA-256 with `Get-FileHash` or `sha256sum` | `os/README/board.md`, step 1 |
@@ -296,7 +296,6 @@ Versioned here, to land on `main` with the site:
    running 40 CUs on this board outside Ariel and an Ariel init with 40 CUs; one of them needs
    correcting.
 5. **The author:** make the repository public and set Pages' source to GitHub Actions; attach
-   the GPL sources and `compatibility.json` to each build; say whether the page still calls the
-   builds "Daily builds" now that the first release is numbered 0.1.0 (`v0.1.0`); confirm the
+   the GPL sources and `compatibility.json` to each build; confirm the
    compatibility list; confirm the What's new items
    not checked on the board.

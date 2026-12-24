@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// The Home download and the Download tab (the newest build shown in full, earlier ones listed): the newest daily builds, read from the GitHub API at page load, so a new
-// build appears here with no change to the page (docs/SITE.md, "The download"). There is no
-// stable release yet; every published release, pre-release or not, is a daily build.
+// The Home download and the Download tab (the newest build shown in full, earlier ones listed): the newest builds, read from the GitHub API at page load, so a new
+// build appears here with no change to the page (docs/SITE.md, "The download"). Every
+// published release, pre-release or not, is listed; a daily-* tag is called a daily build.
 // One request (GET /repos/{repo}/releases, newest first; drafts are never visible to it) gives
 // each build's tag, date, files and the SHA-256 GitHub computes for each file (the asset's
 // digest). Each row keeps only what a visitor needs: the build, the date, the image's size, its
@@ -142,7 +142,7 @@
 			heroGet.href = image.browser_download_url;
 			heroGet.textContent = "Download";
 			heroGet.setAttribute("aria-label", "Download " + image.name + ", " + size(image.size));
-			heroMeta.textContent = ["Daily build, " + day(rel.published_at), size(image.size), kind(image)].filter(Boolean).join(" · ");
+			heroMeta.textContent = [(/^daily-/.test(rel.tag_name) ? "Daily build, " : "Release, ") + day(rel.published_at), size(image.size), kind(image)].filter(Boolean).join(" · ");
 			return;
 		}
 		heroGet.href = state === "ready" ? (rel.html_url || RELEASES) : state === "none" ? "https://github.com/" + REPO : RELEASES;
