@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
-# Builds the ArielOS image from a clean clone and puts it, its SHA-256 and the GPL sources in a
-# GitHub release (docs/RELEASE.md; docs/DECISIONS.md 2026-12-22):
+# Builds the ArielOS image from a clean clone and puts it, its SHA-256, the GPL sources and the
+# two files of the console's updater in a GitHub release (docs/RELEASE.md; docs/DECISIONS.md
+# 2026-12-22):
 #   a tag daily-YYYY-MM-DD   a published pre-release "Daily Build YYYY-MM-DD"
 #   a tag v<version>         a DRAFT release: the author tests its image and publishes it
 #   run by hand              a rehearsal: the same build and checks, nothing published
@@ -90,6 +91,11 @@ jobs:
         env:
           ARIEL_QEMU_TIMEOUT: "600"
         run: time os/build.sh test --force
+
+      # Not in a rehearsal: the manifest names the release's tag.
+      - name: The update manifest
+        if: github.event_name == 'push'
+        run: os/release.sh manifest "$TAG"
 
       - name: The GPL sources
         run: |

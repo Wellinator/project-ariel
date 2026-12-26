@@ -10,27 +10,32 @@ test.
 | `v<version>` (annotated) | the release commit, on `main` or `release/<x.y>` | the same version | a **draft** release, "ArielOS <version>" |
 | (none: Actions > Release > Run workflow) | any branch | any | a rehearsal: the whole build and its checks, nothing published |
 
-Each release carries `arielos-<version>.img.xz`, its `.sha256` and
-`arielos-<version>-gpl-sources.tar` (`THIRD-PARTY.md`, "The system image"). The workflow stops
+Each release carries five files: `arielos-<version>.img.xz`, its `.sha256`,
+`arielos-<version>-gpl-sources.tar` (`THIRD-PARTY.md`, "The system image"), and the two the console's
+updater reads (`sdk/PROPOSAL-system-update.md`): `arielos-<version>.efi`, the system file, and
+`arielos-update.txt`, its manifest. `os/release.sh manifest <tag>` writes the manifest from the built
+file, and its format is described there; a rehearsal has no tag, so it makes none. The workflow stops
 when the tag and `etc/arielos-version` disagree, when the commit is not on `main` or a
-`release/<x.y>` branch, when the image's contents check or its QEMU boot test fails, and when a
-GPL package has no source in the tar (`os/release.sh`, `os/image/gpl-sources.sh`; their controls:
-`os/release-test.sh`, which needs `jq`: on Windows, a Linux container).
+`release/<x.y>` branch, when the image's contents check or its QEMU boot test fails, when the
+system file is not the one its `.sha256` and `.commit` describe, and when a GPL package has no source
+in the tar (`os/release.sh`, `os/image/gpl-sources.sh`; their controls: `os/release-test.sh`, which
+needs `jq`: on Windows, a Linux container).
 
 The tag's release is made by `os/release-publish.sh`: one draft, on which a failed upload is tried
 again (3 times a file). When an upload keeps failing, the script deletes the draft; a run that is
 cancelled or dies in the middle cannot, and leaves a partial draft to delete by hand. A daily build is
-made public only with its three files whole. The run stops when the tag has a release already, a draft
-included (looked for at the start and again before the draft is made), and when the tag on GitHub no
-longer names the commit that was built (looked at at the start, before the draft is made and again
+made public only with its five files whole, and no draft is made when the manifest does not describe
+the tag, the commit and the system file beside it. The run stops when the tag has a release already, a
+draft included (looked for at the start and again before the draft is made), and when the tag on
+GitHub no longer names the commit that was built (looked at at the start, before the draft is made and again
 after the uploads). If the tag cannot be read after the uploads, the complete draft stays, unpublished, and the
 log says what to check. Another draft of the tag, made by hand meanwhile, is not touched. A fork's tag
 builds nothing.
 
 Tried against the real GitHub on 2026-12-23, from the PC, in a temporary private repository with made-up
 files and gh 2.96.0. An annotated `v` tag ended as an unpublished draft and a daily tag as a published
-pre-release, each with its three files whole; a tag that has a release, one moved after the checkout and
-one that does not exist were refused with nothing made or changed; a tag moved during the uploads had its
+pre-release, each with its files whole (three then: the updater's two came on 2026-12-26); a tag that
+has a release, one moved after the checkout and one that does not exist were refused with nothing made or changed; a tag moved during the uploads had its
 draft deleted; a draft made by hand, before `create` or during its uploads, was left as it was. A 100 MiB
 file went up in 8.6 s with gh at 39 MB of memory (peak working set), the same as for a file of a few
 bytes, and its SHA-256 on GitHub was right; the same upload killed after 4 s left an asset behind, which
@@ -69,10 +74,12 @@ file of the sources' real size (1.41 GB).
        `git tag -a v0.1.0 --cleanup=whitespace -F docs/RELEASE-NOTES-0.1.0.md`, then
        `git push origin main v0.1.0`. Without `--cleanup=whitespace` git drops every line that starts
        with `#`, so the text loses its headings (tried 2026-12-23).
-6. [ ] The workflow is green and the draft is on the Releases page with its three files.
+6. [ ] The workflow is green and the draft is on the Releases page with its five files.
 7. [ ] **The draft's own image** downloaded, its SHA-256 compared, written to a drive and booted on
        the board. It is a second build of the same commit, not the file tested in step 4 (the build
        is not reproducible byte for byte); Settings > System > About shows the version and the tag.
+       In the draft's `arielos-update.txt`, `version` and `tag` are this release's, and `size` and
+       `sha256` are those of the draft's own `.efi`, downloaded.
 8. [ ] `compatibility.json` attached to the draft, if titles were tested (`docs/SITE.md`,
        "Compatibility").
 9. [ ] **The author's ok**, then Publish on GitHub. Publishing by hand also runs the Pages workflow.
@@ -88,7 +95,8 @@ a draft left behind stops the new run.)
 
 1. [ ] The rehearsal passed ("Before the first tag"). The commit is on `main`, reads `<next>-dev`, and its image passed on the board.
 2. [ ] `git tag daily-2026-12-24 <commit>` and `git push origin daily-2026-12-24`. It is public
-       as soon as the workflow ends.
+       as soon as the workflow ends, with the same five files. It is never "latest", so a console
+       finds its `arielos-update.txt` only when pointed at this tag.
 3. [ ] With a `compatibility.json`: attach it, then run the Pages workflow by hand (a release made
        with the workflow's own token starts no other workflow: docs.github.com, "Triggering a
        workflow").
@@ -112,7 +120,8 @@ one tag cannot be read by another
 
 If a hosted runner turns out unable, the same release is made from the PC, on the tagged commit,
 with no other change: `os/build.sh build`, `os/build.sh test`, `os/release.sh check <tag>`,
-`os/release.sh sources`, `os/release.sh notes <tag>`, then a draft on GitHub with the three files.
+`os/release.sh manifest <tag>`, `os/release.sh sources`, `os/release.sh notes <tag>`, then a draft on
+GitHub with the five files.
 Build it in a fresh clone: `sources` refuses a tree with an untracked file, which the build would
 have copied and the sources would not hold.
 

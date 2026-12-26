@@ -7,6 +7,8 @@
 #                             main or release/<x.y>. Prints kind=, version=, title= (for $GITHUB_OUTPUT)
 #   os/release.sh sources     os/out/arielos-<version>-gpl-sources.tar from the build just made; the
 #                             tree must be clean, with no untracked file
+#   os/release.sh manifest TAG   os/out/arielos-update.txt, the manifest the console's updater reads,
+#                             from the system file just built (its format: above cmd_manifest)
 #   os/release.sh notes TAG   the release's text (Markdown): for v<version>, the tag's own message
 #                             first; then the commit, the files and the image's SHA-256
 #
@@ -69,6 +71,56 @@ $(head -5 <<<"$dirt")"
     rm -f "$out/ariel-tree.tar.gz"
 }
 
+# The update manifest (sdk/PROPOSAL-system-update.md, points 1, 2 and 6). ASCII text, a line each,
+# "<key> <value>": one space between them, a line feed after each, the last one too.
+#   arielos-update 1    always the first line: the format and its number
+#   version             x.y.z, or x.y.z-dev in a daily build: etc/arielos-version
+#   tag                 the release that holds the file: v<version> or daily-YYYY-MM-DD
+#   commit              the whole hash, 40 hexadecimal digits (small letters)
+#   file                the system file's name in that release, always arielos-<version>.efi
+#   size                its bytes, decimal, no leading zero
+#   sha256              its SHA-256, 64 hexadecimal digits (small letters)
+#   data-version        the layout of the user's data it works with, a decimal number
+#   min-version         x.y.z: the lowest version that can update to it
+# A reader refuses the whole manifest when it is over 4096 bytes; when its first line is another
+# format or number; when a key above is missing or there twice; when a value has another form than the
+# one above; when a line has no key, no value or no line feed; and when a byte is not a line feed or
+# printable ASCII (0x20 to 0x7e), so a carriage return, a tab and a zero byte are refused. A key it does
+# not know is ignored: a later release may add one. A change an old reader must not accept takes a new
+# number in the first line.
+data_version=1
+min_version=0.1.0
+
+cmd_manifest() {
+    local tag="$1" out="$here/out" efi="arielos-$version.efi" txt built now size sha want
+    txt="$out/arielos-update.txt"
+    rm -f "$txt"   # its name is every version's: a refusal must not leave an older build's
+    cmd_check "$tag" > /dev/null
+    [ -s "$out/$efi" ] || die "no os/out/$efi: run os/build.sh build first"
+    built="$(cat "$out/arielos-$version.commit" 2>/dev/null)" || die "no os/out/arielos-$version.commit: run os/build.sh build first"
+    now="$(g describe --always)"   # no --dirty: a system built from a changed tree is no commit's
+    [ "$built" = "$now" ] || die "the system file in os/out is $built, the tree's commit is $now"
+    # An EFI program is a PE file, which starts with MZ (Microsoft's "PE Format", "MS-DOS Stub").
+    [ "$(head -c 2 "$out/$efi" | od -An -tx1 | tr -d ' \n')" = 4d5a ] || die "os/out/$efi is not an EFI program (no MZ at its start)"
+    size="$(stat -c %s "$out/$efi")"
+    sha="$(sha256sum < "$out/$efi" | cut -d' ' -f1)"
+    want="$(cut -d' ' -f1 "$out/$efi.sha256" 2>/dev/null)" || die "no os/out/$efi.sha256: run os/build.sh build first"
+    [ "$sha" = "$want" ] || die "os/out/$efi has the SHA-256 $sha, its .sha256 file says $want"
+    cat > "$txt.tmp" <<T
+arielos-update 1
+version $version
+tag $tag
+commit $(g rev-parse HEAD)
+file $efi
+size $size
+sha256 $sha
+data-version $data_version
+min-version $min_version
+T
+    mv "$txt.tmp" "$txt"
+    cat "$txt"
+}
+
 cmd_notes() {
     local tag="$1" img="arielos-$version.img.xz" sha
     sha="$(cut -d' ' -f1 "$here/out/$img.sha256")"
@@ -85,6 +137,8 @@ cmd_notes() {
 |---|---|
 | \`$img\` | the system: write it to a USB drive with Rufus or balenaEtcher (everything on the drive is erased) |
 | \`$img.sha256\` | its SHA-256 |
+| \`arielos-$version.efi\` | the system alone, which a console that already runs ArielOS downloads to update itself; not needed for a new USB drive |
+| \`arielos-update.txt\` | what a console reads to know that this version exists and to check its download; not needed by hand |
 | \`arielos-$version-gpl-sources.tar\` | the source and licence texts of the GPL and other packages in the image; not needed to use it |
 
 SHA-256 of the image: \`$sha\`
@@ -96,6 +150,7 @@ T
 case "${1:-}" in
     check) [ $# = 2 ] || die "usage: check TAG"; cmd_check "$2" ;;
     sources) cmd_sources ;;
+    manifest) [ $# = 2 ] || die "usage: manifest TAG"; cmd_manifest "$2" ;;
     notes) [ $# = 2 ] || die "usage: notes TAG"; cmd_notes "$2" ;;
-    *) sed -n '3,15p' "$0"; exit 2 ;;
+    *) sed -n '3,16p' "$0"; exit 2 ;;
 esac

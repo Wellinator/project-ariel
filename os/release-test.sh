@@ -60,6 +60,50 @@ accepts "the notes hold the SHA-256" 'SHA-256 of the image: `abc`' bash "$r/os/r
 rg tag -d v0.1.0 >/dev/null; rg tag v0.1.0
 refuses "a light v tag" "annotated" chk v0.1.0
 
+# release.sh manifest: a system file as os/build.sh build leaves it, then one thing wrong at a time.
+o="$r/os/out"; efi="$o/arielos-0.1.0.efi"
+system_file() {   # its first bytes
+    printf '%s, a system file' "$1" > "$efi"
+    (cd "$o" && sha256sum arielos-0.1.0.efi > arielos-0.1.0.efi.sha256); rg describe --always > "$o/arielos-0.1.0.commit"
+}
+man() { bash "$r/os/release.sh" manifest "${1:-v0.1.0}"; }
+rg tag -d v0.1.0 >/dev/null; rg tag -a -m x v0.1.0
+system_file MZ
+accepts "the manifest of the system file just built" "arielos-update 1" man
+cat > "$t/want" <<T
+arielos-update 1
+version 0.1.0
+tag v0.1.0
+commit $(rg rev-parse HEAD)
+file arielos-0.1.0.efi
+size 17
+sha256 $(printf 'MZ, a system file' | sha256sum | cut -d' ' -f1)
+data-version 1
+min-version 0.1.0
+T
+if cmp -s "$t/want" "$o/arielos-update.txt"; then pass "the manifest's text, byte for byte"
+else fail "the manifest's text, byte for byte" "$(cat "$o/arielos-update.txt")"; fi
+accepts "the notes name the system file" 'arielos-0.1.0.efi` | the system alone' bash "$r/os/release.sh" notes v0.1.0
+accepts "the notes name the manifest" 'arielos-update.txt` | what a console reads' bash "$r/os/release.sh" notes v0.1.0
+refuses "a manifest for a tag of another version" "disagree" man v0.2.0
+if [ ! -e "$o/arielos-update.txt" ]; then pass "a refusal leaves no older manifest"
+else fail "a refusal leaves no older manifest" "it is there"; fi
+printf 'MZ, a system filE' > "$efi"
+refuses "a system file changed after its .sha256" "its .sha256 file says" man
+system_file ZM
+refuses "a system file that is not an EFI program" "no MZ" man
+system_file MZ; echo 1234567 > "$o/arielos-0.1.0.commit"
+refuses "a system file of another commit" "the system file in os/out is 1234567" man
+echo >> "$r/os/release.sh"; rg describe --always --dirty > "$o/arielos-0.1.0.commit"
+refuses "a system file built from a changed tree" "-dirty, the tree's commit is" man
+cp "$here/release.sh" "$r/os/"; rm "$o/arielos-0.1.0.commit"
+refuses "a system file with no commit" "no os/out/arielos-0.1.0.commit" man
+system_file MZ; rm "$efi.sha256"
+refuses "a system file with no .sha256" "no os/out/arielos-0.1.0.efi.sha256" man
+rm "$efi"
+refuses "a manifest with no system file" "no os/out/arielos-0.1.0.efi:" man
+rm "$o/arielos-0.1.0.commit"
+
 rg checkout -q -b fix/x; echo 0.1.1 > "$r/$vf"; rg commit -q -am side; rg tag -a -m x v0.1.1
 rg update-ref refs/remotes/origin/fix/x HEAD; rg update-ref refs/remotes/origin/release/actions HEAD
 refuses "a commit outside main and release/<x.y>" "is not on origin's main" chk v0.1.1
@@ -193,7 +237,7 @@ case "$m $p" in
         if [ -e rival ] && [ ! -d assets/50 ]; then
             read -r _ tag _ < releases
             echo "50 $tag true false -" >> releases; mkdir assets/50
-            for r in .img.xz .img.xz.sha256 -gpl-sources.tar; do echo "5 7 uploaded" > "assets/50/arielos-9$r"; done
+            for r in 9.img.xz 9.img.xz.sha256 9-gpl-sources.tar 9.efi update.txt; do echo "5 7 uploaded" > "assets/50/arielos-$r"; done
         fi
         [ ! -e move ] || sed -i -E "s/ .*/ commit $(printf '%040d' 1)/" refs
         [ ! -e gone ] || : > refs
@@ -263,7 +307,7 @@ refuses "the README without its git line" "not a git repository" follow nogit.sh
 # release-publish.sh against the stand-in gh. After each case: what GitHub is left with.
 export GHS="$t/gh" OUT="$r/os/out" GH_REPO=o/r ARIEL_RETRY_WAIT=0
 cp "$here/release-publish.sh" "$r/os/"
-for f in .img.xz .img.xz.sha256 -gpl-sources.tar; do echo "file $f" > "$OUT/arielos-9$f"; done
+for f in .img.xz .img.xz.sha256 -gpl-sources.tar .efi; do echo "file $f" > "$OUT/arielos-9$f"; done
 echo notes > "$t/notes.md"
 built="$(rg rev-parse HEAD)"; other="$(printf '%040d' 1)"; o1="$(printf '%040d' 11)"; o2="$(printf '%040d' 12)"
 github() {   # v9 annotated, the daily tag light, as docs/RELEASE.md makes them; no release
@@ -272,11 +316,16 @@ github() {   # v9 annotated, the daily tag light, as docs/RELEASE.md makes them;
 }
 pub() { bash "$r/os/release-publish.sh" "$@"; }
 free() { pub free v9; }
-draft() { pub create v9 release 9 "ArielOS 9" "$t/notes.md"; }
-daily() { pub create daily-2026-12-24 daily 9 "Daily Build 2026-12-24" "$t/notes.md"; }
+manifest() {   # tag: the lines create compares, for the files above
+    printf '%s\n' "arielos-update 1" "version 9" "tag $1" "commit $built" "file arielos-9.efi" \
+        "size $(stat -c %s "$OUT/arielos-9.efi")" "sha256 $(sha256sum < "$OUT/arielos-9.efi" | cut -d' ' -f1)" > "$OUT/arielos-update.txt"
+}
+spoil() { :; }   # what a case does to the manifest before create reads it
+draft() { manifest v9; spoil; pub create v9 release 9 "ArielOS 9" "$t/notes.md"; }
+daily() { manifest daily-2026-12-24; pub create daily-2026-12-24 daily 9 "Daily Build 2026-12-24" "$t/notes.md"; }
 left() {   # name, the releases expected, the number of whole files in this run's (id 100)
     local rel n=0 f; rel="$(cat "$GHS/releases")"
-    for f in "$OUT"/arielos-9*; do
+    for f in "$OUT"/arielos-9* "$OUT/arielos-update.txt"; do
         case "$(cat "$GHS/assets/100/${f##*/}" 2>/dev/null)" in *" $(stat -c %s "$f") uploaded") n=$((n + 1)) ;; esac
     done
     if [ "$rel" = "$2" ] && [ "$n" = "$3" ]; then pass "$1"; else fail "$1" "releases: $rel; files: $n"; fi
@@ -290,12 +339,12 @@ github; accepts "no release yet" "" free
 echo "90 v8 false false latest=true" > "$GHS/releases"
 accepts "a release of another tag" "" free
 github; accepts "a version" "the draft of v9 is complete" draft
-left "a version leaves one draft, three files" "$mine" 3
+left "a version leaves one draft, five files" "$mine" 5
 refuses "the early check with a draft of the tag" "100 draft=true" free
 refuses "a second run with a draft of the tag" "exists already" draft
-left "the second run touches nothing" "$mine" 3
+left "the second run touches nothing" "$mine" 5
 github; accepts "a daily build" "https://example.invalid/r" daily
-left "a daily build is published once, a pre-release and not the latest" "$public" 3
+left "a daily build is published once, a pre-release and not the latest" "$public" 5
 github; refuses "a version's tag as a daily build" "does not match" pub create v9 daily 9 x "$t/notes.md"
 refuses "a daily tag as a version" "does not match" pub create daily-2026-12-24 release 9 x "$t/notes.md"
 left "a kind that does not match makes no release" "" 0
@@ -305,6 +354,14 @@ refuses "a missing file" "no os/out/arielos-9-gpl-sources.tar" draft
 refuses "an empty file" "no os/out/arielos-9-gpl-sources.tar" draft
 mv "$t/kept" "$OUT/arielos-9-gpl-sources.tar"
 left "a missing file makes no release" "" 0
+spoil() { rm "$OUT/arielos-update.txt"; }
+refuses "no manifest" "no os/out/arielos-update.txt" draft
+for f in version tag commit file size sha256; do
+    spoil() { sed -i "s/^$f .*/$f other/" "$OUT/arielos-update.txt"; }
+    refuses "a manifest with another $f" "does not say \"$f " draft
+done
+spoil() { :; }
+left "a wrong manifest makes no release" "" 0
 touch "$GHS/noid"
 refuses "a draft whose id was not given" "gave no id" draft
 sent "nothing is sent without an id" "uploads|PATCH|DELETE" 0
@@ -349,13 +406,13 @@ refuses "a tag moved during the uploads" "nothing is published" daily
 left "a tag moved during the uploads leaves no release" "" 0
 github; touch "$GHS/gone"
 refuses "a tag that cannot be read after the uploads" "was kept, not published" daily
-left "a tag that cannot be read leaves the complete draft" "100 daily-2026-12-24 true true -" 3
+left "a tag that cannot be read leaves the complete draft" "100 daily-2026-12-24 true true -" 5
 github; echo 1 > "$GHS/fail"
 accepts "an upload that fails once" "is complete" draft
-left "an upload that fails once leaves one draft" "$mine" 3
+left "an upload that fails once leaves one draft" "$mine" 5
 github; echo 1 > "$GHS/cut"
 accepts "an upload that arrives short once" "is complete" draft
-left "an upload that arrives short leaves one draft" "$mine" 3
+left "an upload that arrives short leaves one draft" "$mine" 5
 github; echo 99 > "$GHS/fail"
 refuses "an upload that always fails" "nothing is published" daily
 left "an upload that always fails leaves no release" "" 0
@@ -365,16 +422,16 @@ refuses "a deletion whose answer was lost" "GitHub did not confirm the deletion:
 left "the draft was deleted all the same" "" 0
 github; touch "$GHS/nopatch"
 refuses "a publication GitHub does not confirm" "publish or delete it" daily
-left "an unconfirmed publication leaves its draft" "100 daily-2026-12-24 true true -" 3
+left "an unconfirmed publication leaves its draft" "100 daily-2026-12-24 true true -" 5
 
 # A draft of the same tag made by hand during the uploads, with files of the same names.
 rival() {   # name
-    if [ "$(cat "$GHS"/assets/50/* 2>/dev/null)" = $'5 7 uploaded\n5 7 uploaded\n5 7 uploaded' ]; then pass "$1"
+    if [ "$(cat "$GHS"/assets/50/* 2>/dev/null)" = "$(for _ in 1 2 3 4 5; do echo '5 7 uploaded'; done)" ]; then pass "$1"
     else fail "$1" "$(grep -r . "$GHS/assets")"; fi
 }
 github; touch "$GHS/rival"; echo 1 > "$GHS/fail"
 accepts "a second draft of the tag, an upload failing once" "example.invalid/r" daily
-left "this run's draft is the one published" "$public"$'\n50 daily-2026-12-24 true false -' 3
+left "this run's draft is the one published" "$public"$'\n50 daily-2026-12-24 true false -' 5
 rival "the second draft's files are untouched"
 github; touch "$GHS/rival"; echo 99 > "$GHS/fail"
 refuses "a second draft of the tag, uploads always failing" "nothing is published" draft

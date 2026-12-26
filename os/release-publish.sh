@@ -10,10 +10,11 @@
 #
 # create makes ONE draft and works on it by its id: an upload that fails is tried again on that same
 # draft, up to 3 times a file, and a draft that cannot be completed is deleted. Another release of the
-# same tag, made by hand meanwhile, is never touched. A daily build is published only when its three
-# files are whole. The tag must still name the commit built, before the draft is made and again after
-# the uploads: if it names another, the draft is deleted; if it cannot be read, the complete draft
-# stays and nothing is published. Controls, with a stand-in gh: os/release-test.sh.
+# same tag, made by hand meanwhile, is never touched. A daily build is published only when its five
+# files are whole. The update manifest must describe this tag, this commit and the system file beside
+# it, or no draft is made. The tag must still name the commit built, before the draft is made and again
+# after the uploads: if it names another, the draft is deleted; if it cannot be read, the complete
+# draft stays and nothing is published. Controls, with a stand-in gh: os/release-test.sh.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && { pwd -W 2>/dev/null || pwd; })"
 tries=3
@@ -108,8 +109,14 @@ create() {   # kind, version, title, notes file
     esac
     notes="$(cat "$4")"
     cd "$here/out"
-    local files=("arielos-$2.img.xz" "arielos-$2.img.xz.sha256" "arielos-$2-gpl-sources.tar")
+    local files=("arielos-$2.img.xz" "arielos-$2.img.xz.sha256" "arielos-$2-gpl-sources.tar"
+        "arielos-$2.efi" arielos-update.txt)
     for f in "${files[@]}"; do [ -s "$f" ] || die "no os/out/$f"; done
+    # The manifest's name is the same for every version: one left by another build must not go out.
+    for f in "version $2" "tag $tag" "commit $head" "file arielos-$2.efi" "size $(stat -c %s "arielos-$2.efi")" \
+        "sha256 $(sha256sum < "arielos-$2.efi" | cut -d' ' -f1)"; do
+        grep -qxF -- "$f" arielos-update.txt || die "os/out/arielos-update.txt does not say \"$f\": run os/release.sh manifest $tag"
+    done
     tag_before
     free || exit 1
     # Not tried again: a request whose answer was lost may have made the draft.
