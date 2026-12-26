@@ -80,13 +80,17 @@ $(head -5 <<<"$dirt")"
 #   file                the system file's name in that release, always arielos-<version>.efi
 #   size                its bytes, decimal, no leading zero
 #   sha256              its SHA-256, 64 hexadecimal digits (small letters)
-#   data-version        the layout of the user's data it works with, a decimal number
+#   data-version        the layout of the user's data it works with, decimal, no leading zero
 #   min-version         x.y.z: the lowest version that can update to it
+# The keys after the first line come in any order. size is at most 2147483647 (a release's file is
+# under 2 GiB, docs/RELEASE.md), data-version and each part of a version at most 65535. Versions are
+# compared by x, then y, then z, as numbers; x.y.z-dev comes before x.y.z (Semantic Versioning 2.0.0,
+# item 11) and after every lower x.y.z.
 # A reader refuses the whole manifest when it is over 4096 bytes; when its first line is another
 # format or number; when a key above is missing or there twice; when a value has another form than the
 # one above; when a line has no key, no value or no line feed; and when a byte is not a line feed or
 # printable ASCII (0x20 to 0x7e), so a carriage return, a tab and a zero byte are refused. A key it does
-# not know is ignored: a later release may add one. A change an old reader must not accept takes a new
+# not know is ignored, spaces in its value included: a later release may add one. A change an old reader must not accept takes a new
 # number in the first line.
 data_version=1
 min_version=0.1.0

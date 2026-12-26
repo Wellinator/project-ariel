@@ -112,8 +112,12 @@ create() {   # kind, version, title, notes file
     local files=("arielos-$2.img.xz" "arielos-$2.img.xz.sha256" "arielos-$2-gpl-sources.tar"
         "arielos-$2.efi" arielos-update.txt)
     for f in "${files[@]}"; do [ -s "$f" ] || die "no os/out/$f"; done
-    # The manifest's name is the same for every version: one left by another build must not go out.
-    for f in "version $2" "tag $tag" "commit $head" "file arielos-$2.efi" "size $(stat -c %s "arielos-$2.efi")" \
+    # The manifest's name is the same for every version: one left by another build must not go out,
+    # nor one with a line missing, there twice or added by hand (the keys: os/release.sh cmd_manifest).
+    [ "$(cut -d' ' -f1 arielos-update.txt | tr '\n' ' ')" = \
+        "arielos-update version tag commit file size sha256 data-version min-version " ] ||
+        die "os/out/arielos-update.txt has not the manifest's lines: run os/release.sh manifest $tag"
+    for f in "arielos-update 1" "version $2" "tag $tag" "commit $head" "file arielos-$2.efi" "size $(stat -c %s "arielos-$2.efi")" \
         "sha256 $(sha256sum < "arielos-$2.efi" | cut -d' ' -f1)"; do
         grep -qxF -- "$f" arielos-update.txt || die "os/out/arielos-update.txt does not say \"$f\": run os/release.sh manifest $tag"
     done

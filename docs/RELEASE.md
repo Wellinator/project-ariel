@@ -86,7 +86,8 @@ file of the sources' real size (1.41 GB).
 10. [ ] The next commit on `main` opens `<next>-dev`.
 
 A draft that fails is deleted and its cause fixed with a new commit. A pushed tag is not moved: a
-published version that needs a fix gets a new number. A tag whose release was never published may
+published version that needs a fix gets a new number. A fix of an older version (0.1.2 after 0.2.0)
+is published with "Set as the latest release" off: consoles look for updates in the latest release only. A tag whose release was never published may
 be deleted and made again, by the author, in this order: cancel its run if one is going, delete its
 draft on GitHub, delete the tag, then make the new one. (A run whose tag moved stops by itself, and
 a draft left behind stops the new run.)
@@ -123,7 +124,8 @@ with no other change: `os/build.sh build`, `os/build.sh test`, `os/release.sh ch
 `os/release.sh manifest <tag>`, `os/release.sh sources`, `os/release.sh notes <tag>`, then a draft on
 GitHub with the five files.
 Build it in a fresh clone: `sources` refuses a tree with an untracked file, which the build would
-have copied and the sources would not hold.
+have copied and the sources would not hold. Make the tag before the build: an image built earlier
+carries the commit's name without the tag, and `sources` and `manifest` refuse it.
 
 The build downloads from kernel.org, buildroot.org, snapshot.debian.org, GNU, GitHub and others,
 each file checked by its hash. The one address known to expire is the font's

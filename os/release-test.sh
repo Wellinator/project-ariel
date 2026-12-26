@@ -318,7 +318,8 @@ pub() { bash "$r/os/release-publish.sh" "$@"; }
 free() { pub free v9; }
 manifest() {   # tag: the lines create compares, for the files above
     printf '%s\n' "arielos-update 1" "version 9" "tag $1" "commit $built" "file arielos-9.efi" \
-        "size $(stat -c %s "$OUT/arielos-9.efi")" "sha256 $(sha256sum < "$OUT/arielos-9.efi" | cut -d' ' -f1)" > "$OUT/arielos-update.txt"
+        "size $(stat -c %s "$OUT/arielos-9.efi")" "sha256 $(sha256sum < "$OUT/arielos-9.efi" | cut -d' ' -f1)" \
+        "data-version 1" "min-version 0.1.0" > "$OUT/arielos-update.txt"
 }
 spoil() { :; }   # what a case does to the manifest before create reads it
 draft() { manifest v9; spoil; pub create v9 release 9 "ArielOS 9" "$t/notes.md"; }
@@ -360,6 +361,12 @@ for f in version tag commit file size sha256; do
     spoil() { sed -i "s/^$f .*/$f other/" "$OUT/arielos-update.txt"; }
     refuses "a manifest with another $f" "does not say \"$f " draft
 done
+spoil() { sed -i '/^min-version /d' "$OUT/arielos-update.txt"; }
+refuses "a manifest with a line missing" "has not the manifest's lines" draft
+spoil() { echo "sha256 $(printf '0%.0s' {1..64})" >> "$OUT/arielos-update.txt"; }
+refuses "a manifest with a second sha256" "has not the manifest's lines" draft
+spoil() { sed -i '1s/1$/2/' "$OUT/arielos-update.txt"; }
+refuses "a manifest of another format" 'does not say "arielos-update 1"' draft
 spoil() { :; }
 left "a wrong manifest makes no release" "" 0
 touch "$GHS/noid"
