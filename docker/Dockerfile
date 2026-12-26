@@ -66,5 +66,11 @@ RUN dnf -y --setopt=install_weak_deps=False install espeak-ng \
 RUN dnf -y --setopt=install_weak_deps=False install sqlite-devel \
     && dnf clean all && rm -rf /var/cache/dnf /var/cache/libdnf5
 
+# libcurl's headers for ariel-system-update (sdk/PROPOSAL-system-update.md, point 4;
+# shell/ariel_system_update.c): the curl licence; libcurl.so.4 (the system image carries Buildroot's,
+# os/README/packages.md). A layer of its own so the ones above stay cached.
+RUN dnf -y --setopt=install_weak_deps=False install libcurl-devel \
+    && dnf clean all && rm -rf /var/cache/dnf /var/cache/libdnf5
+
 WORKDIR /work
 CMD ["bash"]

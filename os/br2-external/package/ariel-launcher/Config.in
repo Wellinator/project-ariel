@@ -3,6 +3,9 @@ config BR2_PACKAGE_ARIEL_LAUNCHER
 	depends on BR2_TOOLCHAIN_HAS_THREADS # libdrm, the launcher's sound thread
 	select BR2_PACKAGE_ARIEL_SDK
 	select BR2_PACKAGE_ZLIB
+	select BR2_PACKAGE_OPENSSL
+	select BR2_PACKAGE_LIBCURL # ariel-system-update
+	select BR2_PACKAGE_LIBCURL_FORCE_TLS
 	select BR2_PACKAGE_SQLITE # the record of installed titles (research/appdb-spec.md)
 	select BR2_PACKAGE_ARIEL_RUN # titles.conf's "game =" line
 	help

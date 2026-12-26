@@ -463,3 +463,12 @@ expected count set to 581 on the command line, the build stops ("582 Linux USB l
 `about-licences.sh` on the volume's target gives the 30 entries above; selftest 26's test with that
 target: 21 checks, 0 failures. Not run: the full image build, `check-image.py`, the boot test.
 
+## The system update's helper: libcurl (2026-12-26, not built yet)
+
+`sdk/PROPOSAL-system-update.md` step 4. The package `ariel-launcher` builds `ariel-system-update`
+(`shell/README.md`, "The system update") and installs it beside `ariel_copy`; it links Buildroot's
+libcurl 8.22.0 (`libcurl.so.4`, the options in `arielos_defconfig`) and OpenSSL's `libcrypto`.
+`check-image.py` holds the library's soname and the program (x86-64, its interpreter and `NEEDED` in
+the image). Seen without a build: Buildroot's configuration resolves with every option as written;
+libcurl 8.22.0 configured with the package's own options in the `ariel-dev` container, 637,784 bytes
+stripped, passes the helper's cases. Not done: the image's `build`, `selftest` and `test`.

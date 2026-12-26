@@ -120,7 +120,9 @@ eSpeak NG 1.52.0 (GPL-3.0+, its `src/ucd-tools` tables under Unicode's data lice
 program the runtime starts and talks to through pipes; nothing of Ariel links to it
 (`sdk/PROPOSAL-text-to-speech.md`, 1A). SQLite 3.50.4 (public domain, `sqlite.org/copyright.html`;
 Buildroot's `package/sqlite`) is the shared library `libsqlite3.so.0` for the launcher's record of
-installed titles (`research/appdb-spec.md`); no SQLite source is in the repository. SDL's
+installed titles (`research/appdb-spec.md`); no SQLite source is in the repository. libcurl (the curl licence;
+Buildroot's `package/libcurl`) is the shared library `libcurl.so.4` of `ariel-system-update`
+(`sdk/PROPOSAL-system-update.md`, point 4); no curl source is in the repository. SDL's
 community controller database (`github.com/mdqinc/SDL_GameControllerDB`, pinned at commit
 `3fcd764d7663159540146fc2840e044938581c1e`; zlib licence, its `LICENSE` "Copyright (C) 1997-2025
 Sam Lantinga"; package `os/br2-external/package/ariel-gamecontrollerdb`) gives generic USB pads

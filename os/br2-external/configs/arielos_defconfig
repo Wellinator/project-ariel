@@ -101,6 +101,18 @@ BR2_PACKAGE_CA_CERTIFICATES=y
 # the image): nghttp2 1.64.0 (package/nghttp2, MIT, the library only: libnghttp2.so.14), which
 # system/libs/http_xfer.c calls for libSceHttp2's version 3 requests.
 BR2_PACKAGE_NGHTTP2=y
+# The system update's downloads (sdk/PROPOSAL-system-update.md, point 4; shell/ariel_system_update.c):
+# libcurl over the OpenSSL above, the library only (libcurl.so.4). Of package/libcurl/Config.in
+# (Buildroot 2025.02.19) everything with an option is off: the curl program, proxies, cookies,
+# websockets, and with EXTRA_PROTOCOLS_FEATURES LDAP, POP3, IMAP, SMTP, Telnet, TFTP, RTSP, SMB, DICT and
+# Gopher. FTP, FILE, MQTT and IPFS have no option there and stay built; the program itself allows only https.
+BR2_PACKAGE_LIBCURL=y
+# BR2_PACKAGE_LIBCURL_CURL is not set
+# BR2_PACKAGE_LIBCURL_PROXY_SUPPORT is not set
+# BR2_PACKAGE_LIBCURL_COOKIES_SUPPORT is not set
+# BR2_PACKAGE_LIBCURL_WEBSOCKETS_SUPPORT is not set
+# BR2_PACKAGE_LIBCURL_EXTRA_PROTOCOLS_FEATURES is not set
+BR2_PACKAGE_LIBCURL_OPENSSL=y
 # Image 0.4: the title loader ariel-run and its NID name table, built by this toolchain from the
 # tree's system/ against the SDK, libdrm, FFmpeg, OpenSSL and nghttp2 above, under /system/ariel/system
 # (os/br2-external/package/ariel-run); the image's titles.conf runs it by its "game =" line.

@@ -113,11 +113,13 @@ def cpio_in_kernel(bzimage, cpio):
 # (version_major.h / version.h of the 8.1.3 tarball: avcodec 62, avformat 62, avutil 60, swscale 9,
 # swresample 6; package ariel-ffmpeg), OpenSSL 3's (libssl.so.3 for libSceSsl, libcrypto.so.3 it
 # needs) and nghttp2's (libnghttp2.so.14 for libSceHttp2's HTTP/2, sdk/PROPOSAL-http2.md amendment
-# 2; the soname of Buildroot's 1.64.0 and of Fedora 44's 1.68.0 alike). ARIEL_LIBS_EXTRA adds names (comma separated): the selftest's control adds one that no
+# 2; the soname of Buildroot's 1.64.0 and of Fedora 44's 1.68.0 alike); last, libcurl.so.4 of
+# ariel-system-update (sdk/PROPOSAL-system-update.md, step 4; package libcurl). ARIEL_LIBS_EXTRA adds names (comma separated): the selftest's control adds one that no
 # package installs, and it must fail.
 LIBRARIES = ["libdrm.so.2", "libdrm_amdgpu.so.1", "libz.so.1", "libsqlite3.so.0",
              "libavcodec.so.62", "libavformat.so.62", "libavutil.so.60", "libswscale.so.9",
-             "libswresample.so.6", "libssl.so.3", "libcrypto.so.3", "libnghttp2.so.14"]
+             "libswresample.so.6", "libssl.so.3", "libcrypto.so.3", "libnghttp2.so.14",
+             "libcurl.so.4"]
 # The CA bundle libSceSsl loads (system/libs/ssl.c, ariel_ssl_ca_file; package ca-certificates).
 # ARIEL_CA_BUNDLE replaces the path: the selftest's control points it at a file that is no bundle.
 CA_BUNDLE = os.environ.get("ARIEL_CA_BUNDLE", "etc/ssl/certs/ca-certificates.crt")
@@ -181,7 +183,7 @@ def check_libraries(cpio, listing):
 # adds a name to one program's NEEDED list, the launcher's unless ARIEL_NEEDED_PROGRAM names
 # another: the selftest's controls add one no package installs.
 SYSTEM_DIR = "system/ariel"
-SYSTEM_PROGRAMS = ["shell/ariel_launcher", "shell/ariel_copy", "shell/ariel_report", "tests/graphics/tri_kms", "tests/graphics/cube_kms",
+SYSTEM_PROGRAMS = ["shell/ariel_launcher", "shell/ariel_copy", "shell/ariel_report", "shell/ariel-system-update", "tests/graphics/tri_kms", "tests/graphics/cube_kms",
                    "tests/perf/alu_test", "tests/compute/wgp_health_test", "system/ariel-run"]
 # ariel-run linked against the image's own FFmpeg 8.1.3, OpenSSL 3 and nghttp2 (system/Makefile's
 # PKGS, SSLLIBS and H2LIBS; the sonames of LIBRARIES above), libdrm and libdrm_amdgpu: each must be

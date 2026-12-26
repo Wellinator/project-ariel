@@ -101,6 +101,10 @@
 #                 a tree under /tmp, with controls (ariel_report_ctl: ARIEL_REPORT_TEST_FAULT crc, cdir, ldate, month, cap, bin;
 #                 the privacy rules off: noipv4, noipv6, nomac, nouniq, noserial, nopass, nokey; precut; openend;
 #                 the reports folder, step 4a: oldsig, nosweep, mtime, namesort, nokeep, nosuffix, nousbcheck)
+#   ariel-system-update  a new ArielOS version found and fetched from the GitHub releases (sdk/PROPOSAL-system-update.md
+#                 step 4; needs libcurl and libcrypto); update_manifest_test: its manifest's reader (update_manifest.h);
+#                 system_update_test.py: the program against HTTPS servers on 127.0.0.1, certificates by update_certs,
+#                 no internet, with controls (check-system-update)
 #   gclk_row_test  CPU: Settings > Advanced, the GPU clock and the temperature limit (launcher/gclk_row.h) from files
 #                  in a folder under /tmp, the launcher's path, with controls (--png <dir>: previews)
 #   about_test     CPU: Settings > System's About rows, the open-source list and the licence reader (launcher/about_screen.h,
@@ -166,7 +170,7 @@ LDLIBS  += $(SDK)/build/libariel.a $(shell pkg-config --libs $(PKGS)) -lm
 PACK    := python3 ../tools/asb_pack.py
 FONTC   := ../tools/fontc
 
-PROGS   := slow_drive_test notify_test notif_draw_test notif_set_test notif_live_test notif_list_test icons_test pad_ctl_test about_test about_data_test usb_sign_test usb_state_test usb_reg_test ariel_copy ariel_report ariel_report_ctl report_run_test copy_run_test copy_draw_test copy_show_test copy_store_test wgp_screen_test gclk_row_test pad_test pad_sony_test pad_sdl_test pad_dump ui_cpu_test ui_layout_test ui_test blur_test ariel_launcher title_test lease_test hud_test menu_test osk_test osk_draw_test msg_draw_test save_draw_test dialog_test osk_pad_test osk_move_test msg_pad_test hold_test home_open_test audio_test tone png_test param_test reg_sched_test reg_usb_test run_end_test power_test played_test title_opts_test appdb_test ariel-dialog-host dialog_host_run_test
+PROGS   := slow_drive_test notify_test notif_draw_test notif_set_test notif_live_test notif_list_test icons_test pad_ctl_test about_test about_data_test usb_sign_test usb_state_test usb_reg_test ariel_copy ariel_report ariel_report_ctl ariel-system-update update_manifest_test update_certs report_run_test copy_run_test copy_draw_test copy_show_test copy_store_test wgp_screen_test gclk_row_test pad_test pad_sony_test pad_sdl_test pad_dump ui_cpu_test ui_layout_test ui_test blur_test ariel_launcher title_test lease_test hud_test menu_test osk_test osk_draw_test msg_draw_test save_draw_test dialog_test osk_pad_test osk_move_test msg_pad_test hold_test home_open_test audio_test tone png_test param_test reg_sched_test reg_usb_test run_end_test power_test played_test title_opts_test appdb_test ariel-dialog-host dialog_host_run_test
 BLOBS   := ui_vs.asb ui_fs.asb ui_img_fs.asb ui_shafts_fs.asb ui_dust_vs.asb ui_dust_fs.asb ui_move_vs.asb \
           ui_move_fs.asb ui_move_img_fs.asb ui_blur_across.asb ui_blur_comp.asb
 UI_H    := launcher/ui.h launcher/ui_gpu.h launcher/backdrop.h launcher/shafts.h launcher/dust.h launcher/move.h launcher/afn.h ../tests/graphics/blend_ref.h
@@ -322,6 +326,15 @@ ariel_report: ariel_report.c zipw.h launcher/param.h ../system/libs/title_id_rul
 ariel_report_ctl: ariel_report.c zipw.h launcher/param.h ../system/libs/title_id_rule.h
 	$(CC) $(CFLAGS) -Wno-format-truncation -DARIEL_REPORT_CONTROLS -DZIPW_CONTROLS -o $@ $< -lz
 
+ariel-system-update: ariel_system_update.c update_manifest.h
+	$(CC) $(CFLAGS) $(shell pkg-config --cflags libcurl libcrypto) -o $@ $< $(shell pkg-config --libs libcurl libcrypto)
+
+update_manifest_test: update_manifest_test.c update_manifest.h
+	$(CC) $(CFLAGS) -o $@ $<
+
+update_certs: update_certs.c
+	$(CC) $(CFLAGS) -o $@ $< $(shell pkg-config --libs libcrypto)
+
 png_test: png_test.c launcher/png.h
 	$(CC) $(CFLAGS) -o $@ $< -lz
 
@@ -367,6 +380,7 @@ check: all
 	bash copy_test.sh
 	bash report_test.sh
 	./report_run_test ./ariel_report
+	$(MAKE) --no-print-directory check-system-update
 	./copy_run_test
 	cd .. && ./shell/copy_draw_test
 	cd .. && ./shell/copy_show_test
@@ -411,6 +425,11 @@ check: all
 	./appdb_test
 	./dialog_host_run_test
 	$(MAKE) --no-print-directory check-pad-ctl
+
+# The system update's helper: the manifest's reader, then the program against local HTTPS servers
+check-system-update: ariel-system-update update_manifest_test update_certs
+	./update_manifest_test
+	python3 -I system_update_test.py
 
 # The SDL database path (sdk/PROPOSAL-sdl-pads.md step 1): the test, then each control, which must fail its own key
 check-pad-sdl: pad_sdl_test
@@ -528,4 +547,4 @@ clean:
 
 FORCE:
 
-.PHONY: all check check-pad-sdl check-pad-ctl check-about-data check-reg-sched clean titles FORCE
+.PHONY: all check check-system-update check-pad-sdl check-pad-ctl check-about-data check-reg-sched clean titles FORCE

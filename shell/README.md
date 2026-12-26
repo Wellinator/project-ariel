@@ -4568,3 +4568,26 @@ the drawing): 4/255 at 720 lines, 3 at 1080 and 1440, 2 at 2304 (largest seen 3,
 drawing (the GPU's reference) and the HUD thread's; over white and the ground the two within 1/255 outside the card
 (seen: 0). Controls: `NB_CTL_SHADOW_STEPS` on both (steps of 18: fails), on the HUD thread's alone (not alike: fails).
 `ui_cpu_test`'s atlas width counts the region. Not judged: the board (the author's batch), the look (the author's).
+
+### The system update: `ariel-system-update` (2026-12-26, `sdk/PROPOSAL-system-update.md` step 4)
+
+A separate program, as `ariel_copy` is: the launcher will start it (step 5), and it runs the same from SSH. `check`
+asks the latest GitHub release for `arielos-update.txt` and compares its version with `/etc/arielos-version`;
+`download` asks again, then fetches the system file into `/run/ariel/update/` (RAM), checked by size, SHA-256 and its
+`MZ` before it gets its name. `install` is not written. The manifest's reader is `update_manifest.h` (no I/O; the
+format: `os/release.sh`, above `cmd_manifest`). The protocol, the statuses, what is trusted and why the test options
+are safe are in `ariel_system_update.c`'s header. For example:
+
+    ariel-system-update 1 check 0.1.1          ariel-system-update 1 download 0.1.1
+    state checking                             state checking
+    end update 0.1.2 41116672                  update 0.1.2 41116672
+                                               state downloading
+                                               progress 0 41116672
+                                               progress 41116672 41116672
+                                               end ready 0.1.2 41116672 /run/ariel/update/arielos-0.1.2.efi
+
+Check (`make check-system-update`, part of `make check`; about 30 s): `update_manifest_test`, each refusal of the format with
+samples that must be refused for it and near ones that must be taken, each rule turned off in turn as its control;
+`system_update_test.py`, 26 cases against HTTPS servers on 127.0.0.1 with certificates made at the start, no internet
+needed, and 20 controls (a copy of the source with one check broken, which its case must see). The container needs
+`libcurl-devel`. Not judged: the image (not built), the board, GitHub's own two redirects.

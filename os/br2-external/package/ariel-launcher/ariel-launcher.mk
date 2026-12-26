@@ -10,7 +10,8 @@
 # health test, run by the bring-up's step 3d on a pending map), the headers of system/libs/
 # and tools/ (mounted read only under /work/tree by os/build.sh), against the staging libariel.a
 # of the package ariel-sdk and the image's libdrm, libdrm_amdgpu, zlib and SQLite (the record of
-# installed titles, research/appdb-spec.md). Installed under
+# installed titles, research/appdb-spec.md), libcurl and OpenSSL's libcrypto (ariel-system-update,
+# sdk/PROPOSAL-system-update.md). Installed under
 # /system/ariel (the console's system mount /system, research/storage-layout-spec.md; the name
 # "ariel" under it is Ariel's), in the repository's own layout: the programs open their files
 # relative to their working directory (shell/font/ui.afn, tests/graphics/tri_vs.asb...), so the
@@ -23,7 +24,7 @@ ARIEL_LAUNCHER_SITE_METHOD = local
 ARIEL_LAUNCHER_OVERRIDE_SRCDIR_RSYNC_EXCLUSIONS = \
 	--files-from=$(BR2_EXTERNAL_ARIELOS_PATH)/../out/src-lists/tree --from0 --ignore-missing-args
 ARIEL_LAUNCHER_LICENSE = MIT, OFL-1.1 (shell/font)
-ARIEL_LAUNCHER_DEPENDENCIES = ariel-sdk libdrm zlib sqlite host-ariel-font host-pkgconf
+ARIEL_LAUNCHER_DEPENDENCIES = ariel-sdk libdrm zlib sqlite libcurl openssl host-ariel-font host-pkgconf
 
 ARIEL_LAUNCHER_DEST = $(TARGET_DIR)/system/ariel
 
@@ -43,7 +44,7 @@ ARIEL_LAUNCHER_BLOBS = ui_vs.asb ui_fs.asb ui_img_fs.asb ui_shafts_fs.asb ui_dus
 
 define ARIEL_LAUNCHER_BUILD_CMDS
 	rm -rf $(@D)/sdk $(@D)/tools/fontc/out
-	rm -f $(@D)/shell/ariel_launcher $(@D)/shell/ariel_copy $(@D)/shell/ariel_report $(@D)/shell/*.asb $(@D)/shell/font/ui.r8 $(@D)/shell/font/hud.r8 \
+	rm -f $(@D)/shell/ariel_launcher $(@D)/shell/ariel_copy $(@D)/shell/ariel_report $(@D)/shell/ariel-system-update $(@D)/shell/*.asb $(@D)/shell/font/ui.r8 $(@D)/shell/font/hud.r8 \
 		$(@D)/tools/fontc/fontc $(@D)/tests/graphics/tri_kms $(@D)/tests/graphics/cube_kms \
 		$(@D)/tests/graphics/*.asb $(@D)/tests/perf/alu_test $(@D)/tests/perf/*.asb \
 		$(@D)/tests/compute/wgp_health_test $(@D)/tests/compute/*.asb $(@D)/tests/compute/*.bin \
@@ -58,7 +59,7 @@ define ARIEL_LAUNCHER_BUILD_CMDS
 		REGULAR=$(ARIEL_LAUNCHER_FONTS)/NotoSans-Regular.ttf \
 		SEMI=$(ARIEL_LAUNCHER_FONTS)/NotoSans-SemiBold.ttf font/ui.r8 font/hud.r8
 	$(ARIEL_LAUNCHER_MAKE) -o ../sdk/build/libariel.a -C $(@D)/shell \
-		ariel_launcher ariel_copy ariel_report $(ARIEL_LAUNCHER_BLOBS)
+		ariel_launcher ariel_copy ariel_report ariel-system-update $(ARIEL_LAUNCHER_BLOBS)
 	$(ARIEL_LAUNCHER_MAKE) -o ../../sdk/build/libariel.a -C $(@D)/tests/graphics \
 		tri_kms cube_kms tri_vs.asb tri_fs.asb cube_vs.asb tri_tex_fs.asb
 	$(ARIEL_LAUNCHER_MAKE) -o ../../sdk/build/libariel.a -C $(@D)/tests/perf alu_test alu_aco.asb
@@ -77,6 +78,7 @@ define ARIEL_LAUNCHER_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/shell/ariel_launcher $(ARIEL_LAUNCHER_DEST)/shell/ariel_launcher
 	$(INSTALL) -D -m 0755 $(@D)/shell/ariel_copy $(ARIEL_LAUNCHER_DEST)/shell/ariel_copy
 	$(INSTALL) -D -m 0755 $(@D)/shell/ariel_report $(ARIEL_LAUNCHER_DEST)/shell/ariel_report
+	$(INSTALL) -D -m 0755 $(@D)/shell/ariel-system-update $(ARIEL_LAUNCHER_DEST)/shell/ariel-system-update
 	for f in $(ARIEL_LAUNCHER_BLOBS) font/ui.afn font/ui.r8 font/ui.atx \
 		font/hud.afn font/hud.r8 font/OFL.txt; do \
 		$(INSTALL) -D -m 0644 $(@D)/shell/$$f $(ARIEL_LAUNCHER_DEST)/shell/$$f || exit 1; \
