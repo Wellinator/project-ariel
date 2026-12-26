@@ -7,7 +7,8 @@
 Every server is on 127.0.0.1, at a port the kernel picks, with certificates update_certs makes at the
 start under a CA of the test; the helper is pointed there by its test options. Nothing leaves the
 machine but one name lookup, of "ariel-update.invalid" (a name that never exists, RFC 6761 6.4),
-which passes with or without a network. The cases are independent (their own servers and folders)
+which passes with or without a network; the case with no way to a host makes a network namespace of
+its own. The cases are independent (their own servers and folders)
 and run in parallel. Each judges the end line, the exit code, that the output is the protocol's, and
 what the download folder holds.
 
@@ -16,6 +17,7 @@ replaced, which must be there exactly once), built, and run on the case that mus
 """
 import argparse
 import concurrent.futures as cf
+import errno
 import fcntl
 import hashlib
 import http.server
@@ -25,6 +27,7 @@ import shutil
 import signal
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import tempfile
@@ -129,10 +132,11 @@ class Run:
         return [self.helper, "--base", base, "--ca", os.path.join(self.certs, "ca.pem"), "--version-file",
                 os.path.join(self.tmp, "version"), "--dir", self.dir, *more, op]
 
-    def run(self, op, server, *more, env=None):
+    def run(self, op, server, *more, env=None, under=()):
+        """under: a command that runs the helper"""
         base = server if isinstance(server, str) else server.url
         t = time.monotonic()
-        p = subprocess.run(self.args(op, base, *more), capture_output=True, text=True, timeout=25, env=env)
+        p = subprocess.run([*under, *self.args(op, base, *more)], capture_output=True, text=True, timeout=25, env=env)
         self.took = time.monotonic() - t
         assert not p.stderr, "stderr: " + p.stderr
         return self.judge(p.stdout, p.returncode, op)
@@ -331,6 +335,72 @@ def c_stall(r):
     assert 1.5 < r.took < 10, f"{r.took:.1f} s"
 
 
+def endless_redirect(to, chunked):
+    """a redirect whose body never ends, too fast for the stall limit"""
+    def page(h):
+        h.answer(302, {"Location": to, **({"Transfer-Encoding": "chunked"} if chunked else {})},
+                 None if chunked else 99999999999999)
+        while not h.server_stop.wait(0.05):
+            h.wfile.write(b"2710\r\n" + b"x" * 10_000 + b"\r\n" if chunked else b"x" * 10_000)
+            h.wfile.flush()
+    return page
+
+
+def c_endless_redirect(r):
+    """by its length; then in chunks, at the second hop; then the manifest's"""
+    limits = ("--connect-limit", "2", "--stall-limit", "2")
+    late = "server arielos-0.1.2.efi did not begin within 4 seconds"
+    r.refused(r.release(page=endless_redirect("/f", False)), late, more=limits)
+    assert 3.5 < r.took < 10, f"{r.took:.1f} s"
+    second = r.server({"/f": endless_redirect("/g", True)})
+    r.refused(r.release(page=(302, {"Location": second.url + "/f"}, b"moved")), late, more=limits)
+    assert second.seen and r.took < 10, f"{r.took:.1f} s"
+    r.want(r.run("check", r.server({LATEST: endless_redirect("/m", False)}), *limits), "server arielos-update.txt did not begin")
+
+
+def c_slow(r):
+    """a file that moves is taken whole, though it takes longer than its first byte may"""
+    def page(h):
+        h.answer(200, {}, len(EFI))
+        for i in range(0, len(EFI), 30_000):
+            h.wfile.write(EFI[i:i + 30_000])
+            h.wfile.flush()
+            h.server_stop.wait(0.8)
+    r.want(r.run("download", r.release(page=page), "--connect-limit", "3", "--stall-limit", "2"), "ready")
+    assert r.took > 6, f"{r.took:.1f} s: not past the limit, 5 s"
+
+
+# In a network namespace of its own: a route that says 192.0.2.1 (TEST-NET-1, RFC 5737) is unreachable, then the
+# helper. SIOCADDRT (linux/sockios.h) with struct rtentry and RTF_UP | RTF_HOST | RTF_REJECT (linux/route.h).
+NO_WAY = """
+import fcntl, os, socket, struct, sys
+to = struct.pack("=H2x4s8x", socket.AF_INET, socket.inet_aton("192.0.2.1"))
+fcntl.ioctl(socket.socket(socket.AF_INET, socket.SOCK_DGRAM), 0x890B,
+            struct.pack("L16s16s16sHhLPhPLLH6x", 0, to, bytes(16), bytes(16), 0x205, 0, 0, 0, 0, 0, 0, 0, 0))
+os.execv(sys.argv[1], sys.argv[1:])
+"""
+
+
+def c_unreachable(r):
+    """no way to the host (EHOSTUNREACH), then none to its network (ENETUNREACH)"""
+    alone = ("unshare", "-Urn")
+    if not shutil.which("unshare") or subprocess.run([*alone, "true"], capture_output=True).returncode:
+        return "not run: no network namespace can be made here"
+    under = (*alone, sys.executable, "-I", "-c", NO_WAY)
+    r.want(r.run("check", "https://192.0.2.1", under=under), "network " + os.strerror(errno.EHOSTUNREACH))
+    r.want(r.run("check", "https://192.0.2.2", under=under), "network " + os.strerror(errno.ENETUNREACH))
+
+
+def c_earlier(r):
+    """a download that ends before it asks anything leaves no earlier file either"""
+    os.mkdir(r.dir, 0o700)
+    open(os.path.join(r.dir, "arielos-0.1.1.efi"), "w").close()
+    r.version("one")
+    s = r.release()
+    r.refused(s, "version")
+    assert not s.seen
+
+
 def c_manifest(r):
     good = manifest()
     for text in (b"", good.replace(b"\n", b"\r\n"), good[:-1], b"<html>\n", good.replace(b"update 1", b"update 2"),
@@ -470,6 +540,10 @@ MUTANTS = [
     ("the environment kept", "environment", "clearenv();", ";"),
     ("no stall limit", "stall", "SET(CURLOPT_LOW_SPEED_TIME, o_stall);", ";"),
     ("no connect limit", "silent", "SET(CURLOPT_CONNECTTIMEOUT, o_connect);", ";"),
+    ("no limit before the first byte", "endless_redirect", "if (!g->got && ms_since(&g->start)", "if (0 && ms_since(&g->start)"),
+    ("that limit over the whole file", "slow", "if (!g->got && ms_since(&g->start)", "if (ms_since(&g->start)"),
+    ("no way to the host not named", "unreachable", "os == EHOSTUNREACH || ", ""),
+    ("the folder emptied after the version", "earlier", "if (down)                               /* first", "if (down && known)                      /* first"),
     ("a signal not heard", "cancel", "{ (void)s; g_cancel = 1; }", "{ (void)s; }"),
     ("the user agent changed", "download", '"ArielOS");', '"ArielOS/0.1.1");'),
     ("no lock", "busy", "if (flock(g_dir, LOCK_EX | LOCK_NB))", "if (0)"),

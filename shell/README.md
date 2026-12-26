@@ -4588,6 +4588,6 @@ are safe are in `ariel_system_update.c`'s header. For example:
 
 Check (`make check-system-update`, part of `make check`; about 30 s): `update_manifest_test`, each refusal of the format with
 samples that must be refused for it and near ones that must be taken, each rule turned off in turn as its control;
-`system_update_test.py`, 26 cases against HTTPS servers on 127.0.0.1 with certificates made at the start, no internet
-needed, and 20 controls (a copy of the source with one check broken, which its case must see). The container needs
+`system_update_test.py`, 30 cases against HTTPS servers on 127.0.0.1 with certificates made at the start, no internet
+needed, and 24 controls (a copy of the source with one check broken, which its case must see). The container needs
 `libcurl-devel`. Not judged: the image (not built), the board, GitHub's own two redirects.

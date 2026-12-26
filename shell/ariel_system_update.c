@@ -12,8 +12,10 @@
  * download reads it again, then .../releases/download/<tag>/<file> into /run/ariel/update/<file>.part,
  * stops at the stated size, compares the size and the SHA-256, looks for the MZ every EFI program
  * starts with (os/release.sh), and only then renames it to <file>. /run is a tmpfs (os/init/init.c), so
- * a power cut leaves nothing. A download starts by removing what an earlier one left there: after one
- * that did not end "ready", the folder holds no system file.
+ * a power cut leaves nothing. A download starts by removing what an earlier one left there, before it
+ * reads or asks anything: after one that did not end "ready", the folder holds no system file. Three
+ * ends leave it as it was, the folder never having been this run's: "usage", "busy" (the files are the
+ * other download's) and "io" about the folder itself.
  *
  * What is trusted (the proposal, point 2): HTTPS with the server's certificate and name checked against
  * the image's CA bundle at every hop, redirects included, and only https in them; then the manifest's
@@ -32,6 +34,8 @@
  * system file directly. They are options and not environment variables, so nothing a launcher
  * inherited can point it elsewhere: the whole environment is dropped at the start, since libcurl,
  * OpenSSL and glibc read theirs too (https_proxy, SSL_CERT_FILE, SSLKEYLOGFILE, RES_OPTIONS...).
+ * LD_PRELOAD and LD_LIBRARY_PATH act before main, so dropping them there is too late; the reason above
+ * covers them: who can set them for this program already has the rights it runs with.
  *
  * The output, one line per event on stdout, in ariel_copy's form (version 1; one space between fields;
  * a path or a text always last; a byte that is not printable ASCII is printed as '?'):
@@ -52,7 +56,8 @@
  * The failures (exit 1; a wrong command line is "usage", exit 2), each with a text:
  *   network       this board has no address, or no way to the server's
  *   resolve       the server's name was not found
- *   server        no answer: refused, silent past a limit, or the connection was cut
+ *   server        no answer: refused, silent past a limit, the connection was cut, or the file had not
+ *                 begun when its limit ended
  *   http <code> <file>   the server answered another status than 200
  *   certificate   the server's certificate was refused, or the CA bundle was not read
  *   clock         the certificate is not valid yet or no longer: the clock is probably wrong (its time follows)
@@ -97,7 +102,9 @@
 /* The time limits are Ariel's choices, no source gives them. A connection (the name, TCP and TLS) gets
  * CONNECT_LIMIT seconds a hop; a transfer slower than STALL_BYTES a second for STALL_LIMIT seconds is
  * given up, so a slow line may take as long as it needs while it moves; the manifest, under 4 KiB,
- * gets MANIFEST_LIMIT seconds in all. */
+ * gets MANIFEST_LIMIT seconds in all. The file's own first byte must come within the first two limits
+ * added, 45 seconds, all the hops together: libcurl reads a redirect's body and drops it, so one that
+ * never ends keeps moving and reaches neither the stall limit nor on_data (on_tick). */
 #define CONNECT_LIMIT  15
 #define STALL_LIMIT    30
 #define STALL_BYTES    1024
@@ -153,8 +160,16 @@ struct get {
 	EVP_MD_CTX *md;
 	unsigned char head[2];
 	int over, werr;                         /* past max; a failed write's errno */
-	struct timespec shown;
+	int late;                               /* no byte of the file within the limit */
+	struct timespec start, shown;
 };
+
+static long ms_since(const struct timespec *from)
+{
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (t.tv_sec - from->tv_sec) * 1000 + (t.tv_nsec - from->tv_nsec) / 1000000;
+}
 
 static size_t on_data(char *p, size_t one, size_t n, void *arg)
 {
@@ -191,22 +206,22 @@ static size_t on_data(char *p, size_t one, size_t n, void *arg)
 		}
 	}
 	g->got += n;
-	if (!g->mem) {
-		struct timespec t;
-		clock_gettime(CLOCK_MONOTONIC, &t);
-		if ((t.tv_sec - g->shown.tv_sec) * 1000 + (t.tv_nsec - g->shown.tv_nsec) / 1000000 >= 100 && g->got < g->max) {
-			g->shown = t;
-			line("progress %llu %llu", (unsigned long long)g->got, (unsigned long long)g->max);
-		}
+	if (!g->mem && g->got < g->max && ms_since(&g->shown) >= 100) {
+		clock_gettime(CLOCK_MONOTONIC, &g->shown);
+		line("progress %llu %llu", (unsigned long long)g->got, (unsigned long long)g->max);
 	}
 	return n;
 }
 
-/* called at least about once a second, so a signal ends a silent connection too */
+/* Called at least about once a second, at every hop and while a redirect's body is dropped: a signal ends
+ * a silent connection too, and the wait for the file's first byte has an end. */
 static int on_tick(void *arg, curl_off_t a, curl_off_t b, curl_off_t c, curl_off_t d)
 {
-	(void)arg; (void)a; (void)b; (void)c; (void)d;
-	return g_cancel != 0;
+	struct get *g = arg;
+	(void)a; (void)b; (void)c; (void)d;
+	if (!g->got && ms_since(&g->start) >= (o_connect + o_stall) * 1000)
+		g->late = 1;
+	return g_cancel || g->late;
 }
 
 /* an interface that is up, not the loopback, with an IPv4 address or an IPv6 one past the link */
@@ -248,6 +263,8 @@ static void get_failed(struct get *g, CURLcode rc, const char *text)
 		text = curl_easy_strerror(rc);
 	if (g_cancel)
 		END(1, "cancelled");
+	if (g->late)
+		END(1, "server %s did not begin within %ld seconds", g->name, o_connect + o_stall);
 	if (g->over && g->mem)
 		END(1, "manifest over %u bytes", UM_MAX);
 	if (g->over)
@@ -281,7 +298,7 @@ static void get_failed(struct get *g, CURLcode rc, const char *text)
 	case CURLE_TOO_MANY_REDIRECTS:
 		END(1, "redirect %s", text);
 	case CURLE_COULDNT_CONNECT:
-		if (os == ENETUNREACH || os == EADDRNOTAVAIL)
+		if (os == ENETUNREACH || os == EHOSTUNREACH || os == EADDRNOTAVAIL)
 			END(1, "network %s", strerror((int)os));
 		END(1, "server %s", text);
 	case CURLE_OPERATION_TIMEDOUT:
@@ -336,6 +353,7 @@ static void get(struct get *g, const char *url)
 	SET(CURLOPT_WRITEDATA, g);
 	SET(CURLOPT_NOPROGRESS, 0L);
 	SET(CURLOPT_XFERINFOFUNCTION, on_tick);
+	SET(CURLOPT_XFERINFODATA, g);
 #undef SET
 	/* no proxy. The image's libcurl is built without them and does not know the option: as good */
 	const CURLcode proxy = curl_easy_setopt(c, CURLOPT_PROXY, "");
@@ -343,6 +361,7 @@ static void get(struct get *g, const char *url)
 		bad = proxy;
 	if (bad != CURLE_OK)                    /* a libcurl without one of them: never go on without it */
 		END(1, "io libcurl does not take an option: %s", curl_easy_strerror(bad));
+	clock_gettime(CLOCK_MONOTONIC, &g->start);
 	const CURLcode rc = curl_easy_perform(c);
 	if (rc != CURLE_OK)
 		get_failed(g, rc, text);
@@ -547,13 +566,13 @@ int main(int argc, char **argv)
 	struct um_manifest m;
 	const bool known = own_version(text, sizeof(text), &ours);
 	line("ariel-system-update 1 %s %s", op, known ? text : "-");
+	if (down)                               /* first: no later end leaves an earlier file */
+		open_folder();
 	if (!known)
 		END(1, "version %s does not hold one", o_version);
 	const CURLcode rc = curl_global_init(CURL_GLOBAL_DEFAULT);
 	if (rc != CURLE_OK)
 		END(1, "io libcurl: %s", curl_easy_strerror(rc));
-	if (down)
-		open_folder();
 	ask(&m, &ours, down ? 1 : 0);
 	if (!down)
 		END(0, "update %s %u", m.version, m.size);
