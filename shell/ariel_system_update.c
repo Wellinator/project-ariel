@@ -12,13 +12,12 @@
  * download reads it again, then .../releases/download/<tag>/<file> into /run/ariel/update/<file>.part,
  * stops at the stated size, compares the size and the SHA-256, looks for the MZ every EFI program
  * starts with (os/release.sh), and only then renames it to <file>. /run is a tmpfs (os/init/init.c), so
- * a power cut leaves nothing. A download starts by removing what an earlier one left there, before it
- * reads or asks anything: after one that did not end "ready", the folder holds no system file, but for
- * three ends. "usage" and "busy" (the files are the other download's) leave it as it was. "io" about
- * the folder itself does too, except "io remove": the removal stops at the first file it cannot remove,
- * so that one is still there and others may be gone.
- * A death that cannot be caught (SIGKILL, a crash) prints no end line and leaves arielos-*.efi.part in
- * RAM; the next download removes it.
+ * a power cut leaves nothing. Only the path of an "end ready" line is a file to use. A download starts
+ * by removing what an earlier one left there, before it reads or asks anything, and every failure after
+ * that leaves no system file. The ends before it is done may: "usage", "busy" (the files are the other
+ * download's) and "io" while the folder is made, opened, locked, read or emptied. So may a death with no
+ * end line (SIGKILL, a signal not caught below, a crash), at any point: an earlier file, the .part, or
+ * the whole file when it comes between the rename and the end line. The next download removes them.
  *
  * What is trusted (the proposal, point 2): HTTPS with the server's certificate and name checked against
  * the image's CA bundle at every hop, redirects included, and only https in them; then the manifest's
@@ -47,7 +46,7 @@
  *   state <checking|downloading>
  *   update <version> <bytes>         download: what is about to be fetched
  *   progress <bytes done> <bytes total>      at most one each 100 ms; the first 0, the last the total
- *   end <status> [detail]            the last line, always (but for SIGKILL or a crash, above)
+ *   end <status> [detail]            the last line, always (but for a death with none, above)
  *
  * The answers. check exits 0 with the first four, download only with "ready" (1 with "none" and the
  * two after it: nothing was fetched):
