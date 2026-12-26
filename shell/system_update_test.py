@@ -358,6 +358,32 @@ def c_endless_redirect(r):
     r.want(r.run("check", r.server({LATEST: endless_redirect("/m", False)}), *limits), "server arielos-update.txt did not begin")
 
 
+def slow_headers(to=None):
+    """header lines without end, or a redirect whose headers take 1.5 s"""
+    def page(h):
+        h.send_response(302 if to else 200)
+        h.flush_headers()
+        end = time.monotonic() + (1.5 if to else 60)
+        while time.monotonic() < end and not h.server_stop.wait(0.05):
+            h.wfile.write(b"X-More: " + b"x" * 100 + b"\r\n")
+            h.wfile.flush()
+        if to:
+            h.wfile.write(f"Location: {to}\r\nContent-Length: 0\r\n\r\n".encode())
+    return page
+
+
+def c_slow_headers(r):
+    """libcurl does not count header bytes as movement: the stall limit ends them. It starts again at each hop;
+    the limit on the first byte does not, and ends the third hop here before the stall limit would (3 + 2 s)"""
+    limits = ("--connect-limit", "2", "--stall-limit", "2")
+    r.refused(r.release(page=slow_headers()), "server it stopped answering after 0 bytes", more=limits)
+    assert 1.5 < r.took < 10, f"{r.took:.1f} s"
+    s = r.release(page=slow_headers("/a"))
+    s.pages.update({"/a": slow_headers("/b"), "/b": slow_headers()})
+    r.refused(s, "server arielos-0.1.2.efi did not begin within 4 seconds", more=limits)
+    assert s.seen[-1][0] == "/b" and 3.5 < r.took < 10, f"{r.took:.1f} s, {s.seen}"
+
+
 def c_slow(r):
     """a file that moves is taken whole, though it takes longer than its first byte may"""
     def page(h):
@@ -456,10 +482,11 @@ def started(r, s):
 
 def c_cancel(r):
     s = r.release(page=slow)
-    p, out = started(r, s)
-    p.send_signal(signal.SIGTERM)
-    r.want(r.judge(out + p.communicate(timeout=10)[0], p.returncode, "download"), "cancelled")
-    r.empty()
+    for sig in (signal.SIGTERM, signal.SIGQUIT):
+        p, out = started(r, s)
+        p.send_signal(sig)
+        r.want(r.judge(out + p.communicate(timeout=10)[0], p.returncode, "download"), "cancelled")
+        r.empty()
     p, out = started(r, s)                      # the launcher gone: its end of the pipe closed
     p.stdout.close()
     assert p.wait(timeout=10) == 1
@@ -541,10 +568,13 @@ MUTANTS = [
     ("no stall limit", "stall", "SET(CURLOPT_LOW_SPEED_TIME, o_stall);", ";"),
     ("no connect limit", "silent", "SET(CURLOPT_CONNECTTIMEOUT, o_connect);", ";"),
     ("no limit before the first byte", "endless_redirect", "if (!g->got && ms_since(&g->start)", "if (0 && ms_since(&g->start)"),
+    ("no stall limit on the headers", "slow_headers", "SET(CURLOPT_LOW_SPEED_TIME, o_stall);", ";"),
+    ("no limit on slow headers over the hops", "slow_headers", "if (!g->got && ms_since(&g->start)", "if (0 && ms_since(&g->start)"),
     ("that limit over the whole file", "slow", "if (!g->got && ms_since(&g->start)", "if (ms_since(&g->start)"),
     ("no way to the host not named", "unreachable", "os == EHOSTUNREACH || ", ""),
     ("the folder emptied after the version", "earlier", "if (down)                               /* first", "if (down && known)                      /* first"),
     ("a signal not heard", "cancel", "{ (void)s; g_cancel = 1; }", "{ (void)s; }"),
+    ("SIGQUIT not caught", "cancel", "sigaction(SIGQUIT, &sa, NULL);", ";"),
     ("the user agent changed", "download", '"ArielOS");', '"ArielOS/0.1.1");'),
     ("no lock", "busy", "if (flock(g_dir, LOCK_EX | LOCK_NB))", "if (0)"),
     ("the tag not compared", "tag", "if (o_tag && strcmp(o_tag, m->tag))", "if (0)"),
@@ -552,23 +582,25 @@ MUTANTS = [
 
 
 def run_case(name, helper, certs, top):
-    """(None, a note) when it passed, else (what was wrong, None)"""
+    """("ok", a note or None), ("bad", what was wrong) or ("not run", why)"""
     tmp = tempfile.mkdtemp(prefix=name + "-", dir=top)
     r = Run(helper, certs, tmp)
     try:
-        return None, CASES[name](r)
+        note = CASES[name](r)
+        return ("not run", note[9:]) if note and note.startswith("not run: ") else ("ok", note)
     except (AssertionError, subprocess.TimeoutExpired) as e:
-        return str(e) or repr(e), None
+        return "bad", str(e) or repr(e)
     finally:
         for s in r.servers:
             s.close()
 
 
 def run_mutant(m, source, certs, top):
+    """as run_case, of the control: "ok" when its case ran and failed"""
     what, case, old, new = m
     text = open(source).read()
     if text.count(old) != 1:
-        return f"its text is there {text.count(old)} times, not once"
+        return "bad", f"its text is there {text.count(old)} times, not once"
     d = tempfile.mkdtemp(prefix="mutant-", dir=top)
     src = os.path.join(d, "m.c")
     with open(src, "w") as f:
@@ -576,9 +608,11 @@ def run_mutant(m, source, certs, top):
     b = subprocess.run(f"{os.environ.get('CC', 'gcc')} -std=gnu11 -w -I{os.path.dirname(os.path.abspath(source))} -o {d}/m {src} "
                        "$(pkg-config --libs libcurl libcrypto)", shell=True, capture_output=True, text=True)
     if b.returncode:
-        return "it does not build: " + b.stderr
-    bad, note = run_case(case, f"{d}/m", certs, top)
-    return None if bad or (note and note.startswith("not run")) else f"case {case} does not see it"
+        return "bad", "it does not build: " + b.stderr
+    how, note = run_case(case, f"{d}/m", certs, top)
+    if how == "not run":
+        return how, f"case {case}: {note}"
+    return ("ok", f"case {case} fails, as it must") if how == "bad" else ("bad", f"case {case} does not see it")
 
 
 def main():
@@ -588,21 +622,18 @@ def main():
     a.add_argument("--source", default="ariel_system_update.c")
     a.add_argument("--no-mutants", action="store_true")
     a = a.parse_args()
-    start, bad = time.monotonic(), 0
+    start, count = time.monotonic(), {"ok": 0, "bad": 0, "not run": 0}
     with tempfile.TemporaryDirectory(prefix="ariel-update-") as top, cf.ThreadPoolExecutor(12) as pool:
         subprocess.run([os.path.abspath(a.certs), top], check=True)
         cases = {n: pool.submit(run_case, n, os.path.abspath(a.helper), top, top) for n in CASES}
         muts = [] if a.no_mutants else [(m, pool.submit(run_mutant, m, a.source, top, top)) for m in MUTANTS]
-        for n, f in cases.items():
-            why, note = f.result()
-            bad += why is not None
-            print(f"[bad] {n}: {why}" if why is not None else f"[ok] {n}" + (f": {note}" if note else ""))
-        for m, f in muts:
-            why = f.result()
-            bad += why is not None
-            print(f"[bad] control, {m[0]}: {why}" if why else f"[ok] control, {m[0]}: case {m[1]} fails, as it must")
-    print(f"system_update_test: {len(cases)} cases, {len(muts)} controls, {bad} failed, {time.monotonic() - start:.0f} s")
-    return bad != 0
+        for n, f in [*cases.items(), *((f"control, {m[0]}", f) for m, f in muts)]:
+            how, note = f.result()
+            count[how] += 1
+            print(f"[{how}] {n}" + (f": {note}" if note else ""))
+    print(f"system_update_test: {len(cases)} cases, {len(muts)} controls: {count['ok']} passed, {count['bad']} failed, "
+          f"{count['not run']} not run, {time.monotonic() - start:.0f} s")
+    return count["bad"] != 0
 
 
 if __name__ == "__main__":

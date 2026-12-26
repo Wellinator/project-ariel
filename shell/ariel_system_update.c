@@ -13,9 +13,12 @@
  * stops at the stated size, compares the size and the SHA-256, looks for the MZ every EFI program
  * starts with (os/release.sh), and only then renames it to <file>. /run is a tmpfs (os/init/init.c), so
  * a power cut leaves nothing. A download starts by removing what an earlier one left there, before it
- * reads or asks anything: after one that did not end "ready", the folder holds no system file. Three
- * ends leave it as it was, the folder never having been this run's: "usage", "busy" (the files are the
- * other download's) and "io" about the folder itself.
+ * reads or asks anything: after one that did not end "ready", the folder holds no system file, but for
+ * three ends. "usage" and "busy" (the files are the other download's) leave it as it was. "io" about
+ * the folder itself does too, except "io remove": the removal stops at the first file it cannot remove,
+ * so that one is still there and others may be gone.
+ * A death that cannot be caught (SIGKILL, a crash) prints no end line and leaves arielos-*.efi.part in
+ * RAM; the next download removes it.
  *
  * What is trusted (the proposal, point 2): HTTPS with the server's certificate and name checked against
  * the image's CA bundle at every hop, redirects included, and only https in them; then the manifest's
@@ -44,7 +47,7 @@
  *   state <checking|downloading>
  *   update <version> <bytes>         download: what is about to be fetched
  *   progress <bytes done> <bytes total>      at most one each 100 ms; the first 0, the last the total
- *   end <status> [detail]            the last line, always
+ *   end <status> [detail]            the last line, always (but for SIGKILL or a crash, above)
  *
  * The answers. check exits 0 with the first four, download only with "ready" (1 with "none" and the
  * two after it: nothing was fetched):
@@ -54,8 +57,9 @@
  *   data-version <version> <n>       a higher one, for a layout of the user's data this system does not know
  *   ready <version> <bytes> <path>   download: the file is there, whole and checked
  * The failures (exit 1; a wrong command line is "usage", exit 2), each with a text:
- *   network       this board has no address, or no way to the server's
- *   resolve       the server's name was not found
+ *   network       this board has no address, or no way to the server's (once that is known: see resolve)
+ *   resolve       the server's name was not found, or could not be asked: a board with an address but no
+ *                 route, asking for a server by name, ends here and not as "network"
  *   server        no answer: refused, silent past a limit, the connection was cut, or the file had not
  *                 begun when its limit ended
  *   http <code> <file>   the server answered another status than 200
@@ -68,7 +72,7 @@
  *   room <needed> <free>   not enough memory for the file
  *   busy          another download is running
  *   version       /etc/arielos-version is not a version
- *   cancelled     SIGTERM, SIGINT, SIGHUP, or nobody reads the output any more
+ *   cancelled     SIGTERM, SIGINT, SIGHUP, SIGQUIT, or nobody reads the output any more
  *   io            anything else
  * On all of them the partial file is removed.
  *
@@ -534,6 +538,7 @@ int main(int argc, char **argv)
 	sigaction(SIGTERM, &sa, NULL);
 	sigaction(SIGINT, &sa, NULL);
 	sigaction(SIGHUP, &sa, NULL);
+	sigaction(SIGQUIT, &sa, NULL);
 	signal(SIGPIPE, SIG_IGN);
 	opterr = 0;                             /* the end line says it */
 	for (int o; (o = getopt_long(argc, argv, "", opts, NULL)) != -1; )
