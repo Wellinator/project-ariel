@@ -67,7 +67,9 @@ unmodified (Ariel's own loader and libraries, no conversion).
     work (`os/`) is done on `main`. The system UI track works in `D:\BC-250\Project Ariel-ui` on
     `ui` (hand-off `next_prompt-ui.md` there): it landed on `main` on 2026-11-22 and was reopened
     the same day, so a UI session and a system session can run at once; the design (`DESIGN.md`,
-    `PRODUCT.md`, the look of the launcher's drawing) follows the UI's rules. Work and commit only in your own folder; never `reset`,
+    `PRODUCT.md`, the look of the launcher's drawing) follows the UI's rules. It is only the visual
+    implementation's track: its work reaches users through `main` alone, it never pushes or
+    publishes by itself (the author, 2026-12-27). Work and commit only in your own folder; never `reset`,
     `commit --amend`, rebase or force a branch; fix with a new commit. How a track lands on
     `main`: `docs/WORKFLOW/parallel-tracks.md`, "Parallel tracks".
 

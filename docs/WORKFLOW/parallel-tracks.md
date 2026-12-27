@@ -40,7 +40,10 @@ another title or any other task (the author, 2026-11-24). A new track's hand-off
    its own and hands the rest to the owner, never doing it itself:
    - **The system UI track owns everything drawn and the user's input on it**: system dialogs and
      screens, overlays, the on-screen keyboard, the launcher, the design (`DESIGN.md`,
-     `PRODUCT.md`, `.impeccable`, the look of `*_draw.h`).
+     `PRODUCT.md`, `.impeccable`, the look of `*_draw.h`). It is **only** the track of the visual
+     implementation: **its work reaches users through `main` alone** (the author, 2026-12-27). It
+     never pushes, tags, publishes a release or puts an image on the board by itself: it lands its
+     reviewed steps on `main` ("Landing" below), and `main` publishes them with the author's ok.
    - **A title track owns the logic of the PS5 libraries its title imports**, including a system
      dialog's or screen's: state machine, errors, result words, with the approved class C answer
      while nothing is drawn (`research/import-coverage/table.md`), so the title runs past these
@@ -93,7 +96,12 @@ another title or any other task (the author, 2026-11-24). A new track's hand-off
   `ui`, fast-forwarded to `main`, and UI work is done there, with its own hand-off
   `next_prompt-ui.md` and its own rules (the design is the UI's: `DESIGN.md`, `PRODUCT.md`,
   `.impeccable`, the look of the launcher's drawing). It takes `main` with `git merge main`
-  and lands by fast-forward at the end of each step, as below.
+  and lands by fast-forward at the end of each step, as below. Since the public repository's
+  history was restarted (2026-12-24), `D:\BC-250\Project Ariel-ui` is still on the old one, whose
+  commits never enter the new repository: work for the next version is done in a worktree of the
+  new history, and what exists only in the old one is applied there again as new commits. When a
+  screen needs a track that has not landed (the update's page: `feat/system-update`), its branch
+  starts from that track's, and lands on `main` right after it.
 - Work, build and commit only in your own folder. Never `reset`, `commit --amend`, rebase or
   force-push; fix a commit with a new one.
 - A track takes `main`'s work with `git merge main`, run in its own folder, at
