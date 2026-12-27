@@ -224,7 +224,8 @@ uint32_t sceAmprCommandBufferGetNumCommands(const struct apr_cmdbuf *b)
 uint32_t sceAmprMeasureCommandSizeReadFile(void)
 {
 	ARIEL_CALL_HOT("");
-	return sizeof(struct apr_read_file);
+	/* the compact 6-word ReadFile record the buffer writes (ampr.c) */
+	return 24u;
 }
 
 uint64_t sceAmprMeasureCommandSizeWriteKernelEventQueue_04_00(uint64_t equeue, int32_t ident, uint64_t data)

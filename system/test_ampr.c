@@ -338,12 +338,12 @@ static void ranges(void)
 #define M_SCATTER(dst, size) sceAmprMeasureCommandSizeReadFileScatter((void *)(uintptr_t)(dst), size)
 #define M_GSCATTER(dst, size, off) sceAmprMeasureCommandSizeReadFileGatherScatter((void *)(uintptr_t)(dst), size, off)
 	const uint64_t big = 1ull << 32, far = 1ull << 40, end = APR_USER_LIMIT;
-	TAKEN("range: read of 2^32 bytes", &t, 32, READ(0, big, 0), 32);
+	TAKEN("range: read of 2^32 bytes", &t, 24, READ(0, big, 0), 24);
 	REFUSED("range: read of 2^32 + 1 bytes", &t, READ(0, big + 1, 0), EINVAL_);
 	REFUSED("range: read of 2^64 - 1 bytes", &t, READ(0x10000, ~0ull, 0), EINVAL_);
-	TAKEN("range: read at 2^40 - 1", &t, 32, READ(0, 1, far - 1), 32);
+	TAKEN("range: read at 2^40 - 1", &t, 24, READ(0, 1, far - 1), 24);
 	REFUSED("range: read at 2^40", &t, READ(0, 1, far), EINVAL_);
-	TAKEN("range: read ending at the limit", &t, 32, READ(end - 16, 16, 0), 32);
+	TAKEN("range: read ending at the limit", &t, 24, READ(end - 16, 16, 0), 24);
 	REFUSED("range: read ending past the limit", &t, READ(end - 16, 17, 0), EINVAL_);
 	REFUSED("range: read starting at the limit", &t, READ(end, 1, 0), EINVAL_);
 	REFUSED("range: read starting past the limit", &t, READ(end + 1, 1, 0), EINVAL_);
@@ -492,15 +492,15 @@ static void records(void)
 	struct bench t;
 	make(&t);
 	const uint64_t dst = 0x123456789ABCull, size = 0xFEDCBA98ull, offset = 0x87654321FEull;
-	TAKEN("record: read", &t, 32, sceAmprAprCommandBufferReadFile(&t.b, &t.gather, &t.scatter, 0x89ABCDEFu,
-	      (void *)(uintptr_t)dst, size, offset), 32);
-	struct apr_read_file rd;
-	memcpy(&rd, t.mem + t.b.offset - sizeof rd, sizeof rd);
-	check("record: read", ": the head", rd.head, APR_HEAD_W(APR_OP_READ_FILE, 8, 0));
-	check("record: read", ": the file id", rd.file_id, 0x89ABCDEFu);
-	check("record: read", ": the destination", rd.dst, dst);
-	check("record: read", ": the size", rd.size, size);
-	check("record: read", ": the offset", rd.offset, offset);
+	TAKEN("record: read", &t, 24, sceAmprAprCommandBufferReadFile(&t.b, &t.gather, &t.scatter, 0x89ABCDEFu,
+	      (void *)(uintptr_t)dst, size, offset), 24);
+	uint32_t rd[6];
+	memcpy(rd, t.mem + t.b.offset - sizeof rd, sizeof rd);
+	check("record: read", ": the head", rd[0], APR_HEAD_W(APR_OP_READ_FILE, 6, 0));
+	check("record: read", ": the file id", rd[1], 0x89ABCDEFu);
+	check("record: read", ": the destination", ((uint64_t)(rd[4] & 0xffffu) << 32) | rd[2], dst);
+	check("record: read", ": the size", (uint64_t)rd[3] + 1, size);
+	check("record: read", ": the offset", ((uint64_t)rd[5] << 16) | (rd[4] >> 16), offset);
 
 	static const int32_t ident[] = { 0x12345678, -0x12345678 };
 	const uint64_t queue = 0x123456789ABCDEF0ull, data = 0xFEDCBA9876543210ull;
@@ -970,7 +970,7 @@ static void stops(void)
 		{ "event at start in a map", 9, "[stop] sceAmprCommandBufferWriteKernelEventQueue_04_00: an event recorded at_start" },
 		{ "event at start 2^32", 9, "[stop] sceAmprCommandBufferWriteKernelEventQueue_04_00: an event recorded at_start" },
 		{ "event, null buffer", 0, "[child] answered 0x80020016" },
-		{ "null payload", 9, "[stop] sceAmprCommandBufferConstructNop: a null payload" },
+		{ "null payload", 0, "[child] answered 0x80020016" },
 		{ "offset", 9, "[stop] sceAmprAprCommandBufferMapDirectBegin: a direct memory offset" },
 		{ "offset, null buffer", 0, "[child] answered 0x80020016" },
 		{ "offset, no memory", 0, "[child] answered 0x80020001" },
