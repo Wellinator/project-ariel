@@ -28,7 +28,7 @@
 #define UPP_RESTART     "Restart to finish"
 #define UPP_NOT_NOW     "Not Now"
 #define UPP_INSTALL     "Install"
-#define UPP_STILL       "It may still be going on. Do not turn the console off yet."
+#define UPP_STILL       "The installation may still be going on. Do not turn the console off yet."
 #define UPP_STILL_ELSE  "An installation may still be going on. Do not turn the console off yet."
 #define UPP_PLAY        "The system is being updated. %.90s can start when it ends"
 
@@ -58,6 +58,8 @@ enum {
 	UPP_CTL_STILL      = 1u << 13,  /* an install whose program died said to go on after it ended */
 	UPP_CTL_LISTED_ONLY = 1u << 12,         /* home.h ui_title_open: a title that left the library not seen as open */
 	UPP_CTL_NO_QUESTION = 1u << 9,  /* Restart Now with a title open restarts without asking */
+	UPP_CTL_POWER_FREE = 1u << 14,  /* home.h ui_power_rule: Restart and Power off while the drive is written */
+	UPP_CTL_UNNAMED    = 1u << 15,  /* home.h ui_open_name: a title that left the library not named in Power's question */
 };
 static unsigned upp_ctl;
 

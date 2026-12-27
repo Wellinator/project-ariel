@@ -132,8 +132,8 @@ the main track's (`shell/launcher/update_run.h`); the screen only shows it and a
   the same. No Cancel once the install writes.
 - **Held meanwhile:** no title starts (a pop-up says why); Restart and Power off are off with the
   value "Installing an update", in Settings, the bar's menu and the WGP map. With a title open nothing is
-  installed (the panel asks to close it), and Restart Now asks Power's question first. When the update's
-  program dies while the drive is written ("The result is not known"), all this stays until the writing
+  installed (the panel asks to close it), and Restart Now asks Power's question first. When an
+  install fails and something of it still writes the drive, all this stays until the writing
   ended, and so does "Do not turn the console off yet." in the panel, in `ink`, whatever is done on the page.
 - **A row that changed by itself** does nothing for 0.5 s (a choice), so that a confirm meant for
   "Cancel" never restarts the console.

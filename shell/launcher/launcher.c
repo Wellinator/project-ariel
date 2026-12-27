@@ -1315,7 +1315,7 @@ static void update_begin(void)
 		ups_said_forget(g_gclk.data_dir);       /* here, not on a thread: before the loop, and nothing writes it yet */
 }
 /* The page and System's row follow the update: drawn again on a change of what they show; Restart and Power off are held
- * while the drive is written (upd_holds), here for every place that offers them (state.pwr_can); the first row waits a moment
+ * while the drive is written (home.h ui_power_rule), here for every place that offers them (state.pwr_can); the first row waits a moment
  * after it changed (update_screen.h). */
 static bool g_pwr_guard;                /* PID 1 is ArielOS's init (launcher/power.h power_guard), as read at the start */
 static void update_page_turn(struct state *st, uint64_t now)
@@ -1353,8 +1353,8 @@ static void update_page_turn(struct state *st, uint64_t now)
 		st->upd = g_facts.upd = &g_upd;
 		st->upd_on = g_upd_on;
 		st->upd_gen++;
-		st->pwr_held = g_facts.power_held = g_wgp.held = s.held && g_pwr_guard;
-		st->pwr_can = g_facts.power_can = g_pwr_guard && !s.held;
+		ui_power_rule(st, &g_facts, &g_upd, g_pwr_guard);
+		g_wgp.held = st->pwr_held;
 		settings_refresh(st);
 	}
 	/* no reduced-motion setting yet (launcher/dust.h): the bar's segment moves */
@@ -1449,9 +1449,11 @@ static void update_turn(struct state *st, bool up, uint64_t now)
 	if (upd_auto_turn(&g_upd_auto, &g_upd, up, g_upd_on != UPD_OFF, has_address, UPD_MARK, g_upd_prog, now, 0))
 		printf("[update] the check at start: %s, pid %d\n", g_upd_prog, (int)g_upd.run.pid);
 	if (upd_look(&g_upd, UPD_FOLDER, now))
-		printf("[update] the install whose program died has ended, or cannot be seen any more: nothing is held\n");
-	if (!upd_poll(&g_upd, update_log_line))
+		printf("[update] the install that failed writes no more, or cannot be seen any more: nothing is held\n");
+	if (!upd_poll(&g_upd, UPD_FOLDER, now, update_log_line))
 		return;
+	if (g_upd.lost)
+		printf("[update] an install may still write: games, Restart and Power off are held until it ends\n");
 	printf("[update] now %s%s%s\n", upd_at_word[g_upd.at], g_upd.version[0] ? " " : "", g_upd.version);
 	if (g_upd.at == UPD_INSTALLED)
 		upd_said_forget(g_gclk.data_dir);       /* the same version failing again is a new event */
@@ -4528,13 +4530,14 @@ int main(int argc, char **argv)
 				 * PID 1 is again, now); it stops this launcher first, which ends its title (os/init/init.c) */
 				/* asked from the bar's menu, or from Settings > Power's rows: the one whose answer was just given */
 				struct power *pw = st.spw.at == POWER_SENT ? &st.spw : &st.pwr;
-				const int pr = upd_holds(&g_upd) ? -2 : power_do(&power_sys_real, pw->act);     /* never under an install */
+				const int pr = upd_holds(&g_upd) ? POWER_DO_HELD : power_do(&power_sys_real, pw->act);     /* never under an install */
+				const int pe = errno;           /* of a signal that failed, before the calls below */
 				sound_beep(&snd);
 				printf("[power] %s: %s\n", power_label[pw->act < POWER_NACTS ? pw->act : 0],
 				       !pr ? (pw->act == POWER_OFF ? "SIGUSR2 sent to PID 1" : "SIGTERM sent to PID 1")
-				       : pr == -2 ? "refused, the system is being installed" : pr == -1 ? "refused, PID 1 is not ArielOS's init: nothing sent" : "the signal failed");
+				       : pr == POWER_DO_HELD ? "refused, the system is being installed" : pr == -1 ? "refused, PID 1 is not ArielOS's init: nothing sent" : "the signal failed");
 				if (pr) {
-					fprintf(stderr, "[error] power: %s\n", pr == -2 ? "an install goes" : pr == -1 ? "refused by the guard" : strerror(errno));
+					fprintf(stderr, "[error] power: %s\n", pr == POWER_DO_HELD ? "an install goes" : pr == -1 ? "refused by the guard" : strerror(pe));
 					pw->at = POWER_CLOSED;
 				}
 				fflush(stdout);

@@ -10,7 +10,7 @@
  * Cancel while it writes; a first row that just changed does not answer; Try Again only when it can help; going back leaves a
  * failure; a title open: no install, and Restart Now asks first; the check at start is quiet; the page closes with Settings;
  * Restart and Power off held during an install; an install whose program died said to go on only while it may; each state drawn at 1920 and 2560: nothing past the panel or the rows' box.
- * A control must fail each rule and the drawing's places (the words and Power's rows have none). Exit: 0 every check passes and every control fails, 1 otherwise.
+ * A control must fail each rule and the drawing's places (the words have none). Exit: 0 every check passes and every control fails, 1 otherwise.
  */
 #include <math.h>
 #include <stdbool.h>
@@ -274,11 +274,35 @@ static bool unlisted(char *why, size_t n)
 	draw(&s, 1920);
 	WANT(text(UI_LABEL, "Restarting closes the open game."), "Restart Now does not say that the game closes");
 	WANT(ok(&s) == NAV_MOVED && s.spw.at == POWER_ASK, "Restart Now does not ask");
-	draw(&s, 1920);
-	WANT(text(UI_TITLE, "Close the open game and"), "the question does not say that the game closes");
 	s = page();
 	draw(&s, 1920);
 	WANT(!text(UI_LABEL, "Restarting closes the open game."), "the text stays after the game ended");
+	return true;
+}
+/* Power's question for it, from the page and from the bar's menu */
+static bool unlisted_question(char *why, size_t n)
+{
+	run_at(UPD_INSTALLED);
+	struct state s = page();
+	s.open_any = true;
+	ok(&s);
+	draw(&s, 1920);
+	WANT(s.spw.at == POWER_ASK && text(UI_TITLE, "Close the open game and"), "the page's question does not say that the game closes");
+	down(&s);
+	draw(&s, 1920);
+	WANT(text(UI_LABEL, "The open game closes, then"), "the panel of its Restart does not say it");
+	s = page();
+	s.open_any = true;
+	s.upp.open = false;
+	s.zone = ZONE_BAR;
+	s.pwr_on = true;
+	power_open(&s.pwr);
+	ok(&s);
+	draw(&s, 1920);
+	WANT(s.pwr.at == POWER_ASK && text(UI_LABEL, "Close the open game"), "the bar's question does not say that the game closes");
+	s.open_any = false;
+	draw(&s, 1920);
+	WANT(!text(UI_LABEL, "Close the open game"), "said with no game open");
 	return true;
 }
 static bool tries(char *why, size_t n)
@@ -325,22 +349,26 @@ static bool quiet(char *why, size_t n)
 }
 static bool held(char *why, size_t n)
 {
-	run_at(UPD_INSTALLING);
-	F.power_can = false;
-	F.power_held = true;
-	struct state s = page();
-	F.power_can = true;
-	F.power_held = false;
-	const struct set_row *r = S.cat[S.power_cat].row;
-	WANT(!strcmp(r[0].value, POWER_HELD) && !strcmp(r[1].value, POWER_HELD), "Power's rows: \"%s\"", r[0].value);
-	s.upp.open = false;
-	s.pwr_can = false;
-	s.pwr_held = true;
-	s.zone = ZONE_BAR;
-	s.pwr_on = true;
-	power_open(&s.pwr);
-	draw(&s, 1920);
-	WANT(text(UI_BODY, POWER_HELD) && ok(&s) == NAV_NONE, "the power menu");
+	for (unsigned k = 0; k < 4; k++) {      /* an install; one that failed and may still write; free; not ArielOS */
+		run_at(k ? UPD_FAILED : UPD_INSTALLING);
+		R.lost = k == 1;
+		struct state p = { 0 };
+		ui_power_rule(&p, &F, &R, k != 3);
+		struct state s = page();
+		F.power_can = true;
+		F.power_held = false;
+		s.pwr_can = p.pwr_can;
+		s.pwr_held = p.pwr_held;
+		const char *const want = k < 2 ? POWER_HELD : k == 3 ? POWER_NOT_HERE : "";
+		const struct set_row *r = S.cat[S.power_cat].row;
+		WANT(!strcmp(r[0].value, want) && !strcmp(r[1].value, want), "state %u, Power's rows: \"%s\"", k, r[0].value);
+		s.upp.open = false;
+		s.zone = ZONE_BAR;
+		s.pwr_on = true;
+		power_open(&s.pwr);
+		draw(&s, 1920);
+		WANT((!want[0] || text(UI_BODY, want)) && ok(&s) == (k == 2 ? NAV_MOVED : NAV_NONE), "state %u, the power menu", k);
+	}
 	static struct wgp_view v;               /* Advanced's WGP map with a restart left to do: launcher/wgp_screen.h */
 	v.s.next_differs = v.s.now_known = v.s.next_known = true;
 	for (unsigned k = 0; k < 3; k++) {      /* held; not ArielOS; free */
@@ -475,12 +503,14 @@ int main(void)
 	check(restart_title, "Restart Now with a title open asks first", UPP_CTL_NO_QUESTION, "no-question");
 	check(title_open, "a title open: no install, and the panel says why", UPP_CTL_OVER_TITLE, "over-title");
 	check(unlisted, "the same for an open title that left the library", UPP_CTL_LISTED_ONLY, "listed-only");
+	check(unlisted_question, "Power's question says that such a title closes", UPP_CTL_UNNAMED, "unnamed");
 	check(tries, "Try Again only when it can help", UPP_CTL_ALWAYS_TRY, "always-try");
 	check(retry_install, "an install that failed asks again, and not with a title open", UPP_CTL_RETRY_AT_ONCE, "retry-at-once");
 	check(leaves, "going back leaves a failure", UPP_CTL_KEEP_FAIL, "keep-fail");
 	check(quiet, "the check at start is quiet, and the user's check takes it over", UPP_CTL_LOUD_AUTO, "loud-auto");
-	check(held, "Restart and Power off held during an install, with the reason", 0, "");
-	check(lost, "an install whose program died: said to go on while it may, no longer", UPP_CTL_STILL, "still");
+	check(held, "Restart and Power off held during an install and while one that failed may write, with the reason", UPP_CTL_POWER_FREE,
+	      "power-free");
+	check(lost, "an install that failed: said to go on while it may, no longer", UPP_CTL_STILL, "still");
 	check(fits, "every state and failure, every row, inside its place at 1920 and 2560", UPP_CTL_WIDE, "wide");
 	printf("update_screen_test: %d checks, %d failures, %d/%d controls seen\n", checks, fails, seen, controls);
 	return fails || seen != controls;

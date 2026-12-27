@@ -294,7 +294,7 @@ can reach a drive. 7 look whether a process ended: each `waitpid` has `WNOHANG` 
 | `title.h` | `title_poll` | `waitpid` | menu, never waits: `WNOHANG` |
 | `title_options.h` | `title_opts_load` | `fopen` | menu, console or system files: `/user/home` settings |
 | `title_options.h` | `title_opts_save` | `chown fopen mkdir rename unlink (6)` | menu, console or system files: `/user/home` settings |
-| `update_run.h` | `upd_lock_of` | `faccessat open` | menu, console or system files: the folder `/run/ariel/update` (RAM), once at the start, then once a second only while an install whose program died may still write; its `flock` (not in the script's list) has `LOCK_NB` |
+| `update_run.h` | `upd_lock_of` | `faccessat open` | menu, console or system files: the folder `/run/ariel/update` (RAM), once at the start, once when an install failed after it began to write, then once a second only while it may still write; its `flock` (not in the script's list) has `LOCK_NB` |
 | `update_run.h` | `upd_auto_turn` | `access open` | menu, console or system files: `/run/ariel/update-checked`, once a second at most until the check at start. Not seen by the script, in `system/libs/update_state.h`: the record `update-returned` (console storage) is read, or removed, once before the loop (`update_begin`); after that it is written and removed only on a thread (`upd_said_thread`), which also takes its lock |
 | `usb_reg.h` | `usb_reg_step` | `reg_live_step` | the tests only: the same |
 | `usb_state.h` | `usb_watch_set` | `inotify_add_watch (2)` | menu, console or system files: `/run/ariel/usb` |

@@ -10,7 +10,8 @@
  *   upd_start(r, op, prog, title_open, ctl, err, errn)   check, download or install begun: UPD_F_NONE; or why not, with r as
  *                     it was (UPD_F_TITLE_OPEN: an install with a title open, also one kept behind Home; UPD_F_GOING: one
  *                     goes already; UPD_F_RESTART: installed, only a restart is left; UPD_F_START: err says why)
- *   upd_poll(r, log)  once a turn while upd_going(r): its lines read, r's fields renewed; true on the turn it ended
+ *   upd_poll(r, dir, now, log)   once a turn while upd_going(r): its lines read, r's fields renewed; true on the turn it
+ *                     ended. dir and now as upd_look's, which it calls then
  *   upd_cancel(r)     asks it to stop: it ends within about a second, in UPD_DOWNLOADED while a file is in RAM, whatever a
  *                     later check found; with none, in the last state that was no operation and no failure, but for what
  *                     the program said since: after a download's "update" line UPD_AVAILABLE with that version, after a
@@ -26,7 +27,9 @@
  *   upd_dismiss(r)    leaves UPD_FAILED for the state a cancel leads to: a file in RAM is UPD_DOWNLOADED again, and its
  *                     install needs no network. false: not in UPD_FAILED
  *   upd_holds(r)      the drive is being written, or may be: no title may be started and no restart or power off offered.
- *                     True while an install goes, and after UPD_F_LOST_INSTALL until ariel-update has ended (r->lost, below)
+ *                     True while an install goes, and after one that failed until nothing of it writes (r->lost, below).
+ *                     Only for an install of the launcher's: an ariel-update or ariel-system-update that somebody runs over
+ *                     SSH holds nothing here, but as upd_found and upd_look see its lock
  *   upd_look(r, dir, now)   once a turn: while r->lost, looks once a second whether it has ended; true when it let go
  *   upd_found(r, dir)       once, at the launcher's start: an install that an earlier launcher began still writes: r is as
  *                     after UPD_F_LOST_INSTALL (no version known), true
@@ -46,14 +49,18 @@
  *                    without it, so the result is not known. "Try Again" is busy until that ends, then finds it out; if
  *                    the program had already removed the file, it gives no-file, and the next one is a download.
  *                    Dismissed, it leads to UPD_DOWNLOADED for the same reason, maybe of a file that is gone: the
- *                    install then ends with no-file
+ *                    install then ends with no-file. A restart shows it too: the new system starts if it was installed
  *
- * r->lost: ariel-update may still be writing with no program of ours to say when it ends. It holds the download folder's
- * lock until then: ariel_system_update.c open_folder takes flock(LOCK_EX), and the ariel-update it forks keeps the
- * descriptor. flock(2): the lock belongs to the open file description, so it goes when the last descriptor is closed,
+ * r->lost: the drive may still be written with no program of ours to say when that ends. Set after every install that had
+ * begun to write and did not end in "installed" or "none", whatever its reason: ariel-update is a shell script, and when it
+ * is killed ("io", ended by signal 9) the cp it started writes on. Who writes holds the download folder's lock until its
+ * end: ariel_system_update.c open_folder takes flock(LOCK_EX), and the ariel-update it forks keeps the descriptor, as do
+ * its children. flock(2): the lock belongs to the open file description, so it goes when the last descriptor is closed,
  * whatever ended the processes. upd_look asks for it (LOCK_SH | LOCK_NB, let go at once) and clears r->lost when it is free
- * or the folder is not there. Nothing else does, but the program's own "state" line in a download or an install: it has the
- * lock then, so the other one ended. "busy", upd_dismiss and a check leave it.
+ * or the folder is not there. upd_poll looks on the turn the install ended, so an ordinary failure is never shown as going
+ * on: a process lets its files go before its parent can reap it (Linux kernel/exit.c do_exit: exit_files and
+ * exit_task_work, then exit_notify). Nothing else clears it, but the program's own "state" line in a download or an
+ * install: it has the lock then, so the other one ended. "busy", upd_dismiss and a check leave it.
  *   Our look cannot make a program of ours "busy": it is over before it returns, on the one thread that starts them, and
  *   none is taken while a download or an install goes (a check takes no lock). Somebody who starts one over SSH in those
  *   microseconds is told "busy" and tries again.
@@ -140,6 +147,10 @@ enum {
 	UPD_CTL_LOOK_OVER = 1u << 24,   /* the lock looked at while a download goes */
 	UPD_CTL_BLIND = 1u << 25,       /* a look that fails holds for ever */
 	UPD_CTL_ANY_LOCK = 1u << 26,    /* at the start, a download taken for an install */
+	UPD_CTL_ONLY_DEAD = 1u << 27,   /* only the program's own death holds, not ariel-update's */
+	UPD_CTL_LATE_LOOK = 1u << 28,   /* no look on the turn the install ended */
+	UPD_CTL_NOT_OURS = 1u << 29,    /* our own download's or install's "state" not taken for the lock */
+	UPD_CTL_ANY_STATE = 1u << 30,   /* a check's "state" taken for the lock */
 };
 
 enum upd_op { UPD_OP_NONE, UPD_OP_CHECK, UPD_OP_DOWNLOAD, UPD_OP_INSTALL };
@@ -180,7 +191,7 @@ static const struct upd_fail_def { const char *status, *text; enum upd_again aga
 	[UPD_F_REFUSED]      = { "refused", "The update was not installed. The current version still works.", UPD_R_SAME },
 	[UPD_F_IO]           = { "io", "The update could not be finished. The current version still works.", UPD_R_SAME },
 	[UPD_F_LOST]         = { NULL, "The update stopped before its end. The current version still works.", UPD_R_SAME },
-	[UPD_F_LOST_INSTALL] = { NULL, "It is not known if the update was installed. The current version still works. Try again to find out.", UPD_R_SAME },
+	[UPD_F_LOST_INSTALL] = { NULL, "It is not known if the update was installed. The current version still works. If the update was installed, it starts at the next restart.", UPD_R_SAME },
 	[UPD_F_START]        = { NULL, "The update could not be started.", UPD_R_NO },
 	[UPD_F_TITLE_OPEN]   = { NULL, "Close the open game before you install the update.", UPD_R_NO },
 	[UPD_F_GOING]        = { NULL, "An update is already in progress.", UPD_R_NO },
@@ -198,7 +209,7 @@ struct upd_run {
 	unsigned long long bytes, done; /* its system file's, 0 not known; those downloaded */
 	char detail[256];               /* the end line's text (a failure's own words) */
 	bool writing;                   /* the install: ariel-update works, nothing stops it */
-	bool lost;                      /* an ariel-update whose program died may still write (above) */
+	bool lost;                      /* an install that failed may still write (above) */
 	/* the rest is this header's */
 	bool quiet, notice;             /* the check at start; it found a version, not told yet */
 	struct upd_was back;            /* where a cancel and upd_dismiss lead with no file in RAM; never an operation,
@@ -317,7 +328,7 @@ static inline void upd_line(const char *l, void *arg)
 	}
 	if (a->log)
 		a->log(l);
-	if (r->op != UPD_OP_CHECK && !strncmp(l, "state ", 6))
+	if (!strncmp(l, "state ", 6) && (r->op != UPD_OP_CHECK ? !(r->ctl & UPD_CTL_NOT_OURS) : (r->ctl & UPD_CTL_ANY_STATE) != 0))
 		r->lost = false;                /* it has the folder's lock: the lost one ended */
 	if (!strncmp(l, "end ", 4))
 		snprintf(r->end, sizeof r->end, "%.500s", l + 4);
@@ -335,10 +346,15 @@ static inline void upd_failed(struct upd_run *r, enum upd_fail f)
 	r->fail = f;
 	r->fail_op = r->op;
 	r->at = UPD_FAILED;
-	if (f == UPD_F_LOST_INSTALL && !(r->ctl & UPD_CTL_LET_GO)) {
-		r->lost = true;
-		r->look_ns = r->blind_ns = 0;
-	}
+}
+
+/* the drive may still be written: held until a look says no */
+static inline void upd_lose(struct upd_run *r)
+{
+	if (r->ctl & UPD_CTL_LET_GO)
+		return;
+	r->lost = true;
+	r->look_ns = r->blind_ns = 0;
 }
 
 /* the end line into the state */
@@ -389,6 +405,9 @@ static inline void upd_ended(struct upd_run *r)
 			upd_file_gone(r);       /* the program removed it, or never had it */
 		upd_failed(r, f);
 	}
+	if (op == UPD_OP_INSTALL && r->writing && r->at != UPD_INSTALLED && r->at != UPD_UP_TO_DATE &&
+	    (r->fail == UPD_F_LOST_INSTALL || !(r->ctl & UPD_CTL_ONLY_DEAD)))
+		upd_lose(r);
 	r->op = UPD_OP_NONE;
 	r->writing = false;
 	if (r->quiet && r->at == UPD_FAILED && !(r->ctl & UPD_CTL_LOUD)) {
@@ -397,15 +416,6 @@ static inline void upd_ended(struct upd_run *r)
 	}
 	r->notice = r->quiet && r->at == UPD_AVAILABLE;
 	r->quiet = false;
-}
-
-static inline bool upd_poll(struct upd_run *r, upd_log log)
-{
-	struct upd_lines a = { r, log };
-	if (!upd_going(r) || !report_poll(&r->run, upd_line, &a))
-		return false;
-	upd_ended(r);
-	return true;
 }
 
 /* The folder's lock, never waited for. *manifest: a download's manifest is there (known only when it is held) */
@@ -446,6 +456,17 @@ static inline bool upd_look(struct upd_run *r, const char *dir, uint64_t now)
 	return true;
 }
 
+static inline bool upd_poll(struct upd_run *r, const char *dir, uint64_t now, upd_log log)
+{
+	struct upd_lines a = { r, log };
+	if (!upd_going(r) || !report_poll(&r->run, upd_line, &a))
+		return false;
+	upd_ended(r);
+	if (!(r->ctl & UPD_CTL_LATE_LOOK))
+		upd_look(r, dir, now);
+	return true;
+}
+
 static inline bool upd_found(struct upd_run *r, const char *dir)
 {
 	bool manifest;
@@ -453,6 +474,7 @@ static inline bool upd_found(struct upd_run *r, const char *dir)
 		return false;
 	r->op = UPD_OP_INSTALL;                 /* the failure's operation */
 	upd_failed(r, UPD_F_LOST_INSTALL);
+	upd_lose(r);
 	r->op = UPD_OP_NONE;
 	return true;
 }

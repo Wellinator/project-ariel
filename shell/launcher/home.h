@@ -1683,7 +1683,16 @@ static inline bool ui_title_open(const struct state *s)
 /* Its name for Power's question (NULL: none open); one that left the library has none here */
 static inline const char *ui_open_name(const struct state *s, const struct title *t, unsigned nt)
 {
-	return s->open >= 0 && (unsigned)s->open < nt ? t[s->open].name : ui_title_open(s) ? POWER_UNNAMED : NULL;
+	return s->open >= 0 && (unsigned)s->open < nt ? t[s->open].name : ui_title_open(s) && !(upp_ctl & UPP_CTL_UNNAMED) ? POWER_UNNAMED : NULL;
+}
+
+/* Restart and Power off for every place that offers them: guard, PID 1 is ArielOS's init (power_guard); held while the
+ * drive is written (launcher/update_run.h upd_holds) */
+static inline void ui_power_rule(struct state *s, struct sys_facts *f, const struct upd_run *r, bool guard)
+{
+	const bool held = upd_holds(r) && !(upp_ctl & UPP_CTL_POWER_FREE);
+	s->pwr_held = f->power_held = guard && held;
+	s->pwr_can = f->power_can = guard && !held;
 }
 
 /* Its input (launcher/update_screen.h upp_nav); Restart Now restarts, or with a title open asks Power's question first (it

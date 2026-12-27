@@ -195,6 +195,8 @@ static inline bool power_guard(const struct power_sys *s, char *why, size_t n)
 	return ok;
 }
 
+#define POWER_DO_HELD (-3)      /* the launcher's own answer in power_do's place: an update is written (update_run.h upd_holds) */
+
 /* Sends action a to PID 1: SIGTERM restarts, SIGUSR2 powers off. Returns 0 sent, -1 refused by the guard (nothing
  * sent), -2 the signal failed (errno says why). */
 static inline int power_do(const struct power_sys *s, unsigned a)
