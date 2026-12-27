@@ -10,7 +10,7 @@
  * Cancel while it writes; a first row that just changed does not answer; Try Again only when it can help; going back leaves a
  * failure; a title open: no install, and Restart Now asks first; the check at start is quiet; the page closes with Settings;
  * Restart and Power off held during an install; each state drawn at 1920 and 2560: nothing past the panel or the rows' box.
- * Each with a control that must fail it. Exit: 0 every check passes and every control fails, 1 otherwise.
+ * A control must fail each rule and the drawing's places (the words and Power's rows have none). Exit: 0 every check passes and every control fails, 1 otherwise.
  */
 #include <math.h>
 #include <stdbool.h>
@@ -266,6 +266,23 @@ static bool tries(char *why, size_t n)
 	WANT(ok(&s) == NAV_UPDATE && s.upp.act == UPP_RETRY, "Try Again: act %u", s.upp.act);
 	return true;
 }
+static bool retry_install(char *why, size_t n)
+{
+	fail_at(UPD_F_IO, UPD_OP_INSTALL);
+	struct state s = page();
+	s.open = 0;
+	draw(&s, 1920);
+	WANT(ok(&s) == NAV_NONE && text(UI_LABEL, "install the update.") && !text(UI_LABEL, "Select"), "tried again over a title, or not said");
+	s.open = -1;
+	draw(&s, 1920);
+	WANT(!text(UI_LABEL, "install the update.") && text(UI_LABEL, "Select"), "the title's reason stays after it ended");
+	WANT(ok(&s) == NAV_MOVED && s.upp.ask && !s.upp.sel, "an install tried again without the question");
+	WANT(ok(&s) == NAV_MOVED && !s.upp.ask, "Not Now");
+	ok(&s);
+	down(&s);
+	WANT(ok(&s) == NAV_UPDATE && s.upp.act == UPP_START, "Install: act %u", s.upp.act);
+	return true;
+}
 static bool leaves(char *why, size_t n)
 {
 	fail_at(UPD_F_SERVER, UPD_OP_DOWNLOAD);
@@ -380,6 +397,7 @@ int main(void)
 	check(restart_title, "Restart Now with a title open asks first", UPP_CTL_NO_QUESTION, "no-question");
 	check(title_open, "a title open: no install, and the panel says why", UPP_CTL_OVER_TITLE, "over-title");
 	check(tries, "Try Again only when it can help", UPP_CTL_ALWAYS_TRY, "always-try");
+	check(retry_install, "an install that failed asks again, and not with a title open", UPP_CTL_RETRY_AT_ONCE, "retry-at-once");
 	check(leaves, "going back leaves a failure", UPP_CTL_KEEP_FAIL, "keep-fail");
 	check(quiet, "the check at start is quiet, and the user's check takes it over", UPP_CTL_LOUD_AUTO, "loud-auto");
 	check(held, "Restart and Power off held during an install, with the reason", 0, "");

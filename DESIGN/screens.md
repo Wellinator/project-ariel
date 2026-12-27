@@ -128,9 +128,10 @@ the main track's (`shell/launcher/update_run.h`); the screen only shows it and a
   `ink`. Installing: no figure exists, so the launch screen's moving segment. "Do not turn the
   console off." and a reason why nothing starts are in `ink`, the rest dim. No source line.
 - **The question:** Install Update asks "Install ArielOS <version>?" in the rows' place, Not Now
-  focused; the panel says not to turn the console off. No Cancel once the install writes.
+  focused; the panel says not to turn the console off. Try Again after an install that failed asks
+  the same. No Cancel once the install writes.
 - **Held meanwhile:** no title starts (a pop-up says why); Restart and Power off are off with the
-  value "Installing an update", in Settings and in the bar's menu. With a title open nothing is
+  value "Installing an update", in Settings, the bar's menu and the WGP map. With a title open nothing is
   installed (the panel asks to close it), and Restart Now asks Power's question first.
 - **A row that changed by itself** does nothing for 0.5 s (a choice), so that a confirm meant for
   "Cancel" never restarts the console.

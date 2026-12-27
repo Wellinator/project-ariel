@@ -56,6 +56,7 @@ static const char *const wgs_sa_name[WGS_SAS] = { "SE0" WGS_SEP "SA0", "SE0" WGS
 #define WGS_T_FACTORY   "The factory map applies at the next start"
 #define WGS_T_FACTORY_REC "The factory map is restored; its check record was not updated"
 #define WGS_NOT_HERE    "Not on this system"    /* launcher/power.h POWER_NOT_HERE */
+#define WGS_HELD        "Installing an update"  /* launcher/power.h POWER_HELD */
 
 /* The tests' controls (shell/wgp_screen_test), 0 in the launcher: a code defect each, which its check must see. */
 enum {
@@ -94,6 +95,7 @@ struct wgp_view {
 	struct wgpm_cfg cfg;
 	struct wgpm_state s;
 	bool loaded;
+	bool held;                      /* no restart now because the system is being installed (the launcher's; the words) */
 	bool open;
 	wgpv_u8 edit[WGPV_NUM_SA];
 	enum wgs_zone z;
@@ -273,7 +275,7 @@ static inline unsigned wgs_rows(const struct wgp_view *v, bool can_power, struct
 		o[k].k = WGS_RESTART;
 		o[k].label = "Restart now";
 		o[k].off = !can_power;
-		snprintf(o[k].value, sizeof o[k].value, "%s", can_power ? "" : WGS_NOT_HERE);
+		snprintf(o[k].value, sizeof o[k].value, "%s", can_power ? "" : v->held ? WGS_HELD : WGS_NOT_HERE);
 		k++;
 	}
 	if (v->s.pending) {
@@ -520,7 +522,8 @@ static inline void wgs_map_panel(const struct wgp_view *v, bool can_power, bool 
 			p->say[p->nsay++] = WGPM_TEXT_POWER;
 		return;
 	case WGS_RESTART:
-		snprintf(p->note, sizeof p->note, "%s", a->off ? "This system is not ArielOS: the launcher does not restart it."
+		snprintf(p->note, sizeof p->note, "%s", a->off && v->held ? "Not available while an update is installed. Do not turn the console off."
+		                                               : a->off ? "This system is not ArielOS: the launcher does not restart it."
 		                                               : "Restarts the console, after a question. The new map applies "
 		                                                 "during the start.");
 		p->say[p->nsay++] = WGPM_TEXT_CHECKED;

@@ -1350,7 +1350,7 @@ static void update_page_turn(struct state *st, uint64_t now)
 		st->upd = g_facts.upd = &g_upd;
 		st->upd_on = g_upd_on;
 		st->upd_gen++;
-		st->pwr_held = g_facts.power_held = s.held;
+		st->pwr_held = g_facts.power_held = g_wgp.held = s.held;
 		st->pwr_can = g_facts.power_can = g_pwr_guard && !s.held;
 		settings_refresh(st);
 	}

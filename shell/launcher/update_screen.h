@@ -7,7 +7,7 @@
  *
  * The page's first row is what can be done now (upp_rows), then "Check for Updates at Start" and the installed version;
  * once installed, Restart Now and Later alone. The panel says the state (upp_panel). "Install Update" asks first, in the
- * rows' place, "Not Now" focused. Navigation only changes struct upp_ui (a copy of the state, home.h ui_neighbours, is
+ * rows' place, "Not Now" focused; so does Try Again after an install that failed. Navigation only changes struct upp_ui (a copy of the state, home.h ui_neighbours, is
  * safe): what the update does is NAV_UPDATE with ui.act, done by the launcher.
  *
  * The first row changes under the focus when an operation ends, so a confirm meant for the old one ("Cancel") could start
@@ -52,6 +52,7 @@ enum {
 	UPP_CTL_LOUD_AUTO  = 1u << 7,   /* the check at start shown as the user's */
 	UPP_CTL_NO_BAR     = 1u << 8,   /* the panel without its bar */
 	UPP_CTL_WIDE       = 1u << 10,  /* the panel's text wrapped 40 px wider than its column */
+	UPP_CTL_RETRY_AT_ONCE = 1u << 11,       /* an install that failed tried again without the question */
 	UPP_CTL_NO_QUESTION = 1u << 9,  /* Restart Now with a title open restarts without asking */
 };
 static unsigned upp_ctl;
@@ -60,6 +61,13 @@ static unsigned upp_ctl;
 static inline enum upd_at upp_at(const struct upd_run *r)
 {
 	return r->at == UPD_CHECKING && r->quiet && !(upp_ctl & UPP_CTL_LOUD_AUTO) ? UPD_IDLE : r->at;
+}
+
+/* The page's next step is an install: a file that is ready, or an install that failed and can be tried again. It asks first,
+ * and does nothing with a title open */
+static inline bool upp_installs(const struct upd_run *r)
+{
+	return r->at == UPD_DOWNLOADED || (upd_retry(r) == UPD_OP_INSTALL && !(upp_ctl & UPP_CTL_RETRY_AT_ONCE));
 }
 
 static inline void upp_mb(unsigned long long b, char *out, size_t n) { snprintf(out, n, "%.1f MB", (double)b / 1e6); }
@@ -118,7 +126,7 @@ static inline unsigned upp_rows(const struct upd_run *r, unsigned on, const char
 		return 2;
 	case UPD_FAILED:
 		if (upd_retry(r) != UPD_OP_NONE || (upp_ctl & UPP_CTL_ALWAYS_TRY)) {
-			upp_row_set(&w[0], "Try Again", "", UPP_RETRY, false);
+			upp_row_set(&w[0], "Try Again", "", upp_installs(r) ? UPP_ASK : UPP_RETRY, false);
 			break;
 		}
 		/* fall through */
@@ -132,7 +140,7 @@ static inline unsigned upp_rows(const struct upd_run *r, unsigned on, const char
 	return 3;
 }
 
-/* What confirm does on row w (the hint and the rules): nothing on an off row, on the version, and on Install Update with a
+/* What confirm does on row w (the hint and the rules): nothing on an off row, on the version, and on an install with a
  * title open (the panel says to close it) */
 static inline bool upp_can(const struct upp_row *w, bool title_open)
 {
@@ -157,7 +165,7 @@ static inline void upp_row_value(const struct upd_run *r, char *out, size_t n)
 /* The panel: the head, the bar (none, a share, or a segment that moves: no figure exists), the facts, the paragraphs */
 #define UPP_BAR_NONE  -1
 #define UPP_BAR_MOVES -2
-#define UPP_PARAS     3
+#define UPP_PARAS     4
 struct upp_panel {
 	char head[96];
 	int bar;                        /* UPP_BAR_*, or 0 to 100 */
@@ -237,7 +245,7 @@ static inline void upp_panel(const struct upd_run *r, const struct upp_ui *u, en
 			upp_version(version, p->head, sizeof p->head);
 		else
 			snprintf(p->head, sizeof p->head, "Updates");
-		upp_par(p, false, "No answer about updates yet since the console started.");
+		upp_par(p, false, "Select Check for Updates to look for a new version.");
 		break;
 	case UPD_CHECKING:
 		snprintf(p->head, sizeof p->head, "Checking for updates");
@@ -268,7 +276,7 @@ static inline void upp_panel(const struct upd_run *r, const struct upp_ui *u, en
 		break;
 	case UPD_DOWNLOADED:
 		snprintf(p->head, sizeof p->head, "%s is ready to install", name);
-		if (title_open)
+		if (title_open)                         /* first: what the user has to do */
 			upp_par(p, true, upd_fail_text(UPD_F_TITLE_OPEN));
 		else
 			upp_par(p, false, "The download is complete and was checked.");
@@ -292,9 +300,13 @@ static inline void upp_panel(const struct upd_run *r, const struct upp_ui *u, en
 			snprintf(line, sizeof line, "Details: %s", r->detail);
 			upp_par(p, false, line);
 		}
+		if (r->fail == UPD_F_LOST_INSTALL)      /* ariel-update may still write (update_run.h) */
+			upp_par(p, true, "It may still be going on. Do not turn the console off yet.");
 		break;
 	}
-	if (u->refused != UPD_F_NONE && !(u->refused == UPD_F_TITLE_OPEN && title_open))
+	if (title_open && at == UPD_FAILED && upp_installs(r))
+		upp_par(p, true, upd_fail_text(UPD_F_TITLE_OPEN));
+	else if (u->refused != UPD_F_NONE && u->refused != UPD_F_TITLE_OPEN)
 		upp_par(p, true, upd_fail_text(u->refused));
 	if (upp_ctl & UPP_CTL_NO_BAR)
 		p->bar = UPP_BAR_NONE;
@@ -311,7 +323,7 @@ static inline void upp_open(struct upp_ui *u)
 /* The question stands only on what it asked about: the state moved on, or a title was opened: it closes */
 static inline bool upp_ask_stands(const struct upd_run *r, bool title_open)
 {
-	return r->at == UPD_DOWNLOADED && (!title_open || (upp_ctl & UPP_CTL_OVER_TITLE));
+	return upp_installs(r) && (!title_open || (upp_ctl & UPP_CTL_OVER_TITLE));
 }
 
 /* One input on the open page. UPP_EV_ACT: u->act is asked of the owner; UPP_EV_RESTART: Restart Now (the caller has the
