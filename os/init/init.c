@@ -730,10 +730,6 @@ static int unmount_do(const void *m)
 	write_back(m);
 	return e;
 }
-static void unmount(const char *m, char *failed, size_t len)
-{
-	unmount_said(m, unmount_do(m), failed, len);
-}
 /* the NVMe SSD's games (usr/lib/arielos/ext1-mount, sdk/PROPOSAL-nvme-games.md step 3), both
  * read only: the bind at /mnt/ext1 first, then the home subvolume it was bound from. During
  * a copy onto the SSD (usr/lib/arielos/ext1-write, step 3b) the ariel folder's read-write
@@ -762,6 +758,18 @@ static unsigned wait_fed(struct in_time *j, unsigned n, int ms)
 	return left;
 }
 static const char *const own[] = { "/data", "/system_data", "/user", "/mnt/ariel" };      /* the console's storage */
+/* The console's storage released child before parent, as one job with a deadline so a mount that
+ * cannot be released (a dead drive, a process holding it) never blocks PID 1. The first errno. */
+static int unmount_own(const void *unused)
+{
+	int first = 0;
+	(void)unused;
+	for (unsigned i = 0; i < sizeof(own) / sizeof(own[0]); i++) {
+		const int e = unmount_do(own[i]);
+		first = first ? first : e;
+	}
+	return first;
+}
 static int write_back_own(const void *unused)
 {
 	(void)unused;
@@ -773,6 +781,29 @@ static int reboot_do(const void *how)
 {
 	reboot(*(const int *)how);
 	return errno;
+}
+/* Stop every other user process (BlueZ/D-Bus, fan/governor, ariel-zarfs, any leftover helper)
+ * before the mounts are released: a process holding a file or a working directory under one of
+ * them would make its umount fail (EBUSY) and send the shutdown into the slow forced path.
+ * PID 1 and ariel-logd stay (the launcher log is still being settled). */
+static void kill_others(void)
+{
+	for (int pass = 0; pass < 2; pass++) {
+		DIR *d = opendir("/proc");
+		if (!d)
+			return;
+		struct dirent *e;
+		while ((e = readdir(d))) {
+			char *end;
+			long v = strtol(e->d_name, &end, 10);
+			if (end == e->d_name || *end || v <= 1 || v == D.pid)
+				continue;
+			kill((pid_t)v, pass == 0 ? SIGTERM : SIGKILL);
+		}
+		closedir(d);
+		if (pass == 0)
+			sleep_ms(100);
+	}
 }
 
 /* the sh init's shutdown with the launcher stopped first: the launcher, SSH, the mounts released
@@ -790,25 +821,27 @@ static void shutdown_now(const char *what, int how)
 	int pid = atoi(word("/run/dropbear.pid", buf, sizeof(buf)));
 	if (pid > 1)
 		kill(pid, SIGTERM);
+	kill_others();
 	/* the saves first, before a drive can hold anything up or the end is forced: the console's storage alone. No sync(2):
 	 * it waits for every drive, one that does not answer too */
 	struct in_time saves;
 	in_time_start(&saves, write_back_own, NULL);
 	if (wait_fed(&saves, 1, DRIVES_MS))
 		mark("shutdown: the console's storage is still being written after %d s", DRIVES_MS / 1000);
-	/* the drives and the SSD each in a child, together, and left there at DRIVES_MS */
+	/* the drives, the SSD and the console's storage each in a child, together, and left there at
+	 * DRIVES_MS: PID 1 itself never waits on an umount that a dead drive or a holder can block */
 	char m[8][16], failed[512] = "";
-	struct in_time off[9];
+	struct in_time off[10];
 	for (int i = 0; i < 8; i++) {
 		snprintf(m[i], sizeof(m[i]), "/mnt/usb%d", i);
 		in_time_start(&off[i], unmount_do, m[i]);
 	}
 	in_time_start(&off[8], unmount_ssd, NULL);
-	const unsigned left = wait_fed(off, 9, DRIVES_MS);
-	for (int i = 0; i < 9; i++)
-		unmount_said(i < 8 ? m[i] : "the internal SSD", off[i].rc, failed, sizeof(failed));
-	for (unsigned i = 0; i < sizeof(own) / sizeof(own[0]); i++)
-		unmount(own[i], failed, sizeof(failed));
+	in_time_start(&off[9], unmount_own, NULL);
+	const unsigned left = wait_fed(off, 10, DRIVES_MS);
+	for (int i = 0; i < 10; i++)
+		unmount_said(i < 8 ? m[i] : i == 8 ? "the internal SSD" : "the console's storage", off[i].rc,
+		             failed, sizeof(failed));
 	if (failed[0])
 		mark("unmount FAIL%s", failed);
 	else
@@ -822,8 +855,16 @@ static void shutdown_now(const char *what, int how)
 			/* emergency_restart: no device is waited for (drivers/tty/sysrq.c, CONFIG_MAGIC_SYSRQ=y); a power off
 			 * ends as a restart then, the console storage is written back and unmounted already */
 			mark("shutdown: a drive holds the kernel's %s: restarted without it", what);
+			/* enable every SysRq key first: the mask can have been lowered, which made 'b' a
+			 * no-op and left the board stuck in the kernel's device shutdown */
+			const int sf = open("/proc/sys/kernel/sysrq", O_WRONLY | O_CLOEXEC);
+			if (sf >= 0) {
+				put(sf, "1", 1);
+				close(sf);
+			}
 			const int f = open("/proc/sysrq-trigger", O_WRONLY | O_CLOEXEC);
 			if (f >= 0) {
+				sync();
 				put(f, "b", 1);
 				close(f);
 			}
