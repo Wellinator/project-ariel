@@ -1303,7 +1303,7 @@ static void update_begin(void)
 		printf("[update] the previous system came back: %s failed (%s), %s\n", g_upd_back.system, ups_why_word[g_upd_back.why],
 		       g_upd_back_due ? "to be told" : "told before");
 	else
-		ups_said_forget(g_gclk.data_dir);
+		ups_said_forget(g_gclk.data_dir);       /* here, not on a thread: before the loop, and nothing writes it yet */
 }
 static void update_turn(struct state *st, bool up, uint64_t now)
 {
@@ -1320,7 +1320,7 @@ static void update_turn(struct state *st, bool up, uint64_t now)
 		return;
 	printf("[update] now %s%s%s\n", upd_at_word[g_upd.at], g_upd.version[0] ? " " : "", g_upd.version);
 	if (g_upd.at == UPD_INSTALLED)
-		ups_said_forget(g_gclk.data_dir);       /* the same version failing again is a new event */
+		upd_said_forget(g_gclk.data_dir);       /* the same version failing again is a new event */
 	if (upd_notice(&g_upd, g_upd_back.there ? g_upd_back.version : "", line, sizeof line))
 		notif_show(st, NOTIF_T_SYSTEM, NOTIF_INFO, line);
 }
