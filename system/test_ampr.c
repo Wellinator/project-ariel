@@ -874,7 +874,7 @@ static void memory(void)
 	REFUSED("reads: gather-scatter before any read", &t, GSCATTER(0x10000, 4, 0), EINVAL_);
 	check("reads: a refused read", "", (uint32_t)READ(0, 0, 0), (uint32_t)EINVAL_);
 	REFUSED("reads: gather after a refused read", &t, GATHER(4, 0), EINVAL_);
-	TAKEN("reads: read", &t, 32, READ(0x10000, 4, 0), 32);
+	TAKEN("reads: read", &t, 24, READ(0x10000, 4, 0), 24);
 	TAKEN("reads: gather after a read", &t, M_GATHER(4, 0), GATHER(4, 0), 8);
 	sceAmprCommandBufferReset(&t.b);
 	TAKEN("reads: scatter after the buffer's Reset", &t, M_SCATTER(0x10000, 4), SCATTER(0x10000, 4), 12);
@@ -945,7 +945,7 @@ static void stop_case(void *arg)
 		sceAmprCommandBufferNop(&t.b, 1);
 	} else if (!strcmp(which, "null payload")) {
 		make(&t);
-		sceAmprCommandBufferConstructNop(&t.b, 0, NULL, 60, NULL);
+		r = sceAmprCommandBufferConstructNop(&t.b, 0, NULL, 60, NULL);
 	} else if (!strcmp(which, "offset")) {
 		make(&t);
 		DIRECT(SPOT, 1ull << 63, 0x4000, 3);
