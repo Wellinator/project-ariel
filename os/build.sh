@@ -14,6 +14,10 @@
 #                          partition grown, SSH by key, a second boot; and the controls. Skipped
 #                          when the image was built from the inputs of the last PASS
 #                          (os/image/test-stamp.sh); `test --force` always runs it
+#   os/build.sh test-update OLD.img.xz   boot the image's two systems in QEMU: OLD (the published
+#                          0.1.0, only read) updated to this build and moved to the new layout, a good
+#                          update, two bad ones and the way back (os/image/update-boot-test.sh); logs
+#                          in os/out/update-boot-test/
 #   os/build.sh hot        only ariel-run (and its NID names) by the image's recipe, into
 #                          os/out/hot/, for `ariel hot` (a swap on the running board, no image)
 #   os/build.sh hot-launcher   only the launcher's program by the image's recipe, into
@@ -142,6 +146,10 @@ cmd_image() {
 # VM at 15.1 GB, 1.8 GB left to Windows. Under the limit the cache is reclaimed inside it.
 mem="${ARIEL_OS_MEM:-8g}"
 limits=(--memory "$mem" --memory-swap "$mem")
+# ARIEL_OS_JOBS: how many compile jobs a build runs at once; unset, Buildroot's own rule (BR2_JLEVEL 0:
+# one more than the processors, package/Makefile.in). For a PC that does other work beside the build. A
+# definition in MAKEFLAGS overrides the .config's (GNU make's manual, "Communicating Options to a Sub-make").
+[ -z "${ARIEL_OS_JOBS:-}" ] || limits+=(-e "MAKEFLAGS=-- BR2_JLEVEL=$ARIEL_OS_JOBS")
 
 run_in() {   # run a command in the builder, as br-user, with the volumes
     docker run --rm "${limits[@]}" "${volumes[@]}" "$image" bash -c "$1"
@@ -369,9 +377,11 @@ cmd_selftest() {
         echo "PASS ariel-run: $(grep -c '^PASS' <<<"$out") checks, $(grep -c '^PASS ariel-run: control' <<<"$out") of them controls"
     else echo "FAIL ariel-run"; grep -v '^PASS' <<<"$out"; bad=$((bad+1)); fi
 
-    # 17. The system update (usr/bin/ariel-update) on a fake boot partition, with its controls
-    #     (a wrong hash, a cut file, no hash, not an EFI program: the old system stays). Under the
-    #     image's own busybox when the build tree has it (os/image/update-test.sh).
+    # 17. The system update (usr/bin/ariel-update, usr/lib/arielos/system-boot and system-slots) on a fake
+    #     boot partition: two systems, a cut after every write, the move of 0.1.0's layout, with its
+    #     controls (a wrong hash, a cut file, no hash, not an EFI program: the running system stays;
+    #     another order of the writes is seen). Under the image's own busybox when the build tree has it
+    #     (os/image/update-test.sh).
     if out="$(run_in "$gsh bash /work/os/image/update-test.sh")"; then
         echo "PASS the system update: $(grep -c '^PASS' <<<"$out") checks, $(grep -c '^PASS update: control' <<<"$out") of them controls ($(sed -n "s/^update-test: shell '\([^ ]*\).*/\1/p" <<<"$out" | sed 's|.*/||; s|^ld-linux.*|busybox|'))"
     else echo "FAIL the system update"; grep -v '^PASS' <<<"$out"; bad=$((bad+1)); fi
@@ -562,10 +572,10 @@ kernel_checks() {
     run_in "rm -rf $ctl /build/_fwctl"
 }
 
-# The image's checks (os/image/check-image.py: the GPT, the ESP and its BOOTX64.EFI, the data
-# partition, the initramfs). The control runs the same checks on a copy whose BOOTX64.EFI has its
-# "MZ" zeroed (written with mtools into the copy's ESP, its .sha256 remade so only the EFI checks
-# can fail): the image OVMF would refuse must fail here. The built image is never touched.
+# The image's checks (os/image/check-image.py: the GPT, the ESP with the boot loader and the system, the data
+# partition, the initramfs). The controls run the same checks on copies whose boot partition is not
+# right (written with mtools into the copy's ESP, its .sha256 remade so only those checks can fail):
+# the image OVMF or the loader would refuse must fail here. The built image is never touched.
 image_checks() {
     local img=$br_out/images/$img_name ctl=/build/_imgctl out
     local check="python3 -I /work/os/image/check-image.py"
@@ -575,25 +585,47 @@ image_checks() {
         echo "PASS the image: $(grep -c '^PASS' <<<"$out") checks ($img_name)"
     else echo "FAIL the image"; grep -v '^PASS' <<<"$out"; bad=$((bad+1)); fi
 
-    # 11. Control: BOOTX64.EFI without its MZ header. The ESP starts at 1 MiB (check 10 holds it);
-    #     the copy's directory carries the original bzImage and rootfs.cpio to compare against.
-    if out="$(run_in "set -e; rm -rf $ctl; mkdir $ctl; cd $ctl
-                      cp $img $img_name; cp $br_out/images/rootfs.cpio $br_out/images/bzImage .
-                      cp bzImage noMZ.efi; dd if=/dev/zero of=noMZ.efi bs=2 count=1 conv=notrunc status=none
-                      mcopy -o -i $img_name@@1M noMZ.efi ::EFI/BOOT/BOOTX64.EFI
-                      sha256sum $img_name > $img_name.sha256
-                      $check $ctl/$img_name $ctl")"; then
-        echo "FAIL control: an image with BOOTX64.EFI's MZ zeroed passed"; bad=$((bad+1))
+    # 11. Control: the boot loader and the system file without their MZ headers. The ESP starts at 1 MiB
+    #     (check 10 holds it); the copy's directory carries the originals to compare against.
+    local esp_ctl="set -e; rm -rf $ctl; mkdir $ctl; cd $ctl
+                      cp $img $img_name; cp $br_out/images/rootfs.cpio $br_out/images/bzImage $br_out/images/boot-loader.efi .
+                      e=$img_name@@1M; s=\$(mdir -b -i \$e ::ARIEL/SYSTEM | tr -d '\r' | sed 's,.*/,,'); c=arielos-\${s%.efi}.conf"
+    local esp_run="sha256sum $img_name > $img_name.sha256; $check $ctl/$img_name $ctl"
+    if out="$(run_in "$esp_ctl
+                      for f in boot-loader.efi:EFI/BOOT/BOOTX64.EFI bzImage:ARIEL/SYSTEM/\$s; do
+                          cp \${f%%:*} noMZ.efi; dd if=/dev/zero of=noMZ.efi bs=2 count=1 conv=notrunc status=none
+                          mcopy -o -i \$e noMZ.efi ::\${f#*:}
+                      done
+                      $esp_run")"; then
+        echo "FAIL control: an image with its MZ headers zeroed passed"; bad=$((bad+1))
     elif grep -qF "FAIL BOOTX64.EFI has the MZ and PE headers" <<<"$out" \
-         && grep -qF "FAIL BOOTX64.EFI is the built bzImage" <<<"$out" \
-         && [ "$(grep -c '^FAIL' <<<"$out")" = 2 ]; then
-        echo "PASS control: BOOTX64.EFI with its MZ zeroed fails (2 checks, the rest pass)"
-    else echo "FAIL control: failed, but not only on BOOTX64.EFI"; grep '^FAIL' <<<"$out"; bad=$((bad+1)); fi
+         && grep -qF "FAIL BOOTX64.EFI is the built boot loader" <<<"$out" \
+         && grep -qF "FAIL the system file has the MZ and PE headers" <<<"$out" \
+         && grep -qF "FAIL the system file is the built bzImage" <<<"$out" \
+         && [ "$(grep -c '^FAIL' <<<"$out")" = 4 ]; then
+        echo "PASS control: the loader and the system file with their MZ zeroed fail (4 checks, the rest pass)"
+    else echo "FAIL control: failed, but not only on the two EFI files"; grep '^FAIL' <<<"$out"; bad=$((bad+1)); fi
+
+    # 11b. Control: 0.1.0's layout (BOOTX64.EFI the kernel), an entry with a try counter and a loader.conf
+    #      with a "default" line, together: each fails its own check, and nothing else.
+    if out="$(run_in "$esp_ctl
+                      mcopy -o -i \$e bzImage ::EFI/BOOT/BOOTX64.EFI
+                      mren -i \$e ::loader/entries/\$c \${c%.conf}+3.conf
+                      { mtype -i \$e ::loader/loader.conf; echo 'default @saved'; } > l && mcopy -o -i \$e l ::loader/loader.conf
+                      $esp_run")"; then
+        echo "FAIL control: an image of the old layout passed"; bad=$((bad+1))
+    elif grep -qF "FAIL BOOTX64.EFI is the built boot loader" <<<"$out" \
+         && grep -qF "FAIL BOOTX64.EFI has the MZ and PE headers of an EFI application, and is no kernel" <<<"$out" \
+         && grep -qF "FAIL loader/entries: that system's entry alone, with no try counter" <<<"$out" \
+         && grep -qF "FAIL loader.conf: " <<<"$out" \
+         && [ "$(grep -c '^FAIL' <<<"$out")" = 4 ]; then
+        echo "PASS control: the kernel as BOOTX64.EFI, a counted entry and a default line fail (4 checks, the rest pass)"
+    else echo "FAIL control: failed, but not only on the boot files"; grep '^FAIL' <<<"$out"; bad=$((bad+1)); fi
 
     # 12. Control: the initramfs search must miss a cpio the kernel does not carry. The same image
     #     and bzImage, a rootfs.cpio with one byte in its middle inverted.
     if out="$(run_in "set -e; cd $ctl; cp $img $img_name; cp $img.sha256 .
-                      cp $br_out/images/rootfs.cpio $br_out/images/bzImage .
+                      cp $br_out/images/rootfs.cpio $br_out/images/bzImage $br_out/images/boot-loader.efi .
                       python3 -I -c 'import sys; f=open(sys.argv[1],\"r+b\"); n=f.seek(0,2)//2; f.seek(n); b=f.read(1); f.seek(n); f.write(bytes([b[0]^255]))' rootfs.cpio
                       $check $ctl/$img_name $ctl")"; then
         echo "FAIL control: a cpio not in the kernel passed"; bad=$((bad+1))
@@ -794,6 +826,9 @@ build_steps="set -e; $br_make arielos_defconfig
             # 2026-12-01: three files edited in the volume on 2026-11-30 (a diagnosis, never
             # committed) survived every build since and wrote 497 MB of [diag] lines a run.
             make -C $br_out ariel-sdk-dirclean ariel-launcher-dirclean ariel-run-dirclean ariel-init-dirclean
+            # The boot loader too: Buildroot patches a package only when it extracts it, and a changed patch
+            # would otherwise be left out without a word. Its build takes seconds.
+            make -C $br_out ariel-systemd-boot-dirclean
             make -C $br_out ariel-sdk-rebuild ariel-launcher-rebuild ariel-run-rebuild ariel-init-rebuild
             # ariel-firmware's install runs the tree's scripts (os/kernel/*-firmware.sh), which
             # its stamp does not see: reinstall every build (a copy of 9 files).
@@ -822,8 +857,8 @@ build_steps="set -e; $br_make arielos_defconfig
             back=\$(xz -dc /work/out/$img_name.xz | sha256sum | cut -d' ' -f1)
             [ \"\$raw\" = \"\$back\" ] || { echo \"build: $img_name.xz does not decompress to the image\"; exit 1; }
             # The system alone, for an update without writing the pendrive (ariel-update on the
-            # image, TODO/part1-phase6-image.md item 7): the kernel with its initramfs, the image's BOOTX64.EFI
-            # (check-image.py holds the two equal), and its SHA256.
+            # image, TODO/part1-phase6-image.md item 7): the kernel with its initramfs, the image's
+            # ARIEL/SYSTEM/<name>.efi (check-image.py holds the two equal), and its SHA256.
             cp $br_out/images/bzImage /work/out/${img_name%.img}.efi.tmp
             mv /work/out/${img_name%.img}.efi.tmp /work/out/${img_name%.img}.efi
             (cd /work/out && sha256sum ${img_name%.img}.efi > ${img_name%.img}.efi.sha256)
@@ -920,6 +955,18 @@ cmd_test() {
     return "$rc"
 }
 
+# The two systems of the boot partition in QEMU (os/image/update-boot-test.sh). No stamp: it runs when asked.
+cmd_test_update() {
+    [ -f "${1:-}" ] || { echo "usage: os/build.sh test-update OLD.img.xz (the published 0.1.0)"; exit 2; }
+    local old; old="$(cd "$(dirname "$1")" && { pwd -W 2>/dev/null || pwd; })"
+    one_build test-update
+    mkdir -p "$here/out/update-boot-test"
+    docker run --rm --name "$test_ctr" "${limits[@]}" "${volumes[@]}" -v "$old:/work/old:ro" \
+           -v "$host_here/out/update-boot-test:/work/log" -e ARIEL_QEMU_TIMEOUT="${ARIEL_QEMU_TIMEOUT:-300}" "$image" \
+           bash /work/os/image/update-boot-test.sh "$br_out/images/$img_name" "$br_out/images/bzImage" \
+               "$br_out/host/sbin/sfdisk" "/work/old/${1##*/}" /work/log
+}
+
 # The title loader alone, for a hot swap on the running board (`ariel hot`, os/README/board.md
 # "Hot swap of ariel-run"): the packages ariel-sdk and ariel-run rebuilt from the tree by the
 # image's own recipe (the same make targets as cmd_build), and the two files the package installs
@@ -996,9 +1043,10 @@ case "${1:-}" in
     kernel) cmd_kernel ;;
     build) cmd_build ;;
     test) cmd_test "${2:-}" ;;
+    test-update) cmd_test_update "${2:-}" ;;
     hot) cmd_hot ;;
     hot-launcher) cmd_hot_launcher ;;
     shell) cmd_shell ;;
     volume-name) os_volume "${2:-}" ;;
-    *) sed -n '3,25p' "$0"; exit 2 ;;
+    *) sed -n '3,29p' "$0"; exit 2 ;;
 esac

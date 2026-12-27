@@ -126,6 +126,13 @@ done
 say "ARIEL-SYSTEM-DISK: $rule"
 # PID 1 copies the launcher's log to the ESP (on a give-up and at the shutdown).
 is_nvme "$esp_dev" || { [ -n "$esp_dev" ] && echo "$esp_dev" > /run/ariel/esp-dev; }
+# Which of the boot partition's two systems runs, and whether this start is one of a new system's counted
+# ones (usr/lib/arielos/system-boot; sdk/PROPOSAL-system-update.md, point 3): read here, whatever the disk
+# step says below; settled by PID 1 once the launcher is up.
+if [ -s /run/ariel/esp-dev ]; then
+    /usr/lib/arielos/system-boot boot > /run/ariel/system-boot.out 2>&1
+    while read -r l; do say "$l"; done < /run/ariel/system-boot.out
+fi
 data_ok=0
 disk=""
 if [ -z "$esp_dev" ] || [ -z "$data_dev" ]; then

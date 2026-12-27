@@ -8,11 +8,11 @@ Part of [Kernel, image layout, offline boot test, firmware](../kernel-image.md),
 
 | Partition | LBA | Content |
 |---|---|---|
-| 1, ESP, FAT32 `ARIELBOOT`, 256 MiB at 1 MiB (512 MiB until 2026-12-16, `sdk/PROPOSAL-ssd-install.md` point 1; 512-byte clusters) | 2048-526335 | `EFI/BOOT/BOOTX64.EFI` = the kernel (EFI stub, 22,385,664 bytes (22.4 MB) in 0.3 with the initramfs inside; 0.1 had the same size on the board's ESP, earlier written here as 22.7 MB), `ARIEL/README.txt`; the user adds `ARIEL/authorized_keys`, the system writes `ARIEL/boot.log` and `ARIEL/grown`. `check-image.py` fails the build when a second system file and 16 MiB of logs no longer fit in its free room |
+| 1, ESP, FAT32 `ARIELBOOT`, 256 MiB at 1 MiB (512 MiB until 2026-12-16, `sdk/PROPOSAL-ssd-install.md` point 1; 512-byte clusters) | 2048-526335 | since 2026-12-26 `EFI/BOOT/BOOTX64.EFI` = the boot loader, `ARIEL/SYSTEM/<name>.efi` = the system, `loader/` = its entry ([boot-system.md](../boot-system.md), "Updating the system"); until then `EFI/BOOT/BOOTX64.EFI` = the kernel (EFI stub, 22,385,664 bytes (22.4 MB) in 0.3 with the initramfs inside; 0.1 had the same size on the board's ESP, earlier written here as 22.7 MB), `ARIEL/README.txt`; the user adds `ARIEL/authorized_keys`, the system writes `ARIEL/boot.log` and `ARIEL/grown`. `check-image.py` fails the build when a second system file and 16 MiB of logs no longer fit in its free room |
 | 2, Linux, ext4 `ARIEL-DATA`, 256 MiB, last | 526336-1050623 | empty; 4 KiB blocks and `64bit` (made for the size it grows to); the init makes `user/`, `system_data/`, `data/` |
 | 3, basic data, exFAT `ARIEL-GAMES` | made by the first boot | not in the image: the live layout ([boot-system.md](../boot-system.md), "The live layout") |
 
-The whole system is `BOOTX64.EFI`: Buildroot's `rootfs.cpio` (13.9 MiB uncompressed, resident
+The whole system is one file (`ARIEL/SYSTEM/<name>.efi`; `BOOTX64.EFI` until 2026-12-26): Buildroot's `rootfs.cpio` (13.9 MiB uncompressed, resident
 in RAM while the system runs; the threshold to move to a squashfs is 64 MiB) is the kernel's
 built-in initramfs. busybox 1.37.0 (sh, udhcpc), util-linux 2.40.4 (`blkid`, `sfdisk`,
 `blockdev`), e2fsprogs 1.47.2 (`e2fsck`, `resize2fs`), dropbear 2026.93, the eight Cyan
@@ -44,7 +44,8 @@ failure, `/dev/dri/card*`); `network` (DHCP on the first interface with a link, 
 partition first.
 
 What is checked offline, without booting (`selftest` 10-12b): the GPT and its sizes, the ESP's
-FAT32 label and `BOOTX64.EFI` equal to the kernel with its MZ / PE headers, no
+FAT32 label, the system file equal to the kernel with its MZ / PE headers, `BOOTX64.EFI` equal to the built
+boot loader, its entry and `loader.conf`, no
 `authorized_keys`, the data partition's label and block size, `rootfs.cpio` found byte for byte
 inside the kernel's payload, the init's tools present (and not busybox stand-ins), the firmware,
 root's locked password, the launcher's shared libraries (image 0.4, "The launcher's libraries" ([packages.md](../packages.md))); the controls:

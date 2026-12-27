@@ -125,3 +125,6 @@ BR2_PACKAGE_ARIEL_ESPEAK_NG=y
 # its 581 Linux USB lines as text in /usr/share/arielos/pads/gamecontrollerdb.txt, zlib
 # (os/br2-external/package/ariel-gamecontrollerdb).
 BR2_PACKAGE_ARIEL_GAMECONTROLLERDB=y
+# The boot loader of the boot partition (sdk/PROPOSAL-system-update.md, point 3): systemd-boot 256.17 alone,
+# patched to write no non-volatile EFI variable (os/br2-external/package/ariel-systemd-boot).
+BR2_PACKAGE_ARIEL_SYSTEMD_BOOT=y

@@ -373,7 +373,7 @@ def check_espeak(cpio, listing):
 
 # The ESP's room (sdk/PROPOSAL-ssd-install.md, point 1: "the image check fails the build when two
 # copies plus the logs no longer fit"): ariel-update holds the running system file and the new one
-# (BOOTX64.EFI + BOOTX64.NEW during a swap, /usr/bin/ariel-update:16-18), beside the files the system
+# (ARIEL/SYSTEM, usr/lib/arielos/system-slots), beside the boot loader and the files the system
 # writes on the ESP: ARIEL/boot.log, ARIEL/launcher.log and the small switches. ESP_LOG_ROOM is
 # their allowance, a choice, not a sourced value (the logs are the bring-up's text plus one dmesg). The free room is read from the FAT32 itself (mdir's free
 # bytes) with the image's own files in place. ARIEL_ESP_EXTRA (bytes) adds to the system file's
@@ -391,7 +391,7 @@ def check_esp_room(image, esp_first, efi_size):
     extra = int(os.environ.get("ARIEL_ESP_EXTRA", "0"))
     efi = efi_size + extra
     cluster = max(spc, 1) * SECTOR
-    # the second copy (BOOTX64.NEW), rounded up to whole clusters
+    # the second system, rounded up to whole clusters
     need = -(-efi // cluster) * cluster + ESP_LOG_ROOM
     # the running copy is already on the ESP; with ARIEL_ESP_EXTRA it is that much larger
     need += -(-extra // cluster) * cluster
@@ -399,6 +399,93 @@ def check_esp_room(image, esp_first, efi_size):
            f"ESP room: {free} bytes free with the image's files, a second system file "
            f"({efi} bytes) + {ESP_LOG_ROOM // MIB} MiB of logs need {need} "
            f"(cluster {cluster} bytes)")
+
+
+def is_pe(data):
+    return len(data) > 64 and data[:2] == b"MZ" and data[struct.unpack_from("<I", data, 60)[0]:][:4] == b"PE\0\0"
+
+
+def is_kernel(data):
+    """A Linux kernel: "HdrS" at 0x202 (Documentation/arch/x86/boot.rst), how the running system tells a
+    system file from a boot loader (usr/lib/arielos/system-slots, ss_is_system)."""
+    return data[0x202:0x206] == b"HdrS"
+
+
+# The loader's settings (usr/lib/arielos/boot-loader, bl_conf; why each: research/system-update-loader.md,
+# section 1). Written out here again, so that a change there is judged.
+LOADER_CONF = ["timeout menu-disabled", "editor no", "auto-entries no", "auto-firmware no", "secure-boot-enroll off"]
+
+
+def check_boot_files(image, esp_first, images, tmp):
+    """The boot partition of sdk/PROPOSAL-system-update.md, point 3: BOOTX64.EFI the boot loader, one
+    system in ARIEL/SYSTEM under its version and hash, its entry with no try counter, loader.conf."""
+    at = f"{image}@@{esp_first * SECTOR}"
+
+    def take(path):
+        out = os.path.join(tmp, "take")
+        if os.path.exists(out):
+            os.remove(out)
+        if run("mcopy", "-n", "-i", at, f"::{path}", out).returncode:
+            return None
+        with open(out, "rb") as f:
+            return f.read()
+
+    def names(folder):
+        r = run("mdir", "-b", "-i", at, f"::{folder}")
+        return sorted(l.strip().rsplit("/", 1)[-1] for l in r.stdout.splitlines() if l.strip() and not l.endswith("/")) \
+            if r.returncode == 0 else []
+
+    with open(os.path.join(images, "boot-loader.efi"), "rb") as f:
+        loader = f.read()
+    with open(os.path.join(images, "bzImage"), "rb") as f:
+        kernel = f.read()
+    data = take("EFI/BOOT/BOOTX64.EFI")
+    if result(data is not None, "EFI/BOOT/BOOTX64.EFI present on the ESP"):
+        result(data == loader, f"BOOTX64.EFI is the built boot loader, byte for byte ({len(data)} bytes)")
+        result(is_pe(data) and not is_kernel(data),
+               "BOOTX64.EFI has the MZ and PE headers of an EFI application, and is no kernel")
+    files = names("ARIEL/SYSTEM")
+    short = hashlib.sha256(kernel).hexdigest()[:12]
+    ok = len(files) == 1 and re.fullmatch(r"[0-9A-Za-z._-]{1,40}-" + short + r"\.efi", files[0]) is not None
+    if not result(ok, f"ARIEL/SYSTEM: one system file, <version>-{short}.efi ({', '.join(files) or 'none'})"):
+        return
+    name = files[0][:-4]
+    data = take(f"ARIEL/SYSTEM/{files[0]}")
+    result(data == kernel, "the system file is the built bzImage, byte for byte")
+    result(is_pe(data) and is_kernel(data), "the system file has the MZ and PE headers of an EFI application, and HdrS")
+    entries = names("loader/entries")
+    want = [f"title ArielOS {name[:-13]}", "sort-key arielos", "version 1", f"efi /ARIEL/SYSTEM/{name}.efi",
+            f"options ariel.system={name}"]
+    got = (take(f"loader/entries/arielos-{name}.conf") or b"").decode("utf-8", "replace").splitlines()
+    result(entries == [f"arielos-{name}.conf"] and got == want,
+           f"loader/entries: that system's entry alone, with no try counter ({', '.join(entries) or 'none'})"
+           + ("" if got == want else f"; its text: {got}"))
+    conf = (take("loader/loader.conf") or b"").decode("utf-8", "replace").splitlines()
+    result(conf == LOADER_CONF, "loader.conf: no menu, no key, no other entry, no enrolment, no default"
+                                + ("" if conf == LOADER_CONF else f"; its text: {conf}"))
+    top = run("mdir", "-b", "-i", at, "::loader").stdout.lower()
+    result("random-seed" not in top and "keys" not in top, "loader/: no random-seed and no keys (the loader writes neither)")
+
+
+def check_update_tools(cpio, listing, images):
+    """What an update and a new system's start need (sdk/PROPOSAL-system-update.md, point 3): the programs,
+    and the boot loader a disk of 0.1.0's layout gets, the image's own."""
+    for p in ("usr/bin/ariel-update", "usr/lib/arielos/system-boot"):
+        mode = listing.get(p, ("",))[0]
+        result(mode.startswith("-rwxr-xr-x"), f"initramfs: /{p} is executable ({mode or 'absent'})")
+    for p in ("usr/lib/arielos/system-slots", "usr/lib/arielos/boot-loader"):
+        mode = listing.get(p, ("",))[0]
+        result(mode.startswith("-"), f"initramfs: /{p} ({mode or 'absent'})")
+    rel = "usr/lib/arielos/boot-loader.efi"
+    got = b""
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["cpio", "-id", "--quiet", "-F", cpio, rel], cwd=tmp)
+        f = os.path.join(tmp, rel)
+        if os.path.isfile(f):
+            with open(f, "rb") as h:
+                got = h.read()
+    with open(os.path.join(images, "boot-loader.efi"), "rb") as f:
+        result(got == f.read(), f"initramfs: /{rel} is the image's boot loader, byte for byte ({len(got)} bytes)")
 
 
 def main():
@@ -432,7 +519,7 @@ def main():
     size = os.path.getsize(image)
     result(size < 800 * MIB, f"image size {size // MIB} MiB, under 800 MiB")
 
-    # 3. The ESP: FAT32 labelled ARIELBOOT, BOOTX64.EFI the built kernel, a PE file (EFI stub).
+    # 3. The ESP: FAT32 labelled ARIELBOOT, the boot loader, one system and its entry.
     with open(image, "rb") as f:
         f.seek(f1 * SECTOR)
         boot = f.read(SECTOR)
@@ -440,16 +527,7 @@ def main():
     result(fstype == "FAT32   " and label.rstrip() == "ARIELBOOT",
            f"ESP boot sector: '{fstype.strip()}', label '{label.strip()}'")
     with tempfile.TemporaryDirectory() as tmp:
-        efi = os.path.join(tmp, "BOOTX64.EFI")
-        r = run("mcopy", "-n", "-i", f"{image}@@{f1 * SECTOR}", "::EFI/BOOT/BOOTX64.EFI", efi)
-        if result(r.returncode == 0, "EFI/BOOT/BOOTX64.EFI present on the ESP"):
-            with open(efi, "rb") as e, open(os.path.join(images, "bzImage"), "rb") as k:
-                data = e.read()
-                same = data == k.read()
-            pe = len(data) > 64 and data[:2] == b"MZ" and \
-                data[struct.unpack_from("<I", data, 60)[0]:][:4] == b"PE\0\0"
-            result(same, "BOOTX64.EFI is the built bzImage, byte for byte")
-            result(pe, "BOOTX64.EFI has the MZ and PE headers of an EFI application")
+        check_boot_files(image, f1, images, tmp)
         r = run("mdir", "-b", "-i", f"{image}@@{f1 * SECTOR}", "::ARIEL")
         result(r.returncode == 0 and "README.TXT" in r.stdout.upper(), "ARIEL/README.txt on the ESP")
         result("AUTHORIZED_KEYS" not in r.stdout.upper(), "no authorized_keys in the image (the user adds it)")
@@ -527,8 +605,7 @@ def main():
     result(listing.get("usr/lib/arielos/usb-write", ("",))[0].startswith("-rwxr-xr-x"),
            "initramfs: /usr/lib/arielos/usb-write is executable (ariel_copy's and ariel_report's write window on a USB drive, "
            "sdk/PROPOSAL-usb-sftp.md Amendment 1)")
-    result(listing.get("usr/bin/ariel-update", ("",))[0].startswith("-rwxr-xr-x"),
-           "initramfs: /usr/bin/ariel-update is executable (the system update, TODO/part1-phase6-image.md item 7)")
+    check_update_tools(cpio, listing, images)
     result(listing.get("usr/lib/arielos/bringup", ("",))[0].startswith("-rwxr-xr-x"),
            "initramfs: /usr/lib/arielos/bringup is executable (PID 1 runs it, sdk/PROPOSAL-boot-to-launcher.md 1A)")
     result(listing.get("usr/lib/arielos/launcher-stand-in", ("",))[0].startswith("-rwxr-xr-x"),

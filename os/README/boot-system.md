@@ -394,61 +394,76 @@ judgement of `test` covers it (SFTP by key is judgement 12).
 `os/board-plan.sh` logs in as `ariel@` by key or by this password since the same day ("The
 board session" ([board.md](board.md))).
 
-## Updating the system without writing the pendrive (image 0.4, queue step 7)
+## Updating the system without writing the pendrive (two systems since 2026-12-26)
 
-Writing the image again erases the data partition (the titles, the saves). The system is one
-file on the boot partition, so an update replaces that file and nothing else:
+Writing the image again erases the data partition (the titles, the saves). A system is one file on
+the boot partition, so an update writes a new file there, beside the running one
+(`sdk/PROPOSAL-system-update.md`, point 3):
 
-1. `os/build.sh build` leaves `os/out/arielos-<version>.efi` and its `.sha256` beside the image
-   (the kernel with its initramfs: the image's `EFI/BOOT/BOOTX64.EFI`).
-2. Send it to the board's `/tmp` (RAM) over SFTP, with WinSCP or
-   `scp arielos-<version>.efi ariel@<address>:/tmp/`.
-3. On the board, over SSH: `ariel-update /tmp/arielos-<version>.efi <the SHA-256>`, then
-   `reboot` (or `ariel-update --reboot ...`). Without the hash argument the program reads
-   `<file>.sha256` if you sent it too.
+1. `os/build.sh build` leaves `os/out/arielos-<version>.efi` and its `.sha256` beside the image.
+2. Send it to the board's `/tmp` (RAM) over SFTP: `scp arielos-<version>.efi ariel@<address>:/tmp/`.
+3. Over SSH: `ariel-update --reboot /tmp/arielos-<version>.efi <the SHA-256>`; without the hash it
+   reads `<file>.sha256`, if sent too.
 
-Steps 2 and 3 in one command from the PC: `ariel sync` sends the last system built, `ariel
-update` builds this folder and then syncs (`tools/README.md`; `--reboot` reboots after the swap;
-both refuse an image that does not contain the board's commit, `--force` past it).
+From the PC in one command: `ariel sync`, `ariel update` (`tools/README.md`).
 
-The first image that has `ariel-update` must still be written to the pendrive.
+**The boot partition**
 
-How it does it (`rootfs-overlay/usr/bin/ariel-update`, a busybox `sh` script): the file must
-hash to the SHA-256 given and start with `MZ`; the boot partition must have room for it beside
-the old one; it is copied to `EFI/BOOT/BOOTX64.NEW` and synced, the partition unmounted and
-mounted again so the copy is hashed from the drive, not from memory; only then the swap
-(`BOOTX64.EFI` -> `BOOTX64.OLD`, `BOOTX64.NEW` -> `BOOTX64.EFI`, sync, the old one removed).
-Anything wrong before the swap refuses and leaves the old system. The running system is in RAM
-and reads neither file, so nothing is stopped for the swap; the reboot is PID 1's, which stops
-the launcher first. Each step leaves an `ARIEL-UPDATE:` line in `/run/ariel/init.log`.
+| File | What |
+|---|---|
+| `EFI/BOOT/BOOTX64.EFI` | the boot loader: systemd-boot 256.17 alone (package `ariel-systemd-boot`), patched to refuse every non-volatile EFI variable write and to ignore its own settings in the flash. No update changes it |
+| `ARIEL/SYSTEM/<name>.efi` | a system; `<name>` is `<version>-<12 digits of its SHA-256>`. At most two |
+| `loader/entries/arielos-<name>.conf` | its entry: `version` is an install number (the last installed starts first, whatever its release), `options ariel.system=<name>` tells the system which one it is |
+| `...+<left>-<done>.conf` | the same, on trial: the loader renames it before each start; with 0 left it comes after the others |
+| `loader/loader.conf` | no menu, no keys, no `default` line |
+
+What is particular to this loader is in `usr/lib/arielos/boot-loader` and its package only; the rest is
+`system-slots` (shared), `system-boot` and `usr/bin/ariel-update`.
+
+**An update** never touches the running system's file or entry, which must have no counter. In
+order, each synced: the other entry removed, its file removed, the new file written, the partition
+unmounted and mounted again and the file hashed from the drive, its entry with 3 starts written last. A
+power cut anywhere before that last write leaves the running system as the only choice.
+
+**A start on trial** is settled by PID 1 (`os/init/init.c`, step 4c). The launcher up = one start of
+it has run for 60 s, the opposite of PID 1's give-up rule (3 ends in 60 s); then `system-boot good`
+takes the counter off the entry. With `ARIEL/no-launcher`: at the end of the bring-up. A launcher that
+ends 3 times before that restarts the board, a kernel panic restarts it after 10 s
+(`CONFIG_PANIC_TIMEOUT`), and the third failure brings the previous system back. That one then writes
+`/run/ariel/system-returned` (`version=`, `system=` of the one that failed) at each start, and the
+failed one is not tried again unless it is installed again. A good system whose launcher gives up
+is not restarted: it behaves as before.
+
+**A disk of 0.1.0** (`BOOTX64.EFI` is the system itself), also after 0.1.0's own `ariel-update` put this
+version there, is moved once this system is good (`ss_move`): the copy of the system, the loader's
+files, the entry and `BOOTX64.NEW` are written, synced and read back; then `BOOTX64.NEW` is renamed
+onto `BOOTX64.EFI`. A cut before the rename leaves the system in `BOOTX64.EFI`, which starts and begins
+again. The rename rewrites one 32-byte directory entry in place (`vfat_rename()`,
+`fs/fat/namei_vfat.c:961-980`), so the name is never absent; a cut right after it can leave the
+old file's clusters taken by no file (space only).
 
 What it does not cover:
-- **A power cut between the two renames** leaves no `BOOTX64.EFI` (FAT has no atomic rename):
-  the pendrive does not boot until, on a PC, `BOOTX64.OLD` or `BOOTX64.NEW` is renamed to
-  `BOOTX64.EFI`.
-- **No way back after the swap.** A new system that does not boot means writing the pendrive
-  (the firmware loads only `BOOTX64.EFI`; a fallback is not decided, `TODO/part1-phase6-image.md` item 7).
-- **The hash proves the transfer, not the origin**: whoever can log in can update. An online
-  update needs a signature (later proposal).
-- The command line is inside the file, so an update carries a kernel setting too (the gamepad's,
-  "The board's gamepad" ([hardware.md](hardware.md)), is one).
+- **A launcher that hangs without ending** (a black screen) counts as up, and a bring-up that hangs
+  needs a power cycle by the user: each one uses a start.
+- **Three starts cut by the user within their first minute** also use up the three.
+- **The firmware must let the loader rename a file.** If its FAT driver does not, the counter
+  never goes down. Not proven on the board yet.
+- **The hash proves the transfer, not the origin** (no signature: the proposal's 2B).
 
-Selftest check 17 (`image/update-test.sh`), on a directory standing for the boot partition
-(`ARIEL_UPDATE_ESP`), under the image's busybox `sh`: the update with the hash as an argument,
-from `FILE.sha256`, in upper case; the same system again ("nothing to do"); an interrupted swap
-put back. Controls, each refused with the old file byte for byte and nothing left beside it: a
-wrong hash, a file cut to half, no hash, a hash that is not hexadecimal, a file with no `MZ`, a
-missing file, a partition with no `BOOTX64.EFI`. `check-image.py` holds the program present and
-executable.
+Tests: selftest check 17 (`image/update-test.sh`: a folder as the boot partition, a cut before,
+inside and after every write, the refusals, four mutants that must be caught) and
+`os/build.sh test-update OLD.img.xz` (`image/update-boot-test.sh`: QEMU, from the published 0.1.0).
 
-Result 2026-11-22, without the board: `build` clean, `os/out/arielos-0.4-dev.efi` 30,544,896
-bytes (SHA-256 29905c57...), `rootfs.cpio` 36,922,880 -> 36,929,024 bytes; `selftest` 0
-failures, 0 skipped: check 17 13 checks, 7 of them controls, under busybox; `check-image.py` 68
-checks (was 66). `test` not run again on this build (the script is not on the boot's path).
+Result 2026-12-26, in QEMU (no KVM), not on the board: the system file is 41,473,024 bytes, the
+loader 104,448. Check 17: 47 checks, 15 of them controls, under busybox; 276 cuts, none without a
+system to start. `test-update`: 0 failures: the published 0.1.0 updated by its own `ariel-update`, QEMU
+killed inside the move, the move done at the next start; a good update marked good 61 s after `ready`;
+three panics, and three launcher give-ups, each back to the previous system; the planted save,
+user file and game the same in every system; no record of the loader's in the variable store. `selftest` 0
+failures, 0 skipped; `test` 0 failures, 259 checks. The kernel's own "Rebooting in 10 seconds" line does not reach
+the serial port of this PREEMPT_RT kernel, so the restarts were seen and the 10 s were not measured.
 
-Not judged yet: the unmount / mount read-back and the swap on a real FAT partition, and a boot
-of the updated system (the QEMU judgement of item 7: an update to a second build boots with the
-new version, the data partition unchanged; the next step).
+### On the board, the update of before 2026-12-26 (one file swapped)
 
 **On the board, 2026-11-22**, by hand on the running image of that morning (which had no
 `ariel-update`: the script and the `.efi` sent to `/tmp`, 30,544,896 bytes over SFTP in 1.2 s,

@@ -1,0 +1,77 @@
+# ArielOS: the boot loader's files on the boot partition (sdk/PROPOSAL-system-update.md, point 3).
+# Everything that is particular to systemd-boot is here and in the package ariel-systemd-boot: another
+# loader with the same rule (research/system-update-loader.md, "If the board refuses it") replaces these
+# functions and nothing else.
+#
+# Sourced: by usr/lib/arielos/system-slots, and by board/arielos/post-image.sh for a new image's files.
+# $esp is the boot partition's folder.
+#
+#   EFI/BOOT/BOOTX64.EFI                      the loader (/usr/lib/arielos/boot-loader.efi)
+#   loader/loader.conf                        bl_conf
+#   loader/entries/arielos-NAME.conf          a system marked good: no counter
+#   loader/entries/arielos-NAME+LEFT-DONE.conf   one still on trial; the loader renames it before each
+#                                             start (LEFT down, DONE up), and at LEFT 0 it sorts after the
+#                                             others (systemd v256.17, src/boot/efi/boot.c:1674-1726)
+# NAME names the system file, ARIEL/SYSTEM/NAME.efi.
+BL_TRIES=3   # the starts a new system gets (a choice: sdk/PROPOSAL-system-update.md, point 3)
+
+# loader.conf. No "default" line: it could choose a system that has no try left (boot.c:1771-1776). The
+# menu off reads no key; the other three keep the loader to these entries and out of the firmware's keys.
+bl_conf() {
+    printf '%s\n' "timeout menu-disabled" "editor no" "auto-entries no" "auto-firmware no" "secure-boot-enroll off"
+}
+
+# bl_entry NAME VERSION NUMBER: an entry's text. The loader sorts equal sort-keys by "version", the highest
+# first: here an install number, not the release's version, so that the system installed last is the
+# first choice even when it is the same version built again or an older one put back on purpose.
+# ariel.system tells the running system which entry is its own (/proc/cmdline).
+bl_entry() {
+    printf '%s\n' "title ArielOS $2" "sort-key arielos" "version $3" "efi /ARIEL/SYSTEM/$1.efi" "options ariel.system=$1"
+}
+
+# bl_list: one line per entry, "NAME NUMBER TRIES VERSION"; TRIES is "good" or the starts left. An entry
+# that is not Ariel's (another name) is never listed, so never touched.
+bl_list() {
+    for bl_f in "$esp"/loader/entries/arielos-*.conf; do
+        [ -f "$bl_f" ] || continue
+        bl_n="${bl_f##*/arielos-}"; bl_n="${bl_n%.conf}"; bl_t=good
+        case "$bl_n" in *+*) bl_t="${bl_n##*+}"; bl_t="${bl_t%%-*}"; bl_n="${bl_n%+*}" ;; esac
+        bl_v="$(sed -n 's/^version \([0-9][0-9]*\).*/\1/p' "$bl_f" | head -n 1)"
+        bl_r="$(sed -n 's/^title ArielOS \([^ ]*\).*/\1/p' "$bl_f" | head -n 1)"
+        echo "$bl_n ${bl_v:-0} ${bl_t:-0} ${bl_r:-unknown}"
+    done
+}
+
+# bl_add NAME VERSION NUMBER [TRIES]: the entry, whole on the disk before its name is one the loader reads
+# (it reads *.conf). ss_sync is system-slots'.
+bl_add() {
+    mkdir -p "$esp/loader/entries" || return 1
+    bl_entry "$1" "$2" "$3" > "$esp/loader/entries/arielos-$1.new" && ss_sync &&
+        mv -f "$esp/loader/entries/arielos-$1.new" "$esp/loader/entries/arielos-$1${4:++$4}.conf" && ss_sync
+}
+
+# bl_remove NAME: its entry, whatever its counter says.
+bl_remove() {
+    for bl_f in "$esp/loader/entries/arielos-$1.conf" "$esp/loader/entries/arielos-$1"+*.conf; do
+        [ ! -f "$bl_f" ] || rm -f "$bl_f" || return 1
+    done
+}
+
+# bl_good NAME: the counter taken off the entry's name. The other system's entry never has one then
+# (ariel-update asks for it), so a power cut inside this rename still leaves a system to start.
+bl_good() {
+    for bl_f in "$esp/loader/entries/arielos-$1"+*.conf; do
+        [ ! -f "$bl_f" ] || mv -f "$bl_f" "$esp/loader/entries/arielos-$1.conf" || return 1
+    done
+    [ -f "$esp/loader/entries/arielos-$1.conf" ] && ss_sync
+}
+
+# bl_sweep: what a cut bl_add left.
+bl_sweep() { rm -f "$esp"/loader/entries/arielos-*.new; }
+
+# bl_install: the loader's own files but BOOTX64.EFI itself, which system-slots swaps.
+bl_install() {
+    mkdir -p "$esp/loader/entries" && bl_conf > "$esp/loader/loader.conf"
+}
+# bl_installed: read back, they are what they should be.
+bl_installed() { [ "$(bl_conf)" = "$(cat "$esp/loader/loader.conf" 2>/dev/null)" ]; }

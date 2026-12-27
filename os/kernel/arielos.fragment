@@ -3,8 +3,9 @@
 # os/kernel/check-config.sh fails the build otherwise (olddefconfig drops an unknown or unmet
 # symbol silently). Every symbol was found in the Kconfig files of 6.18.62 before it was written.
 
-# Boot: no boot loader, the kernel's EFI stub as BOOTX64.EFI (point 3A), the command line built
-# in. Serial first, the screen last: /dev/console is the screen, the serial port keeps the log.
+# Boot: the kernel's EFI stub (point 3A), started by the boot loader of the package
+# ariel-systemd-boot (sdk/PROPOSAL-system-update.md, point 3) or as BOOTX64.EFI itself; the command
+# line built in, the loader's one option (ariel.system=) before it. Serial first, the screen last: /dev/console is the screen, the serial port keeps the log.
 # No amdgpu.ppfeaturemask: the kernel's default 0xfff7bfff (amdgpu_drv.c, amdgpu_pp_feature_mask),
 # as Bazzite runs. The init's clock stage needs no overdrive bit (PP_OVERDRIVE_MASK 0x4000) on this
 # chip: cyan_skillfish_ppt.c sets smu->is_apu, and amdgpu_dpm_is_overdrive_supported() is
@@ -189,6 +190,15 @@ CONFIG_BTRFS_FS=y
 CONFIG_ZLIB_INFLATE=y
 CONFIG_LZO_DECOMPRESS=y
 CONFIG_ZSTD_DECOMPRESS=y
+
+# A kernel panic restarts the board after 10 s (sdk/PROPOSAL-system-update.md, point 3): a new system
+# that panics then uses its next try by itself, and after the last one the boot loader starts the
+# previous system. PANIC_TIMEOUT (lib/Kconfig.debug:1070-1079, 6.18.62): "If n = 0, then we wait
+# forever", its default, which waited for the user before the watchdog was armed. The 10 s are a
+# choice: time to read or photograph the last lines. In normal use every panic, a good system's too,
+# ends in a restart instead of a stopped screen; once PID 1 has armed the watchdog that was already so,
+# after its timeout. "panic=0" on the command line or /proc/sys/kernel/panic keeps the screen.
+CONFIG_PANIC_TIMEOUT=10
 
 # The hardware watchdog (sdk/PROPOSAL-watchdog.md, approved 2026-11-13): the FCH's TCO timer,
 # opened and fed by PID 1, and no process can stop it (only the reboot notifier does, on a clean

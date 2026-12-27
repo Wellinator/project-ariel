@@ -139,6 +139,14 @@ image, and no write was seen.
 3. No `default` in `loader.conf`, no `loader/random-seed`, no `loader/keys`.
 4. A new entry written last, after its system file is on the disk and read back.
 
+## As built (step 2, 2026-12-26)
+
+The package `ariel-systemd-boot` builds the loader with Buildroot's cross compiler. Two patches: every
+non-volatile variable write or delete is refused, and the loader's own settings in the flash are
+read as absent (a one-shot choice that can no longer be deleted would be obeyed for ever); meson does not ask for the
+libraries only the rest of systemd needs. The panic timeout is 10 s. The tests and what a power cut
+leaves: `os/README/boot-system.md`.
+
 ## Only the board can prove
 
 - That its firmware starts the loader from `EFI/BOOT/BOOTX64.EFI` and that `DeviceHandle` is the ESP there.

@@ -50,5 +50,6 @@ row | tests/graphics/bvh_test.c | - | a test the image does not build or install
 row | shell/pad_sdl_test.c | - | a CPU test the image does not build or install; the database in the image is the package ariel-gamecontrollerdb, with its own entry
 row | tools/ps5scan/ps5scan.py | - | a tool of the development PC, not installed
 row | os/br2-external/patches/linux/ | - | no entry of its own: the patches are part of the image's kernel, whose entry and text are the Buildroot package linux's
+row | os/br2-external/package/ariel-systemd-boot/ | - | no entry of its own: the patches are part of the image's boot loader, whose entry and text are the Buildroot package ariel-systemd-boot's
 row | shell/design/home.html | - | the prototype of the launcher, a page for the development PC, not installed
 row | site/fonts/NotoSans-Regular-latin.woff2 | - | the website's fonts, not installed; the image's atlases are the row shell/font/ui.atx

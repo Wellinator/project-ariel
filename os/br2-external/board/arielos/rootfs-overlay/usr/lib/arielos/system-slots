@@ -1,0 +1,143 @@
+# ArielOS: the boot partition with two systems (sdk/PROPOSAL-system-update.md, point 3), what
+# usr/bin/ariel-update and usr/lib/arielos/system-boot share. Sourced.
+#
+#   EFI/BOOT/BOOTX64.EFI         the boot loader (usr/lib/arielos/boot-loader), which no update changes
+#   ARIEL/SYSTEM/<name>.efi      a system, whole: the kernel with its initramfs and its command line
+#   (and the loader's entries)   which one starts, and how many starts a new one has left
+#
+# <name> is <version>-<the first 12 digits of the file's SHA-256>, so two builds of one version have two
+# names. At most two systems: the one running, never touched, and the other.
+#
+# The layout before 0.1.1: BOOTX64.EFI is the system itself. ss_move turns that into the above.
+#
+# ARIEL_SYSTEM_ROOT and ARIEL_UPDATE_ESP (the offline test, os/image/update-test.sh): a folder in place
+# of / for the files read here, and one used as the boot partition, already "mounted".
+SS_ROOT="${ARIEL_SYSTEM_ROOT:-}"
+SS_LIB="$SS_ROOT/usr/lib/arielos"
+SS_RUN="$SS_ROOT/run/ariel"
+SS_LOG="$SS_RUN/init.log"
+SS_LOCK="$SS_RUN/update.lock"
+SS_MNT=/run/ariel/update-esp
+SS_PENDING="$SS_RUN/system-pending"     # what the launcher's start settles (system-boot; PID 1 reads it)
+SS_NAME="$SS_RUN/system-name"           # the running system's name, once it is known
+SS_RETURNED="$SS_RUN/system-returned"   # the previous system came back: which one failed
+. "$SS_LIB/boot-loader"
+esp="${ARIEL_UPDATE_ESP:-$SS_MNT}"
+boot="$esp/EFI/BOOT"
+ss_mounted=0
+ss_locked=0
+
+ss_mount() {   # $1: ro or rw
+    [ -n "$ARIEL_UPDATE_ESP" ] && return 0
+    ss_dev="$(cat "$SS_RUN/esp-dev" 2>/dev/null)"
+    [ -b "$ss_dev" ] || { ss_why="no boot partition (/run/ariel/esp-dev)"; return 1; }
+    # The bring-up never writes an NVMe disk's name there; this guard stands on its own.
+    case "${ss_dev##*/}" in nvme*) ss_why="$ss_dev is on an NVMe disk: refused"; return 1 ;; esac
+    mkdir -p "$SS_MNT"
+    mount -t vfat -o "$1" "$ss_dev" "$SS_MNT" 2>/dev/null || { ss_why="the boot partition $ss_dev does not mount"; return 1; }
+    ss_mounted=1
+}
+ss_umount() {
+    [ "$ss_mounted" = 1 ] || return 0
+    umount "$SS_MNT" && ss_mounted=0
+}
+# Unmounted and mounted again: what is read next comes from the drive, not from memory.
+ss_remount() {
+    ss_umount || { ss_why="the boot partition does not unmount"; return 1; }
+    ss_mount rw || { ss_why="the boot partition does not mount again"; return 1; }
+}
+# The boot partition written out, and only it: plain sync waits for every drive, one that does not answer
+# too (shell/docs/slow-drives.md). FAT's syncfs does not empty the drive's own cache (fs/fat/inode.c has no
+# sync_fs); the fsync of a folder does (fs/fat/file.c:186-200, blkdev_issue_flush).
+ss_sync() { sync -f "$esp" && sync "$boot"; }
+
+ss_lock() {   # $1: seconds to wait for another one to finish
+    mkdir -p "$SS_RUN"
+    ss_n=0
+    until mkdir "$SS_LOCK" 2>/dev/null; do
+        [ "$ss_n" -lt "$1" ] || return 1
+        sleep 1; ss_n=$((ss_n + 1))
+    done
+    ss_locked=1
+}
+ss_done() {   # the end, whatever it was
+    ss_umount 2>/dev/null
+    [ "$ss_locked" = 1 ] && rmdir "$SS_LOCK" 2>/dev/null
+    ss_locked=0
+    return 0
+}
+
+ss_hash() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
+ss_free_kb() { df -k "$esp" | tail -n 1 | tr -s ' ' | cut -d' ' -f4; }
+# A system file, not a boot loader: both are EFI programs (MZ); only a Linux kernel has "HdrS" at 0x202
+# (Documentation/arch/x86/boot.rst, "The Real-Mode Kernel Header").
+ss_is_system() {
+    [ "$(head -c 2 "$1" 2>/dev/null)" = MZ ] && [ "$(dd if="$1" bs=1 skip=514 count=4 2>/dev/null)" = HdrS ]
+}
+ss_version() {   # $1: a version's text -> itself, or "unknown" when a file name could not hold it
+    case "$1" in ''|*[!0-9A-Za-z._-]*) echo unknown; return 0 ;; esac
+    [ "${#1}" -le 40 ] && echo "$1" || echo unknown
+}
+ss_name() { echo "$1-$(echo "$2" | cut -c1-12)"; }   # VERSION SHA256
+# The running system's name: this boot's record, else the loader's option on the command line. Empty: the
+# system was not started by the loader.
+ss_running() {
+    if [ -s "$SS_NAME" ]; then cat "$SS_NAME"; return 0; fi
+    for ss_w in $(cat "$SS_ROOT/proc/cmdline" 2>/dev/null); do
+        case "$ss_w" in ariel.system=*) echo "${ss_w#ariel.system=}"; return 0 ;; esac
+    done
+}
+# bl_list's line of system $1
+ss_entry() { bl_list | while read -r ss_a ss_b; do [ "$ss_a" = "$1" ] && { echo "$ss_a $ss_b"; break; }; done; }
+ss_next() { bl_list | { ss_m=0; while read -r _ ss_i _; do [ "$ss_i" -gt "$ss_m" ] && ss_m="$ss_i"; done; echo $((ss_m + 1)); }; }
+
+# ss_clear KEEP: every system but KEEP removed, its entry first: an entry never names a file that is gone.
+ss_clear() {
+    bl_sweep
+    for ss_o in $(bl_list | cut -d' ' -f1); do
+        [ "$ss_o" = "$1" ] || bl_remove "$ss_o" || return 1
+    done
+    ss_sync || return 1
+    for ss_f in "$esp"/ARIEL/SYSTEM/*; do
+        [ ! -f "$ss_f" ] || [ "$ss_f" = "$esp/ARIEL/SYSTEM/$1.efi" ] || rm -f "$ss_f" || return 1
+    done
+    ss_sync
+}
+
+# ss_move VERSION: a disk whose BOOTX64.EFI is the running system gets the layout above, that system as
+# its only one, with no counter. Returns 1 with ss_why, BOOTX64.EFI still the system. What a power cut
+# leaves at each write:
+#   1. another layout's leftovers removed (a loader that BOOTX64.EFI no longer is does not read them),
+#      the system's copy, the loader's files, the entry, BOOTX64.NEW (the loader), synced, the partition
+#      mounted again and everything read back: BOOTX64.EFI is still the system, which starts and does
+#      this again from the beginning;
+#   2. BOOTX64.NEW renamed onto BOOTX64.EFI: the firmware finds the system or the loader, never nothing.
+#      FAT has no atomic rename, but one onto an existing name does not remove it first: vfat_rename()
+#      writes the new start and size into the old name's own 32-byte entry, inside one sector
+#      (fs/fat/namei_vfat.c:961-980), then removes the other name. The system's old clusters must not be
+#      freed on the disk before that sector is written, or a cut would leave a name for free space: the
+#      file is held open across the sync, and an inode in use is not freed. A cut before that end leaves
+#      those clusters taken by no file (the size of a system file, space only).
+ss_move() {
+    ss_old="$(ss_hash "$boot/BOOTX64.EFI")"
+    ss_new="$(ss_name "$1" "$ss_old")"
+    ss_ldr="$(ss_hash "$SS_LIB/boot-loader.efi")"
+    { [ -n "$ss_ldr" ] && [ -n "$ss_old" ]; } || { ss_why="$SS_LIB/boot-loader.efi or BOOTX64.EFI cannot be read"; return 1; }
+    ss_clear "" && rm -f "$boot/BOOTX64.NEW" "$boot/BOOTX64.OLD" && ss_sync || { ss_why="the boot partition cannot be written"; return 1; }
+    ss_need=$(( $(wc -c < "$boot/BOOTX64.EFI") / 1024 + 2048 ))
+    [ "$(ss_free_kb)" -ge "$ss_need" ] || { ss_why="the boot partition has $(ss_free_kb) KiB free, a copy of the system needs $ss_need"; return 1; }
+    { mkdir -p "$esp/ARIEL/SYSTEM" && cp "$boot/BOOTX64.EFI" "$esp/ARIEL/SYSTEM/$ss_new.efi" && bl_install &&
+        cp "$SS_LIB/boot-loader.efi" "$boot/BOOTX64.NEW" && ss_sync && bl_add "$ss_new" "$1" 1; } ||
+        { ss_why="the copies to the boot partition failed"; return 1; }
+    ss_remount || return 1
+    { [ "$(ss_hash "$esp/ARIEL/SYSTEM/$ss_new.efi")" = "$ss_old" ] && [ "$(ss_hash "$boot/BOOTX64.NEW")" = "$ss_ldr" ] &&
+        bl_installed && [ "$(ss_entry "$ss_new")" = "$ss_new 1 good $1" ]; } ||
+        { ss_why="the copies on the boot partition do not read back"; return 1; }
+    exec 9< "$boot/BOOTX64.EFI"
+    mv -f "$boot/BOOTX64.NEW" "$boot/BOOTX64.EFI" && ss_sync
+    ss_rc=$?
+    exec 9<&-
+    [ "$ss_rc" = 0 ] && ss_sync || { ss_why="the loader could not take BOOTX64.EFI's place"; return 1; }
+    echo "$ss_new" > "$SS_NAME"
+    rm -f "$SS_PENDING"
+}

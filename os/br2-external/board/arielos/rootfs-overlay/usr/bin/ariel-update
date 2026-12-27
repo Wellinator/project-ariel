@@ -1,71 +1,52 @@
 #!/bin/sh
-# ArielOS: the system replaced by a new one, without writing the pendrive again (TODO/part1-phase6-image.md,
-# "Image 0.4", item 7; the author, 2026-11-22: the safe update over SSH / SFTP).
+# ArielOS: a new system installed beside the running one (sdk/PROPOSAL-system-update.md, point 3; the
+# author, 2026-11-22: the safe update over SSH / SFTP; 2026-12-26: two systems with a way back).
 #
 #   ariel-update [--reboot] FILE [SHA256]
 #
-# The whole system is one file, EFI/BOOT/BOOTX64.EFI on the boot partition (the kernel with its
-# initramfs and its command line, os/README/kernel-image/image-and-boot-test.md "The image"); FILE is a new one, the
-# arielos-<version>.efi of `os/build.sh build`, sent by SFTP / scp (to /tmp: RAM). SHA256 is its
-# hash as the build printed it; without it the first field of FILE.sha256 is taken. The data
-# partition (the titles, the saves) is never touched.
+# A system is one file (the kernel with its initramfs and its command line,
+# os/README/kernel-image/image-and-boot-test.md "The image"); FILE is a new one, the
+# arielos-<version>.efi of `os/build.sh build` or of a release, sent by SFTP / scp (to /tmp: RAM). SHA256
+# is its hash as the build printed it; without it the first field of FILE.sha256 is taken. The data
+# partition and ARIEL-GAMES (the titles, the saves) are never touched.
 #
-# In order, and anything wrong refuses with the old system still in place:
-#   1. FILE hashes to SHA256 and starts with "MZ" (an EFI program, as check-image.py asks);
-#   2. the boot partition has room for it beside the old one;
-#   3. FILE is copied to EFI/BOOT/BOOTX64.NEW and synced; the partition is unmounted and mounted
-#      again, so the copy is read back from the drive, not from memory, and hashed again;
-#   4. the swap: BOOTX64.EFI -> BOOTX64.OLD, BOOTX64.NEW -> BOOTX64.EFI, sync, BOOTX64.OLD
-#      removed, sync.
-# The running system is in RAM and reads neither file, so nothing is stopped for the swap; the
-# new system starts at the next boot (--reboot: busybox reboot, where PID 1 stops the launcher
-# first, os/init/init.c).
+# The boot partition holds a boot loader and at most two systems (usr/lib/arielos/system-slots). The running
+# one, its file and its entry, is never touched; the other one is replaced. In order, and anything wrong
+# refuses with the running system as the one that starts:
+#   1. FILE hashes to SHA256 and is a system file ("MZ", an EFI program, and a Linux kernel's "HdrS");
+#   2. a disk of the layout before 0.1.1 (BOOTX64.EFI the system itself) is moved to this one first
+#      (ss_move), so the way back exists for this update already;
+#   3. the running system must be a good one (no counter on its entry): it is the way back;
+#   4. there is room, the other system's counted in;
+#   5. the other system's entry is removed, then its file, synced;
+#   6. FILE is copied to ARIEL/SYSTEM and synced; the partition is unmounted and mounted again, so the
+#      copy is read back from the drive, not from memory, and hashed again;
+#   7. its entry is written last, with 3 starts, and synced.
+# A power cut anywhere in 5 to 7 leaves the running system as the only choice; after 7 the new one starts
+# next. It gets 3 starts: one that brings the launcher up is marked good (usr/lib/arielos/system-boot), and
+# after three that do not, the loader starts this system again. The running system is in RAM and reads
+# neither file, so nothing is stopped; --reboot: busybox reboot, where PID 1 stops the launcher first.
 #
-# What is not covered: FAT has no atomic rename. A power cut between the two renames of step 4
-# leaves BOOTX64.OLD and BOOTX64.NEW and no BOOTX64.EFI: the firmware then finds nothing to boot
-# on the pendrive. The next run of this script (from another boot) puts BOOTX64.OLD back; on a
-# PC, rename either file to BOOTX64.EFI. There is no fallback to the previous version after a
-# swap (the firmware loads only BOOTX64.EFI; not decided, TODO/part1-phase6-image.md item 7).
+# Exit: 0 installed, or nothing to do; 1 refused; 2 usage. Each line "ARIEL-UPDATE: ..." also goes to
+# /run/ariel/init.log. tools/ariel.py reads "done:", "nothing to do:" and "refused:".
 #
-# Exit: 0 swapped, 1 refused (the old system in place), 2 usage. Each line "ARIEL-UPDATE: ..."
-# also goes to /run/ariel/init.log (ARIEL/boot.log at the init's next save).
-#
-# ARIEL_UPDATE_ESP (the offline test, os/image/update-test.sh): a directory used as the boot
-# partition, already "mounted"; nothing is mounted or unmounted then.
-LOG=/run/ariel/init.log
-MNT=/run/ariel/update-esp
-LOCK=/run/ariel/update.lock
-mounted=0
-locked=0
+# The offline test (os/image/update-test.sh): ARIEL_UPDATE_ESP and ARIEL_SYSTEM_ROOT, system-slots.
+. "${ARIEL_SYSTEM_ROOT:-}/usr/lib/arielos/system-slots"
 
 say() {
     echo "ARIEL-UPDATE: $*"
-    [ -w "$LOG" ] && echo "ARIEL-UPDATE: $*" >> "$LOG"
+    [ -w "$SS_LOG" ] && echo "ARIEL-UPDATE: $*" >> "$SS_LOG"
     return 0
 }
-cleanup() {
-    [ "$mounted" = 1 ] && umount "$MNT" 2>/dev/null && mounted=0
-    [ "$locked" = 1 ] && rmdir "$LOCK" 2>/dev/null
-    return 0
-}
+part=   # the new system's file while it has no entry
 refuse() {
-    [ -n "$boot" ] && rm -f "$boot/BOOTX64.NEW" 2>/dev/null
-    [ -n "$boot" ] && sync
+    [ -n "$part" ] && rm -f "$part" 2>/dev/null && ss_sync
     say "refused: $*"
-    cleanup
+    ss_done
     exit 1
 }
-hash_of() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
-esp_mount() {
-    [ -n "$ARIEL_UPDATE_ESP" ] && return 0
-    mount -t vfat "$dev" "$MNT" 2>/dev/null && mounted=1
-}
-esp_umount() {
-    [ -n "$ARIEL_UPDATE_ESP" ] && return 0
-    umount "$MNT" && mounted=0
-}
+nothing() { say "nothing to do: $*"; ss_done; exit 0; }
 
-boot=
 reboot=0
 [ "$1" = --reboot ] && { reboot=1; shift; }
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
@@ -83,62 +64,96 @@ case "$want" in
     *[!0-9a-f]*) refuse "the SHA-256 given is not hexadecimal" ;;
 esac
 [ "${#want}" = 64 ] || refuse "no SHA-256 given (64 hexadecimal digits, or $file.sha256)"
-got="$(hash_of "$file")"
+got="$(ss_hash "$file")"
 [ "$got" = "$want" ] || refuse "$file hashes to ${got:-nothing}, not to the SHA-256 given"
 [ "$(head -c 2 "$file")" = MZ ] || refuse "$file is not an EFI program (no MZ at its start)"
+ss_is_system "$file" || refuse "$file is not a system file (an EFI program, but no Linux kernel)"
 size="$(wc -c < "$file")"
+# The version, for the entry's title: the file's name says it, nothing inside the file does.
+version="${file##*/}"
+case "$version" in arielos-*.efi) version="${version#arielos-}"; version="$(ss_version "${version%.efi}")" ;; *) version=unknown ;; esac
 
 # 2. The boot partition.
-if [ -n "$ARIEL_UPDATE_ESP" ]; then
-    esp="$ARIEL_UPDATE_ESP"
-else
-    mkdir -p /run/ariel
-    mkdir "$LOCK" 2>/dev/null || refuse "another ariel-update is running ($LOCK)"
-    locked=1
-    dev="$(cat /run/ariel/esp-dev 2>/dev/null)"
-    [ -b "$dev" ] || refuse "no boot partition (/run/ariel/esp-dev)"
-    esp="$MNT"
-    mkdir -p "$MNT"
-    esp_mount || refuse "the boot partition $dev does not mount"
-fi
-boot="$esp/EFI/BOOT"
+ss_lock 0 || refuse "another ariel-update is running, or the system is being marked good ($SS_LOCK)"
+ss_mount rw || refuse "$ss_why"
 rm -f "$boot/BOOTX64.NEW"
 if [ ! -f "$boot/BOOTX64.EFI" ] && [ -f "$boot/BOOTX64.OLD" ]; then
-    # An earlier swap was cut between its two renames.
-    mv "$boot/BOOTX64.OLD" "$boot/BOOTX64.EFI" && sync
+    # A swap of the ariel-update before 0.1.1, cut between its two renames.
+    mv "$boot/BOOTX64.OLD" "$boot/BOOTX64.EFI" && ss_sync
     say "an interrupted update found: BOOTX64.OLD put back as BOOTX64.EFI"
 fi
-[ -f "$boot/BOOTX64.EFI" ] || { boot=; refuse "no EFI/BOOT/BOOTX64.EFI on the boot partition"; }
-old="$(hash_of "$boot/BOOTX64.EFI")"
-if [ "$old" = "$want" ]; then
-    say "nothing to do: the boot partition already holds this system (SHA-256 $want)"
-    cleanup
-    exit 0
+[ -f "$boot/BOOTX64.EFI" ] || refuse "no EFI/BOOT/BOOTX64.EFI on the boot partition"
+running="$(ss_running)"
+if ss_is_system "$boot/BOOTX64.EFI"; then
+    [ -z "$running" ] || refuse "BOOTX64.EFI was replaced by a system file since this start: restart first"
+    [ "$(ss_hash "$boot/BOOTX64.EFI")" != "$want" ] || nothing "the boot partition already holds this system (SHA-256 $want)"
+    ss_move "$(ss_version "$(cat "$SS_ROOT/etc/arielos-version" 2>/dev/null)")" || refuse "$ss_why"
+    running="$(ss_running)"
+    say "the boot partition moved to the two systems' layout, the running system is $running"
 fi
-free_kb="$(df -k "$esp" | tail -n 1 | tr -s ' ' | cut -d' ' -f4)"
-need_kb=$(( size / 1024 + 1024 ))
-[ "${free_kb:-0}" -ge "$need_kb" ] ||
-    refuse "the boot partition has ${free_kb:-0} KiB free, the new system needs $need_kb"
 
-# 3. The copy, read back from the drive.
-cp "$file" "$boot/BOOTX64.NEW" && sync || refuse "the copy to the boot partition failed"
-esp_umount || refuse "the boot partition does not unmount"
-esp_mount || { boot=; refuse "the boot partition does not mount again (BOOTX64.NEW left there)"; }
-back="$(hash_of "$boot/BOOTX64.NEW")"
+# 3. What stays: the running system; one the loader did not start (another boot, a kernel loaded by hand)
+#    leaves the good system installed last.
+keep="$(ss_entry "$running")"
+[ -n "$keep" ] || keep="$(bl_list | grep ' good ' | sort -k2,2n | tail -n 1)"
+[ -n "$keep" ] || refuse "no good system on the boot partition to go back to"
+read -r keep keep_num keep_tries _ <<T
+$keep
+T
+[ "$keep_tries" = good ] || refuse "the running system $keep is not marked good yet (it is once the launcher has been up for a minute)"
+keep_file="$esp/ARIEL/SYSTEM/$keep.efi"
+ss_is_system "$keep_file" || refuse "the file of $keep is not on the boot partition"
+short="$(ss_name "" "$want")"   # "-<12 digits>", the end of a name
+
+# Already there: the running system, unless a newer one would start before it; or the other one, waiting for
+# its first starts. One that used them all, or that was replaced by the running one, is installed again.
+other="$(bl_list | while read -r n i t v; do [ "$n" = "$keep" ] || echo "$n $i $t"; done | head -n 1)"
+read -r other other_num other_tries <<T
+$other
+T
+first=0   # 1: the other system is the one that starts next
+[ -n "$other" ] && [ "$other_num" -gt "$keep_num" ] && [ "$other_tries" != 0 ] && first=1
+case "$keep" in *"$short")
+    if [ "$(ss_hash "$keep_file")" = "$want" ]; then
+        if [ "$first" = 1 ]; then
+            ss_clear "$keep" || refuse "$other could not be removed"
+            nothing "this system is the running one (SHA-256 $want); $other, which would have started before it, is removed"
+        fi
+        nothing "the boot partition already holds this system (SHA-256 $want)"
+    fi ;;
+esac
+case "$other" in *"$short")
+    if [ "$first" = 1 ] && [ "$(ss_hash "$esp/ARIEL/SYSTEM/$other.efi")" = "$want" ]; then
+        nothing "the boot partition already holds this system (SHA-256 $want): it starts at the next boot"
+    fi ;;
+esac
+
+# 4. The room, the systems that go counted in.
+kb="$(ss_free_kb)"
+for f in "$esp"/ARIEL/SYSTEM/*; do
+    [ ! -f "$f" ] || [ "$f" = "$keep_file" ] || kb=$(( ${kb:-0} + $(wc -c < "$f") / 1024 ))
+done
+need_kb=$(( size / 1024 + 1024 ))
+[ "${kb:-0}" -ge "$need_kb" ] || refuse "the boot partition has ${kb:-0} KiB for it, the new system needs $need_kb"
+
+# 5. The other system goes.
+name="$(ss_name "$version" "$want")"
+[ "$name" != "$keep" ] || refuse "the name $name is the running system's"
+number="$(ss_next)"
+ss_clear "$keep" || refuse "the other system could not be removed"
+
+# 6. The copy, read back from the drive.
+part="$esp/ARIEL/SYSTEM/$name.efi"
+{ mkdir -p "$esp/ARIEL/SYSTEM" && cp "$file" "$part" && ss_sync; } || refuse "the copy to the boot partition failed"
+ss_remount || { [ "$ss_mounted" = 1 ] || [ -n "$ARIEL_UPDATE_ESP" ] || part=; refuse "$ss_why"; }
+back="$(ss_hash "$part")"
 [ "$back" = "$want" ] || refuse "the copy on the boot partition hashes to ${back:-nothing}"
 
-# 4. The swap.
-if mv "$boot/BOOTX64.EFI" "$boot/BOOTX64.OLD" && mv "$boot/BOOTX64.NEW" "$boot/BOOTX64.EFI"; then
-    sync
-else
-    [ -f "$boot/BOOTX64.EFI" ] || mv "$boot/BOOTX64.OLD" "$boot/BOOTX64.EFI"
-    sync
-    refuse "the swap failed, the old system put back"
-fi
-rm -f "$boot/BOOTX64.OLD"
-sync
-say "done: BOOTX64.EFI is now $size bytes, SHA-256 $want (was $old); it starts at the next boot"
-cleanup
+# 7. Its entry.
+bl_add "$name" "$version" "$number" "$BL_TRIES" || { bl_sweep; bl_remove "$name"; refuse "its entry could not be written"; }
+part=
+say "done: $name is installed, $size bytes, SHA-256 $want; it starts at the next boot, $BL_TRIES times at most before $keep comes back"
+ss_done
 if [ "$reboot" = 1 ]; then
     say "rebooting"
     reboot

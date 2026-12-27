@@ -185,10 +185,11 @@ and not to Bazzite.
   `ariel-update` runs there and its lines show here. The verdict is `ariel-update`'s own last line
   (`done:`, or `nothing to do:` when the pendrive already holds that system), not only its exit
   code: a session cut after `done:` (by `--reboot`, or lost) is still a swap. Exit 0 swapped or
-  nothing to do; 1 refused (the old system in place), a board with no `ariel-update` (Bazzite,
+  nothing to do; 1 refused (the old system in place; also in a new system's first minute, before it is
+  marked good), a board with no `ariel-update` (Bazzite,
   or an image older than 2026-11-22) or the board's script not started (nothing sent); 2 a bad
   file or nothing built; 3 no SSH session (nothing sent); 4 the session lost during the transfer
-  or the swap, before `done:` (run `sync` again: `ariel-update` puts back a cut swap).
+  or the swap, before `done:` (run `sync` again: a cut update leaves the running system as the one that starts).
 - **The new system starts at the next boot from the pendrive.** `--reboot` reboots the board
   after the swap; the pendrive is first in the firmware's boot order (set in the BIOS by the
   author, 2026-11-28), so a reboot, a power-on or a smart-plug power cycle boots it with no

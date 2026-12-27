@@ -9,7 +9,13 @@ board="$(dirname "$0")"
 version="$(cat "$board/rootfs-overlay/etc/arielos-version")"
 
 cp "$board/ARIEL-README.txt" "$images/ARIEL-README.txt"
-sed "s/@VERSION@/$version/g" "$board/genimage.cfg" > "$images/genimage.cfg"
+# The boot partition's one system, named as an installed one is (usr/lib/arielos/system-slots, ss_name), and
+# the boot loader's files, by the functions the running system uses: install number 1, no try counter.
+. "$board/rootfs-overlay/usr/lib/arielos/boot-loader"
+system="$version-$(sha256sum "$images/bzImage" | cut -c1-12)"
+bl_conf > "$images/boot-loader.conf"
+bl_entry "$system" "$version" 1 > "$images/boot-entry.conf"
+sed "s/@VERSION@/$version/g; s/@SYSTEM@/$system/g" "$board/genimage.cfg" > "$images/genimage.cfg"
 support/scripts/genimage.sh -c "$images/genimage.cfg"
 
 cd "$images"

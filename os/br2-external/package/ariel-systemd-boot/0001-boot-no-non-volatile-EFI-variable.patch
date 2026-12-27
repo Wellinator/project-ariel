@@ -1,0 +1,68 @@
+From: Project Ariel <ariel@invalid>
+Subject: [PATCH] boot: no non-volatile EFI variable written, deleted or obeyed
+
+ArielOS never writes the board's firmware (sdk/PROPOSAL-system-update.md; docs/DECISIONS.md). The
+configuration already avoids most of the loader's non-volatile writes; this makes the rule hold by
+construction (research/system-update-loader.md, section 1):
+
+- efivar_set_raw(), which every write but one goes through, refuses a write with
+  EFI_VARIABLE_NON_VOLATILE and a write of no bytes, which deletes the variable (UEFI 2.10, 8.2.3,
+  SetVariable()). The volatile variables of each boot are still set.
+- set_custom_mode(), the one other caller of SetVariable() in the loader, refuses.
+- efivar_get_raw() says "not found" for the loader's own vendor GUID: a LoaderEntryOneShot or
+  LoaderConfigTimeoutOneShot that another systemd-boot left on the board could no longer be deleted
+  after its use, so it would be obeyed at every boot, and a LoaderEntryDefault would replace the
+  choice by tries. The loader's settings are loader.conf's alone.
+
+Not for upstream: a policy of ArielOS.
+
+Signed-off-by: Project Ariel <ariel@invalid>
+---
+--- a/src/boot/efi/util.c
++++ b/src/boot/efi/util.c
+@@ -12,6 +12,10 @@
+         assert(vendor);
+         assert(name);
+         assert(buf || size == 0);
++
++        /* Project Ariel: nothing in the firmware's flash is written or deleted (size 0 deletes). */
++        if (size == 0 || (flags & EFI_VARIABLE_NON_VOLATILE) != 0)
++                return EFI_WRITE_PROTECTED;
+ 
+         flags |= EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS;
+         return RT->SetVariable((char16_t *) name, (EFI_GUID *) vendor, flags, size, (void *) buf);
+@@ -185,6 +189,11 @@
+ 
+         assert(vendor);
+         assert(name);
++
++        /* Project Ariel: the loader's settings are loader.conf's alone; one in the flash could not be
++         * deleted after its use (efivar_set_raw above). */
++        if (efi_guid_equal(vendor, MAKE_GUID_PTR(LOADER)))
++                return EFI_NOT_FOUND;
+ 
+         size_t size = 0;
+         err = RT->GetVariable((char16_t *) name, (EFI_GUID *) vendor, NULL, &size, NULL);
+--- a/src/boot/efi/secure-boot.c
++++ b/src/boot/efi/secure-boot.c
+@@ -54,17 +54,9 @@
+         return enabled;
+ }
+ 
+-static EFI_STATUS set_custom_mode(bool enable) {
+-        static char16_t name[] = u"CustomMode";
+-        static uint32_t attr =
+-                EFI_VARIABLE_NON_VOLATILE |
+-                EFI_VARIABLE_BOOTSERVICE_ACCESS;
+-        uint8_t mode = enable
+-                ? 1   /* CUSTOM_SECURE_BOOT_MODE   */
+-                : 0;  /* STANDARD_SECURE_BOOT_MODE */
+-
+-        return RT->SetVariable(name, MAKE_GUID_PTR(EFI_CUSTOM_MODE_ENABLE),
+-                               attr, sizeof(mode), &mode);
++static EFI_STATUS set_custom_mode(bool enable _unused_) {
++        /* Project Ariel: nothing in the firmware's flash is written (util.c, efivar_set_raw). */
++        return EFI_WRITE_PROTECTED;
+ }
+ 
+ EFI_STATUS secure_boot_enroll_at(EFI_FILE *root_dir, const char16_t *path, bool force) {

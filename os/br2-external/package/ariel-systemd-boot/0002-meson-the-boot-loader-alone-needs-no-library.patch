@@ -1,0 +1,47 @@
+From: Project Ariel <ariel@invalid>
+Subject: [PATCH] meson: the boot loader alone needs no library
+
+`meson setup` asks for libcrypt, libcap (and its header) and libmount whatever is built. The package builds one target,
+src/boot/efi/systemd-bootx64.efi, a program without a C library that links none of them
+(research/system-update-loader.md, section 4), and the image does not carry libcap: they are no
+longer required.
+
+Not for upstream: with this patch the other targets do not say what they lack.
+
+Signed-off-by: Project Ariel <ariel@invalid>
+---
+--- a/meson.build
++++ b/meson.build
+@@ -757,9 +757,6 @@
+
+ #####################################################################
+
+-if not cc.has_header('sys/capability.h')
+-        error('POSIX caps headers not found')
+-endif
+ foreach header : ['crypt.h',
+                   'linux/ioprio.h',
+                   'linux/memfd.h',
+@@ -1050,9 +1047,9 @@
+ libcrypt = dependency('libcrypt', 'libxcrypt', required : false)
+ if not libcrypt.found()
+         # fallback to use find_library() if libcrypt is provided by glibc, e.g. for LibreELEC.
+-        libcrypt = cc.find_library('crypt')
+-endif
+-libcap = dependency('libcap')
++        libcrypt = cc.find_library('crypt', required : false)
++endif
++libcap = dependency('libcap', required : false)
+ 
+ # On some architectures, libatomic is required. But on some installations,
+ # it is found, but actual linking fails. So let's try to use it opportunistically.
+@@ -1163,7 +1160,8 @@
+ endif
+ 
+ libmount = dependency('mount',
+-                      version : fuzzer_build ? '>= 0' : '>= 2.30')
++                      version : fuzzer_build ? '>= 0' : '>= 2.30',
++                      required : false)
+ 
+ libfdisk = dependency('fdisk',
+                       version : '>= 2.32',

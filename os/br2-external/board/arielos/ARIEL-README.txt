@@ -6,6 +6,10 @@ authorized_keys  (you add it) Your SSH public key, one line, as in ~/.ssh/id_ed2
                  ariel (the screen says so: ssh ariel@<address>   password ariel). That
                  password is public: with a key here every password login is off, and
                  ssh ariel@<address> answers to the key only.
+SYSTEM           (the system writes it) The system file that runs, and the one before it or after
+                 it: ariel-update installs a new one beside the running one, and the previous one
+                 comes back by itself when the new one does not start three times. Do not rename
+                 or remove these files, nor those of the loader folder.
 boot.log         (the system writes it) The markers and the kernel log of the last boot.
 grown            (the system writes it) The data partition was grown to the end of the disk.
 wgp-fused        (you add it, any content) The GPU starts with its factory compute units,

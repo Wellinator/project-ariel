@@ -2,7 +2,8 @@
 
 Status: **approved 2026-12-26** with the author's choices ("Decided", at the end): no signature
 (2B), two systems with an automatic way back (3A), the check at every start and by hand, out as
-soon as possible as **0.1.1**. Nothing is implemented yet.
+soon as possible as **0.1.1**. Steps 1 (offline part) and 2 are done, both in QEMU only: `research/system-update-loader.md`,
+`os/README/boot-system.md` "Updating the system without writing the pendrive".
 
 ## Why
 
@@ -129,7 +130,7 @@ loader and the system file. A live and an installed system on one board update s
 **0.1.0 has no updater, so its users need one manual step, with no data lost**: download the new
 `.efi` on a PC, `scp` it to the board's `/tmp` and run `ariel-update --reboot` over SSH. The release
 notes carry the commands. After its first good boot the new system moves itself to the layout of
-point 3; that single move still has today's rename window. From then on, updates are on the screen.
+point 3; that single move ends in one rename onto the existing name, which FAT writes in one sector (step 2). From then on, updates are on the screen.
 
 ## Steps
 

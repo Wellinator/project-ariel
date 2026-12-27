@@ -31,6 +31,16 @@
  *      and the launcher stays on the pipe. Only a pipe that could not be made at boot falls back
  *      to the old file, launcher.log truncated at each start, the previous start's kept as
  *      launcher.log.1, with a FAIL marker;
+ *   4c. the system settled (sdk/PROPOSAL-system-update.md, point 3): when the bring-up left
+ *      /run/ariel/system-pending (usr/lib/arielos/system-boot), "system-boot good" runs once this system
+ *      has proved good, as a child: it takes the try counter off the system's boot entry, or moves a disk
+ *      of the old layout. Proved good: one start of the launcher has run for UP_MS without ending. That
+ *      is what PID 1 can see by itself, and the exact opposite of its own give-up (GIVE_UP_N ends within
+ *      the same time); the launcher tells it nothing more, so one that hangs with nothing on the screen
+ *      counts as up. With ARIEL/no-launcher: at the end of the bring-up. On a counted start ("trial") the
+ *      give-up needs no window (GIVE_UP_N ends before the launcher was ever up) and restarts the board,
+ *      so that the loader uses the next try or goes back to the previous system; without one, a give-up
+ *      is what it always was. A shutdown asked meanwhile waits for that child, SETTLE_MAX_MS at most;
  *   5. reap orphans, and shut down cleanly on SIGTERM (busybox reboot) and SIGUSR2 (busybox
  *      poweroff): the launcher first (SIGTERM, it ends its title; SIGKILL after 5 s), then SSH, the
  *      mounts, the launcher's log to the ESP, then the kernel's reboot or power off (proposal 5A).
@@ -100,6 +110,13 @@
 #define DRIVES_MS  30000                        /* the drives' unmounts together: what the kernel gives one disk
                                                  * command before it resets the device (SD_TIMEOUT, drivers/scsi/sd.h) */
 #define DOWN_MS    20000                        /* reboot(2) with a drive left: its device_shutdown may wait for it */
+/* the system settled (step 4c) */
+#define S_PROG     "/usr/lib/arielos/system-boot"
+#define S_PENDING  "/run/ariel/system-pending"  /* trial | alone | move, written by the bring-up's system-boot */
+#define UP_MS      GIVE_UP_MS                   /* one start running this long: the launcher is up */
+#define SETTLE_MAX_MS 180000                    /* a shutdown's wait for it: up to 120 s for an ariel-update's end
+                                                 * (system-boot), then one copy of the system (21 s on the board's
+                                                 * pendrive, os/README/boot-system.md) */
 #define LOG_KEEP   (256 * 1024)                 /* the last bytes of each log copied to the ESP */
 /* the power button (proposal 5A): drivers/acpi/button.c ACPI_BUTTON_DEVICE_NAME_POWER */
 #define PB_NAME    "Power Button"
@@ -392,6 +409,13 @@ static struct {
 	int nends;
 } L;
 
+static struct {
+	pid_t pid;                      /* "system-boot good" running, or 0 */
+	int due;                        /* something to settle, not started yet */
+	int trial;                      /* a counted start: the give-up restarts the board */
+	int restart;                    /* that restart is asked for (the main loop does it) */
+} S;
+
 /* the launcher log's pipe (step 4b): [0] the read end, [1] the write end; both kept by PID 1 for
  * the life of the system, both close-on-exec (only dup2 hands them on). -1: no pipe, the
  * launcher writes the old file */
@@ -644,10 +668,17 @@ static void launcher_ended(int st)
 	}
 	L.ends[L.nends++] = t;
 	const long ran = (long)(t - L.started);
-	if (L.nends == GIVE_UP_N && t - L.ends[0] <= GIVE_UP_MS) {
+	const int trial = S.trial && S.due;     /* counted, and the launcher never up so far */
+	if (L.nends == GIVE_UP_N && (trial || t - L.ends[0] <= GIVE_UP_MS)) {
 		L.off = 1;
 		mark("launcher FAIL gave up: %d ends in %d s (last: %s after %ld.%01ld s)", GIVE_UP_N,
-		     GIVE_UP_MS / 1000, how, ran / 1000, ran % 1000 / 100);
+		     trial ? (int)((t - L.ends[0]) / 1000) : GIVE_UP_MS / 1000, how, ran / 1000, ran % 1000 / 100);
+		if (trial) {
+			say("ArielOS: this new system never brought its launcher up: restarting, the boot loader tries it again or goes back");
+			save_launcher_log("give-up on trial");
+			S.restart = 1;
+			return;
+		}
 		say("ArielOS: the launcher is not started again until the next boot; SSH stays on; its log: ARIEL/launcher.log");
 		save_launcher_log("give-up");
 		return;
@@ -655,6 +686,48 @@ static void launcher_ended(int st)
 	mark("launcher ended: %s after %ld.%01ld s, started again in %d s", how, ran / 1000, ran % 1000 / 100,
 	     AGAIN_MS / 1000);
 	L.again = t + AGAIN_MS;
+}
+
+/* step 4c: what the bring-up left to settle */
+static void read_pending(void)
+{
+	char w[16];
+	word(S_PENDING, w, sizeof(w));
+	S.due = strcmp(w, "?") != 0;
+	S.trial = strcmp(w, "trial") == 0;
+}
+
+static void settle_system(const sigset_t *old)
+{
+	S.due = 0;
+	pid_t pid = fork();
+	if (pid == 0) {
+		sigprocmask(SIG_SETMASK, old, NULL);
+		setsid();
+		const int n = open("/dev/null", O_RDWR);        /* its lines go to init.log and the serial line */
+		if (n >= 0) {
+			dup2(n, 0);
+			dup2(n, 1);
+			dup2(n, 2);
+		}
+		execl("/bin/sh", "sh", S_PROG, "good", (char *)NULL);
+		_exit(127);
+	}
+	if (pid < 0) {
+		mark("system FAIL fork: %s", strerror(errno));
+		return;
+	}
+	S.pid = pid;
+}
+
+static void settled(int st)
+{
+	char how[48];
+	S.pid = 0;
+	if (WIFEXITED(st) && WEXITSTATUS(st) == 0)
+		mark("system ok settled: this start is a good one");
+	else
+		mark("system FAIL not settled: %s (why: the ARIEL-SYSTEM line in " LOG ")", how_ended(st, how, sizeof(how)));
 }
 
 /* one wait step of the shutdown: ariel-logd reaped if it ended (not started again: the system is
@@ -864,6 +937,7 @@ int main(void)
 		start_logd(&old);       /* before the bring-up: the pipe has its reader before any writer */
 	pid_t bringup = start_bringup(&old);
 	int pending = 0;                /* a reboot / power off asked during the bring-up: done after it */
+	int64_t asked = 0;              /* ms, since when it waits for step 4c's child */
 	int feeding = 1;
 	int64_t next = now_ms();
 	for (;;) {
@@ -878,6 +952,10 @@ int main(void)
 			until = L.again;
 		if (D.again && D.again < until)
 			until = D.again;
+		if (S.due && L.pid > 0 && L.started + UP_MS < until)
+			until = L.started + UP_MS;
+		if (pending && S.pid > 0 && asked + SETTLE_MAX_MS < until)
+			until = asked + SETTLE_MAX_MS;
 		const int64_t wait = until - now > 0 ? until - now : 1;
 		struct pollfd pf[2 + PB_MAX];
 		pf[0] = (struct pollfd){ .fd = sfd, .events = POLLIN };
@@ -917,9 +995,14 @@ int main(void)
 					logd_ended(st);
 					continue;
 				}
+				if (p == S.pid) {
+					settled(st);
+					continue;
+				}
 				if (p != bringup)
 					continue;
 				bringup = 0;
+				read_pending();
 				if (!WIFEXITED(st) || WEXITSTATUS(st))
 					mark("bringup FAIL %s %d", WIFEXITED(st) ? "exit" : "signal",
 					     WIFEXITED(st) ? WEXITSTATUS(st) : WTERMSIG(st));
@@ -936,13 +1019,26 @@ int main(void)
 				if (access(L_NONE, F_OK) == 0) {
 					L.off = 1;
 					mark("launcher skipped: ARIEL/no-launcher");
+					if (S.due)      /* the safe mode: the bring-up's end is all there is to prove */
+						settle_system(&old);
 				} else {
 					L.test = access(L_TEST, F_OK) == 0;
 					L.again = now_ms();
 				}
 			}
 		}
-		if (pending && bringup <= 0) {
+		if (S.restart && !pending)
+			pending = SIGTERM;
+		S.restart = 0;
+		if (!pending)
+			asked = now_ms();
+		else if (S.pid > 0 && now_ms() - asked >= SETTLE_MAX_MS) {
+			mark("system FAIL not settled: still running %d s after the shutdown was asked", SETTLE_MAX_MS / 1000);
+			S.pid = 0;
+		}
+		if (pending && bringup <= 0 && S.pid > 0) {
+			/* step 4c's child writes the boot partition: its end first (SIGCHLD wakes the poll) */
+		} else if (pending && bringup <= 0) {
 			shutdown_now(pending == SIGTERM ? "reboot" : "poweroff",
 			             pending == SIGTERM ? RB_AUTOBOOT : RB_POWER_OFF);
 			pending = 0;    /* only if the kernel refused: the marker is out, PID 1 goes on */
@@ -951,6 +1047,8 @@ int main(void)
 				start_logd(&old);
 			if (!L.off && !L.pid && L.again && now_ms() >= L.again)
 				start_launcher(&old);
+			if (S.due && L.pid > 0 && now_ms() - L.started >= UP_MS)
+				settle_system(&old);
 		}
 	}
 }

@@ -1,0 +1,4 @@
+# The two lines of Buildroot 2025.02.19's package/systemd/systemd.hash ("sha256 locally computed"); the
+# archive's was checked again on 2026-12-26 (research/system-update-loader.md).
+sha256  72568721e2f373463054875fb788190e367327e1a46eef7de6bc73657aa7cbcb  systemd-256.17.tar.gz
+sha256  dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551  LICENSE.LGPL2.1

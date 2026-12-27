@@ -1,0 +1,10 @@
+config BR2_PACKAGE_ARIEL_SYSTEMD_BOOT
+	bool "ariel-systemd-boot"
+	depends on BR2_x86_64
+	help
+	  The boot loader of the boot partition: systemd-boot alone, the
+	  EFI program of systemd's source, with no part of systemd
+	  itself. It starts one of the two system files of ARIEL/SYSTEM,
+	  a new one three times at most before the previous one comes
+	  back (sdk/PROPOSAL-system-update.md, point 3). Patched so that
+	  it never writes a non-volatile EFI variable. LGPL-2.1+.

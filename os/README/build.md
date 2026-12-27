@@ -111,6 +111,9 @@ built (seen 2026-12-16: `BR2_PACKAGE_UTIL_LINUX_WIPEFS`, util-linux kept `--disa
 new package is built by `build` itself. `check-image.py` names each program the system needs, so a
 missing one fails the image check (it did here).
 
+`ARIEL_OS_JOBS=N` limits a build to N compile jobs (unset: Buildroot's rule, one more than the
+processors), for a PC that runs something else beside it.
+
 Every builder container runs under a memory limit, page cache included: `ARIEL_OS_MEM`, default
 `8g`. Docker Desktop's Linux VM (WSL2) may take up to half the PC's RAM and keeps the file cache
 it fills during a build. Measured 2026-11-10 on a 32 GB PC with no limit: the build at 4.1 GiB, the

@@ -1,0 +1,90 @@
+#!/bin/sh
+# ArielOS: what a start means for the two systems of the boot partition (sdk/PROPOSAL-system-update.md,
+# point 3; the layout: usr/lib/arielos/system-slots).
+#
+#   system-boot boot   the bring-up, once the boot partition is known: reads it, writes nothing on it, and
+#                      leaves for PID 1 and the launcher, in /run/ariel:
+#        system-name      the running system's name (ARIEL/SYSTEM/<name>.efi)
+#        system-pending   one word, what is settled once this system has proved good:
+#                           trial   a counted start: a launcher that never comes up restarts the board
+#                           alone   the same, with no other good system to go back to: no restart
+#                           move    BOOTX64.EFI is the system itself (0.1.0's layout)
+#                         absent: nothing to settle
+#        system-returned  the system installed last used all its starts and this one, the previous, came
+#                         back: "version=<it>" and "system=<its name>", for the launcher to say. Written
+#                         at every start until another update replaces that system
+#   system-boot good   this system is good; run by PID 1 (os/init/init.c) when the launcher is up. trial and
+#                      alone: the counter leaves the entry's name; move: the disk gets the two systems'
+#                      layout (ss_move says what a power cut leaves)
+#
+# Lines "ARIEL-SYSTEM: ...": boot's on stdout (the bring-up reports them), good's to init.log and the serial
+# line. Exit 0, or 1 with the reason; a failed "good" changes nothing the next start needs.
+. "${ARIEL_SYSTEM_ROOT:-}/usr/lib/arielos/system-slots"
+
+say() {
+    if [ "$mode" = good ]; then
+        [ -w "$SS_LOG" ] && echo "ARIEL-SYSTEM: $*" >> "$SS_LOG"
+        # In the background: a close of the serial line can wait (usr/lib/arielos/bringup, say).
+        ( echo "ARIEL-SYSTEM: $*" > /dev/ttyS0 ) 2>/dev/null &
+    fi
+    echo "ARIEL-SYSTEM: $*"
+}
+fail() { say "FAIL $mode: $*"; ss_done; exit 1; }
+
+mode="$1"
+case "$mode" in
+boot)
+    rm -f "$SS_NAME" "$SS_PENDING" "$SS_RETURNED"
+    name="$(ss_running)"
+    ss_mount ro || fail "$ss_why"
+    if [ -z "$name" ]; then
+        if ss_is_system "$boot/BOOTX64.EFI"; then
+            echo move > "$SS_PENDING"
+            say "BOOTX64.EFI is the system itself: moved to the two systems' layout once the launcher is up"
+        else say "not started by the boot loader: nothing to settle"; fi
+        ss_done; exit 0
+    fi
+    echo "$name" > "$SS_NAME"
+    read -r _ num tries _ <<T
+$(ss_entry "$name")
+T
+    [ -n "$num" ] || fail "$name runs, but the boot partition has no entry of it"
+    good_other=0
+    failed=
+    for o in $(bl_list | tr ' ' '|'); do
+        IFS='|' read -r o_name o_num o_tries o_version <<T
+$o
+T
+        [ "$o_name" = "$name" ] && continue
+        [ "$o_tries" = good ] && good_other=1
+        [ "$o_tries" = 0 ] && [ "$o_num" -gt "$num" ] && failed="$o_name $o_version"
+    done
+    if [ "$tries" != good ]; then
+        [ "$good_other" = 1 ] && echo trial > "$SS_PENDING" || echo alone > "$SS_PENDING"
+        say "$name runs on trial ($(cat "$SS_PENDING")), $tries more start(s) after this one"
+    elif [ -n "$failed" ]; then
+        printf 'version=%s\nsystem=%s\n' "${failed##* }" "${failed% *}" > "$SS_RETURNED.tmp" && mv "$SS_RETURNED.tmp" "$SS_RETURNED"
+        say "$name runs: ${failed% *} used all its starts, the previous system is back"
+    else say "$name runs"; fi
+    ;;
+good)
+    ss_lock 120 || fail "an ariel-update has held the boot partition for 120 s ($SS_LOCK)"
+    # Read now, not before the wait: ariel-update moves a disk itself.
+    what="$(cat "$SS_PENDING" 2>/dev/null)"
+    [ -n "$what" ] || { ss_done; exit 0; }
+    ss_mount rw || fail "$ss_why"
+    case "$what" in
+    move)
+        ss_move "$(ss_version "$(cat "$SS_ROOT/etc/arielos-version")")" || fail "$ss_why: BOOTX64.EFI left as it was"
+        say "moved: BOOTX64.EFI is the boot loader, this system is $(ss_running)" ;;
+    *)
+        name="$(ss_running)"
+        bl_good "$name" || fail "the counter of $name could not be removed"
+        rm -f "$SS_PENDING"
+        say "$name is marked good" ;;
+    esac
+    ;;
+*) echo "usage: system-boot boot | good" >&2; exit 2 ;;
+esac
+ss_done
+exit 0
