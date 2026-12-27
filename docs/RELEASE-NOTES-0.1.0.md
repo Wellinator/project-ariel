@@ -24,6 +24,7 @@ The first public release. ArielOS is system software for the AMD BC-250: it boot
 ## What does not work, or can go wrong
 
 - **Only a few games run today.** One that needs something Ariel does not have stops with a code: `AR-` and three digits, explained in [the list of codes](https://github.com/Wellinator/project-ariel/blob/v0.1.0/docs/ERROR-CODES.md).
+- **Known issue:** the launcher closes on screens whose preferred mode is not 1080 lines high, such as 4K, 1440p or 720p. A fix is planned for 0.1.1.
 - Games are not isolated from the system: run only your own dumps.
 - PlayStation Network is always offline. There is no Wi-Fi and no Bluetooth: network by cable, pads by USB.
 - The DualSense has never been tried. Touch, motion and rumble do not work yet on any pad.
