@@ -466,6 +466,7 @@ struct state {
 	 * Settings tab (only in ZONE_BAR); pwr, its menu; pwr_can, PID 1 is ArielOS's init (power_guard, read by the
 	 * owner: otherwise the menu's items are off). */
 	bool pwr_on, pwr_can;
+	bool pwr_held;                  /* pwr_can is off because an update is installed: the words say so */
 	struct power pwr;
 	/* The bar's notification bell (launcher/notif_panel.h, DESIGN/components.md "Notification bell"; step 5, the
 	 * author 2026-12-23): only with a store (nstore below). bell_on, the bar's focus is on it, between the last tab and
@@ -542,6 +543,13 @@ struct state {
 	 * licence's text in the rows' place, which list, its focus and the text's first line shown; values only, as gcr (the text's lines are the
 	 * reader's cache, filled by the drawing) */
 	struct about_ui about;
+	/* Settings > System > System Software (launcher/update_screen.h): the update as launcher/update_run.h has it (the
+	 * owner's, read only; NULL: none, the row opens nothing), its setting, the page (values only, as gcr; an act is
+	 * NAV_UPDATE), upd_gen bumped by the owner when what is shown changes (state_eq compares it), upd_ms the install bar's
+	 * time at this frame */
+	const struct upd_run *upd;
+	unsigned upd_on, upd_gen, upd_ms;
+	struct upp_ui upp;
 	/* The bell's notification list (launcher/notif_list.h; sdk/PROPOSAL-notifications.md 6A, step 5): the launcher's
 	 * store (NULL: none, no bell), the list's rules' state (values only, as gcr: nav_panel changes the store through
 	 * nstore, the drawing reads it), nl_gen bumped by the owner on every change of the store (state_eq compares it);
@@ -1573,7 +1581,7 @@ static inline void library_scene(struct layers *L, const struct ui_font *f, cons
  * (s->copy_act, s->copy_row; the question closed): the caller starts ariel_copy. NAV_COPY_CANCEL: the copying title's
  * "Cancel copying?" answered Cancel copy: the caller sends the helper SIGTERM (launcher/copy_run.h copy_cancel). */
 enum ui_nav_res { NAV_NONE, NAV_MOVED, NAV_PLAY, NAV_POWER, NAV_COPY, NAV_COPY_CANCEL, NAV_GCLK, NAV_HUD_OPACITY,
-                  NAV_HUD_SIZE, NAV_HUD_POSITION, NAV_RATE_CAP, NAV_NOTIF_SET, NAV_NOTIF_LIST };
+                  NAV_HUD_SIZE, NAV_HUD_POSITION, NAV_RATE_CAP, NAV_NOTIF_SET, NAV_NOTIF_LIST, NAV_UPDATE };     /* NAV_UPDATE: s->upp.act (launcher/update_screen.h) */
 
 /* The focused title's page shows its copy's progress (ariel_copy works on it). */
 static inline unsigned ui_focused(const struct state *s);
@@ -1601,6 +1609,8 @@ static inline void nav_wgp_close(struct state *s)
 	s->nset.adj = false;                    /* and a Notifications row's */
 	s->about.at = ABOUT_ROWS;               /* and System's contributors' or open-source list or licence text */
 	s->about.top = 0;
+	s->upp.open = s->upp.ask = false;       /* and the update's page: what goes, goes on */
+	s->upp.refused = UPD_F_NONE;
 }
 
 /* The bell's panel open (s->nlp; launcher/notif_list.h nl_nav): it takes every input; left, right and the shoulders
@@ -1654,6 +1664,37 @@ static inline enum ui_nav_res nav_about(struct state *s, int dx, int dy, int sh,
 		s->srow = (about_ctl & ABOUT_CTL_BACK_RESETS) ? 0
 		        : s->about.list == ABOUT_PEOPLE ? s->set->by_row : s->set->oss_row;
 	return moved ? NAV_MOVED : NAV_NONE;
+}
+
+/* Settings > System's System Software page is shown */
+static inline bool upp_on(const struct state *s)
+{
+	return s->upd && s->upp.open && s->set && s->sec == SEC_SETTINGS && s->zone == ZONE_CONTENT && s->srows &&
+	       s->scat == s->set->sys_cat;
+}
+
+/* Its input (launcher/update_screen.h upp_nav); Restart Now restarts, or with a title open asks Power's question first (it
+ * closes that title), the safe answer focused, over the page */
+static inline enum ui_nav_res nav_upp(struct state *s, int dx, int dy, bool back, bool ok)
+{
+	switch (upp_nav(&s->upp, s->upd, s->open >= 0, s->pwr_can, dx, dy, back, ok)) {
+	case UPP_EV_MOVED:
+		return NAV_MOVED;
+	case UPP_EV_ACT:
+		return NAV_UPDATE;
+	case UPP_EV_RESTART:
+		s->spw.act = POWER_RESTART;
+		if (s->open >= 0 && !(upp_ctl & UPP_CTL_NO_QUESTION)) {
+			s->spw.at = POWER_ASK;
+			s->spw.sel = 0;
+			return NAV_MOVED;
+		}
+		s->spw.at = POWER_SENT;
+		s->spw.sel = 1;
+		return NAV_POWER;
+	default:
+		return NAV_NONE;
+	}
 }
 
 /* Into the section's content from the bar (enterContent): Home's row or the Library's grid, when it has titles;
@@ -1933,6 +1974,8 @@ static inline enum ui_nav_res nav_settings(struct state *s, int dx, int dy, bool
 			s->wgp_gen++;
 		return r == WGS_NONE ? NAV_NONE : NAV_MOVED;
 	}
+	if (upp_on(s))                                              /* System Software's page */
+		return nav_upp(s, dx, dy, back, ok);
 	if (s->scat == st->sys_cat && s->about.at != ABOUT_ROWS)    /* System's lists or a licence's text */
 		return nav_about(s, dx, dy, 0, back, ok);
 	if (s->slist && s->sdel_on) {   /* the Delete question (setMove / setConfirm with set.sl.del): up and down between
@@ -2028,6 +2071,10 @@ static inline enum ui_nav_res nav_settings(struct state *s, int dx, int dy, bool
 	if (ok && s->scat == st->adv_cat && s->srow == st->wgp_row && s->wgp) {   /* setConfirm on the WGP map: it opens */
 		wgs_open(s->wgp);
 		s->wgp_gen++;
+		return NAV_MOVED;
+	}
+	if (ok && s->scat == st->sys_cat && s->srow == st->sw_row && s->upd) {      /* System Software: its page */
+		upp_open(&s->upp);
 		return NAV_MOVED;
 	}
 	if (ok && s->scat == st->sys_cat && s->srow == st->oss_row && st->about && st->about->nproj) {
@@ -2219,6 +2266,7 @@ static inline enum ui_nav_res ui_nav(struct state *s, unsigned nt, int dx, int d
 		return nav_settings(s, dx, dy, back, ok);
 	}
 	if (s->spw.at != POWER_CLOSED ||       /* Settings > Power's question, the same: no section changes under it */
+	    (upp_on(s) && s->upp.ask) ||        /* nor the update's */
 	    (s->sec == SEC_SETTINGS && s->zone == ZONE_CONTENT && s->srows && s->slist && s->sdel_on)) {  /* nor Delete's */
 		if (sh || (dx && !dy && !back && !ok))
 			return NAV_NONE;
@@ -3575,6 +3623,8 @@ static inline void page_copy_draw(struct layers *L, const struct ui_font *f, con
 /* Settings > System's open-source list and licence reader (launcher/about_draw.h: set_row_draw, the storage list's
  * scroll, note_wrap above). */
 #include "about_draw.h"
+/* Settings > System's System Software page (launcher/update_draw.h) */
+#include "update_draw.h"
 /* The bell, its counter and its panel (launcher/notif_list_draw.h: the notification list) */
 #include "notif_list_draw.h"
 
@@ -3725,9 +3775,9 @@ static inline void gcr_limit_vis(struct layers *L, const struct ui_font *f, cons
  * the blur is a later step. The preview's drawing (home.html sp-vis) is drawn for Storage only (storeVis). */
 /* Settings' row i of category cur carries the chevron: a storage, Advanced's WGP map and GPU clock, Power's actions
  * where they can run, System's contributors and open-source software with entries listed. */
-static inline bool set_row_chev(const struct settings *st, unsigned cur, unsigned i, bool pwr_can)
+static inline bool set_row_chev(const struct settings *st, unsigned cur, unsigned i, bool pwr_can, bool upd)
 {
-	return cur == st->store_cat || (cur == st->adv_cat && i != st->glim_row) || (cur == st->power_cat && pwr_can) ||
+	return (cur == st->sys_cat && i == st->sw_row && upd) || cur == st->store_cat || (cur == st->adv_cat && i != st->glim_row) || (cur == st->power_cat && pwr_can) ||
 	       (cur == st->sys_cat && i == st->oss_row && st->about && st->about->nproj) ||
 	       (cur == st->sys_cat && i == st->by_row && about_list_n(st->about, ABOUT_PEOPLE));
 }
@@ -3739,13 +3789,13 @@ static inline int settings_slide_span(const struct ui_font *f, unsigned h, const
 	const struct settings *st = s->set;
 	if (!st || s->sec != SEC_SETTINGS || s->zone != ZONE_CONTENT || !s->srows || s->scat >= st->ncat || s->page ||
 	    s->slist || s->spw.at != POWER_CLOSED || s->pwr.at != POWER_CLOSED || s->gcr.list || s->gcr.adj || s->hudo.adj ||
-	    s->nset.adj || s->about.at != ABOUT_ROWS || (s->scat == st->adv_cat && s->wgp && s->wgp->open))
+	    s->nset.adj || s->about.at != ABOUT_ROWS || s->upp.open || (s->scat == st->adv_cat && s->wgp && s->wgp->open))
 		return 0;
 	const struct set_cat *c = &st->cat[s->scat];
 	if (s->srow >= c->n)
 		return 0;
 	return set_row_span(f, h, SET_ROW_W, c->row[s->srow].label, c->row[s->srow].value,
-	                    set_row_chev(st, s->scat, s->srow, s->pwr_can));
+	                    set_row_chev(st, s->scat, s->srow, s->pwr_can, s->upd != NULL));
 }
 
 static inline void settings_scene(struct layers *L, const struct ui_font *f, const struct lib_geom *g, unsigned h,
@@ -3812,7 +3862,14 @@ static inline void settings_scene(struct layers *L, const struct ui_font *f, con
 	 * the value, no chevron, no focus). Its question takes the rows' place: the lines in Title, the two answers; the
 	 * WGP map's Restart now asks the same question over the map */
 	const bool power = cur == st->power_cat, pw_off = power && !s->pwr_can;
-	const bool asking = (power || wmap) && rows && s->spw.at != POWER_CLOSED;
+	const bool upage = upp_on(s);           /* System Software's page (launcher/update_screen.h), its rows */
+	struct upp_row uw[UPP_ROWS];
+	const char *const uver = st->about ? st->about->version : "";
+	const unsigned un = !upage ? 0 : upp_rows(s->upd, s->upd_on, uver, s->pwr_can, uw);
+	struct upp_ui uu = s->upp;
+	uu.ask = uu.ask && upage && upp_ask_stands(s->upd, s->open >= 0);       /* as upp_nav closes it */
+	uu.sel = uu.ask ? (uu.sel ? 1 : 0) : s->upp.ask ? 0 : un && uu.sel >= un ? un - 1 : uu.sel;
+	const bool asking = (power || wmap || upage) && rows && s->spw.at != POWER_CLOSED;
 	static struct set_pw_lay pl;
 	if (asking) {
 		set_pw_layout(f, &s->spw, s->open >= 0 && (unsigned)s->open < nt ? t[s->open].name : NULL, h, &pl);
@@ -3852,7 +3909,9 @@ static inline void settings_scene(struct layers *L, const struct ui_font *f, con
 		const unsigned mx = about_max_top(ok ? about_txt.n : 0);
 		about_text_draw(L, f, h, ox, ap, ok, s->about.top < mx ? s->about.top : mx, ink, dim, line);
 	}
-	if (!list && !asking && !wmap && !alist && !atext)
+	if (upage && !asking)
+		upp_rows_draw(L, f, g, h, ox, s->upd, &uu, uw, uu.ask ? 2 : un, rest, focus, ink, dim, ground);
+	if (!list && !asking && !wmap && !alist && !atext && !upage)
 		for (unsigned i = 0; i < c->n; i++) {
 			const bool on = rows && i == fr;
 			if (glist && i > fr && !(s->gcr.ctl & GCR_CTL_ROWS_UNDER))
@@ -3878,7 +3937,7 @@ static inline void settings_scene(struct layers *L, const struct ui_font *f, con
 			/* the focused row's value slides when it does not fit (launcher/slide.h; s->slide from the launcher) */
 			set_row_at(L, f, g, h, ox, SET_ROWS_X, SET_ROW_W, set_row_y(i), on, on ? focus : rest, focus, c->row[i].label,
 			           c->row[i].value, on ? ground : pw_off ? dim : ink, on ? ground : lim ? risk : dim,
-			           set_row_chev(st, cur, i, s->pwr_can), on ? s->slide : 0);
+			           set_row_chev(st, cur, i, s->pwr_can, s->upd != NULL), on ? s->slide : 0);
 		}
 	if (glist)
 		gcr_list_draw(L, f, g, h, ox, p0, set_row_y(fr), s->gcr.sel, st->gcr.mhz, s->gcr.ctl, th);
@@ -3955,14 +4014,25 @@ static inline void settings_scene(struct layers *L, const struct ui_font *f, con
 			snprintf(anote, sizeof anote, "Role: %s.", acn->role);
 		else if (acn)
 			snprintf(anote, sizeof anote, "%s", ABOUT_BY_NONE);
-		const unsigned nh = notice_wrap(f, UI_TITLE, asking ? pl.head : sdel ? dl.head : gm ? gm->name : wpanel ? wp.head
+		/* System Software: its row's panel, or its page's (launcher/update_draw.h) */
+		const bool urow = !upage && cur == st->sys_cat && fr == st->sw_row && s->upd && !alist && !atext;
+		const bool upanel = urow || (upage && !asking);
+		static struct upp_panel up;
+		if (upage)
+			upp_panel(s->upd, &uu, uw[uu.ask ? 0 : uu.sel].act, uver, s->open >= 0, &up);
+		else if (urow)
+			upp_row_panel(s->upd, uver, &up);
+		if (upanel)
+			upp_panel_draw(L, f, g, h, ox, &up, s->upd_ms, urow, urow ? p.src_top : p.src_top + (int)ui_styles[UI_LABEL].line,
+			               line, ink, dim, focus);
+		const unsigned nh = upanel ? 0 : notice_wrap(f, UI_TITLE, asking ? pl.head : sdel ? dl.head : gm ? gm->name : wpanel ? wp.head
 		                                : ap ? ap->name : acn ? acn->name : r->label, S(p.note_w), head, 3);
 		for (unsigned k = 0; k < nh; k++)
 			ui_text(&L->over, f, UI_TITLE, ox + S(p.text_x),
 			        S(ui_baseline(f, UI_TITLE, p.title_top + (int)k * (int)ui_styles[UI_TITLE].line)), head[k], ink);
 		const char *note = asking ? pl.note : sdel ? dl.note : list ? set_list_game_note(st, fr, gm) : wpanel ? wp.note
 		                   : glim ? gnote : ap || acn ? anote : r->note;
-		const unsigned n = notice_wrap(f, UI_LABEL, note, S(p.note_w), lines, SET_NOTE_LINES);
+		const unsigned n = upanel ? 0 : notice_wrap(f, UI_LABEL, note, S(p.note_w), lines, SET_NOTE_LINES);
 		struct set_list_lay ll;
 		set_list_layout(nh, n, g->store * 1080 / h, &ll);
 		for (unsigned k = 0; k < n; k++)
@@ -4033,7 +4103,7 @@ static inline void settings_scene(struct layers *L, const struct ui_font *f, con
 		/* the source: board in the focus colour, the SDK's and the design's in ink (.src-board i, .src-sdk i) */
 		/* Power's question asked from the WGP map: ArielOS's, as Power's rows */
 		/* SET_SRC_NONE (Advanced's GPU clock and limit): no source line */
-		const enum set_src src = asking && !power ? SET_SRC_SYSTEM : r->src;
+		const enum set_src src = asking && !power ? SET_SRC_SYSTEM : upage ? SET_SRC_NONE : r->src;
 		if (src < SET_NSRC) {
 			ps_draw(L, g, PS_DOT, ox + S(p.dot_x), S(p.dot_y), src == SET_SRC_BOARD ? focus : ink);
 			ui_text(&L->over, f, UI_LABEL, ox + S(p.src_x), S(ui_baseline(f, UI_LABEL, p.src_top)),
@@ -4045,6 +4115,7 @@ static inline void settings_scene(struct layers *L, const struct ui_font *f, con
 	 * (a storage's titles: below). Power: Select on its rows too (ok asks), Back alone
 	 * where they are off; its question: Back and ok with the focused answer's own word; none once the signal went */
 	const bool sel = (!rows || (store && !list) || power || (adv && !wmap) ||
+	                  (cur == st->sys_cat && fr == st->sw_row && s->upd) ||
 	                  (cur == st->sys_cat && fr == st->oss_row && !atext && st->about && st->about->nproj) ||
 	                  (cur == st->sys_cat && fr == st->by_row && !alist && about_list_n(st->about, ABOUT_PEOPLE))) &&
 	                 !pw_off;
@@ -4062,6 +4133,12 @@ static inline void settings_scene(struct layers *L, const struct ui_font *f, con
 		 * or the value shown (the slider), ok is Done (home.html: set.menu, set.adjust) */
 		static const struct hint hs[2] = { { PROMPT_BACK, "Back" }, { PROMPT_OK, "Done" } };
 		hint_draw(L, f, g, ox, h, hs, 2, th);
+		return;
+	}
+	if (upage) {            /* the update's page: Back, and Select where confirm does something; the question: its answer */
+		const struct hint hs[2] = { { PROMPT_BACK, "Back" },
+		                            { PROMPT_OK, uu.ask ? (uu.sel ? UPP_INSTALL : UPP_NOT_NOW) : "Select" } };
+		hint_draw(L, f, g, ox, h, hs, uu.ask || upp_can(&uw[uu.sel], s->open >= 0) ? 2 : 1, th);
 		return;
 	}
 	if (atext) {            /* a licence's text: Back alone (the shoulders' page has no prompt in C: enum prompt_act) */
@@ -4344,8 +4421,8 @@ static inline void power_scene(struct layers *L, const struct ui_font *f, const 
 		ui_text(&L->over, f, UI_BODY, ox + S(l.it_x + UI_PMENU_IT_PAD_X), base, lab[k], on ? ground : can ? ink : dim);
 		if (!can)
 			ui_text(&L->over, f, UI_BODY,
-			        ox + S(l.it_x + l.it_w - UI_PMENU_IT_PAD_X) - ui_text_width(f, UI_BODY, POWER_NOT_HERE), base,
-			        POWER_NOT_HERE, dim);
+			        ox + S(l.it_x + l.it_w - UI_PMENU_IT_PAD_X) - ui_text_width(f, UI_BODY, s->pwr_held ? POWER_HELD : POWER_NOT_HERE), base,
+			        s->pwr_held ? POWER_HELD : POWER_NOT_HERE, dim);
 	}
 #undef S
 	if (s->pwr.at == POWER_SENT)

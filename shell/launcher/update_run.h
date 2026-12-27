@@ -63,17 +63,9 @@
  * keeps the record and upd_said_forget removes it, each on a thread since they may wait for the disk; the last one asked
  * for wins, whichever thread runs first.
  *
- * What launcher.c does today: the setting read, the check at start, both notifications, upd_stop. For the UI track:
- *   1. Settings > System > System Software: this version, r->at in words, "Check for Updates" (upd_start CHECK), the
- *      setting's row (uset_nav with upd_set_def; uset_save; then the launcher's g_upd_on)
- *   2. the download's progress with Cancel; the page left while it goes on
- *   3. the confirmation before UPD_OP_INSTALL, which must say: do not turn the console off; the same page while it is
- *      installed, with no Cancel once r->writing
- *   4. UPD_INSTALLED: "Restart Now" (the launcher's own restart) and "Later"
- *   5. UPD_FAILED: upd_fail_text, r->detail, "Try Again" when upd_retry says so; upd_dismiss when the user goes back
- *   6. upd_holds(r) in title_start's refusals and in Restart / Power Off
- *   7. the notifications' look and the page they open (both name Settings > System > System Software, which is not there
- *      yet), and the System row's note in launcher/notif_set.h ("none is posted yet" is no longer true)
+ * launcher.c: the setting read, the check at start, both notifications, upd_stop; the page Settings > System > System
+ * Software (launcher/update_screen.h, its drawing launcher/update_draw.h), whose acts update_act carries out; and while
+ * upd_holds, no title starts (play_refused) and Restart and Power off are off (state.pwr_held).
  *
  * Controls (ctl; 0 in the launcher), each a defect the test feeds into the check it belongs to: see the enum.
  */

@@ -68,7 +68,7 @@ What the console is, who made it and the open-source projects it stands on, each
 (the author's choices, 2026-12-19). The data (the version stamped in the image, the name, the
 projects and their licence texts) is the main track's, read from the image by
 `shell/launcher/about.h` (since 2026-12-19; a stand-in with sample values before it).
-- **Rows, in System:** "Software", the value "ArielOS · <version>" (the commit stamped in the image,
+- **Rows, in System:** "System Software" (its page: the next section), the value "ArielOS · <version>" (the commit stamped in the image,
   "ArielOS · 0.4 (3a4b5c6d)" in the stand-in); "Contributors" (since 2026-12-22, in place of "Created by"),
   the first contributor's name ("Wellinator"; "<first> and <n> more" with several), a chevron, no source
   line; "Source code", the official repository, in full
@@ -77,7 +77,7 @@ projects and their licence texts) is the main track's, read from the image by
   Processor, Memory, Base system; last
   "Open-source software", the value "<n> projects" and a chevron. Each row's note in the panel, as
   every Settings row. Not known data says "Not known". While the data is the stand-in's samples,
-  the source line of Software, Source code and Open-source software reads "Sample data: the image does not carry
+  the source line of System Software, Source code and Open-source software reads "Sample data: the image does not carry
   it yet" (no claim the board backs); main's data reads "Read from the board".
 - **A value wider than its row** (any Settings row; only "Source code" today): unfocused, it starts
   after the label and is clipped at the right padding with a 32 px fade, never "…"; focused, it holds
@@ -111,6 +111,33 @@ projects and their licence texts) is the main track's, read from the image by
 - **In C (2026-12-19):** `shell/launcher/about_screen.h` (state, words, rules), `about_draw.h` (the
   list and the reader; deviation: the bar's ends are square), `settings.h` (the rows), `home.h`
   (`nav_about`, `settings_scene`); `shell/about_test`.
+
+### Settings, System Software (the system update)
+The system's version and its update (the author approved the screens on 2026-12-27). The state is
+the main track's (`shell/launcher/update_run.h`); the screen only shows it and asks for its acts.
+- **The row:** the first in System, "System Software", a chevron. Its value is the version, or what
+  waits for the user: "Update available", "Downloading 45%", "Ready to install", "Installing...",
+  "Restart to finish". Its panel gives the installed version and the other one.
+- **The page, in the rows' place** (as About's lists): the header "System Software", then the one
+  thing that can be done now, "Check for Updates at Start" (On / Off, confirm flips it) and
+  "Installed version". The first row by state: Check for Updates; Cancel; Download Update (its
+  size); Cancel Download (the percent); Install Update; Installing... (dim, the ring and no fill:
+  nothing to confirm); Try Again, only when trying again can help, else Check for Updates. Once
+  installed: Restart Now and Later alone.
+- **The panel says the state** in one title and short sentences. Downloading: Storage's bar, filled in
+  `ink`. Installing: no figure exists, so the launch screen's moving segment. "Do not turn the
+  console off." and a reason why nothing starts are in `ink`, the rest dim. No source line.
+- **The question:** Install Update asks "Install ArielOS <version>?" in the rows' place, Not Now
+  focused; the panel says not to turn the console off. No Cancel once the install writes.
+- **Held meanwhile:** no title starts (a pop-up says why); Restart and Power off are off with the
+  value "Installing an update", in Settings and in the bar's menu. With a title open nothing is
+  installed (the panel asks to close it), and Restart Now asks Power's question first.
+- **A row that changed by itself** does nothing for 0.5 s (a choice), so that a confirm meant for
+  "Cancel" never restarts the console.
+- **Back** returns to the row and closes a failure; leaving the page stops nothing. The two pop-ups
+  name the page and do not open it.
+- **In C:** `shell/launcher/update_screen.h` (words, rules), `update_draw.h`; `--dump-update` draws
+  each state on samples. Checked by `shell/update_screen_test`.
 
 ### Storage
 Copying titles between the console's storage and a USB drive (`sdk/PROPOSAL-title-copy.md`,

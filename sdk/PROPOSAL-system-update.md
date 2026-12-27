@@ -4,7 +4,8 @@ Status: **approved 2026-12-26** with the author's choices ("Decided", at the end
 (2B), two systems with an automatic way back (3A), the check at every start and by hand, out as
 soon as possible as **0.1.1**. Steps 1 (offline part) and 2 are done, both in QEMU only: `research/system-update-loader.md`,
 `os/README/boot-system.md` "Updating the system without writing the pendrive". Steps 3, 4 and the backend of 5 are written
-and tested offline (`shell/README.md`, "The system update"); the screens of 5 are open.
+and tested offline (`shell/README.md`, "The system update"); the screens of 5
+are written (approved by the author on 2026-12-27; `DESIGN/screens.md` "Settings, System Software"), not run on an image yet.
 
 ## Why
 

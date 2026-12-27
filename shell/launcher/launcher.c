@@ -673,7 +673,7 @@ static bool state_eq(const struct state *a, const struct state *b)
 		back = a->back_slot[i] == b->back_slot[i] && a->back_a[i] == b->back_a[i] &&
 		       a->back_title[i] == b->back_title[i];
 	/* the power button and its menu (launcher/power.h); the open title's name is in its question */
-	const bool pwr = a->pwr_on == b->pwr_on && a->pwr_can == b->pwr_can && a->pwr.at == b->pwr.at &&
+	const bool pwr = a->pwr_on == b->pwr_on && a->pwr_can == b->pwr_can && a->pwr_held == b->pwr_held && a->pwr.at == b->pwr.at &&
 	                 a->pwr.sel == b->pwr.sel && a->pwr.act == b->pwr.act &&
 	                 (a->pwr.at == POWER_CLOSED || a->open == b->open) && a->spw.at == b->spw.at &&
 	                 a->spw.sel == b->spw.sel && a->spw.act == b->spw.act &&
@@ -692,6 +692,9 @@ static bool state_eq(const struct state *a, const struct state *b)
 	       a->hudo.kind == b->hudo.kind && a->hudo.val == b->hudo.val && a->nset.adj == b->nset.adj &&
 	       a->nset.kind == b->nset.kind && a->nset.val == b->nset.val && a->about.at == b->about.at &&
 	       a->about.sel == b->about.sel && a->about.top == b->about.top && a->nstore == b->nstore &&
+	       a->upd == b->upd && a->upd_gen == b->upd_gen && a->upd_on == b->upd_on && a->upp.open == b->upp.open &&
+	       a->upp.ask == b->upp.ask && a->upp.sel == b->upp.sel && a->upp.refused == b->upp.refused &&
+	       (!a->upp.open || (a->open >= 0) == (b->open >= 0)) && a->upd_ms == b->upd_ms &&
 	       a->nl.at == b->nl.at && a->nl.sel == b->nl.sel && a->nl.sel_id == b->nl.sel_id && a->nl.top == b->nl.top &&
 	       a->nl.open_id == b->nl.open_id && a->nl.asel == b->nl.asel && a->nl_gen == b->nl_gen && a->slide == b->slide && a->launch_a == b->launch_a && a->launch == b->launch && a->launch_ms == b->launch_ms && a->boot_a == b->boot_a && a->shafts == b->shafts &&
 	       !memcmp(a->shaft_beam, b->shaft_beam, sizeof a->shaft_beam) && a->dust == b->dust && a->dust_t == b->dust_t &&
@@ -1287,9 +1290,10 @@ static void report_turn(struct state *st)
 	report_status_sync(st);
 }
 
-/* ---- The system update (sdk/PROPOSAL-system-update.md point 4; launcher/update_run.h). Here only what has no screen: at
- * the start, the setting and whether the previous system came back; each turn, once the launcher is up, that message
- * once per event, the check at start and its one notification. ---- */
+/* ---- The system update (sdk/PROPOSAL-system-update.md point 4; launcher/update_run.h): at the start, the setting and
+ * whether the previous system came back; each turn, once the launcher is up, that message once per event, the check at
+ * start and its one notification; and what its page asks for (launcher/update_screen.h; update_act), drawn again when
+ * what it shows changes (update_page_turn). ---- */
 static void update_log_line(const char *line) { printf("[update] %s\n", line); }
 static void update_begin(void)
 {
@@ -1307,6 +1311,128 @@ static void update_begin(void)
 		       g_upd_back_due ? "to be told" : "told before");
 	else
 		ups_said_forget(g_gclk.data_dir);       /* here, not on a thread: before the loop, and nothing writes it yet */
+}
+/* The page and System's row follow the update: drawn again on a change of what they show; Restart and Power off are held
+ * while an install goes (upd_holds), here for every place that offers them (state.pwr_can); the first row waits a moment
+ * after it changed (update_screen.h). */
+static bool g_pwr_guard;                /* PID 1 is ArielOS's init (launcher/power.h power_guard), as read at the start */
+static void update_page_turn(struct state *st, uint64_t now)
+{
+	struct shown { enum upd_at at; enum upd_fail fail; unsigned pct, on; unsigned long long tenths; bool writing, stopping, quiet, held;
+	               char version[32]; } s;
+	static struct shown was;
+	static uint64_t act_ns, bar_ns;
+	static int act_was = -1;
+	struct upp_row w[UPP_ROWS];
+	memset(&s, 0, sizeof s);                /* compared as bytes */
+	s.at = g_upd.at;
+	s.fail = g_upd.fail;
+	s.pct = upd_percent(&g_upd);
+	s.on = g_upd_on;
+	s.tenths = g_upd.done / 100000u;
+	s.writing = g_upd.writing;
+	s.stopping = upd_going(&g_upd) && g_upd.run.term;
+	s.quiet = g_upd.quiet;
+	s.held = upd_holds(&g_upd);
+	snprintf(s.version, sizeof s.version, "%s", g_upd.version);
+	upp_rows(&g_upd, g_upd_on, "", g_pwr_guard, w);
+	if ((int)w[0].act != act_was) {
+		act_was = (int)w[0].act;
+		act_ns = now;
+	}
+	st->upp.wait = now - act_ns < UPP_SETTLE_NS;
+	if (st->upd != &g_upd || memcmp(&s, &was, sizeof s)) {
+		if (s.at == UPD_INSTALLING && was.at != UPD_INSTALLING)
+			bar_ns = now;
+		if (s.at != was.at)
+			st->upp.refused = UPD_F_NONE;
+		was = s;
+		st->upd = g_facts.upd = &g_upd;
+		st->upd_on = g_upd_on;
+		st->upd_gen++;
+		st->pwr_held = g_facts.power_held = s.held;
+		st->pwr_can = g_facts.power_can = g_pwr_guard && !s.held;
+		settings_refresh(st);
+	}
+	/* no reduced-motion setting yet (launcher/dust.h): the bar's segment moves */
+	st->upd_ms = s.at == UPD_INSTALLING && upp_on(st) ? (unsigned)((now - bar_ns) / 1000000ull) : 0;
+}
+
+/* --dump-update STATE[:ROW]: the page (with ROW, that row focused) or System's row alone, on sample values, no program */
+static bool update_dump(struct state *st, const char *arg)
+{
+	static const struct { const char *name; enum upd_at at; } of[] = {
+		{ "idle", UPD_IDLE }, { "checking", UPD_CHECKING }, { "current", UPD_UP_TO_DATE }, { "available", UPD_AVAILABLE },
+		{ "downloading", UPD_DOWNLOADING }, { "downloaded", UPD_DOWNLOADED }, { "ask", UPD_DOWNLOADED },
+		{ "installing", UPD_INSTALLING }, { "installed", UPD_INSTALLED }, { "failed", UPD_FAILED } };
+	char name[16];
+	unsigned row = 0, k = 0;
+	const int n = sscanf(arg, "%15[a-z]:%u", name, &row);
+	while (k < sizeof of / sizeof of[0] && (n < 1 || strcmp(name, of[k].name)))
+		k++;
+	if (k == sizeof of / sizeof of[0])
+		return false;
+	upd_init(&g_upd);
+	g_upd.at = of[k].at;
+	g_upd.op = g_upd.at == UPD_CHECKING ? UPD_OP_CHECK : g_upd.at == UPD_DOWNLOADING ? UPD_OP_DOWNLOAD
+	         : g_upd.at == UPD_INSTALLING ? UPD_OP_INSTALL : UPD_OP_NONE;
+	g_upd.writing = g_upd.at == UPD_INSTALLING;
+	upd_name(&g_upd, "9.9.9", 30100000);
+	g_upd.done = 13800000;
+	if (g_upd.at == UPD_FAILED) {
+		g_upd.fail = UPD_F_SERVER;
+		g_upd.fail_op = UPD_OP_DOWNLOAD;
+		snprintf(g_upd.detail, sizeof g_upd.detail, "a sample of the program's own words");
+	}
+	g_pwr_guard = st->pwr_can;
+	update_page_turn(st, 1);
+	st->upd_ms = LAUNCH_SWEEP_MS / 2;
+	if (n == 2) {
+		st->srows = true;
+		st->srow = g_set.sw_row;
+		upp_open(&st->upp);
+		st->upp.sel = row;
+		st->upp.ask = !strcmp(name, "ask");
+	}
+	return true;
+}
+
+/* NAV_UPDATE: what the page asked for */
+static void update_act(struct state *st)
+{
+	char err[PATH_MAX + 64] = "", why[PATH_MAX + 96] = "";
+	enum upd_op op = UPD_OP_NONE;
+	switch (st->upp.act) {
+	case UPP_CHECK:    op = UPD_OP_CHECK; break;
+	case UPP_DOWNLOAD: op = UPD_OP_DOWNLOAD; break;
+	case UPP_START:    op = UPD_OP_INSTALL; break;
+	case UPP_RETRY:    op = upd_retry(&g_upd); break;
+	case UPP_CANCEL:
+		printf("[update] cancel: %s\n", upd_cancel(&g_upd) ? "asked" : "nothing to stop now");
+		return;
+	case UPP_DISMISS:
+		upd_dismiss(&g_upd);
+		printf("[update] the failure closed: %s\n", upd_at_word[g_upd.at]);
+		return;
+	case UPP_SET: {
+		g_upd_on = uset_next(&upd_set_def, g_upd_on);
+		const int rc = uset_save(&upd_set_def, g_gclk.data_dir, g_upd_on, why, sizeof why);
+		printf("[update] the check at start: %s, %s%s%s\n", upd_set_def.tok[g_upd_on == UPD_OFF], rc ? "NOT saved" : "saved",
+		       rc ? ": " : "", rc ? why : "");
+		if (rc)
+			notif_show_answer(st, NOTIF_T_SETTINGS, NOTIF_ERROR, "The update setting was not saved");
+		return;
+	}
+	default: break;
+	}
+	if (op == UPD_OP_NONE)
+		return;
+	st->upp.refused = upd_start(&g_upd, op, g_upd_prog, title_is_open(), 0, err, sizeof err);
+	st->upd_gen++;
+	if (st->upp.refused != UPD_F_NONE)
+		printf("[update] %s not started: %s%s%s\n", upd_op_word[op], upd_fail_text(st->upp.refused), err[0] ? " " : "", err);
+	else
+		printf("[update] %s: %s, pid %d\n", upd_op_word[op], g_upd_prog, (int)g_upd.run.pid);
 }
 static void update_turn(struct state *st, bool up, uint64_t now)
 {
@@ -1758,6 +1884,10 @@ static bool copy_wait_cancel(struct state *st, const struct title *titles, int n
  * internal SSD while a delete works there (ssd_guard.h), or its storage does not answer (drive_space.h). */
 static bool play_refused(const struct title *t, char *out, size_t n)
 {
+	if (upd_holds(&g_upd)) {                /* the system is being installed: nothing else starts (update_run.h) */
+		snprintf(out, n, UPP_PLAY, t->name);
+		return true;
+	}
 	return copy_play_refused(&g_copy, g_copy_dir, t->dir, t->name, out, n, 0) ||
 	       (t->game && ssd_play_refused(&g_ssd, &g_copy, copy_paused(&g_copy), SET_SSD_MP, g_copy_name, t->dir, out, n, 0)) ||
 	       (t->game && space_play_refused(&g_io, t->dir, t->name, out, n));
@@ -3141,7 +3271,7 @@ int main(int argc, char **argv)
 		{ "dump-opt", required_argument, 0, 1013 }, { "dump-asel", required_argument, 0, 1014 },
 		{ "dump-slist", required_argument, 0, 1012 },
 		{ "dump-power", required_argument, 0, 1015 }, { "dump-psel", required_argument, 0, 1016 },
-		{ "dump-pcan", required_argument, 0, 1017 }, { "dump-spw", required_argument, 0, 1018 },
+		{ "dump-update", required_argument, 0, 1024 }, { "dump-pcan", required_argument, 0, 1017 }, { "dump-spw", required_argument, 0, 1018 },
 		{ "dump-bar-tab", required_argument, 0, 1019 }, { "pad-control", no_argument, 0, 1020 },
 		{ "dump-osel", required_argument, 0, 1021 }, { "dump-cap", required_argument, 0, 1022 },
 		{ "dump-hz", required_argument, 0, 1023 },
@@ -3150,6 +3280,7 @@ int main(int argc, char **argv)
 	                                 * power button focused (0), its menu (1), a question (2, 3), the signal sent (4, 5);
 	                                 * drawn only: a dump takes no input and sends nothing */
 	unsigned dump_psel = 0;         /* --dump-psel N: the menu's item or the question's row N focused */
+	const char *dump_update = NULL; /* --dump-update STATE[:ROW]: a sample of the system update (update_dump) */
 	int dump_pcan = 1;              /* --dump-pcan 0: the menu as on a system that is not ArielOS (the items off) */
 	int dump_bar_tab = -1;          /* --dump-bar-tab home|library|settings: with --dump-zone bar, the focused tab */
 	int dump_spw = -1;              /* --dump-spw restart | off | sent-restart | sent-off: Settings > Power's question
@@ -3267,6 +3398,7 @@ int main(int argc, char **argv)
 			bad |= dump_power < 0;
 			break;
 		case 1016: bad |= sscanf(optarg, "%u", &dump_psel) != 1 || dump_psel >= POWER_ASK_ROWS; break;
+		case 1024: dump_update = optarg; break;
 		case 1017: bad |= sscanf(optarg, "%d", &dump_pcan) != 1 || dump_pcan < 0 || dump_pcan > 1; break;
 		case 1018:
 			dump_spw = !strcmp(optarg, "restart") ? 2 : !strcmp(optarg, "off") ? 3 : !strcmp(optarg, "sent-restart") ? 4
@@ -3309,6 +3441,7 @@ int main(int argc, char **argv)
 		        "                [--dump-zone content|bar] [--dump-bar-tab home|library|settings] [--dump-page] [--dump-info focus|open]\n"
 		        "                [--dump-opt menu|move|delete|copy] [--dump-asel N] [--dump-osel N] [--dump-cap 0|1|2] [--dump-hz HZ]\n"
 		        "                [--dump-power focus|menu|restart|off|sent-restart|sent-off] [--dump-psel N] [--dump-pcan 0|1]\n"
+		        "                [--dump-update idle|checking|current|available|downloading|downloaded|ask|installing|installed|failed[:ROW]]\n"
 		        "                [--dump-spw restart|off|sent-restart|sent-off]\n"
 		        "                [--dump-scat N] [--dump-srow N] [--dump-slist N] [--dump-launch K] [--dump-time T] [--dump-move N:MS] [--no-move] [--no-shafts]\n"
 		        "                [--no-dust] [--dump-view MS]\n"
@@ -3569,7 +3702,7 @@ int main(int argc, char **argv)
 	{       /* Restart and Power off (launcher/power.h): may PID 1 be signalled? Read once for the menu's look; the action
 		 * checks again when it sends */
 		char why[300];
-		st.pwr_can = power_guard(&power_sys_real, why, sizeof why);
+		st.pwr_can = g_pwr_guard = power_guard(&power_sys_real, why, sizeof why);
 		g_facts.power_can = st.pwr_can;         /* Settings > Power's rows say the same */
 		printf("[power] %s: %s\n", st.pwr_can ? "PID 1 is ArielOS's init, Restart and Power off signal it"
 		       : "PID 1 is not ArielOS's init, Restart and Power off are off", why);
@@ -3603,6 +3736,10 @@ int main(int argc, char **argv)
 		st.srows = dump_srow >= 0 && (unsigned)dump_srow < g_set.cat[st.scat].n &&
 		           (st.scat != g_set.power_cat || st.pwr_can);
 		st.srow = st.srows ? (unsigned)dump_srow : 0;
+		if (dump_update && !update_dump(&st, dump_update)) {
+			fprintf(stderr, "[error] --dump-update %s: not a state\n", dump_update);
+			return 1;
+		}
 		if (dump_spw >= 0 && st.pwr_can && dump_tab == SEC_SETTINGS && dump_zone == ZONE_CONTENT) {
 			st.srows = true;                /* Settings > Power's question, or its line once sent */
 			st.spw.act = dump_spw % 2 ? POWER_OFF : POWER_RESTART;
@@ -4039,8 +4176,10 @@ int main(int argc, char **argv)
 	} else {
 		usb_reg_close(&g_usbr);         /* no scheduler (--auto, --games): no drive's scan to follow, no sign */
 	}
-	if (reload)
+	if (reload) {
 		update_begin();
+		update_page_turn(&st, ariel_now_ns());
+	}
 	bool accept_empty = false;      /* the copy that ended says that an empty library is right (its plan) */
 	while (!g_stop && ariel_now_ns() < t_end) {
 		/* input -> state */
@@ -4053,8 +4192,10 @@ int main(int argc, char **argv)
 		drives_turn(&st, now, &fade);   /* the drives that do not answer, the room on the others (launcher/slow_io.h) */
 		copy_turn(&st, titles, nt);     /* the title copy's lines, never waiting (launcher/copy_run.h) */
 		report_turn(&st);               /* the error report's helper, never waiting (launcher/report_run.h) */
-		if (reload)
+		if (reload) {
 			update_turn(&st, shown_said && !st.boot_a, now);        /* the system update (launcher/update_run.h) */
+			update_page_turn(&st, now);
+		}
 		copy_wait_go(&st, titles, nt);  /* an answer kept while that saved, started once it ended (copy_wait.h) */
 		toast_turn(&st, now);           /* the pop-up gone NOTIF_DISPLAY_MS after it popped up, the next one up */
 		usb_turn(&st, now);             /* the USB sign and its results (launcher/usb_sign.h), before the scans */
@@ -4351,6 +4492,12 @@ int main(int argc, char **argv)
 					notif_show_answer(&st, NOTIF_T_SETTINGS, NOTIF_ERROR, "The notification setting was not saved");
 				settings_refresh(&st);
 			}
+			if (r == NAV_UPDATE) {                /* Settings > System > System Software (launcher/update_screen.h) */
+				sound_beep(&snd);
+				update_act(&st);
+				update_page_turn(&st, now);
+				fflush(stdout);
+			}
 			if (r == NAV_RATE_CAP && nt > 0 && ui_focused(&st) < (unsigned)nt) {  /* Options: the frame-rate cap stepped */
 				const struct title *ft = &titles[ui_focused(&st)];
 				char note[PATH_MAX + 128];
@@ -4376,13 +4523,13 @@ int main(int argc, char **argv)
 				 * PID 1 is again, now); it stops this launcher first, which ends its title (os/init/init.c) */
 				/* asked from the bar's menu, or from Settings > Power's rows: the one whose answer was just given */
 				struct power *pw = st.spw.at == POWER_SENT ? &st.spw : &st.pwr;
-				const int pr = power_do(&power_sys_real, pw->act);
+				const int pr = upd_holds(&g_upd) ? -2 : power_do(&power_sys_real, pw->act);     /* never under an install */
 				sound_beep(&snd);
 				printf("[power] %s: %s\n", power_label[pw->act < POWER_NACTS ? pw->act : 0],
 				       !pr ? (pw->act == POWER_OFF ? "SIGUSR2 sent to PID 1" : "SIGTERM sent to PID 1")
-				       : pr == -1 ? "refused, PID 1 is not ArielOS's init: nothing sent" : "the signal failed");
+				       : pr == -2 ? "refused, the system is being installed" : pr == -1 ? "refused, PID 1 is not ArielOS's init: nothing sent" : "the signal failed");
 				if (pr) {
-					fprintf(stderr, "[error] power: %s\n", pr == -1 ? "refused by the guard" : strerror(errno));
+					fprintf(stderr, "[error] power: %s\n", pr == -2 ? "an install goes" : pr == -1 ? "refused by the guard" : strerror(errno));
 					pw->at = POWER_CLOSED;
 				}
 				fflush(stdout);
@@ -4603,7 +4750,7 @@ int main(int argc, char **argv)
 			if (!(g_open.active && ri == g_open.idx) && play_refused(&titles[ri], refuse, sizeof refuse)) {
 				/* Play of a title being deleted (a delete, a move at "deleting"), or on an SSD being written */
 				printf("[launch] %s not started: %s\n", titles[ri].name, refuse);
-				notif_show(&st, NOTIF_T_COPIES, NOTIF_ERROR, refuse);
+				notif_show(&st, upd_holds(&g_upd) ? NOTIF_T_SYSTEM : NOTIF_T_COPIES, NOTIF_ERROR, refuse);
 				if (auto_now)           /* --auto: tried again after its wait */
 					next_auto = ariel_now_ns() + AUTO_WAIT_NS;
 				play = auto_now = false;
@@ -4965,6 +5112,7 @@ int main(int argc, char **argv)
 			sb.usb_a = st.usb_a;            /* and the USB sign's pulse */
 			sb.note_dot_a = st.note_dot_a;  /* and the notice's saving dot (the same pulse) */
 			sb.copy_ms = st.copy_ms;        /* and the copy bar's segment */
+			sb.upd_ms = st.upd_ms;          /* and the install bar's segment (launcher/update_screen.h) */
 			sb.slide = st.slide;            /* and a row value's slide (launcher/slide.h) */
 			sb.move_e = st.move_e;          /* and the row's move: one reference a frame while it lasts */
 			sb.row_from = st.row_from;

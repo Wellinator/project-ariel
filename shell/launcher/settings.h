@@ -47,6 +47,7 @@
 #include "nest_view.h"
 #include "notif_set.h"
 #include "power.h"
+#include "update_screen.h"
 #include "wgp_screen.h"
 
 /* SET_SRC_SAMPLE: a row fed by samples (struct about_data sample: the tests' shell/about_samples.h), not by the
@@ -112,6 +113,7 @@ struct settings {
 	                                         * and the temperature limit (launcher/gclk_row.h) */
 	unsigned wgp_row, gclk_row, glim_row;   /* their rows in Advanced */
 	unsigned perf_cat, hudo_row;            /* Performance's category and its HUD opacity row (a slider, hud_opacity.h) */
+	unsigned sw_row;                        /* System's "System Software" row (launcher/update_screen.h: its page) */
 	unsigned sys_cat, oss_row, by_row;      /* System's category, its "Open-source software" and "Contributors" rows
 	                                         * (launcher/about_screen.h: confirm opens the projects' or the
 	                                         * contributors' list in the rows' place) */
@@ -213,6 +215,8 @@ struct sys_facts {
 	/* System's About (launcher/about.h, main's: the version stamped in the image, who made it, the
 	 * open-source projects and their licence texts; NULL: none, the rows say "Not known") */
 	const struct about_data *about;
+	const struct upd_run *upd;      /* the system update (launcher/update_run.h; NULL: none, the version alone) */
+	bool power_held;                /* an install goes: power_can is false for that, and the rows say so */
 };
 
 /* Settings > Power's own words (home.html SPW): each row's note, the one when the system cannot be signalled, and
@@ -220,6 +224,7 @@ struct sys_facts {
 #define SET_PW_NOTE_RESTART "Restarts the console, after a question. " POWER_RESTART_NOTE
 #define SET_PW_NOTE_OFF     "Turns the console off, after a question."
 #define SET_PW_NOT_HERE     "This system is not ArielOS: the launcher does not restart it or turn it off."
+#define SET_PW_HELD         "Not available while an update is installed. Do not turn the console off."
 #define SET_PW_SENT         "The system is stopping."
 
 /* The panel of Power's question p (at POWER_ASK or POWER_SENT): the focused answer as the heading and what it
@@ -541,8 +546,12 @@ static inline void settings_build(const struct sys_facts *f, struct settings *s)
 	/* sample data (the tests' samples) says so in place of the board's source (ABOUT_CTL_SAMPLE_AS_BOARD: the test's control) */
 	const enum set_src asrc = f->about && f->about->sample && !(about_ctl & ABOUT_CTL_SAMPLE_AS_BOARD) ? SET_SRC_SAMPLE
 	                        : SET_SRC_BOARD;
+	s->sw_row = c->n;
 	r = set_add(c, ABOUT_SW_LABEL, asrc, ABOUT_SW_NOTE);
-	if (f->about && f->about->version[0])
+	upp_row_value(f->upd, r->value, sizeof r->value);
+	if (r->value[0])
+		;       /* the update's state in the version's place; the panel says both versions */
+	else if (f->about && f->about->version[0])
 		snprintf(r->value, sizeof r->value, ABOUT_SW_NAME SET_SEP "%.60s", f->about->version);
 	else
 		snprintf(r->value, sizeof r->value, "Not known");
@@ -715,8 +724,8 @@ static inline void settings_build(const struct sys_facts *f, struct settings *s)
 	s->power_cat = s->ncat - 1;
 	for (unsigned k = 0; k < POWER_NACTS; k++) {
 		r = set_add(c, power_label[k], SET_SRC_SYSTEM,
-		            !f->power_can ? SET_PW_NOT_HERE : k == POWER_OFF ? SET_PW_NOTE_OFF : SET_PW_NOTE_RESTART);
-		snprintf(r->value, sizeof r->value, "%s", f->power_can ? "" : POWER_NOT_HERE);
+		            f->power_held ? SET_PW_HELD : !f->power_can ? SET_PW_NOT_HERE : k == POWER_OFF ? SET_PW_NOTE_OFF : SET_PW_NOTE_RESTART);
+		snprintf(r->value, sizeof r->value, "%s", f->power_held ? POWER_HELD : f->power_can ? "" : POWER_NOT_HERE);
 	}
 }
 

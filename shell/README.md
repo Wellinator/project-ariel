@@ -4636,7 +4636,7 @@ said and counted as not run. The container needs
 `libcurl-devel`. `install` runs a stand-in for `ariel-update`, and in one case the overlay's own on a folder in place of the
 boot partition. Not judged: the image (not built), the board, GitHub's own two redirects.
 
-**The launcher's side** (`launcher/update_run.h`, `system/libs/update_state.h`; no drawing): one state for a screen
+**The launcher's side** (`launcher/update_run.h`, `system/libs/update_state.h`): one state for a screen
 (`enum upd_at`), the figures, every failure with a sentence for the user and whether trying again makes sense, no install
 with a title open. The version and the bytes shown are always those of what the state names. While a file is in RAM, a
 cancel and a dismissed failure (`upd_dismiss`) lead back to it, whatever a later check found; a check that finds another
@@ -4644,5 +4644,12 @@ version still shows that one. When the program dies while `ariel-update` writes,
 trying again finds it out, or asks for a new download when the file was already removed.
 `launcher.c` does what needs no screen: once per start of the board, when the launcher is up and the network has had an address for 5 s, it asks for a new version (Settings' value `update-check`, on by default); a new one
 gives one notification, any failure is silent. When the previous system came back (`/run/ariel/system-returned`), it says
-so once per event. The screens are the UI track's: the list is in `update_run.h`'s header.
-Check: `update_run_test`, 26 checks, 30 controls: against a stand-in, and every sequence of up to 4 operations with no process. Not judged: `launcher.c`'s loop (it needs the screen).
+so once per event. 
+**The page** (`launcher/update_screen.h`, `launcher/update_draw.h`; `DESIGN/screens.md` "Settings, System Software"): Settings >
+System > System Software. The navigation only asks (`NAV_UPDATE`), `launcher.c` `update_act` does it, and `update_page_turn` draws
+again what changed. While an install goes `play_refused` starts no title and Restart and Power off are off.
+Check: `update_screen_test`, 14 checks, 11 controls: the rules and the drawing at 1920 and 2560, on states set by hand.
+`--dump-update STATE[:ROW]` draws each state. Not judged: a real update through the page (the image in QEMU, the board), and
+`launcher.c`'s part, which was read and not run.
+
+Check of the state: `update_run_test`, 26 checks, 30 controls: against a stand-in, and every sequence of up to 4 operations with no process. Not judged: `launcher.c`'s loop (it needs the screen).

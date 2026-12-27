@@ -95,7 +95,7 @@ static const char *const nset_games_note[NSET_NGAMES] = {
 	"Pop-ups for a USB drive: what was found on it once it is read." NSET_GAMES_TAIL,
 	"Pop-ups for an error report: where it was saved, once its notice is closed." NSET_GAMES_TAIL,
 	"Pop-ups for a setting that could not be saved, and the WGP map's results." NSET_GAMES_TAIL,
-	"Pop-ups for the system's other notices; none is posted yet." NSET_GAMES_TAIL,
+	"Pop-ups for the system: a new version, or one that did not work and gave way to the one before." NSET_GAMES_TAIL,
 };
 
 static inline const char *nset_note(unsigned kind)

@@ -239,7 +239,7 @@ static bool rows_ok(const struct sys_facts *f, char *why, size_t n)
 {
 	settings_build(f, &S);
 	const struct set_cat *c = &S.cat[S.sys_cat];
-	static const char *const lab[] = { "Software", "Contributors", "Source code", "Graphics", "Processor", "Memory",
+	static const char *const lab[] = { "System Software", "Contributors", "Source code", "Graphics", "Processor", "Memory",
 	                                   "Base system", "Open-source software" };
 	if (strcmp(c->name, "System") || c->n != 8 || S.oss_row != 7) {
 		snprintf(why, n, "System: \"%s\", %u rows, the open-source row %u (want 8, 7)", c->name, c->n, S.oss_row);

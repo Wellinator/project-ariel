@@ -37,7 +37,7 @@ struct about_ui {
 };
 
 /* The rows' words (launcher/settings.h settings_build) */
-#define ABOUT_SW_LABEL   "Software"
+#define ABOUT_SW_LABEL   "System Software"      /* confirm opens the update's page: launcher/update_screen.h */
 #define ABOUT_SW_NAME    "ArielOS"
 #define ABOUT_SW_NOTE    "The console's system software, and the build this image was made from."
 #define ABOUT_BY_LABEL   "Contributors"

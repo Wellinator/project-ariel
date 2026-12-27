@@ -6042,7 +6042,7 @@ int main(int argc, char **argv)
 			{ "Allow Pop-Up Notifications", "On" }, { "Show Preview", "On" }, { "Display Time", "4 s" },
 			{ "Downloads and Copies", "Always" }, { "Storage", "Always" }, { "Reports", "Always" },
 			{ "Settings", "Always" }, { "System", "Always" },
-			{ "Software", "ArielOS \xc2\xb7 0.4 (3a4b5c6d)" }, { "Contributors", "Wellinator" },
+			{ "System Software", "ArielOS \xc2\xb7 0.4 (3a4b5c6d)" }, { "Contributors", "Wellinator" },
 			{ "Source code", "github.com/Wellinator/project-ariel" },
 			{ "Graphics", "AMD BC-250 \xc2\xb7 24 compute units" },
 			{ "Processor", "AMD BC-250 \xc2\xb7 12 threads" }, { "Memory", "10.7 GB \xc2\xb7 6.4 GB for graphics" },
