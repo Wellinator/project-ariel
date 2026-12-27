@@ -12,6 +12,9 @@
 # PATH and ARIEL_ROOT=/ come from PID 1 (the console's tree at its own paths, point 5A:
 # system/libs/root_rule.h); ARIEL_ROOT is passed on to SSH sessions (step 5).
 VERSION="$(cat /etc/arielos-version)"
+# A title can map tens of thousands of pages; raise the Linux default max_map_count (65530)
+# before any title starts (root, /proc is mounted).
+echo 2097152 > /proc/sys/vm/max_map_count 2>/dev/null || true
 ESP_LABEL=ARIELBOOT
 DATA_LABEL=ARIEL-DATA
 DATA=/mnt/ariel

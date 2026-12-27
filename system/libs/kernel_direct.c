@@ -85,8 +85,8 @@
  * kd_blocks.h; the mapping records 12 MiB, 192 bytes each with this file's fields, kd_maps.h; since
  * S5 choose_va keeps no list of the records, only the few other ranges). A full table is said by
  * name. */
-#define MAX_BLOCKS      65536
-#define MAX_MAPS        65536
+#define MAX_BLOCKS      262144
+#define MAX_MAPS        1048576
 /* The pool's BOs: one per heap unless a heap's part is larger than one BO may be (pool_part); the
  * overlays: one per display buffer moved to VRAM (titles register a few) */
 #define MAX_POOL_BOS    16
@@ -664,7 +664,7 @@ static struct kmr_rec *map_at(uint64_t at)
 	return kmr_holding(&g_maps, at);
 }
 
-#define MAX_RESV        256
+#define MAX_RESV        1024
 struct reservation {
 	uint64_t va, len;
 	amdgpu_va_handle vh;        /* libdrm's reservation, or NULL */
@@ -1692,7 +1692,7 @@ int sceKernelMapNamedDirectMemory(void **addr, size_t len, int prot, int flags, 
  * core/libs/prx/libkernel/DirectMemory/Export.cpp:544-552 (test core/libs/tests/GuestMemory.cpp:207);
  * not in Kyty. Ariel keeps the names for VirtualQuery (libkernel-spec/memory-ranges.md). */
 #define SCE_EFAULT      0x8002000e
-#define MAX_NAMES       1024
+#define MAX_NAMES       4096
 
 struct range_name {
 	uint64_t va, len;

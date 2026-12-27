@@ -126,6 +126,7 @@
 #include <string.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <sys/resource.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -1093,6 +1094,10 @@ int main(int argc, char **argv)
 
 static int run_main(int argc, char **argv)
 {
+	/* A title can hold thousands of files open (APR file ids keep their fd); raise the soft
+	 * limit to the kernel's fs.nr_open allowance. */
+	struct rlimit nofile = { 262144, 262144 };
+	(void)setrlimit(RLIMIT_NOFILE, &nofile);
 	const char *exec_name = "eboot.bin", *ctl = "", *names = NULL, *log = NULL, *perf_csv = NULL;
 	bool load_only = false, until_trap = false, cover = false, pad_control = false;
 	const char *send_sock = NULL, *pad_script = NULL;
