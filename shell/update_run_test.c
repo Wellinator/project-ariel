@@ -208,7 +208,7 @@ static bool c_no_end(unsigned ctl, char *why, size_t n)
 {
 	struct upd_run r;
 	upd_init(&r);
-	const bool e = run(&r, UPD_OP_INSTALL, V "state installing|", ctl);
+	const bool e = run(&r, UPD_OP_INSTALL, V, ctl);
 	SAY("exit 0 with no end line: %s, failure %d", upd_at_word[r.at], (int)r.fail);
 	return e && r.at == UPD_FAILED && r.fail == UPD_F_LOST && !r.writing;
 }
@@ -263,6 +263,98 @@ static bool c_cancel(unsigned ctl, char *why, size_t n)
 	usleep(50000);
 	ok = ok && upd_holds(&r) && upd_cancel(&r) && until_end(&r) && r.at == UPD_DOWNLOADED;
 	SAY("a download: back to %s; an install before it writes: %s", upd_at_word[down], upd_at_word[r.at]);
+	return ok;
+}
+
+/* begun, cancelled once its first line is here (its SIGTERM is caught by then), and ended */
+static bool heard;
+static void hear(const char *l) { (void)l; heard = true; }
+static bool cancelled(struct upd_run *r, enum upd_op op, const char *text, unsigned ctl)
+{
+	if (begin(r, op, text, ctl) != UPD_F_NONE)
+		return false;
+	heard = false;
+	for (int k = 0; k < 2000 && !heard && upd_going(r); k++) {
+		upd_poll(r, hear);
+		usleep(2000);
+	}
+	return heard && upd_cancel(r) && until_end(r);
+}
+static bool is(const struct upd_run *r, enum upd_at at, const char *version, unsigned long long bytes)
+{
+	return r->at == at && !strcmp(r->version, version) && r->bytes == bytes;
+}
+#define CANCELLED V "!end cancelled|#"
+#define NEWER     V "end update 0.1.3 2000|"
+#define TOO_OLD   V "end min-version 0.3.0 0.2.0|"
+#define NO_SERVER V "end server x|#"
+
+static bool c_named(unsigned ctl, char *why, size_t n)
+{
+	struct upd_run r;
+	unsigned ok = 0;
+	/* 0: a file, a check that names a version this system cannot take, a check cancelled */
+	upd_init(&r);
+	if (run(&r, UPD_OP_DOWNLOAD, READY, ctl) && run(&r, UPD_OP_CHECK, TOO_OLD, ctl) && is(&r, UPD_FAILED, "0.3.0", 0) &&
+	    cancelled(&r, UPD_OP_CHECK, CANCELLED, ctl) && is(&r, UPD_DOWNLOADED, "0.1.2", 1000))
+		ok |= 1;
+	/* 1: a file, a newer version found, a check that fails, one cancelled: the newer one, not in RAM */
+	upd_init(&r);
+	if (run(&r, UPD_OP_DOWNLOAD, READY, ctl) && run(&r, UPD_OP_CHECK, NEWER, ctl) && is(&r, UPD_AVAILABLE, "0.1.3", 2000) &&
+	    run(&r, UPD_OP_CHECK, NO_SERVER, ctl) && cancelled(&r, UPD_OP_CHECK, CANCELLED, ctl) && is(&r, UPD_AVAILABLE, "0.1.3", 2000))
+		ok |= 2;
+	/* 2: an install begun there is the file's */
+	if (begin(&r, UPD_OP_INSTALL, V "~" "end installed 0.1.2|", ctl) == UPD_F_NONE && is(&r, UPD_INSTALLING, "0.1.2", 1000))
+		ok |= 4;
+	put(go_path, "");
+	until_end(&r);
+	/* 3: the download fetches a newer one than the check found, and is cancelled */
+	upd_init(&r);
+	if (run(&r, UPD_OP_CHECK, UPDATE, ctl) && cancelled(&r, UPD_OP_DOWNLOAD, V "update 0.1.3 2000|!end cancelled|#", ctl) &&
+	    is(&r, UPD_AVAILABLE, "0.1.3", 2000))
+		ok |= 8;
+	/* 4: a version that was available, then one published that this system cannot take: nothing to offer */
+	upd_init(&r);
+	if (run(&r, UPD_OP_CHECK, UPDATE, ctl) && run(&r, UPD_OP_CHECK, TOO_OLD, ctl) && upd_dismiss(&r) && is(&r, UPD_IDLE, "", 0))
+		ok |= 16;
+	/* 5: the same version published again with another size is not the file in RAM */
+	upd_init(&r);
+	if (run(&r, UPD_OP_DOWNLOAD, READY, ctl) && run(&r, UPD_OP_CHECK, V "end update 0.1.2 1001|", ctl) && is(&r, UPD_AVAILABLE, "0.1.2", 1001))
+		ok |= 32;
+	SAY("the six ways 0x%x of 0x3f", ok);
+	return ok == 63;
+}
+
+static bool c_dismiss(unsigned ctl, char *why, size_t n)
+{
+	struct upd_run r;
+	upd_init(&r);
+	bool ok = !upd_dismiss(&r) && run(&r, UPD_OP_DOWNLOAD, READY, ctl) && !upd_dismiss(&r);
+	ok = ok && run(&r, UPD_OP_CHECK, NO_SERVER, ctl) && run(&r, UPD_OP_CHECK, NO_SERVER, ctl) && r.at == UPD_FAILED;
+	ok = ok && upd_dismiss(&r) && r.fail == UPD_F_NONE && !r.detail[0];
+	const enum upd_at file = r.at;
+	ok = ok && is(&r, UPD_DOWNLOADED, "0.1.2", 1000);
+	/* refused: the file is still good; damaged: it is not, its version is offered again */
+	ok = ok && run(&r, UPD_OP_INSTALL, V "state installing|end refused x|#", ctl) && upd_dismiss(&r) && is(&r, UPD_DOWNLOADED, "0.1.2", 1000);
+	ok = ok && run(&r, UPD_OP_INSTALL, V "end hash x|#", ctl) && upd_dismiss(&r) && is(&r, UPD_AVAILABLE, "0.1.2", 1000);
+	SAY("a file in RAM, two checks that fail, dismissed: %s; then a refused and a damaged one: %s", upd_at_word[file], upd_at_word[r.at]);
+	return ok;
+}
+
+/* the program killed after "state installing": ariel-update goes on, so busy, then installed */
+static bool c_lost(unsigned ctl, char *why, size_t n)
+{
+	struct upd_run r;
+	upd_init(&r);
+	bool ok = run(&r, UPD_OP_DOWNLOAD, READY, ctl) && begin(&r, UPD_OP_INSTALL, V "state installing|~", ctl) == UPD_F_NONE && until(&r, is_writing);
+	if (ok)
+		kill(r.run.pid, SIGKILL);
+	ok = ok && until_end(&r) && r.at == UPD_FAILED;
+	const enum upd_fail f = r.fail;
+	ok = ok && f == UPD_F_LOST_INSTALL && upd_retry(&r) == UPD_OP_INSTALL && strstr(upd_fail_text(f), "not known");
+	ok = ok && run(&r, upd_retry(&r), V "end busy x|#", ctl) && r.fail == UPD_F_BUSY && upd_retry(&r) == UPD_OP_INSTALL;
+	ok = ok && run(&r, upd_retry(&r), V "state installing|end none 0.1.2 next it is there|", ctl) && r.at == UPD_INSTALLED && !strcmp(r.version, "0.1.2");
+	SAY("\"%s\"; tried again twice: %s", upd_fail_text(f), upd_at_word[r.at]);
 	return ok;
 }
 
@@ -474,6 +566,24 @@ static bool c_back_once(unsigned ctl, char *why, size_t n)
 	return ok && !again && other;
 }
 
+/* the event told, then an install: the two threads in the wrong order leave no record */
+static bool c_back_order(unsigned ctl, char *why, size_t n)
+{
+	const struct ups_returned e = event("version=0.1.2\nsystem=" NAME "\nwhy=no-start\n");
+	char w[PATH_MAX + 96];
+	const unsigned told = ups_said_ask(), installed = ups_said_ask();
+	bool ok = !ups_said_do(installed, NULL, tmpd, w, sizeof w, ctl) && !ups_said_do(told, &e, tmpd, w, sizeof w, ctl);
+	const bool left = !ups_returned_due(&e, tmpd, 0);
+	/* in order, and through the thread */
+	ok = ok && !ups_said_do(ups_said_ask(), &e, tmpd, w, sizeof w, ctl) && !ups_returned_due(&e, tmpd, 0);
+	upd_said_forget(tmpd);
+	bool gone = false;
+	for (int k = 0; k < 400 && !(gone = ups_returned_due(&e, tmpd, 0)); k++)
+		usleep(5000);
+	SAY("a late write after the removal left a record: %d; removed by the thread: %d", left, gone);
+	return ok && !left && gone;
+}
+
 struct check { const char *name; bool (*fn)(unsigned, char *, size_t); unsigned ctl[2]; };
 
 int main(int argc, char **argv)
@@ -510,6 +620,10 @@ int main(int argc, char **argv)
 		{ "14 one notification, none for the version that gave way", c_auto_notice, { UPD_CTL_NAG } },
 		{ "15 the previous system came back: worded by its why", c_back_words, { UPS_CTL_ONE_TEXT } },
 		{ "16 told once per event", c_back_once, { UPS_CTL_EVERY_START, UPS_CTL_ANY_SYSTEM } },
+		{ "17 the version and the bytes are those of what the state names", c_named, { UPD_CTL_LAST_NAME } },
+		{ "18 a failure dismissed: back to the file in RAM", c_dismiss, { UPD_CTL_HIDE_FILE } },
+		{ "19 an install whose program was killed: not known, then found out", c_lost, { UPD_CTL_SURE } },
+		{ "20 the record: the last request wins", c_back_order, { UPS_CTL_ANY_ORDER } },
 	};
 	unsigned seen = 0, controls = 0;
 	char why[1024];
@@ -525,10 +639,10 @@ int main(int argc, char **argv)
 		}
 	}
 	bool ok = c_sentences(why, sizeof why);
-	printf("%s 17 a sentence of its own for every failure: %s\n", ok ? "[ok]   " : "[FAIL] ", why);
+	printf("%s 21 a sentence of its own for every failure: %s\n", ok ? "[ok]   " : "[FAIL] ", why);
 	fails += !ok;
 	ok = c_start(why, sizeof why);
-	printf("%s 18 no program: %s\n", ok ? "[ok]   " : "[FAIL] ", why);
+	printf("%s 22 no program: %s\n", ok ? "[ok]   " : "[FAIL] ", why);
 	fails += !ok;
 	printf("update_run_test: %d failures, %u/%u controls seen\n", fails, seen, controls);
 	char cmd[PATH_MAX + 16];

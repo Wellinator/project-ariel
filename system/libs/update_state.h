@@ -16,15 +16,20 @@
  * (wgp_file.h). One line, no CRC: one that is missing or damaged only has the message told again. The same system
  * installed and failed again is a new event with the same words, so the record is removed when an update is installed from
  * the screen, and at a start with no system-returned (a new system on trial that reaches its launcher).
+ * Written and removed on threads (update_run.h): each takes a number when it is asked for (ups_said_ask), and ups_said_do
+ * lets one run at a time and leaves out one that is not the last asked for, so a late write cannot undo a removal.
  * Not told again: the same file put back with ariel-update over SSH which then never reaches its launcher.
  *
  * Controls (ctl; 0 in the launcher): UPS_CTL_ONE_TEXT (every why worded as launcher-ended), UPS_CTL_EVERY_START (the record
- * not looked at), UPS_CTL_ANY_SYSTEM (a record of another system taken as this one's).
+ * not looked at), UPS_CTL_ANY_SYSTEM (a record of another system taken as this one's), UPS_CTL_ANY_ORDER (an older
+ * request done too).
  */
 #ifndef ARIEL_UPDATE_STATE_H
 #define ARIEL_UPDATE_STATE_H
 
 #include <limits.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
@@ -36,7 +41,7 @@
 #define UPS_RETURNED  "/run/ariel/system-returned"
 #define UPS_SAID_NAME "update-returned"
 
-enum { UPS_CTL_ONE_TEXT = 1u << 0, UPS_CTL_EVERY_START = 1u << 1, UPS_CTL_ANY_SYSTEM = 1u << 2 };
+enum { UPS_CTL_ONE_TEXT = 1u << 0, UPS_CTL_EVERY_START = 1u << 1, UPS_CTL_ANY_SYSTEM = 1u << 2, UPS_CTL_ANY_ORDER = 1u << 3 };
 
 enum ups_why { UPS_WHY_UNKNOWN, UPS_WHY_ENDED, UPS_WHY_HUNG, UPS_WHY_NO_START, UPS_WHYS };
 static const char *const ups_why_word[UPS_WHYS] = { "unknown", "launcher-ended", "launcher-hung", "no-start" };
@@ -129,6 +134,26 @@ static inline void ups_said_forget(const char *data_dir)
 	char path[PATH_MAX];
 	wgpf_path(path, sizeof path, data_dir, UPS_SAID_NAME);
 	unlink(path);
+}
+
+static pthread_mutex_t ups_said_mu = PTHREAD_MUTEX_INITIALIZER;
+static atomic_uint ups_said_last;
+static inline unsigned ups_said_ask(void) { return atomic_fetch_add(&ups_said_last, 1) + 1; }
+
+/* Request `ask`: the record of e written, or removed when e is NULL. It waits for the disk. 0, also when left out; -1 as
+ * ups_said_save. */
+static inline int ups_said_do(unsigned ask, const struct ups_returned *e, const char *data_dir, char *why, size_t wn, unsigned ctl)
+{
+	int rc = 0;
+	pthread_mutex_lock(&ups_said_mu);
+	if (ask == atomic_load(&ups_said_last) || (ctl & UPS_CTL_ANY_ORDER)) {
+		if (e)
+			rc = ups_said_save(e, data_dir, why, wn);
+		else
+			ups_said_forget(data_dir);
+	}
+	pthread_mutex_unlock(&ups_said_mu);
+	return rc;
 }
 
 #endif
