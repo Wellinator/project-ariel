@@ -176,6 +176,6 @@ Each with a test, a control and the review gate. All but the board parts of 1 an
 - A cut inside the rename that puts a new system's first entry in place could leave two names on one cluster; a later clean-up may
   then refuse one update (by reasoning, not seen). Nothing checks or repairs the boot partition's FAT after a power cut.
 - If the `.why` file cannot be written, a second entry of the same system is not removed: a few more starts are possible.
-- A screen the launcher cannot use (a grid that is not 1080 lines) keeps a new system on trial, and further updates are refused.
+- A screen the launcher cannot use (the display refuses its picture scaled down to the mode) keeps a new system on trial, and further updates are refused.
 - The release notes must say: the first update from 0.1.0 has no way back, and a power cut between the two renames of 0.1.0's own
   updater leaves nothing to start (repaired on a PC by renaming `BOOTX64.OLD`).

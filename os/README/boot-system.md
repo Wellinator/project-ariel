@@ -431,7 +431,7 @@ power cut anywhere before that last write leaves the running system as the only 
 | What happens | What it does |
 |---|---|
 | the first flip of the launcher that runs was delivered (its own pid in `/run/ariel/launcher-shown`, a file removed before each start) and it has run 60 s; or `ARIEL/no-launcher`, at the bring-up's end | good: the counter goes |
-| the launcher ends with status 20, "no monitor" (every connector disconnected), or 21, "a screen the launcher cannot use" (its grid is not 1080 lines), 3 times in a row | the try is given back, no restart, the launcher off until the next start, SSH on |
+| the launcher ends with status 20, "no monitor" (every connector disconnected), or 21, "a screen the launcher cannot use" (the display refused its picture scaled to the mode, and the mode is too small for it unscaled), 3 times in a row | the try is given back, no restart, the launcher off until the next start, SSH on |
 | the launcher ends otherwise 3 times (no GPU, no mode, no CRTC, not DRM master, a crash) | `launcher-ended` recorded, the board restarted, the try used |
 | no first frame 60 s after the launcher's start | the same, `launcher-hung` |
 | a clean power-off or restart is asked for, and the launcher failed before in this start | `launcher-ended` recorded, the try used, whatever the next launcher has shown |

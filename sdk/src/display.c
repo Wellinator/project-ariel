@@ -460,6 +460,7 @@ int ariel_display_modeset(struct ariel_display *ds, unsigned buffer)
 		if (e == EACCES || e == EPERM)
 			fprintf(stderr, "        another process is DRM master. Stop the graphical session: "
 					"sudo systemctl isolate multi-user.target\n");
+		errno = e;              /* the kernel's, as ariel_display_flip() leaves it */
 		return -1;
 	}
 	ds->shown = (int)buffer;

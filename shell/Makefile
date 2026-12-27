@@ -31,7 +31,8 @@
 #   title_opts_test CPU: launcher/title_options.h, the per-title options the user chose (the frame-rate cap,
 #                 sdk/PROPOSAL-frame-rate-cap.md 2A, 3A): the file under /tmp, its safe write, the status page's
 #                 word and a library title's command line, with controls (mutations by hand)
-#   on_screen_test CPU: launcher/on_screen.h, what PID 1 is told (no usable screen, the first frame), with controls
+#   on_screen_test CPU: launcher/on_screen.h, what PID 1 is told (no monitor, the first frame), with controls
+#   picture_test  CPU: launcher/picture.h on sdk/src/display.c, the picture for each mode, a refused scaling, with controls
 #   appdb_test    CPU: launcher/appdb.h, the launcher's reader and writer of the PS5's app.db and appinfo.db
 #                 (SQLite, sdk/PROPOSAL-appdb.md), on files under /tmp, with controls
 #   ui_img_fs.asb the covers' pixel shader (shell/ui_img.frag, aco/ui_img_fs.*)
@@ -173,7 +174,7 @@ LDLIBS  += $(SDK)/build/libariel.a $(shell pkg-config --libs $(PKGS)) -lm
 PACK    := python3 ../tools/asb_pack.py
 FONTC   := ../tools/fontc
 
-PROGS   := slow_drive_test notify_test notif_draw_test notif_set_test notif_live_test notif_list_test icons_test pad_ctl_test about_test about_data_test usb_sign_test usb_state_test usb_reg_test ariel_copy ariel_report ariel_report_ctl ariel-system-update update_manifest_test update_certs update_run_test report_run_test copy_run_test copy_draw_test copy_show_test copy_store_test wgp_screen_test gclk_row_test pad_test pad_sony_test pad_sdl_test pad_dump ui_cpu_test ui_layout_test ui_test blur_test ariel_launcher title_test lease_test hud_test menu_test osk_test osk_draw_test msg_draw_test save_draw_test dialog_test osk_pad_test osk_move_test msg_pad_test hold_test home_open_test audio_test tone png_test param_test reg_sched_test reg_usb_test run_end_test on_screen_test power_test played_test title_opts_test appdb_test ariel-dialog-host dialog_host_run_test
+PROGS   := slow_drive_test notify_test notif_draw_test notif_set_test notif_live_test notif_list_test icons_test pad_ctl_test about_test about_data_test usb_sign_test usb_state_test usb_reg_test ariel_copy ariel_report ariel_report_ctl ariel-system-update update_manifest_test update_certs update_run_test report_run_test copy_run_test copy_draw_test copy_show_test copy_store_test wgp_screen_test gclk_row_test pad_test pad_sony_test pad_sdl_test pad_dump ui_cpu_test ui_layout_test ui_test blur_test ariel_launcher title_test lease_test hud_test menu_test osk_test osk_draw_test msg_draw_test save_draw_test dialog_test osk_pad_test osk_move_test msg_pad_test hold_test home_open_test audio_test tone png_test param_test reg_sched_test reg_usb_test run_end_test on_screen_test picture_test power_test played_test title_opts_test appdb_test ariel-dialog-host dialog_host_run_test
 BLOBS   := ui_vs.asb ui_fs.asb ui_img_fs.asb ui_shafts_fs.asb ui_dust_vs.asb ui_dust_fs.asb ui_move_vs.asb \
           ui_move_fs.asb ui_move_img_fs.asb ui_blur_across.asb ui_blur_comp.asb
 UI_H    := launcher/ui.h launcher/ui_gpu.h launcher/backdrop.h launcher/shafts.h launcher/dust.h launcher/move.h launcher/afn.h ../tests/graphics/blend_ref.h
@@ -244,7 +245,7 @@ blur_test: blur_test.c launcher/backdrop.h $(UI_H) $(LIB_H) $(SDK)/build/libarie
 PAD_CTL_SRC := ../system/libs/pad_control.c
 PAD_CTL_H   := launcher/pad_ctl.h ../system/libs/pad_control.h launcher/home_menu.h launcher/dialog_host.h
 
-ariel_launcher: launcher/launcher.c launcher/update_run.h ../system/libs/update_state.h net_address.h launcher/lib_look.h launcher/drive_space.h launcher/place_look.h launcher/title_follow.h launcher/copy_wait.h launcher/copy_nested.h launcher/damaged.h launcher/ssd_guard.h $(PAD_CTL_SRC) $(PAD_CTL_H) launcher/title.h launcher/notify.h ../system/libs/gpu_clock.h ../system/libs/wgp_file.h ../system/libs/wgp_var.h launcher/dialog_host.h launcher/osk.h launcher/osk_pad.h launcher/osk_move.h launcher/msg_pad.h launcher/msg_draw.h launcher/save_draw.h launcher/save_list.h ../system/libs/savedata_param.h ../system/libs/dialog_page.h launcher/lease.h launcher/overlay_probe.h launcher/hud.h launcher/hud_draw.h launcher/hud_live.h launcher/notif_live.h launcher/notif_draw8.h launcher/home_menu.h launcher/notif_list.h launcher/home_menu_draw.h launcher/notif_panel.h launcher/icons.h launcher/hold.h launcher/home_open.h launcher/canvas.h ../system/libs/frame_ring.h launcher/sound.h launcher/register.h launcher/usb_reg.h launcher/run_end.h launcher/on_screen.h ../system/libs/launcher_start.h launcher/played.h launcher/appdb.h launcher/title_options.h ../system/libs/process.h ../system/libs/root_rule.h $(HOME_H) $(UI_H) $(LIB_H) $(SDK)/include/ariel/pad.h $(SDK)/include/ariel/audio.h $(SDK)/build/libariel.a
+ariel_launcher: launcher/launcher.c launcher/update_run.h ../system/libs/update_state.h net_address.h launcher/lib_look.h launcher/drive_space.h launcher/place_look.h launcher/title_follow.h launcher/copy_wait.h launcher/copy_nested.h launcher/damaged.h launcher/ssd_guard.h $(PAD_CTL_SRC) $(PAD_CTL_H) launcher/title.h launcher/notify.h ../system/libs/gpu_clock.h ../system/libs/wgp_file.h ../system/libs/wgp_var.h launcher/dialog_host.h launcher/osk.h launcher/osk_pad.h launcher/osk_move.h launcher/msg_pad.h launcher/msg_draw.h launcher/save_draw.h launcher/save_list.h ../system/libs/savedata_param.h ../system/libs/dialog_page.h launcher/lease.h launcher/overlay_probe.h launcher/hud.h launcher/hud_draw.h launcher/hud_live.h launcher/notif_live.h launcher/notif_draw8.h launcher/home_menu.h launcher/notif_list.h launcher/home_menu_draw.h launcher/notif_panel.h launcher/icons.h launcher/hold.h launcher/home_open.h launcher/canvas.h ../system/libs/frame_ring.h launcher/sound.h launcher/register.h launcher/usb_reg.h launcher/run_end.h launcher/on_screen.h launcher/picture.h ../system/libs/launcher_start.h launcher/played.h launcher/appdb.h launcher/title_options.h ../system/libs/process.h ../system/libs/root_rule.h $(HOME_H) $(UI_H) $(LIB_H) $(SDK)/include/ariel/pad.h $(SDK)/include/ariel/audio.h $(SDK)/build/libariel.a
 	$(CC) $(CFLAGS) -pthread $(shell pkg-config --cflags $(PKGS) sqlite3) -o $@ $< $(PAD_CTL_SRC) $(LDLIBS) -lz $(shell pkg-config --libs sqlite3)
 
 # the test and its controls: PAD_CTL_MUTATION 1 (no injection), 2 (the merge drops the real pad), 3 (the file
@@ -351,8 +352,12 @@ param_test: param_test.c launcher/param.h ../system/libs/title_id_rule.h
 run_end_test: run_end_test.c launcher/run_end.h
 	$(CC) $(CFLAGS) -o $@ $<
 
-on_screen_test: on_screen_test.c launcher/on_screen.h launcher/layout.h launcher/library.h ../system/libs/launcher_start.h
+on_screen_test: on_screen_test.c launcher/on_screen.h ../system/libs/launcher_start.h
 	$(CC) $(CFLAGS) $(shell pkg-config --cflags libdrm) -o $@ $<
+
+# sdk/src/display.c itself, its commits taken by a made-up display
+picture_test: picture_test.c launcher/picture.h launcher/backdrop.h launcher/layout.h $(LIB_H) ../system/libs/launcher_start.h $(SDK)/src/display.c $(SDK)/include/ariel/display.h $(SDK)/build/libariel.a
+	$(CC) $(CFLAGS) -pthread $(shell pkg-config --cflags $(PKGS)) -o $@ $< $(LDLIBS) -lz
 
 reg_usb_test: reg_usb_test.c launcher/register.h launcher/slow_at.h launcher/place.h launcher/param.h
 	$(CC) $(CFLAGS) -o $@ $<
@@ -386,6 +391,7 @@ check: all
 	cd .. && ! ./shell/ariel_launcher --no-games --seconds -1 --dump /tmp/ariel_launcher.ppm 2>/dev/null
 	./run_end_test
 	./on_screen_test
+	./picture_test
 	bash library_default_test.sh
 	bash register_test.sh
 	bash copy_test.sh

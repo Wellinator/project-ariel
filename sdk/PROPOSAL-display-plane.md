@@ -58,3 +58,38 @@ the buffer is fitted into it, which needs a new call in the SDK's display.
 
 1. **A** (the SDK display gets the atomic, placed path; the system keeps the monitor's mode and
    centers the title's buffer, aspect kept), B (keep the mode change) or C?
+
+## Amendment 1: the launcher's own picture (2026-12-27)
+
+Status: **implemented 2026-12-27; not run on the board.** The author asked for the fix in 0.1.1 ("Pode incluir") and for its
+definitive form; this form was explained to them the same day, with no objection so far. No SDK API change.
+
+The system keeps the connector's mode for itself too. The launcher draws 1080 design lines at the mode's aspect
+(`shell/launcher/picture.h`, the table in `shell/README.md`, "The picture on any screen mode") and calls
+`ariel_display_place()` with that size; the plane scales it. A 1080-line mode stays 1:1.
+
+| Fact | Source (level 1, linux v6.18.62, `drivers/gpu/drm/amd/display`) |
+|---|---|
+| The plane scales ARGB8888 / XRGB8888 from 1/4 to 16x | `dc/resource/dcn201/dcn201_resource.c` `plane_cap` (`max_upscale_factor` 16000, `max_downscale_factor` 250), applied by `amdgpu_dm/amdgpu_dm_plane.c` `amdgpu_dm_plane_get_min_max_dc_plane_scaling()` |
+| It must cover at least 24 x 12 px of the CRTC | `amdgpu_dm_plane_helper_check_state()`, `dc/dc.h` `MIN_VIEWPORT_SIZE` 12 |
+| A source scaled down across is at most 3840 px wide | `dcn201_resource.c` `max_downscale_src_width`, `dc/dpp/dcn201/dcn201_dpp.c` `dpp201_get_optimal_number_of_taps()` |
+| A 1920x1080 picture is 2x at 3840x2160, 1.33x at 2560x1440, 0.67x at 1280x720: inside all three | arithmetic; `shell/picture_test` |
+
+**Unproven on the board: upscaling by the plane.** Only 2:1 down was seen there (title B, 3840x2160 in 2560x1080).
+If the display refuses the scaled commit, the launcher shows the picture unscaled and centred, or, on a mode smaller
+than the picture, ends with status 21. Board cases ready: `tests/plans/shell-kms.tests`, `picture-up`, `picture-down`,
+`picture-title`, `picture-screen`.
+
+**Titles.** A title opens the display itself and places its own buffers (`system/libs/videoout.c` `display_up()`), so it
+does not see the launcher's picture. Every commit of either writes the plane's whole source and place
+(`place_commit()`), so each one's first commit replaces the other's scaling.
+
+**Title B's lost flip events** (`TODO/now.md`, `home-open-b`): the cause is not known, so the scaled launcher is not
+cleared of it. On its own screens the launcher is the only one that commits, one at a time (`ariel_display_flip()` and
+`ariel_display_overlay_commit()` wait for the queued flip), so the known trigger, a second process's commit beside the
+flips, is absent. It is present where it was seen, around Home over an open title. If scaling is part of the cause, every
+title is exposed on a screen of another size, title A included: its 1920x1080 is scaled at 4K, 1440p and 720p.
+
+**Left out, needs an SDK change:** the overlay plane is 1:1 (`overlay_props()` sends one size for source and CRTC), so
+text over a title is small at 4K and too large for its boxes at 720p. The same `plane_cap` would let it be drawn at the
+picture's size and scaled like it; that takes a second size in `struct ariel_overlay` and in `ariel_display_overlay()`.

@@ -252,8 +252,11 @@ separate work.
   (`CLAUDE.md`, rule 4).
 - **Settings and first run** (display mode, volume, pairing, language) have no system calls
   behind them yet. The prototype may show them; the values it shows are illustrative.
-- **A 4K TV:** the atlas is 1:1, so 48 / 32 / 28 px text would be half as tall at 3840x2160. Open:
-  a 2x atlas, or the UI drawn at 1080p and scaled.
+- **A 4K TV:** the system's screens are drawn at 1080 design lines and the display hardware scales them to
+  the mode (2026-12-27, `sdk/PROPOSAL-display-plane.md`, amendment 1), so text keeps its size on a 4K,
+  1440p or 720p screen; not seen on the board yet. Open: what is drawn over a running title (HUD, Home
+  menu, dialogs, keyboard, pop-ups) is in the screen's own pixels, its text half as tall at 3840x2160.
+  A 2x atlas (sharper text at 4K) is not planned.
 
 ## Brand Commitments
 

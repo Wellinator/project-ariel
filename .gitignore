@@ -156,6 +156,7 @@ desktop.ini
 /shell/reg_usb_test
 /shell/run_end_test
 /shell/on_screen_test
+/shell/picture_test
 /shell/hold_test
 /shell/power_test
 /shell/home_open_test

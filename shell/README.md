@@ -2920,9 +2920,38 @@ argument check: the launcher before the change refused `--seconds 0 --dump` (exi
 
 What the launcher tells PID 1 of its start (`launcher/on_screen.h`, 2026-12-27; what PID 1 does with it:
 `os/README/boot-system.md`, "A start on trial"): its pid in `/run/ariel/launcher-shown` once its first flip
-was delivered, exit status 20 when every connector says disconnected, and 21 when the screen's grid is not the
-1080 lines its covers are made for (720p, 1440p, 4K). `on_screen_test` 15 checks, on a made-up card; not run on
-the board.
+was delivered, exit status 20 when every connector says disconnected, and 21 when the display refuses the
+picture scaled to a mode too small for it unscaled (below). `on_screen_test` 13 checks, on a made-up card; not run
+on the board.
+
+### The picture on any screen mode (2026-12-27, `sdk/PROPOSAL-display-plane.md`, amendment 1)
+
+Before, the covers were made for 2560x1080 before the display was opened, and a screen whose grid is not 1080
+lines (4K, 1440p, 720p; 0.1.0 too) got no launcher. Now the display is opened first, its mode is kept, and
+`launcher/picture.h` gives the picture's size: 1080 design lines at the mode's aspect. Everything is made for the
+picture (covers, buffers, backdrop, blur); the primary plane scales it to the mode.
+
+| Mode | Picture | On the screen |
+|---|---|---|
+| 2560x1080, 1920x1080, 1920x1200 | the mode's own size | 1:1, as before |
+| 3840x2160 / 2560x1440 / 1280x720 | 1920x1080 | 2x / 1.33x / 0.67x |
+| 3440x1440 | 2580x1080 | 1.33x |
+| 2560x1600 | 1920x1200 | 1.33x |
+
+- **The log:** `[screen] the mode WxH kept; the picture WxH, scaled by the plane | 1:1`.
+- **The display refuses the scaling:** `[warn]`, and the picture is shown unscaled in the middle of the mode; on a mode
+  smaller than the picture, `[error]` and exit status 21.
+- **`--size WxH` without `--dump`** draws that picture instead, scaled to the mode: how the scaling is tried on a
+  1080-line monitor (`tests/plans/shell-kms.tests`, `picture-up`, `picture-down`).
+- **Over a title** the overlay plane is the mode's size and is not scaled. Places and boxes follow the mode; text is
+  drawn one font pixel per screen pixel, so at 3840x2160 it is half as tall as at 1080 lines, and at 1280x720 it is
+  1.5 times too large for its boxes (from `canvas.h` `cv_text` and `home_menu_draw.h` `hmd_s`; how it looks is not
+  judged). The launch bar's moving segment is mapped to where the plane shows the bar (`picture_box`).
+- **`frame`** (`launcher/pad_ctl.h`) gives the picture, not the scaled screen, and leaves the overlay out when scaled.
+
+CPU: `picture_test` 11 checks, 3 of them controls: `sdk/src/display.c` itself, its commits taken by a made-up display;
+16 modes by table, 17 888 swept (640x480 to 7680x4320), degenerate ones; the launcher of before fails at 4K, 1440p and
+720p. **No scaled launcher picture has been on the board, and no plane there has scaled up; only title B's 2:1 down has.**
 
 ### `ariel_copy`: a title copied, moved or deleted (2026-11-22, `sdk/PROPOSAL-title-copy.md` step 1a)
 

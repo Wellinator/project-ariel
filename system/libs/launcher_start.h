@@ -15,8 +15,8 @@
  * of the launcher uses it (Ariel's own number, away from the launcher's 1 to 9 and the shell's 126 and up). */
 #define LAUNCHER_NO_MONITOR 20
 
-/* The exit status "this screen is not one I can draw on" (the design grid's lines on it are not the ones the covers were
- * made for): as little evidence about this system as no monitor, and another thing to tell the user. */
+/* The exit status "this screen is not one I can draw on" (the display refused the launcher's picture scaled to its mode, and
+ * the mode is too small for it unscaled: shell/launcher/picture.h): as little evidence about this system as no monitor, and another thing to tell the user. */
 #define LAUNCHER_SCREEN_UNUSABLE 21
 
 #endif

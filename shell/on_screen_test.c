@@ -2,7 +2,7 @@
 /*
  * Project Ariel - launcher/on_screen.h, CPU only, on a made-up card:
  *   - "no monitor" only when every connector says disconnected; the other causes of ariel_display_open()'s failure are not;
- *   - "a screen I cannot use" when the screen's grid is not the one the covers were made for, by the launcher's geometry;
+ *   - "a screen I cannot use" has an exit status of its own (when it is given: picture_test);
  *   - the first frame's file: not before a flip is delivered, then this pid, once.
  * Controls: "any failure of ariel_display_open is no monitor" and a file written at the modeset, judged by the same facts.
  */
@@ -39,8 +39,6 @@ static void fake_free_conn(drmModeConnector *c) { (void)c; }
 #define drmModeFreeResources fake_free_res
 #define drmModeFreeConnector fake_free_conn
 #include "launcher/on_screen.h"
-#include "launcher/layout.h"
-#include "launcher/library.h"
 
 static int fails;
 static void check(int ok, const char *what)
@@ -54,11 +52,6 @@ static bool none(int n, int a, int b)
 	card_state[0] = a;
 	card_state[1] = b;
 	return on_screen_no_monitor(3);
-}
-/* the launcher as PID 1 starts it (no --size: made for 2560 x 1080) on a w x h screen */
-static int on_screen_of(unsigned w, unsigned h)
-{
-	return on_screen_unusable(lib_geom_for(ui_grid_h(2560, 1080)).cover, lib_geom_for(ui_grid_h(w, h)).cover);
 }
 static int said_pid(const char *path)
 {
@@ -82,11 +75,8 @@ int main(void)
 	check(!none(2, off, -1) && !none(2, off, unknown), "a connector unread or unknown: a failure");
 	check(LAUNCHER_NO_MONITOR > 9 && LAUNCHER_NO_MONITOR < 126, "the exit status is none of the launcher's or the shell's");
 
-	check(!on_screen_of(2560, 1080) && !on_screen_of(1920, 1080) && !on_screen_of(1920, 1200), "a grid of 1080 lines: usable");
-	check(on_screen_of(3840, 2160) == LAUNCHER_SCREEN_UNUSABLE && on_screen_of(1280, 720) == LAUNCHER_SCREEN_UNUSABLE &&
-	      on_screen_of(2560, 1440) == LAUNCHER_SCREEN_UNUSABLE, "another grid: \"a screen I cannot use\"");
 	check(LAUNCHER_SCREEN_UNUSABLE > 9 && LAUNCHER_SCREEN_UNUSABLE < 126 && LAUNCHER_SCREEN_UNUSABLE != LAUNCHER_NO_MONITOR,
-	      "its exit status is its own");
+	      "\"a screen I cannot use\": its exit status is its own");
 
 	char dir[] = "/tmp/on_screen_XXXXXX", path[64], tmp[80];
 	if (!mkdtemp(dir))

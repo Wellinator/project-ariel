@@ -108,9 +108,11 @@
  * --audio required: exit 6 unless every open worked, no underrun was counted and every beep
  * asked was begun; --audio mute: the same port at volume 0 (the ear's control); --audio off.
  *
- * The display is placed 1:1 at the mode's size (its modesets and flips are atomic commits,
- * sdk/src/display.c place_commit; the same picture) and the overlay plane is made at the mode's
- * size (sdk/PROPOSAL-overlay-plane.md); the launcher's own screens never turn it on.
+ * The display keeps the connector's own mode. The picture is 1080 design lines at the mode's aspect
+ * (launcher/picture.h; --size WxH: that size instead) and the primary plane scales it to the mode,
+ * 1:1 on a 1080-line one (its modesets and flips are atomic commits, sdk/src/display.c
+ * place_commit). The overlay plane is made at the mode's size, in the CRTC's pixels, not scaled
+ * (sdk/PROPOSAL-overlay-plane.md); the launcher's own screens never turn it on.
  *
  * The performance HUD (TODO/now.md T3; sdk/PROPOSAL-frame-telemetry.md; launcher/hud_live.h): before
  * each title's lease the overlay is turned on fully transparent (one overlay commit), a memfd
@@ -245,7 +247,8 @@
 #include "place_look.h"
 #include "title_follow.h"
 #include "../../system/libs/root_rule.h"
-#include "on_screen.h"           /* PID 1 told of the first frame, and of no usable screen */
+#include "on_screen.h"           /* PID 1 told of the first frame, and of no monitor */
+#include "picture.h"             /* the picture's size for the screen's mode, its first modeset */
 #include "sound.h"
 #include "title.h"
 #include "ui_gpu.h"
@@ -2535,7 +2538,8 @@ static int title_start(struct ariel_display *ds, const struct title *t, unsigned
 	if (o->hud && g_launch_box.w > 0) {     /* the launch screen's bar: its segment moves until the first picture */
 		unsigned pitch = 0;
 		uint32_t *front = ariel_display_overlay_front(ds, &pitch);
-		const struct launch_box b = g_launch_box;
+		struct launch_box b = g_launch_box;
+		picture_box(ds, &b.x, &b.y, &b.w, &b.h);        /* the bar where the plane shows it: the overlay is not scaled */
 		if (b.x >= 0 && b.y >= 0 && (unsigned)(b.x + b.w) <= ds->overlay.w && (unsigned)(b.y + b.h) <= ds->overlay.h) {
 			hud_live_loading(&g_hud, front + (size_t)b.y * pitch + (unsigned)b.x, pitch, (unsigned)b.w, (unsigned)b.h,
 			                 (unsigned)(b.w * LAUNCH_SEG_W / LAUNCH_BAR_W), g_launch_seg);
@@ -3111,7 +3115,8 @@ int main(int argc, char **argv)
 	double seconds = 30;
 	bool no_draw = false, bad = false, no_games = false;
 	const char *titles_path = "shell/titles.conf", *dump = NULL, *games = NULL;
-	unsigned dw = 2560, dh = 1080;
+	unsigned dw = 2560, dh = 1080;          /* the picture: a dump's, or --size's; else the screen's (launcher/picture.h) */
+	bool sized = false;                     /* --size given */
 	struct auto_cfg ac = { .count = 1, .home_at = -1, .open_at = -1 };
 	char sig_name[8];
 	enum { AUDIO_ON, AUDIO_REQUIRED, AUDIO_MUTE, AUDIO_OFF } audio = AUDIO_ON;
@@ -3287,14 +3292,14 @@ int main(int argc, char **argv)
 			else if (!strcmp(optarg, "bar")) dump_zone = ZONE_BAR;
 			else bad = true;
 			break;
-		case 'z': bad |= sscanf(optarg, "%ux%u", &dw, &dh) != 2 || dw < 640 || dh < 360 || dw > 8192 || dh > 8192; break;
+		case 'z': sized = true; bad |= sscanf(optarg, "%ux%u", &dw, &dh) != 2 || dw < 640 || dh < 360 || dw > 8192 || dh > 8192; break;
 		default: bad = true;
 		}
 	}
 	if (bad || !run_seconds_ok(seconds) || (games && no_games) || (g_probe.on && !ac.name) ||
 	    (ac.home_at >= 0 && ac.open_at >= 0)) {
 		fprintf(stderr, "usage: launcher [--games DIR | --no-games] [--seconds S] [--titles FILE] [--control no-draw]\n"
-		        "                [--audio on|required|mute|off] [--hud 0|1|2|3]\n"
+		        "                [--audio on|required|mute|off] [--hud 0|1|2|3] [--size WxH]\n"
 		        "       launcher --auto NAME [--auto-count N] [--auto-signal SEGV@T|STOP@T] [--auto-home T | --auto-home-open T]\n"
 		        "                [--control no-modeset] [--seconds S]\n"
 		        "                [--probe overlay|overlay-still|overlay-hud|overlay-hud-on]\n"
@@ -3401,8 +3406,34 @@ int main(int argc, char **argv)
 	}
 
 	static struct title titles[MAX_TITLES];
-	/* the geometry needs the design grid's height on the screen (layout.h ui_grid_h: the screen's on 16:9 and wider):
-	 * the dump's now, the display's after it opens (the library is read again there only if the height differs) */
+	/* the screen first: its mode gives the picture's size (launcher/picture.h), and everything below is made for the
+	 * picture, the covers' geometry by its design grid (layout.h ui_grid_h). A dump has no screen. */
+	struct ariel_device d;
+	struct ariel_display ds = { 0 };
+	if (!dump) {
+		if (ariel_device_open(&d, NULL, false))         /* primary node: KMS needs DRM master */
+			return 1;
+		ariel_device_print(&d);
+		int r;
+		if (ariel_display_open(&ds, &d)) {
+			r = on_screen_no_monitor(d.fd) ? LAUNCHER_NO_MONITOR : 1;
+		} else {
+			if (!sized)
+				picture_for(ds.mode.hdisplay, ds.mode.vdisplay, &dw, &dh);
+			/* placed even at 1:1, so the overlay plane can be made (ariel_display_overlay needs a placed
+			 * display): the HUD's (launcher/hud_live.h), the probes' */
+			r = ariel_display_place(&ds, dw, dh) ? 1 : 0;
+		}
+		if (r) {
+			if (ds.dev)
+				ariel_display_close(&ds);
+			ariel_device_close(&d);
+			printf("[end] exit code %d\n", r);
+			return r;
+		}
+		printf("[screen] the mode %ux%u kept; the picture %ux%u%s, %s\n", ds.mode.hdisplay, ds.mode.vdisplay, dw, dh,
+		       sized ? " (--size)" : "", picture_scaled(&ds) ? "scaled by the plane" : "1:1");
+	}
 	struct lib_geom geom = lib_geom_for(ui_grid_h(dw, dh));
 	struct lib_atlas atlas = { 0 };
 	g_nconf = load_titles(titles_path, g_conf, MAX_TITLES - LIB_MAX_TITLES);
@@ -3787,8 +3818,6 @@ int main(int argc, char **argv)
 	signal(SIGTERM, on_signal);
 
 	int rc = 1;
-	struct ariel_device d;
-	struct ariel_display ds = { 0 };
 	struct ariel_heap vram = { 0 }, tables = { 0 }, upload = { 0 }, readback = { 0 };
 	struct ariel_ring ring;
 	amdgpu_bo_list_handle list = NULL;
@@ -3826,33 +3855,15 @@ int main(int argc, char **argv)
 	    !(blur_blob[0] = read_all("shell/ui_blur_across.asb", &blur_len[0])) ||
 	    !(blur_blob[1] = read_all("shell/ui_blur_comp.asb", &blur_len[1])))
 		return 1;
-	if (ariel_device_open(&d, NULL, false))         /* primary node: KMS needs DRM master */
-		return 1;
-	ariel_device_print(&d);
-	if (ariel_display_open(&ds, &d)) {
-		if (on_screen_no_monitor(d.fd))
-			rc = LAUNCHER_NO_MONITOR;
-		goto out;
-	}
-	/* the same picture placed 1:1 at the mode's size, so the overlay plane can be made
-	 * (ariel_display_overlay needs a placed display): the HUD's (launcher/hud_live.h), the probes' */
-	if (ariel_display_place(&ds, ds.width, ds.height))
-		goto out;
-	/* universal planes for the title's lease (launcher/lease.h); ariel_display_place above has set
+	/* universal planes for the title's lease (launcher/lease.h); ariel_display_place has set
 	 * them already, with ATOMIC (the launcher's modesets and flips are atomic commits) */
 	const int cap = lease_caps(d.fd);
 	if (cap) {
 		fprintf(stderr, "[error] DRM_CLIENT_CAP_UNIVERSAL_PLANES / ATOMIC refused: %s\n", strerror(-cap));
 		goto out;
 	}
-	const unsigned w = ds.width, h = ds.height;
-	const int unusable = on_screen_unusable(geom.cover, lib_geom_for(ui_grid_h(w, h)).cover);
-	if (unusable) {                 /* the covers were made for the grid's lines */
-		rc = unusable;
-		fprintf(stderr, "[error] a %u-line display (a %u-line grid): the covers are %u px for %u lines (run with --size)\n",
-		        h, ui_grid_h(w, h), geom.cover, ui_grid_h(dw, dh));
-		goto out;
-	}
+	const unsigned w = ds.width, h = ds.height;             /* the picture's (dw x dh), not the mode's */
+	const unsigned mode_w = ds.mode.hdisplay, mode_h = ds.mode.vdisplay;    /* the CRTC's: the overlay's */
 	struct ariel_gfx_device g;
 	if (ariel_gfx_device_init(&g, &d)) {
 		fprintf(stderr, "[error] not a GFX10 device\n");
@@ -3893,19 +3904,19 @@ int main(int argc, char **argv)
 	if (ariel_display_buffers(&ds, NBUF, NULL) || ariel_display_bo_list(&ds, NULL, 0, &list))
 		goto out;
 	g_probe_full = g_probe.hud;             /* overlay-hud: the plane at the mode's size */
-	if (g_probe.on && ariel_display_overlay(&ds, g_probe.hud ? ds.width : PROBE_W, g_probe.hud ? ds.height : PROBE_H))
+	if (g_probe.on && ariel_display_overlay(&ds, g_probe.hud ? mode_w : PROBE_W, g_probe.hud ? mode_h : PROBE_H))
 		goto out;
 	if (!g_probe.on) {                      /* the HUD's plane: without it the titles run with no HUD */
-		g_overlay = !ariel_display_overlay(&ds, ds.width, ds.height);
+		g_overlay = !ariel_display_overlay(&ds, mode_w, mode_h);
 		if (!g_overlay)
 			printf("[hud] no overlay plane at the mode's size: the titles run without the HUD\n");
-		else if (!hud_box(g_hud_corner, ds.width, ds.height, &(unsigned){ 0 }, &(unsigned){ 0 })) {
+		else if (!hud_box(g_hud_corner, mode_w, mode_h, &(unsigned){ 0 }, &(unsigned){ 0 })) {
 			/* the HUD's rectangle at the user's corner (hud_draw.h hud_box: every size's plate fits in it) */
 			printf("[hud] a %ux%u mode is smaller than the HUD's %ux%u rectangle %d px from the side and %d from the "
-			       "top or bottom: no HUD\n", ds.width, ds.height, HUD_W, HUD_H, HUD_X, HUD_Y);
+			       "top or bottom: no HUD\n", mode_w, mode_h, HUD_W, HUD_H, HUD_X, HUD_Y);
 			g_overlay = false;
 		}
-		if (g_overlay && !(g_layer = malloc((size_t)ds.width * ds.height * 4u)))
+		if (g_overlay && !(g_layer = malloc((size_t)mode_w * mode_h * 4u)))
 			printf("[hud] no memory for the Home menu's layer: Home held closes the titles\n");
 		g_hud.ui_font = &font;          /* the menu's text: the launcher's atlas */
 		g_hud.theme = &ui_themes[UI_AURORA];
@@ -3953,8 +3964,8 @@ int main(int argc, char **argv)
 		if (conn)
 			snprintf(g_facts.conn, sizeof g_facts.conn, "%s-%u", tn ? tn : "Unknown", conn->connector_type_id);
 		drmModeFreeConnector(conn);
-		g_facts.mode_w = w;
-		g_facts.mode_h = h;
+		g_facts.mode_w = mode_w;
+		g_facts.mode_h = mode_h;
 		g_facts.mode_hz = ds.refresh_hz;
 		st.rate_hz = ds.refresh_hz;             /* the frame-rate cap's labels (Options, the Home menu) */
 		home_menu_draw_hz(ds.refresh_hz);
@@ -3970,7 +3981,7 @@ int main(int argc, char **argv)
 		snprintf(g_facts.audio_dev, sizeof g_facts.audio_dev, "%s", g_audio_dev);
 		settings_refresh(&st);
 		printf("[settings] %s %ux%u; %s, %u CUs, VRAM %llu MiB; %s, %u threads, %llu MiB; %s, kernel %s; disk %llu of "
-		       "%llu MiB free\n", g_facts.conn, w, h, g_facts.gpu, g_facts.cus, g_facts.vram >> 20, g_facts.cpu,
+		       "%llu MiB free\n", g_facts.conn, mode_w, mode_h, g_facts.gpu, g_facts.cus, g_facts.vram >> 20, g_facts.cpu,
 		       g_facts.threads, g_facts.ram >> 20, g_facts.os, g_facts.kernel, g_facts.disk_free >> 20,
 		       g_facts.disk_total >> 20);
 		for (unsigned k = 0; k < g_facts.ndrives; k++)
@@ -4991,8 +5002,11 @@ int main(int argc, char **argv)
 			full0_drawn = drawn;
 			printf("[ui] frame 0, every pixel: %" PRIu64 " judged (%" PRIu64 " drawn on), %" PRIu64 " wrong\n", judged,
 			       drawn, wrong);
-			if (ariel_display_modeset(&ds, 0))
+			const int shown_rc = picture_modeset(&ds);      /* the scaling refused: unscaled, or said (picture.h) */
+			if (shown_rc) {
+				rc = shown_rc;
 				goto out;
+			}
 			if (!ariel_display_check_scanout(&ds, "after modeset")) {
 				rc = 4;
 				goto out;

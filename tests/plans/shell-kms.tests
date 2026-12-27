@@ -194,3 +194,16 @@ title-no-modeset   | kms | 60 | sudo ./shell/ariel_launcher --no-games --titles 
 audio-holder        | kms | 20  | fuser -v /dev/snd/pcmC0D3p; pgrep -a pipewire; pgrep -a wireplumber; true |
 launcher-audio      | kms | 200 | bash ./shell/with_audio_device.sh sudo ./shell/ariel_launcher --no-games --seconds 40 --audio required | A short beep on every menu move; after starting Cube and holding Home to leave it, beeps again on the moves; the menu on screen as before?
 launcher-audio-mute | kms | 80  | bash ./shell/with_audio_device.sh sudo ./shell/ariel_launcher --no-games --seconds 20 --audio mute | No beep at all while you moved the selection for these 20 s?
+# sdk/PROPOSAL-display-plane.md amendment 1 (2026-12-27): the launcher's picture scaled to the mode by the primary plane.
+# Scaling UP was never seen on the board. The first three run on the 2560x1080 monitor: --size gives the picture another
+# size, at the scale another screen would need. Text is not laid out for these sizes (one font pixel per picture pixel):
+# judge the scaling, not the layout. Objective: exit 0, the log's "[screen] the mode 2560x1080 kept; the picture ...
+# scaled by the plane", and no "[warn] the display refused". The pixel checks judge the picture before the plane.
+#   picture-up      1280x540 shown 2x: 1920x1080 on a 4K screen
+#   picture-down    3840x1620 shown at 2/3: 1920x1080 on a 720p screen
+#   picture-title   as picture-up, the cube started and ended twice: the title's own place, then the launcher's again
+#   picture-screen  on a 4K, 1440p or 720p screen, no --size: the launcher itself, a title and the Home menu over it
+picture-up     | kms | 60 | sudo ./shell/ariel_launcher --no-games --size 1280x540 --seconds 20 | Does the picture fill the whole screen, steady, with no black bars, flicker or torn lines (soft edges are expected)?
+picture-down   | kms | 60 | sudo ./shell/ariel_launcher --no-games --size 3840x1620 --seconds 20 | Does the picture fill the whole screen, steady, with no black bars, flicker or torn lines?
+picture-title  | kms | 90 | sudo ./shell/ariel_launcher --no-games --size 1280x540 --titles shell/titles-test.conf --auto Cube5 --auto-count 2 | The launcher, the cube for about 5 s, twice: did the launcher fill the whole screen again each time?
+picture-screen | kms | 200 | sudo ./shell/ariel_launcher --no-games --seconds 40 | On a 4K, 1440p or 720p screen: did the launcher fill the screen with its usual proportions; after starting Cube, was it right on return; and was the Home menu over it in place and readable?

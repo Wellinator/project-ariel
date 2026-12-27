@@ -247,6 +247,10 @@ day, `docs/DECISIONS.md`). Phases 0-5 and the Phase 7 MVP are closed with tags.
     (`drm_atomic_helper.c`, amdgpu_dm, `drm_lease.c`) and why the recovery modeset does not end it,
     offline; then a proposal with a board case ready (`docs/BOARD-FACTS/input-and-display.md`, "The system's overlay
     beside a leased title's flips")
+  - [ ] The launcher on any screen mode (2026-12-27, CPU; `sdk/PROPOSAL-display-plane.md` amendment 1): on the
+    board `shell-kms` `picture-up`, `picture-down`, `picture-title`, then `picture-screen` on a 4K, 1440p or 720p
+    screen. Upscaling by the plane is unproven. Then a proposal to scale the overlay plane too: text over a title is
+    half as tall at 4K and too large for its boxes at 720p
   - [ ] Follow-up (found 2026-11-18, `home-open-a`): **title A launched by the launcher (`--auto`)
     sometimes never makes its first draw** (2432 buffers of 245 dwords, black, no save mounted;
     `hud-a` of `20261118-133735` drew only after buffer #128; the good runs within 64). Next,
