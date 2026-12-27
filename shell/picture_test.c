@@ -7,9 +7,11 @@
  *      inside the mode, the scaling inside the plane's limits, the textures inside a GFX10 image;
  *   3. the launch bar's box on the CRTC (picture_box);
  *   4. picture_modeset: accepted; refused scaled up (unscaled, centred, every later commit too); refused scaled down (a
- *      screen it cannot use); refused for another reason or at 1:1 (a failure of the system).
+ *      screen it cannot use, only when the same modeset unscaled passes the display's check); refused for another reason
+ *      or at 1:1 (a failure of the system).
  * Controls: the launcher of before (covers made for 2560x1080, the picture the mode's own) and a picture always
- * 1920x1080, judged by the checks of 1 and 2; the modeset with no fallback, by those of 4.
+ * 1920x1080, judged by the checks of 1 and 2; the modeset with no fallback, and the one that took any refusal at 720p for
+ * the scaling's, by those of 4.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -19,8 +21,10 @@
 
 static int fake_refuse;                 /* the errno of a scaled commit (0: taken) */
 static int fake_refuse_all;             /* the errno of every commit */
+static int fake_refuse_late;            /* the errno of every commit that passed its check (no memory for the picture) */
 static uint64_t fake_v[16];             /* the last commit's properties by the ids below */
-static unsigned fake_commits;
+static uint64_t fake_1to1[6];           /* the last unscaled check's P_SRC_W to P_H */
+static unsigned fake_commits, fake_checks;      /* those asked to be done; those only checked */
 enum { P_SRC_W = 1, P_SRC_H, P_X, P_Y, P_W, P_H, P_OTHER };
 static int fake_add(drmModeAtomicReq *r, uint32_t obj, uint32_t prop, uint64_t v)
 {
@@ -30,10 +34,15 @@ static int fake_add(drmModeAtomicReq *r, uint32_t obj, uint32_t prop, uint64_t v
 }
 static int fake_commit(int fd, drmModeAtomicReq *r, uint32_t flags, void *user)
 {
-	(void)fd, (void)r, (void)flags, (void)user;
-	fake_commits++;
+	(void)fd, (void)r, (void)user;
+	const bool ask = flags & DRM_MODE_ATOMIC_TEST_ONLY;
+	*(ask ? &fake_checks : &fake_commits) += 1;
 	const bool scaled = fake_v[P_SRC_W] >> 16 != fake_v[P_W] || fake_v[P_SRC_H] >> 16 != fake_v[P_H];
 	errno = fake_refuse_all ? fake_refuse_all : scaled ? fake_refuse : 0;
+	if (!errno && !ask)
+		errno = fake_refuse_late;
+	if (ask && !scaled)
+		memcpy(fake_1to1, fake_v + P_SRC_W, sizeof fake_1to1);
 	return errno ? -errno : 0;
 }
 static drmModeCrtc *fake_crtc(int fd, uint32_t id)
@@ -147,7 +156,8 @@ static struct ariel_display screen(unsigned mw, unsigned mh)
 	ds.place.fb_id = ds.place.crtc_id = ds.place.src_x = ds.place.src_y = P_OTHER;
 	ds.place.mode_id = ds.place.active = ds.place.conn_crtc_id = P_OTHER;
 	memset(fake_v, 0, sizeof fake_v);
-	fake_commits = 0;
+	memset(fake_1to1, 0, sizeof fake_1to1);
+	fake_commits = fake_checks = 0;
 	return ds;
 }
 static bool sent(unsigned x, unsigned y, unsigned w, unsigned h)
@@ -168,6 +178,38 @@ static bool falls_back(modeset_fn *f)
 	const bool down = f(&ds) == LAUNCHER_SCREEN_UNUSABLE && ds.shown == -1;
 	fake_refuse = 0;
 	return up && later && down;
+}
+/* the rule of before: any refusal on a smaller mode is the scaling's */
+static int modeset_blames(struct ariel_display *ds)
+{
+	if (!ariel_display_modeset(ds, 0))
+		return 0;
+	return errno == EINVAL || errno == ERANGE || errno == ENOSPC ? LAUNCHER_SCREEN_UNUSABLE : 1;
+}
+/* a 720p screen on a broken system: 1, whether the check or what follows it refuses */
+static bool breaks(modeset_fn *f)
+{
+	fake_refuse_all = EINVAL;               /* a kernel that refuses every modeset */
+	struct ariel_display ds = screen(1280, 720);
+	const bool all = f(&ds) == 1 && fake_commits == 1 && ds.shown == -1;
+	fake_refuse_all = 0;
+	fake_refuse_late = ENOSPC;              /* the check passes, the commit does not */
+	ds = screen(1280, 720);
+	const bool late = f(&ds) == 1 && fake_commits == 1 && ds.shown == -1;
+	fake_refuse_late = 0;
+	return all && late;
+}
+/* the check without the scaling: the picture cut to w x h, 1:1, in the middle of the mode; nothing but the first modeset
+ * asked to be done */
+static bool cropped(unsigned mw, unsigned mh, unsigned w, unsigned h)
+{
+	fake_refuse = EINVAL;
+	struct ariel_display ds = screen(mw, mh);
+	const bool ok = picture_modeset(&ds) == LAUNCHER_SCREEN_UNUSABLE && fake_commits == 1 && fake_checks == 2 &&
+	                fake_1to1[0] == (uint64_t)w << 16 && fake_1to1[1] == (uint64_t)h << 16 &&
+	                fake_1to1[2] == (mw - w) / 2 && fake_1to1[3] == (mh - h) / 2 && fake_1to1[4] == w && fake_1to1[5] == h;
+	fake_refuse = 0;
+	return ok;
 }
 
 int main(void)
@@ -214,6 +256,9 @@ int main(void)
 	const bool both = picture_modeset(&ds) == 1 && fake_commits == 2;
 	fake_refuse_all = 0;
 	check(master && plain && both, "4. not DRM master, a refusal at 1:1, or of both: a failure of the system");
+	check(cropped(1280, 720, 1280, 720) && cropped(1280, 1024, 1280, 1024) && cropped(1080, 1920, 1080, 1920),
+	      "4. \"cannot use\" at 720p, 1280x1024, 1080x1920: only after a check with the picture cut to the mode, 1:1");
+	check(breaks(picture_modeset), "4. 720p, every modeset refused, or refused after its check: a failure of the system");
 
 	const unsigned tb = table_wrong(rule_before), sb = sweep_wrong(rule_before, &n);
 	check(tb && sb && mode_wrong(rule_before, 3840, 2160) && mode_wrong(rule_before, 2560, 1440) &&
@@ -221,6 +266,7 @@ int main(void)
 	      "control: the launcher of before fails at 4K, 1440p and 720p, not at 2560x1080");
 	check(table_wrong(rule_1080p) && mode_wrong(rule_1080p, 2560, 1080), "control: a picture always 1920x1080 fails at 2560x1080");
 	check(!falls_back(modeset_before), "control: the modeset with no fallback fails 4");
+	check(!breaks(modeset_blames), "control: any refusal at 720p taken for the scaling's fails that one");
 	printf("picture_test: %d failed\n", fails);
 	return fails != 0;
 }

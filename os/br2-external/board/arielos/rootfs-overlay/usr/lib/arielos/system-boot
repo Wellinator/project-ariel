@@ -9,19 +9,21 @@
 #                           trial   a counted start: a launcher that ends or draws nothing restarts the board
 #                           alone   the same, with no other good system to go back to: no restart
 #                           move    BOOTX64.EFI is the system itself (0.1.0's layout)
+#                         "trial given", "alone given": the same, and this start's try was given back (again)
 #                         absent: nothing to settle
 #        system-returned  the system installed last used all its starts and this one, the previous, came
 #                         back: "version=<it>", "system=<its name>" and "why=<launcher-ended, launcher-hung,
 #                         no-start or unknown>" (its last start: ss_why_get), for the launcher to say.
 #                         Written at every start until another update replaces that system
 #   system-boot began  the bring-up, after it: a counted start leaves its mark (ss_why_put)
-# and by PID 1 (os/init/init.c, step 4c), at most one of them a start:
+# and by PID 1 (os/init/init.c, step 4c), at most one of them a start, but that "good" or "failed" can follow an "again":
 #   system-boot good   this system is good. trial and alone: the counter leaves the entry's name; move: the
 #                      disk gets the two systems' layout (ss_move says what a power cut leaves)
 #   system-boot again  this start proved nothing (no screen the launcher can use; a shutdown before the first
-#                      frame): the try it used is given back (boot-loader says what a power cut leaves)
+#                      frame): the try it used is given back, once (boot-loader says what a power cut leaves)
 #   system-boot failed launcher-ended|launcher-hung|unknown   why this start failed, or that nobody can say,
-#                      before PID 1 restarts the board or lets a shutdown go on
+#                      before PID 1 restarts the board or lets a shutdown go on. After an "again" (the monitor came
+#                      late) the try is taken again: else a system that fails behind such a monitor never gives way
 #
 # Lines "ARIEL-SYSTEM: ...": boot's and began's on stdout (the bring-up reports them), the others' to init.log
 # and the serial line. Exit 0, or 1 with the reason; a failed "good" changes nothing the next start needs.
@@ -77,7 +79,8 @@ T
     ;;
 began|again|failed)
     # Only a counted start has a try to spend.
-    case "$(cat "$SS_PENDING" 2>/dev/null)" in trial|alone) ;; *) exit 0 ;; esac
+    what="$(cat "$SS_PENDING" 2>/dev/null)"
+    case "$what" in trial|alone) ;; "trial given"|"alone given") [ "$mode" = failed ] || exit 0 ;; *) exit 0 ;; esac
     word=began
     if [ "$mode" = failed ]; then
         case "$2" in launcher-ended|launcher-hung|unknown) word="$2" ;; *) fail "'$2' is no reason" ;; esac
@@ -88,12 +91,17 @@ began|again|failed)
     if [ "$mode" = again ]; then
         bl_again "$name" || fail "the try of $name could not be given back"
         # The mark after it: one that a cut here leaves has this start's number, which no other start gets.
-        rm -f "$esp/ARIEL/SYSTEM/$name.why" "$SS_PENDING"
+        rm -f "$esp/ARIEL/SYSTEM/$name.why"
+        echo "$what given" > "$SS_PENDING"
         say "$name stays on trial: this start does not count"
     else
         ss_why_put "$name" "$word" || fail "how far $name got could not be written"
         # A second entry that a cut left would give more starts than there are.
         bl_tidy "$name" || fail "the second entry of $name could not be removed"
+        case "$what" in *" given")
+            bl_take "$name" || fail "the try of $name, given back before, could not be taken again"
+            echo "${what% given}" > "$SS_PENDING" ;;
+        esac
         case "$mode $word" in
         began*) ;;
         *unknown) say "$name stays on trial, and this start counts" ;;

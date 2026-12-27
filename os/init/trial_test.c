@@ -20,17 +20,41 @@ static void ck(int ok, const char *what)
 	bad += !ok;
 }
 
-/* the launcher's ends, "m" no monitor, "f" any other: the first verdict, and in *at after how many ends */
+/* the launcher's ends, "m" no monitor, "b" a screen it cannot use, "f" any other: the first verdict, and in *at after how
+ * many ends; a restart asked right after it has nothing to add */
+static int status_of(char c) { return c == 'm' ? LAUNCHER_NO_MONITOR : c == 'b' ? LAUNCHER_SCREEN_UNUSABLE : 1; }
 static enum trial_act ends(enum trial_kind k, const char *s, int *at)
 {
 	struct trial t = { .kind = k };
 	for (*at = 1; *s; s++, ++*at) {
-		const enum trial_act a = trial_end(&t, *s == 'm');
+		const enum trial_act a = trial_end(&t, status_of(*s));
 		if (a != TRIAL_WAIT)
-			return t.kind == TRIAL_NONE && trial_closing(&t, 1, 1, 1) == TRIAL_WAIT ? a : TRIAL_WAIT;  /* once a boot */
+			return trial_closing(&t, 1, 1, 0) == TRIAL_WAIT ? a : TRIAL_WAIT;  /* once a boot */
 	}
 	return TRIAL_WAIT;
 }
+/* a trial after these ends; *gave: how often its try was given back, -1: another verdict came */
+static struct trial after(enum trial_kind k, const char *s, int *gave)
+{
+	struct trial t = { .kind = k };
+	for (*gave = 0; *s; s++) {
+		const enum trial_act a = trial_end(&t, status_of(*s));
+		*gave = a == TRIAL_WAIT || *gave < 0 ? *gave : a == TRIAL_AGAIN ? *gave + 1 : -1;
+	}
+	return t;
+}
+/* the ends of a launcher every `ms`: after how many of them PID 1 gives up, 0: never in n. old: every status counts */
+static int given_up(const char *s, int n, int ms, int old)
+{
+	struct give_up g = { 0 };
+	const int len = (int)strlen(s);
+	for (int i = 0; i < n; i++)
+		if (trial_gives_up(&g, old ? 1 : status_of(s[i % len]), 1000 + (int64_t)i * ms))
+			return i + 1;
+	return 0;
+}
+/* the rule of before for no monitor: the third settles the start */
+static enum trial_act end_before(struct trial *t) { return ++t->no_monitor >= TRIAL_ENDS ? trial_settled(t, TRIAL_AGAIN) : TRIAL_WAIT; }
 /* the loop's wakes in `ms` of a shutdown that waits, both starts due since before; old: they count, as before */
 static int wakes(int ms, int old)
 {
@@ -60,20 +84,22 @@ static enum trial_act closing(enum trial_kind k, int fails, int restart, int sta
 {
 	struct trial t = { .kind = k };
 	while (fails--)
-		(void)trial_end(&t, 0);
+		(void)trial_end(&t, 1);
 	return trial_closing(&t, restart, started, shown);
 }
 static enum trial_act closing_before(int shown) { return shown ? TRIAL_GOOD : TRIAL_AGAIN; }
 
 int main(void)
 {
-	int at;
+	int at, gave;
 	struct trial t;
 
 	/* the launcher's ends */
 	ck(ends(TRIAL_COUNTED, "fff", &at) == TRIAL_ENDED && at == 3, "three failures: recorded, the board restarted");
 	ck(ends(TRIAL_COUNTED, "ff", &at) == TRIAL_WAIT, "two: not yet");
 	ck(ends(TRIAL_COUNTED, "mmm", &at) == TRIAL_AGAIN && at == 3, "no monitor three times: the try given back, no restart");
+	ck(ends(TRIAL_COUNTED, "bbb", &at) == TRIAL_AGAIN && at == 3 && ends(TRIAL_COUNTED, "bbmbb", &at) == TRIAL_WAIT,
+	   "a screen it cannot use, three times in a row: the same");
 	ck(ends(TRIAL_COUNTED, "mfmmf", &at) == TRIAL_WAIT, "no monitor among two failures: neither");
 	ck(ends(TRIAL_COUNTED, "mfmmff", &at) == TRIAL_ENDED && at == 6, "no monitor does not hide three failures");
 	ck(ends(TRIAL_ALONE, "ffffff", &at) == TRIAL_WAIT, "nothing to go back to: no restart for failures");
@@ -88,6 +114,39 @@ int main(void)
 	   "no monitor and a screen the launcher cannot use: no evidence, each with its own words");
 	ck(!trial_blind(0) && !trial_blind(1) && !trial_blind(126) && !trial_blind(127) && !trial_blind(-1),
 	   "control: any other end, a signal too, is a failure");
+
+	/* no monitor for as long as it takes, then one */
+	char late[1201];
+	memset(late, 'm', sizeof(late) - 1);
+	late[sizeof(late) - 1] = 0;
+	ck(!given_up("m", 1200, TRIAL_MONITOR_MS, 0) && !given_up("m", 1200, 10, 0), "no monitor for an hour: PID 1 never gives up");
+	ck(given_up("m", 1200, TRIAL_MONITOR_MS, 1) == GIVE_UP_N, "control: with that end counted it gives up at the third");
+	ck(given_up("f", 9, 1000, 0) == GIVE_UP_N && given_up("b", 9, 1000, 0) == GIVE_UP_N && given_up("mf", 9, 1000, 0) == 6 &&
+	   !given_up("f", 9, GIVE_UP_MS / 2 + 1, 0), "any other end is counted as before, also with no monitor between them");
+	t = after(TRIAL_COUNTED, late, &gave);
+	ck(gave == 1 && t.kind == TRIAL_COUNTED && trial_look(&t, TRIAL_UP_MS - 1, 1) == TRIAL_WAIT &&
+	   trial_look(&t, TRIAL_UP_MS, 1) == TRIAL_GOOD && t.kind == TRIAL_NONE,
+	   "no monitor for an hour: the try given back once; then a monitor, a frame and 60 s: good");
+	t = after(TRIAL_ALONE, late, &gave);
+	ck(gave == 1 && trial_look(&t, TRIAL_UP_MS, 1) == TRIAL_GOOD, "the same with nothing to go back to");
+	t = after(TRIAL_COUNTED, late, &gave);
+	ck(trial_look(&t, TRIAL_UP_MS, 0) == TRIAL_HUNG, "then a launcher that draws nothing in its own 60 s: hung");
+	t = after(TRIAL_COUNTED, "mmmmff", &gave);
+	ck(gave == 1 && trial_end(&t, 1) == TRIAL_ENDED, "then three failures: recorded, the board restarted");
+	t = after(TRIAL_COUNTED, "mmmmf", &gave);
+	ck(trial_closing(&t, 1, 1, 1) == TRIAL_ENDED, "then one failure and a restart asked: recorded");
+	t = after(TRIAL_COUNTED, "mmmm", &gave);
+	ck(trial_closing(&t, 0, 1, 0) == TRIAL_WAIT && t.kind == TRIAL_NONE, "a power-off asked while it waits: nothing more to write");
+	t = after(TRIAL_COUNTED, "mmmm", &gave);
+	ck(trial_closing(&t, 0, 1, 1) == TRIAL_GOOD, "a power-off asked with the late monitor's frame shown: good");
+	t = after(TRIAL_COUNTED, "fmmmmmm", &gave);
+	ck(gave == 0 && trial_closing(&t, 1, 1, 0) == TRIAL_ENDED, "a failure, then no monitor: nothing given back, the failure counts");
+	t = after(TRIAL_COUNTED, "mmmmmbb", &gave);
+	ck(gave == 1 && t.kind == TRIAL_COUNTED && trial_end(&t, LAUNCHER_SCREEN_UNUSABLE) == TRIAL_AGAIN && t.kind == TRIAL_NONE,
+	   "then a screen it cannot use: its own three in a row");
+	t = (struct trial){ .kind = TRIAL_COUNTED };
+	ck((end_before(&t), end_before(&t), end_before(&t)) == TRIAL_AGAIN && trial_look(&t, TRIAL_UP_MS, 1) == TRIAL_WAIT &&
+	   trial_look(&t, TRIAL_UP_MS, 0) == TRIAL_WAIT, "control: settled at the third, a late monitor proves nothing, good or bad");
 
 	/* the launcher runs */
 	t = (struct trial){ .kind = TRIAL_COUNTED };
@@ -116,7 +175,7 @@ int main(void)
 	ck(closing_before(1) != closing(TRIAL_COUNTED, 1, 0, 1, 1) && closing_before(0) != closing(TRIAL_COUNTED, 1, 0, 1, 0),
 	   "control: by the frame alone it was good, or the try given back");
 	t = (struct trial){ .kind = TRIAL_COUNTED };
-	ck(trial_end(&t, 1) == TRIAL_WAIT && trial_closing(&t, 1, 1, 0) == TRIAL_AGAIN, "asked after a start with no monitor: given back");
+	ck(trial_end(&t, LAUNCHER_NO_MONITOR) == TRIAL_WAIT && trial_closing(&t, 1, 1, 0) == TRIAL_AGAIN, "asked after a start with no monitor: given back");
 	ck(closing(TRIAL_COUNTED, 0, 1, 0, 0) == TRIAL_SPENT && closing(TRIAL_ALONE, 0, 1, 0, 0) == TRIAL_SPENT,
 	   "a restart before the launcher was started: the try is used");
 	ck(closing(TRIAL_COUNTED, 0, 0, 0, 0) == TRIAL_AGAIN && closing(TRIAL_COUNTED, 0, 1, 1, 0) == TRIAL_AGAIN,
@@ -128,7 +187,7 @@ int main(void)
 		left -= closing(TRIAL_COUNTED, 0, 1, 0, 0) != TRIAL_AGAIN;
 	ck(now_ == 3 && before == 20, "a bring-up that restarts by itself: 3 starts (control: with the try given back it never ends)");
 	t = (struct trial){ .kind = TRIAL_COUNTED };
-	(void)(trial_end(&t, 0) + trial_end(&t, 0) + trial_end(&t, 0));
+	(void)(trial_end(&t, 1) + trial_end(&t, 1) + trial_end(&t, 1));
 	ck(trial_closing(&t, 1, 1, 0) == TRIAL_WAIT, "PID 1's own restart after a failure gives nothing back");
 
 	/* whose first frame: one launcher showed it and ended, the next, with this pid or the same one again, did not */
@@ -150,7 +209,7 @@ int main(void)
 	ck(!trial_shown(path, 101), "control of the pid: a file written after the start by another one is not believed");
 	trial_starts(path);
 	struct trial st = { .kind = TRIAL_COUNTED };
-	(void)trial_end(&st, 0);
+	(void)trial_end(&st, 1);
 	ck(trial_look(&st, TRIAL_UP_MS, trial_shown(path, 101)) == TRIAL_HUNG, "and after its 60 s it is hung, not good");
 
 	/* the wait */

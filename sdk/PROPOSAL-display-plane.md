@@ -77,7 +77,7 @@ The system keeps the connector's mode for itself too. The launcher draws 1080 de
 
 **Unproven on the board: upscaling by the plane.** Only 2:1 down was seen there (title B, 3840x2160 in 2560x1080).
 If the display refuses the scaled commit, the launcher shows the picture unscaled and centred, or, on a mode smaller
-than the picture, ends with status 21. Board cases ready: `tests/plans/shell-kms.tests`, `picture-up`, `picture-down`,
+than the picture, ends with status 21 (1 when the display's check refuses it unscaled too: not the scaling's fault). Board cases ready: `tests/plans/shell-kms.tests`, `picture-up`, `picture-down`,
 `picture-title`, `picture-screen`.
 
 **Titles.** A title opens the display itself and places its own buffers (`system/libs/videoout.c` `display_up()`), so it

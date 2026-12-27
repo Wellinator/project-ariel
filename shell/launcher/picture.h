@@ -13,7 +13,8 @@
  *                    The computed side is even, rounded down, so on a mode of an odd aspect the placed picture can leave
  *                    a few black pixels at an edge (1366x768: one column); it is never larger than the mode.
  *   picture_modeset  the first modeset; when the display refuses the scaled picture, the same picture unscaled in
- *                    the middle of the mode where it fits, else LAUNCHER_SCREEN_UNUSABLE; each said in the log.
+ *                    the middle of the mode where it fits. Where it does not: LAUNCHER_SCREEN_UNUSABLE only when the
+ *                    display says that the scaling was the cause (picture_check), else a failure; each said in the log.
  *   picture_box      a box of the picture where the plane shows it on the CRTC (the overlay's coordinates).
  *
  * What the plane takes, linux v6.18.62, drivers/gpu/drm/amd/display (the board's DCN 2.0.1):
@@ -34,6 +35,9 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+
+#include <xf86drm.h>
+#include <xf86drmMode.h>
 
 #include <ariel/display.h>
 
@@ -82,6 +86,43 @@ static inline void picture_box(const struct ariel_display *ds, int *x, int *y, i
 	*h = y1 - y0;
 }
 
+/* The first modeset (sdk/src/display.c place_commit) asked without being done (DRM_MODE_ATOMIC_TEST_ONLY: linux
+ * drivers/gpu/drm/drm_atomic_uapi.c drm_mode_atomic_ioctl calls drm_atomic_check_only and stops): scaled, the picture
+ * where ds->place puts it; else the part of it that the mode holds, one pixel to one. The rest is the same, so the two
+ * answers differ by the scaling alone. True: the display would take it. */
+static inline bool picture_check(const struct ariel_display *ds, bool scaled)
+{
+	const struct ariel_place *p = &ds->place;
+	const struct ariel_overlay *o = &ds->overlay;
+	const uint32_t mw = ds->mode.hdisplay, mh = ds->mode.vdisplay;
+	const uint32_t w = scaled || ds->width < mw ? ds->width : mw, h = scaled || ds->height < mh ? ds->height : mh;
+	drmModeAtomicReq *q = drmModeAtomicAlloc();
+	if (!q)
+		return false;
+	drmModeAtomicAddProperty(q, p->plane_id, p->fb_id, ds->fb[0].fb_id);
+	drmModeAtomicAddProperty(q, p->plane_id, p->crtc_id, ds->crtc_id);
+	drmModeAtomicAddProperty(q, p->plane_id, p->src_x, 0);
+	drmModeAtomicAddProperty(q, p->plane_id, p->src_y, 0);
+	drmModeAtomicAddProperty(q, p->plane_id, p->src_w, (uint64_t)w << 16);
+	drmModeAtomicAddProperty(q, p->plane_id, p->src_h, (uint64_t)h << 16);
+	drmModeAtomicAddProperty(q, p->plane_id, p->crtc_x, scaled ? (uint64_t)(int64_t)p->x : (mw - w) / 2u);
+	drmModeAtomicAddProperty(q, p->plane_id, p->crtc_y, scaled ? (uint64_t)(int64_t)p->y : (mh - h) / 2u);
+	drmModeAtomicAddProperty(q, p->plane_id, p->crtc_w, scaled ? p->w : w);
+	drmModeAtomicAddProperty(q, p->plane_id, p->crtc_h, scaled ? p->h : h);
+	if (p->in_fence_fd)
+		drmModeAtomicAddProperty(q, p->plane_id, p->in_fence_fd, (uint64_t)(int64_t)p->fence_fd);
+	drmModeAtomicAddProperty(q, ds->conn_id, p->conn_crtc_id, ds->crtc_id);
+	drmModeAtomicAddProperty(q, ds->crtc_id, p->mode_id, p->mode_blob);
+	drmModeAtomicAddProperty(q, ds->crtc_id, p->active, 1);
+	if (o->on) {                            /* not shown before the first frame */
+		drmModeAtomicAddProperty(q, o->plane_id, o->fb_id, 0);
+		drmModeAtomicAddProperty(q, o->plane_id, o->crtc_id, 0);
+	}
+	const int r = drmModeAtomicCommit(ds->dev->fd, q, DRM_MODE_ATOMIC_TEST_ONLY | DRM_MODE_ATOMIC_ALLOW_MODESET, NULL);
+	drmModeAtomicFree(q);
+	return !r;
+}
+
 /* The launcher's first modeset, buffer 0. 0, 1 (a failure of the system) or LAUNCHER_SCREEN_UNUSABLE. The place chosen
  * here stays for every later commit (sdk/src/display.c place_commit writes ds->place each time). */
 static inline int picture_modeset(struct ariel_display *ds)
@@ -94,6 +135,13 @@ static inline int picture_modeset(struct ariel_display *ds)
 	if (!picture_scaled(ds) || (e != EINVAL && e != ERANGE && e != ENOSPC))
 		return 1;
 	if (ds->width > mw || ds->height > mh) {
+		/* A system that refuses every modeset, or fails after the check (no memory for the picture), is a broken one: to
+		 * call that the screen's fault would keep it on trial for ever. */
+		if (picture_check(ds, true) || !picture_check(ds, false)) {
+			fprintf(stderr, "[error] the display refused the %ux%u picture in the mode %ux%u (%s), and not for its "
+			        "scaling: a failure of the system\n", ds->width, ds->height, mw, mh, strerror(e));
+			return 1;
+		}
 		fprintf(stderr, "[error] the display refused the %ux%u picture scaled to %ux%u (%s), and it does not fit the "
 		        "mode %ux%u unscaled: a screen the launcher cannot use\n", ds->width, ds->height, ds->place.w, ds->place.h,
 		        strerror(e), mw, mh);

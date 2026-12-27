@@ -8,6 +8,7 @@
 # (os/image/update-boot-test.sh; the values are system/libs/launcher_start.h's):
 #   no-monitor   ends with the launcher's "no monitor" status
 #   bad-screen   ends with its "a screen I cannot use" status
+#   ends         ends as a failure, each time
 #   no-frame     runs, and never says that a frame reached the screen
 #   end-frame    ends at once the first time in a boot; the next says it and runs
 #   frame-end    says it and ends the first time in a boot; the next runs and never says it
@@ -20,6 +21,7 @@ first=first; [ ! -e /run/ariel/stand-in-ran ] || first=
 case "$what-$first" in
 no-monitor-*) echo "launcher-stand-in: no monitor"; exit 20 ;;
 bad-screen-*) echo "launcher-stand-in: a screen it cannot use"; exit 21 ;;
+ends-*) echo "launcher-stand-in: ends"; exit 1 ;;
 no-frame-*|frame-end-) ;;
 end-frame-first) echo "launcher-stand-in: ends"; exit 1 ;;
 frame-end-first) echo $$ > /run/ariel/launcher-shown; sleep 1; echo "launcher-stand-in: a frame, then ends"; exit 1 ;;

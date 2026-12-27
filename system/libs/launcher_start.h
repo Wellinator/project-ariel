@@ -11,12 +11,14 @@
  * only for the launcher it has running, so a file left by an earlier start says nothing. */
 #define LAUNCHER_SHOWN "/run/ariel/launcher-shown"
 
-/* The exit status "every connector says disconnected": nothing to draw on, no evidence about this system. No other end
- * of the launcher uses it (Ariel's own number, away from the launcher's 1 to 9 and the shell's 126 and up). */
+/* The exit status "every connector says disconnected": nothing to draw on, no evidence about this system. PID 1 starts the
+ * launcher again every few seconds until there is a monitor, however long that is. No other end of the launcher uses it (Ariel's own number, away from the launcher's 1 to 9 and the shell's 126 and up). */
 #define LAUNCHER_NO_MONITOR 20
 
-/* The exit status "this screen is not one I can draw on" (the display refused the launcher's picture scaled to its mode, and
- * the mode is too small for it unscaled: shell/launcher/picture.h): as little evidence about this system as no monitor, and another thing to tell the user. */
+/* The exit status "this screen is not one I can draw on" (the mode is smaller than the launcher's picture, and the display
+ * refuses the picture scaled to it but would take a part of it unscaled: shell/launcher/picture.h). As little evidence
+ * about this system as no monitor, and another thing to tell the user; but PID 1 gives up after three of them. A display
+ * that refuses both is a failure of the system, 1. */
 #define LAUNCHER_SCREEN_UNUSABLE 21
 
 #endif

@@ -269,8 +269,9 @@ bring-up ends (SSH is already up), PID 1 starts the launcher and keeps it runnin
   the ESP's device in `/run/ariel/esp-dev` for this.
 - **An end, whatever the cause**: `ARIEL-INIT: launcher ended: exit N|signal S after X s, started
   again in 1 s`, and it is. **Three ends within 60 s**: `ARIEL-INIT: launcher FAIL gave up: 3 ends
-  in 60 s (last: ...)`, the logs copied, and nothing more until the next boot: the text screen
-  comes back by itself (the DRM master's last close restores fbcon) and SSH stays on.
+  in 60 s (last: ...)`, the logs copied, and nothing more until the next boot: the text screen comes back (the DRM
+  master's last close restores fbcon) and SSH stays on. **No monitor** (exit 20) is not counted: started again
+  every 3 s for ever, `launcher waits: ...` logged once (0.1.0 gives up).
 - **The shutdown** (`reboot` / `poweroff`): the launcher first, `SIGTERM` (it ends its title and
   exits), `SIGKILL` to its session after 5 s (`launcher stopped: exit 0 after SIGTERM, X s` or
   `launcher FAIL stopped by SIGKILL: ...`); then dropbear, the unmounts, now a marker of their own
@@ -431,20 +432,20 @@ power cut anywhere before that last write leaves the running system as the only 
 | What happens | What it does |
 |---|---|
 | the first flip of the launcher that runs was delivered (its own pid in `/run/ariel/launcher-shown`, a file removed before each start) and it has run 60 s; or `ARIEL/no-launcher`, at the bring-up's end | good: the counter goes |
-| the launcher ends with status 20, "no monitor" (every connector disconnected), or 21, "a screen the launcher cannot use" (the display refused its picture scaled to the mode, and the mode is too small for it unscaled), 3 times in a row | the try is given back, no restart, the launcher off until the next start, SSH on |
-| the launcher ends otherwise 3 times (no GPU, no mode, no CRTC, not DRM master, a crash) | `launcher-ended` recorded, the board restarted, the try used |
+| the launcher ends with status 20, "no monitor" (every connector disconnected), 3 times, none of its ends a failure | the try is given back, once; no restart; still on trial, the launcher started again every 3 s: a later row can follow, and a failure then takes the try again |
+| it ends with 21, "a screen the launcher cannot use" (the mode is smaller than its picture; the display refuses the picture scaled, and its check takes a part of it unscaled), 3 times in a row | the try is given back, no restart, the launcher off until the next start, SSH on |
+| the launcher ends otherwise 3 times (no GPU, no mode, no CRTC, not DRM master, every modeset refused, a crash) | `launcher-ended` recorded, the board restarted, the try used |
 | no first frame 60 s after the launcher's start | the same, `launcher-hung` |
 | a clean power-off or restart is asked for, and the launcher failed before in this start | `launcher-ended` recorded, the try used, whatever the next launcher has shown |
 | a restart (not a power-off) is asked for before the launcher was ever started | `unknown` recorded, the try used: a bring-up that restarts by itself ends after 3 |
 | any other clean power-off or restart: the running launcher has shown a frame / has not | good / the try is given back |
 | a kernel panic (restart after 10 s, `CONFIG_PANIC_TIMEOUT`), a power cut | the try used |
 
-After the third used try the previous system starts, and writes `/run/ariel/system-returned` at each start:
-`version=`, `system=` and `why=` of the one that failed. `why` is its last start's: `launcher-ended`,
-`launcher-hung`, `no-start` (it left no word on the boot partition: it never got to its bring-up) or `unknown` (its
-bring-up ran and nobody saw the end, or its word had no room). The failed one is not tried again unless it is
-installed again. With no good system to go back to, and in a good system, nothing restarts the board: PID 1's
-give-up as before.
+After the third used try the previous system starts, and writes `/run/ariel/system-returned` at each start: `version=`,
+`system=` and `why=` of the one that failed. `why` is its last start's: `launcher-ended`, `launcher-hung`, `no-start` (it
+left no word on the boot partition: it never got to its bring-up) or `unknown` (its bring-up ran and nobody saw the end, or
+its word had no room). The failed one is not tried again unless it is installed again. With no good system to go back to,
+and in a good system, nothing restarts the board: PID 1's give-up as before.
 
 **A power cut while a try is given back or a system is marked good.** The entry is copied to its new name and
 synced, then the old one is removed and synced: a FAT rename writes two places in no promised order and could lose
@@ -471,12 +472,11 @@ old file's clusters taken by no file (space only).
 - a shutdown asked seconds after the first frame; with `ARIEL/no-launcher`, any launcher at all.
 
 **What needs the user:**
-- **A bring-up that hangs** (PID 1 feeds the watchdog meanwhile), a kernel that hangs before it, a system file the
-  firmware does not load: three power cycles, one for each try. Three power cuts in the first minute use up the
-  tries of a system that works, too.
-- **No monitor, or a screen the launcher cannot use**: another screen and a restart. A new system that is wrong about
-  either, whose black screen is always powered off cleanly within the 60 s, or that powers itself off in its bring-up,
-  stays on trial for ever: nothing tells it apart from a TV that is off. Three power cuts bring back the previous one.
+- **A bring-up that hangs** (PID 1 feeds the watchdog meanwhile), a kernel that hangs before it, a file the firmware does
+  not load: three power cycles, one a try. Three power cuts in the first minute use up a working system's tries, too.
+- **No monitor**: one connected or switched on, no restart. **A screen the launcher cannot use**: another one and a restart.
+  A new system that is wrong about either (then a power cut costs no try), whose black screen is always powered off cleanly
+  within the 60 s, or that powers itself off in its bring-up, stays on trial for ever. A panic behind a late monitor costs none.
 
 What it does not cover:
 - **A boot partition the new system cannot write at all** (not only full): nothing is recorded or marked, so the
@@ -486,15 +486,15 @@ What it does not cover:
 - **The firmware must let the loader rename a file**, or the counter never goes down. Not proven on the board yet.
 - **The hash proves the transfer, not the origin** (no signature: the proposal's 2B).
 
-Tests: selftest check 17 (`image/update-test.sh`: a folder as the boot partition, a cut before,
-inside and after every write, the refusals, each rule taken out and seen), 28 (`init/trial_test.c`) and
-`os/build.sh test-update OLD.img.xz` (`image/update-boot-test.sh`: QEMU, from the published 0.1.0).
+Tests: selftest check 17 (`image/update-test.sh`: a folder as the boot partition, a cut before, inside and after every
+write, the refusals, each rule taken out and seen), 28 (`init/trial_test.c`) and `os/build.sh test-update OLD.img.xz`
+(`image/update-boot-test.sh`: QEMU, from the published 0.1.0).
 
-Result 2026-12-27, in QEMU (no KVM), not on the board. Check 17: 105 checks, 43 of them controls; 28: 39 and 9.
-`test-update`, in parts on one image, 0 failures in the last run of each (one run of 1 to 8 failed at 6: the PC was loaded
-and the guest took 374 s to `ready`, the limit was 300 s): every case back to the system it names, with its `why`; a
-panicking system with two entries gave way after 5 starts, and with a start's number used twice never (the control). The
-stand-in plays the launcher: the real one's statuses and first flip are not seen there. The kernel's "Rebooting in
-10 seconds" does not reach the serial port: the 10 s were not measured. `test` last passed earlier that day, before the last of these rules.
+Result 2026-12-27, not on the board. Check 28: 53 checks, 11 of them controls. **Before the wait for a late monitor
+(`system-boot again` then `failed`, case 10), so to be run again:** check 17, 105 and 43; in QEMU (no KVM)
+`test-update`, in parts on one image, 0 failures in the last run of each (one of 1 to 8 failed at 6: a loaded PC, 374 s to
+`ready`, the limit 300 s): every case back to the system it names, with its `why`; a panicking system with two entries gave
+way after 5 starts, and with a start's number used twice never (the control). The stand-in plays the launcher: the real
+one's statuses and first flip are not seen there. The panic's 10 s were not measured.
 
 The swap of one file that this replaced, on the board: [board.md](board.md), its last section.

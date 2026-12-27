@@ -312,11 +312,20 @@ slots; started ""; t="$(tree)"; sb boot; st "not started by the loader (QEMU's -
 # A try given back.
 again() {   # $1 the counter, $2 what it becomes: one more start left, those done still counted
     counted "$1"; sb boot; sb began; sb again
-    [ "$rc" = 0 ] && [ "$(ls "$bl" | grep -c "^arielos-${N[A]}[+.]")" = 1 ] && [ -f "$bl/arielos-${N[A]}+$2.conf" ] && [ ! -e "$R/system-pending" ] &&
+    [ "$rc" = 0 ] && [ "$(ls "$bl" | grep -c "^arielos-${N[A]}[+.]")" = 1 ] && [ -f "$bl/arielos-${N[A]}+$2.conf" ] && [ "$(cat "$R/system-pending")" = "trial given" ] &&
         [ ! -e "$e/ARIEL/SYSTEM/${N[A]}.why" ] && [ "$(choose)" = "A ${2%%-*}" ] && pass "a try given back: +$1 is +$2" || fail "again from $1: rc $rc, '$out', $(ls "$bl")"
 }
 again 2-1 3-1; again 1-2 2-2; again 0-3 1-3; again 2-5 3-5
 t="$(tree)"; sb again; [ "$rc" = 0 ] && [ "$t" = "$(tree)" ] && pass "control: given back twice in one start: nothing written" || fail "again twice: rc $rc, '$out'"
+late() {   # $1 the counter, $2 what is left of it, $3 what the loader then has: a try given back, then a failure
+    counted "$1"; sb boot; sb began; sb again; sb failed launcher-ended
+    [ "$rc" = 0 ] && [ "$(ls "$bl" | grep "^arielos-${N[A]}[+.]")" = "arielos-${N[A]}+$2.conf" ] && [ "$(choose)" = "$3" ] &&
+        [ "$(cat "$e/ARIEL/SYSTEM/${N[A]}.why")" = "${1#*-} launcher-ended" ] || { echo "from $1: rc $rc, '$out', $(ls "$bl" | tr '\n' ' ')"; return 1; }
+}
+if r="$(late 2-1 2-1 "A 2" && late 1-2 1-2 "A 1" && late 0-3 0-3 "O good")"; then pass "a try given back, then a failure: the try used after all, the last one too"; else fail "a failure after a try given back: $r"; fi
+counted 2-1; sb boot; sb began; sb again; sb good
+[ "$rc" = 0 ] && [ "$(ls "$bl" | grep -c +)" = 0 ] && [ ! -e "$R/system-pending" ] && [ "$(choose)" = "A good" ] && pass "a try given back, then a frame: marked good" || fail "good after again: rc $rc, '$out', $(ls "$bl")"
+counted 2-5; sb boot; sb began; sb again
 echo trial > "$R/system-pending"; mv "$bl/arielos-${N[A]}+3-5.conf" "$bl/arielos-${N[A]}+3.conf"; t="$(tree)"; sb again
 [ "$rc" = 1 ] && [ "$t" = "$(tree)" ] && pass "control: with no start used nothing can be given back" || fail "again at +3: rc $rc, '$out'"
 counted 3-1; echo trial > "$R/system-pending"; sb again
@@ -493,6 +502,7 @@ order_give() {   # the new entry is on the drive before the old one goes, and th
 }
 if r="$(order_give)"; then pass "a try given back: the new entry is on the drive before the old one is removed"; else fail "the order of a try given back: $r"; fi
 mutant "the old entry removed before the new one is on the drive" "$L" 's,^    cp "$2" "$3" && ss_sync,    cp "$2" "$3",' order_give
+mutant "a failure after a try given back that costs nothing" "$lib/system-boot" 's,^            bl_take .*,            :,' late 2-1 2-1 "A 2"
 mutant "a mark that could not be written, the earlier one left" "$lib/system-slots" 's,^    { echo "$ss_w" > .*,    { echo "$ss_w" > "$esp/w.tmp" \&\& mv "$esp/w.tmp" "$esp/ARIEL/SYSTEM/$1.why"; } 2>/dev/null \&\& ss_sync \&\& return 0; return 1,' no_mark
 
 # --- 7. The rules of the copies and of the lock, each with it taken out -------------------------------------

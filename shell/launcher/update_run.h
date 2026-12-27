@@ -12,9 +12,13 @@
  *                     goes already; UPD_F_RESTART: installed, only a restart is left; UPD_F_START: err says why)
  *   upd_poll(r, log)  once a turn while upd_going(r): its lines read, r's fields renewed; true on the turn it ended
  *   upd_cancel(r)     asks it to stop: it ends within about a second, in UPD_DOWNLOADED while a file is in RAM, whatever a
- *                     later check found; with none, in the last state that was no operation and no failure (a download
- *                     removes the earlier file when it begins). false: nothing goes, or the install is writing
- *                     (upd_can_cancel says it beforehand)
+ *                     later check found; with none, in the last state that was no operation and no failure, but for what
+ *                     the program said since: after a download's "update" line UPD_AVAILABLE with that version, after a
+ *                     min-version or data-version UPD_IDLE. false: nothing goes, or the install is writing
+ *                     (upd_can_cancel says it beforehand). true is "asked", not "stopped": one that crosses the
+ *                     program's "state installing" or "ready" comes too late, and the operation ends as if not asked
+ *   A download removes the earlier file when it begins, so r forgets it then. One that ends "busy" removed nothing: the
+ *                     file may still be there, and r does not know it (a new download replaces it)
  *   upd_percent(r)    0 to 100, 100 only with every byte there
  *   upd_fail_text(f)  the default sentence of a failure or a refusal; r->detail has the program's own words (English, for
  *                     a details line and the log, not for the headline)
@@ -36,7 +40,9 @@
  *   UPD_INSTALLED    version: starts at the next restart. The last state: nothing else starts after it
  *   UPD_FAILED       fail, fail_op, detail. UPD_F_LOST_INSTALL: the program died while ariel-update wrote, which goes on
  *                    without it, so the result is not known. "Try Again" is busy until that ends, then finds it out; if
- *                    the program had already removed the file, it gives no-file, and the next one is a download
+ *                    the program had already removed the file, it gives no-file, and the next one is a download.
+ *                    Dismissed, it leads to UPD_DOWNLOADED for the same reason, maybe of a file that is gone: the
+ *                    install then ends with no-file
  *
  * While a title is on the screen the menu loop does not turn, so nothing is polled: a download goes on (the program leaves
  * progress lines out when nobody reads them) and its end is seen back on Home.

@@ -184,7 +184,7 @@ no reboot, the same way as ariel-run's, then has PID 1 start it:
 
 - PID 1 starts the launcher as `./shell/ariel_launcher --seconds 0` from `/system/ariel`, writes
   its pid to `/run/ariel/launcher.pid`, starts it again 1 s after each end and gives up until
-  the next boot after 3 ends within 60 s (`os/init/init.c`, `start_launcher`,
+  the next boot after 3 ends within 60 s, "no monitor" (exit 20) not counted (`os/init/init.c`, `start_launcher`,
   `launcher_ended`). The file renamed into place is what the next start runs; the next boot
   brings back the image's file.
 - **Build:** `os/build.sh hot-launcher` runs `ariel-sdk-dirclean ariel-launcher-dirclean`, then

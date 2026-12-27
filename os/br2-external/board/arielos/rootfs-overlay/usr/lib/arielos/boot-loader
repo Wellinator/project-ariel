@@ -143,6 +143,18 @@ bl_again() {
     bl_become "$1" "$bl_e" "$esp/loader/entries/arielos-$1+$((bl_t + 1))-$bl_c.conf"
 }
 
+# bl_take NAME: the try that bl_again gave back in this start is used after all: LEFT down, DONE as it is. The old entry has
+# the higher LEFT, the one bl_tidy would keep, so it is removed here. A cut leaves what one in bl_again does.
+bl_take() {
+    bl_e="$(bl_file "$1")" || return 1
+    bl_c="$(bl_done "$1")"
+    bl_t="${bl_e##*+}"; bl_t="${bl_t%%-*}"
+    [ "${bl_c:-0}" -gt 0 ] && [ "$bl_t" -gt 0 ] || return 1
+    bl_n="$esp/loader/entries/arielos-$1+$((bl_t - 1))-$bl_c.conf"
+    cp "$bl_e" "$bl_n" && ss_sync || { rm -f "$bl_n"; return 1; }
+    rm -f "$bl_e" && ss_sync
+}
+
 # bl_sweep: what a cut bl_add left.
 bl_sweep() { rm -f "$esp"/loader/entries/arielos-*.new; }
 

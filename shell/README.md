@@ -2920,8 +2920,8 @@ argument check: the launcher before the change refused `--seconds 0 --dump` (exi
 
 What the launcher tells PID 1 of its start (`launcher/on_screen.h`, 2026-12-27; what PID 1 does with it:
 `os/README/boot-system.md`, "A start on trial"): its pid in `/run/ariel/launcher-shown` once its first flip
-was delivered, exit status 20 when every connector says disconnected, and 21 when the display refuses the
-picture scaled to a mode too small for it unscaled (below). `on_screen_test` 13 checks, on a made-up card; not run
+was delivered, exit status 20 when every connector says disconnected (PID 1 starts it again every 3 s), and 21 when the
+display refuses the picture scaled to a mode too small for it unscaled, and only that (below). `on_screen_test` 13 checks, on a made-up card; not run
 on the board.
 
 ### The picture on any screen mode (2026-12-27, `sdk/PROPOSAL-display-plane.md`, amendment 1)
@@ -2940,7 +2940,8 @@ picture (covers, buffers, backdrop, blur); the primary plane scales it to the mo
 
 - **The log:** `[screen] the mode WxH kept; the picture WxH, scaled by the plane | 1:1`.
 - **The display refuses the scaling:** `[warn]`, and the picture is shown unscaled in the middle of the mode; on a mode
-  smaller than the picture, `[error]` and exit status 21.
+  smaller than the picture, `[error]` and exit status 21 if the display's check (`DRM_MODE_ATOMIC_TEST_ONLY`) refuses the
+  scaled modeset and takes the same one with the picture cut to the mode, 1:1; else 1, a failure of the system.
 - **`--size WxH` without `--dump`** draws that picture instead, scaled to the mode: how the scaling is tried on a
   1080-line monitor (`tests/plans/shell-kms.tests`, `picture-up`, `picture-down`).
 - **Over a title** the overlay plane is the mode's size and is not scaled. Places and boxes follow the mode; text is
@@ -2949,7 +2950,7 @@ picture (covers, buffers, backdrop, blur); the primary plane scales it to the mo
   judged). The launch bar's moving segment is mapped to where the plane shows the bar (`picture_box`).
 - **`frame`** (`launcher/pad_ctl.h`) gives the picture, not the scaled screen, and leaves the overlay out when scaled.
 
-CPU: `picture_test` 11 checks, 3 of them controls: `sdk/src/display.c` itself, its commits taken by a made-up display;
+CPU: `picture_test` 15 checks, 4 of them controls: `sdk/src/display.c` itself, its commits taken by a made-up display;
 16 modes by table, 17 888 swept (640x480 to 7680x4320), degenerate ones; the launcher of before fails at 4K, 1440p and
 720p. **No scaled launcher picture has been on the board, and no plane there has scaled up; only title B's 2:1 down has.**
 
