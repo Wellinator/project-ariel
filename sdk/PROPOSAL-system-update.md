@@ -3,7 +3,8 @@
 Status: **approved 2026-12-26** with the author's choices ("Decided", at the end): no signature
 (2B), two systems with an automatic way back (3A), the check at every start and by hand, out as
 soon as possible as **0.1.1**. Steps 1 (offline part) and 2 are done, both in QEMU only: `research/system-update-loader.md`,
-`os/README/boot-system.md` "Updating the system without writing the pendrive".
+`os/README/boot-system.md` "Updating the system without writing the pendrive". Steps 3, 4 and the backend of 5 are written
+and tested offline (`shell/README.md`, "The system update"); the screens of 5 are open.
 
 ## Why
 
@@ -146,10 +147,11 @@ Each with a test, a control and the review gate. All but the board parts of 1 an
 3. **Manifest and release scripts**: the two files made, checked and attached by the release
    workflow; a manifest that disagrees with the file is refused.
 4. **The helper** against a local HTTPS server: redirects, a cut download, a wrong certificate, a
-   wrong clock, no network, a lower version, a wrong hash.
-5. **The launcher's contract** (`system/libs/update_state.h`) for the UI track, which owns the
-   screens: Settings > System > System Software, the notification, progress, "the previous system
-   was restored".
+   wrong clock, no network, a lower version, a wrong hash. `install` gives the file to `ariel-update`.
+5. **The launcher's contract** (`shell/launcher/update_run.h`, `system/libs/update_state.h`) for the UI track,
+   which owns the screens: Settings > System > System Software, the notification, progress, "the previous
+   system was restored". Written: the contract, the check at start and the two notifications. Open: the
+   screens (the list is in `update_run.h`'s header).
 6. **The board**: from the published 0.1.0, with real saves, to a test build; one update from the
    screen; a deliberately broken system that must give way. A daily build is never "latest", so
    the test points the helper at its tag.

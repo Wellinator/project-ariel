@@ -252,6 +252,7 @@
 #include "move.h"
 #include "appdb.h"
 #include "title_options.h"     /* the per-title options the user chose (the frame-rate cap) */
+#include "update_run.h"        /* the system update: the check at start, "the previous system came back" */
 #include "notify.h"            /* the system's notifications: the store and the pop-up queue */
 #include "hud_live.h"
 #include "notif_live.h"        /* the banner over a running title, handed to the HUD thread (step 4) */
@@ -926,6 +927,14 @@ static uint64_t g_copy_deadline;
 static struct report_run g_report;
 static bool g_report_was_running;
 static uint64_t g_report_deadline;
+/* The system update (launcher/update_run.h; update_turn): the program beside the launcher, the user's setting, and what
+ * the boot left when the previous system came back, until it is told */
+static struct upd_run g_upd;
+static char g_upd_prog[PATH_MAX];
+static struct upd_auto g_upd_auto;
+static unsigned g_upd_on = UPD_ON;
+static struct ups_returned g_upd_back;
+static bool g_upd_back_due;
 static void copy_stop_begin(void)
 {
 	if (g_copy_stopping)
@@ -937,6 +946,7 @@ static void copy_stop_begin(void)
 	g_copy_deadline = copy_shutdown_begin(&g_copy, COPY_EXIT_BUDGET_MS);
 	g_report_was_running = g_report.at == REPORT_RUNNING;
 	g_report_deadline = report_shutdown_begin(&g_report, COPY_EXIT_BUDGET_MS);     /* SIGTERM to its pid only */
+	upd_stop(&g_upd);               /* not waited for: nothing of it is on a disk; an install goes on by itself */
 }
 static struct copy_view g_copy_view;
 static struct copy_hold g_hold;                 /* a delete's full bar, before its end is told (copy_run.h) */
@@ -1272,6 +1282,47 @@ static void report_turn(struct state *st)
 			notif_show(st, NOTIF_T_REPORTS, NOTIF_RESULT, line);   /* its notice closed while it saved: the result once */
 	}
 	report_status_sync(st);
+}
+
+/* ---- The system update (sdk/PROPOSAL-system-update.md point 4; launcher/update_run.h). Here only what has no screen: at
+ * the start, the setting and whether the previous system came back; each turn, once the launcher is up, that message
+ * once per event, the check at start and its one notification. ---- */
+static void update_log_line(const char *line) { printf("[update] %s\n", line); }
+static void update_begin(void)
+{
+	char why[PATH_MAX + 96];
+	upd_init(&g_upd);
+	copy_prog(g_upd_prog, sizeof g_upd_prog);
+	char *slash = strrchr(g_upd_prog, '/');
+	snprintf(slash ? slash + 1 : g_upd_prog, sizeof g_upd_prog - (size_t)(slash ? slash + 1 - g_upd_prog : 0), UPD_PROGRAM);
+	const int rc = uset_load(&upd_set_def, g_gclk.data_dir, &g_upd_on, 0, why, sizeof why);
+	printf("[update] the check at start: %s (%s)\n", upd_set_def.tok[g_upd_on == UPD_OFF], rc > 0 ? "no file: the default" : why);
+	ups_returned_read(UPS_RETURNED, &g_upd_back);
+	g_upd_back_due = ups_returned_due(&g_upd_back, g_gclk.data_dir, 0);
+	if (g_upd_back.there)
+		printf("[update] the previous system came back: %s failed (%s), %s\n", g_upd_back.system, ups_why_word[g_upd_back.why],
+		       g_upd_back_due ? "to be told" : "told before");
+	else
+		ups_said_forget(g_gclk.data_dir);
+}
+static void update_turn(struct state *st, bool up, uint64_t now)
+{
+	char line[NOTIF_TEXT_MAX];
+	if (up && g_upd_back_due) {
+		g_upd_back_due = false;
+		ups_returned_text(&g_upd_back, line, sizeof line, 0);
+		notif_show(st, NOTIF_T_SYSTEM, NOTIF_ERROR, line);
+		upd_said_write(&g_upd_back, g_gclk.data_dir);
+	}
+	if (upd_auto_turn(&g_upd_auto, &g_upd, up, g_upd_on != UPD_OFF, has_address, UPD_MARK, g_upd_prog, now, 0))
+		printf("[update] the check at start: %s, pid %d\n", g_upd_prog, (int)g_upd.run.pid);
+	if (!upd_poll(&g_upd, update_log_line))
+		return;
+	printf("[update] now %s%s%s\n", upd_at_word[g_upd.at], g_upd.version[0] ? " " : "", g_upd.version);
+	if (g_upd.at == UPD_INSTALLED)
+		ups_said_forget(g_gclk.data_dir);       /* the same version failing again is a new event */
+	if (upd_notice(&g_upd, g_upd_back.there ? g_upd_back.version : "", line, sizeof line))
+		notif_show(st, NOTIF_T_SYSTEM, NOTIF_INFO, line);
 }
 
 /* A failed run's line in the log kept across reboots (launcher/copy_wait.h), its end as ariel_copy gave it. */
@@ -3977,6 +4028,8 @@ int main(int argc, char **argv)
 	} else {
 		usb_reg_close(&g_usbr);         /* no scheduler (--auto, --games): no drive's scan to follow, no sign */
 	}
+	if (reload)
+		update_begin();
 	bool accept_empty = false;      /* the copy that ended says that an empty library is right (its plan) */
 	while (!g_stop && ariel_now_ns() < t_end) {
 		/* input -> state */
@@ -3989,6 +4042,8 @@ int main(int argc, char **argv)
 		drives_turn(&st, now, &fade);   /* the drives that do not answer, the room on the others (launcher/slow_io.h) */
 		copy_turn(&st, titles, nt);     /* the title copy's lines, never waiting (launcher/copy_run.h) */
 		report_turn(&st);               /* the error report's helper, never waiting (launcher/report_run.h) */
+		if (reload)
+			update_turn(&st, shown_said && !st.boot_a, now);        /* the system update (launcher/update_run.h) */
 		copy_wait_go(&st, titles, nt);  /* an answer kept while that saved, started once it ended (copy_wait.h) */
 		toast_turn(&st, now);           /* the pop-up gone NOTIF_DISPLAY_MS after it popped up, the next one up */
 		usb_turn(&st, now);             /* the USB sign and its results (launcher/usb_sign.h), before the scans */

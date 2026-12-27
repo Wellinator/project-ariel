@@ -1,23 +1,38 @@
 // SPDX-License-Identifier: MIT
 /* Project Ariel - ariel-system-update: a new ArielOS version found and fetched from the project's
- * GitHub releases (sdk/PROPOSAL-system-update.md, points 1, 2 and 4; step 4). A separate program the
- * launcher starts, so the launcher never waits on the network; it runs the same from SSH. It never
- * writes a disk. "install" is not written yet (it waits for the boot loader, the proposal's step 1).
+ * GitHub releases, and installed (sdk/PROPOSAL-system-update.md, points 1, 2 and 4; steps 4 and 5). A
+ * separate program the launcher starts (launcher/update_run.h), so the launcher never waits on the network
+ * or the disk; it runs the same from SSH. It writes no disk itself: "install" has ariel-update do it.
  *
  *   ariel-system-update [options] check       is there a version higher than /etc/arielos-version?
  *   ariel-system-update [options] download    the same question, then the system file into RAM
+ *   ariel-system-update [options] install     the file a download left there, onto the boot partition
  *
  * check reads https://github.com/Wellinator/project-ariel/releases/latest/download/arielos-update.txt,
  * at most 4096 bytes, with update_manifest.h (the format: os/release.sh, above cmd_manifest).
  * download reads it again, then .../releases/download/<tag>/<file> into /run/ariel/update/<file>.part,
  * stops at the stated size, compares the size and the SHA-256, looks for the MZ every EFI program
- * starts with (os/release.sh), and only then renames it to <file>. /run is a tmpfs (os/init/init.c), so
- * a power cut leaves nothing. Only the path of an "end ready" line is a file to use. A download starts
+ * starts with (os/release.sh), writes the manifest beside it (arielos-update.txt, for install) and only then
+ * renames it to <file>. /run is a tmpfs (os/init/init.c), so a power cut leaves nothing. Only the path of an "end ready" line is a file to use. A download starts
  * by removing what an earlier one left there, before it reads or asks anything, and every failure after
  * that leaves no system file. The ends before it is done may: "usage", "busy" (the files are the other
  * download's) and "io" while the folder is made, opened, locked, read or emptied. So may a death with no
  * end line (SIGKILL, a signal not caught below, a crash), at any point: an earlier file, the .part, or
  * the whole file when it comes between the rename and the end line. The next download removes them.
+ *
+ * install asks the network nothing. It takes the folder's lock, reads the manifest the download kept there,
+ * judges it as check does, and compares the file's size, SHA-256 and MZ with it again: the folder is root's
+ * alone (0700), so this finds damaged memory, not somebody who can already write as root. Then it runs
+ * "/usr/bin/ariel-update FILE SHA256", which hashes FILE once more, writes it beside the running system and
+ * reads it back from the drive (its header says in what order, and what a power cut leaves). It never
+ * restarts the board: the new system starts at the next boot. The file and its manifest are removed after
+ * "installed" and "none", and when they are not good (a new download is needed); a refusal, a cancel and a
+ * failure of ariel-update leave them, for another try.
+ * What a signal does: check, download, and install until its "state installing" line: "cancelled". From that
+ * line on, install takes none (nor a reader that went away) and ends with what ariel-update said. That one runs
+ * in a session of its own, so a closed terminal or a signal to the launcher's group does not reach it; it
+ * writes to a memory file, not to a pipe of this program, and holds the folder's lock, so when this program is
+ * killed (SIGKILL) it still finishes, and another download or install is "busy" until then.
  *
  * What is trusted (the proposal, point 2): HTTPS with the server's certificate and name checked against
  * the image's CA bundle at every hop, redirects included, and only https in them; then the manifest's
@@ -31,6 +46,7 @@
  *   --ca FILE           the CA bundle; --version-file FILE: this system's version
  *   --dir DIR           in place of /run/ariel/update; its parent must exist
  *   --connect-limit S, --stall-limit S      the two time limits below, 1 to 600 seconds
+ *   --update-program FILE                   in place of /usr/bin/ariel-update
  * They are safe although the launcher runs this as root: this program is not setuid, so whoever can
  * write its command line already has the rights it runs with, and could as well write the
  * system file directly. They are options and not environment variables, so nothing a launcher
@@ -42,19 +58,23 @@
  * The output, one line per event on stdout, in ariel_copy's form (version 1; one space between fields;
  * a path or a text always last; a byte that is not printable ASCII is printed as '?'):
  *
- *   ariel-system-update 1 <check|download> <this system's version, or ->
- *   state <checking|downloading>
+ *   ariel-system-update 1 <check|download|install> <this system's version, or ->
+ *   state <checking|downloading|installing>  installing: ariel-update starts now, nothing stops it any more
  *   update <version> <bytes>         download: what is about to be fetched
- *   progress <bytes done> <bytes total>      at most one each 100 ms; the first 0, the last the total
+ *   progress <bytes done> <bytes total>      at most one each 100 ms; the first 0, the last the total;
+ *                                    one in between is left out while the reader is behind (a full pipe)
  *   end <status> [detail]            the last line, always (but for a death with none, above)
  *
  * The answers. check exits 0 with the first four, download only with "ready" (1 with "none" and the
- * two after it: nothing was fetched):
+ * two after it: nothing was fetched), install with "installed" and "none" (1 with the two after it):
  *   update <version> <bytes>         check: a higher version that this one can update to
  *   none <version>                   the published version is this one or a lower one
  *   min-version <version> <lowest>   a higher one, but this system is under the lowest that can take it
  *   data-version <version> <n>       a higher one, for a layout of the user's data this system does not know
  *   ready <version> <bytes> <path>   download: the file is there, whole and checked
+ *   installed <version>              install: it is on the boot partition and starts at the next boot
+ *   none <version> <next|running> <text>    install: nothing to do. next: it was installed before and starts at
+ *                                    the next boot; running: this system is that version already, or a higher one
  * The failures (exit 1; a wrong command line is "usage", exit 2), each with a text:
  *   network       this board has no address, or no way to the server's (once that is known: see resolve)
  *   resolve       the server's name was not found, or could not be asked: a board with an address but no
@@ -69,10 +89,12 @@
  *   size, hash    the file is not of the stated size, or not of the stated SHA-256
  *   not-efi       the file is what was published but is no EFI program
  *   room <needed> <free>   not enough memory for the file
- *   busy          another download is running
+ *   busy          another download or install is running
+ *   no-file       install: no download left a file (each start of the board empties the folder)
+ *   refused <text>   install: ariel-update refused, and why, in its words; the running system stays
  *   version       /etc/arielos-version is not a version
  *   cancelled     SIGTERM, SIGINT, SIGHUP, SIGQUIT, or nobody reads the output any more
- *   io            anything else
+ *   io            anything else; install: also an ariel-update that did not run or ended with no such word
  * On all of them the partial file is removed.
  *
  * Tests: update_manifest_test.c and system_update_test.py (make -C shell check-system-update). */
@@ -82,22 +104,23 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <getopt.h>
-#include <ifaddrs.h>
 #include <limits.h>
 #include <linux/magic.h>
-#include <net/if.h>
-#include <netinet/in.h>
 #include <openssl/evp.h>
 #include <openssl/x509_vfy.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <sys/file.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
+#include "net_address.h"
 #include "update_manifest.h"
 
 #define RELEASES       "https://github.com/Wellinator/project-ariel/releases"
@@ -116,12 +139,14 @@
 #define RAM_LEFT       (256ull << 20)           /* memory that must stay free beside the file (a choice) */
 
 static const char *o_base = RELEASES, *o_ca = "/etc/ssl/certs/ca-certificates.crt",
-		  *o_version = "/etc/arielos-version", *o_dir = "/run/ariel/update", *o_tag;
+		  *o_version = "/etc/arielos-version", *o_dir = "/run/ariel/update", *o_tag,
+		  *o_program = "/usr/bin/ariel-update";
 static long o_connect = CONNECT_LIMIT, o_stall = STALL_LIMIT;
 
 static volatile sig_atomic_t g_cancel;
 static int g_dir = -1, g_part = -1;             /* the folder; the partial file while it is open */
 static char g_part_name[64];                    /* its name in g_dir while it exists */
+static bool g_kept;                             /* the manifest is written there, its file not named yet */
 
 static void on_signal(int s) { (void)s; g_cancel = 1; }
 
@@ -151,6 +176,9 @@ static void drop_part(void)
 	if (g_part_name[0])
 		unlinkat(g_dir, g_part_name, 0);
 	g_part_name[0] = 0;
+	if (g_kept)
+		unlinkat(g_dir, MANIFEST, 0);
+	g_kept = false;
 }
 
 /* ------------------------------------------------------------------ one HTTPS request */
@@ -172,6 +200,13 @@ static long ms_since(const struct timespec *from)
 	struct timespec t;
 	clock_gettime(CLOCK_MONOTONIC, &t);
 	return (t.tv_sec - from->tv_sec) * 1000 + (t.tv_nsec - from->tv_nsec) / 1000000;
+}
+
+/* A launcher that shows a title reads nothing for as long as it plays: a full pipe must not hold the download. */
+static bool reader_behind(void)
+{
+	struct pollfd p = { .fd = STDOUT_FILENO, .events = POLLOUT };
+	return poll(&p, 1, 0) == 0;
 }
 
 static size_t on_data(char *p, size_t one, size_t n, void *arg)
@@ -209,7 +244,7 @@ static size_t on_data(char *p, size_t one, size_t n, void *arg)
 		}
 	}
 	g->got += n;
-	if (!g->mem && g->got < g->max && ms_since(&g->shown) >= 100) {
+	if (!g->mem && g->got < g->max && ms_since(&g->shown) >= 100 && !reader_behind()) {
 		clock_gettime(CLOCK_MONOTONIC, &g->shown);
 		line("progress %llu %llu", (unsigned long long)g->got, (unsigned long long)g->max);
 	}
@@ -225,24 +260,6 @@ static int on_tick(void *arg, curl_off_t a, curl_off_t b, curl_off_t c, curl_off
 	if (!g->got && ms_since(&g->start) >= (o_connect + o_stall) * 1000)
 		g->late = 1;
 	return g_cancel || g->late;
-}
-
-/* an interface that is up, not the loopback, with an IPv4 address or an IPv6 one past the link */
-static bool has_address(void)
-{
-	struct ifaddrs *all, *i;
-	bool yes = false;
-	if (getifaddrs(&all))
-		return true;                    /* not known: the other name is the less wrong one */
-	for (i = all; i && !yes; i = i->ifa_next) {
-		if (!i->ifa_addr || !(i->ifa_flags & IFF_UP) || (i->ifa_flags & IFF_LOOPBACK))
-			continue;
-		yes = i->ifa_addr->sa_family == AF_INET ||
-		      (i->ifa_addr->sa_family == AF_INET6 &&
-		       !IN6_IS_ADDR_LINKLOCAL(&((struct sockaddr_in6 *)(void *)i->ifa_addr)->sin6_addr));
-	}
-	freeifaddrs(all);
-	return yes;
 }
 
 static void no_name(const char *what)
@@ -390,20 +407,9 @@ static bool own_version(char *s, size_t cap, struct um_version *v)
 	return um_version(s, strlen(s), true, v);
 }
 
-/* the manifest fetched and judged; it returns only with an update, all else is an end line */
-static void ask(struct um_manifest *m, const struct um_version *ours, int code)
+/* it returns only with an update, all else is an end line */
+static void judge(const struct um_manifest *m, const struct um_version *ours, int code)
 {
-	char url[2048], text[UM_MAX];
-	struct get g = { .name = MANIFEST, .max = UM_MAX, .mem = text };
-	line("state checking");
-	if (o_tag)
-		snprintf(url, sizeof(url), "%s/download/%s/" MANIFEST, o_base, o_tag);
-	else
-		snprintf(url, sizeof(url), "%s/latest/download/" MANIFEST, o_base);
-	get(&g, url);
-	const char *why = um_parse(text, (size_t)g.got, m);
-	if (why)
-		END(1, "manifest %s", why);
 	if (o_tag && strcmp(o_tag, m->tag))
 		END(1, "manifest it is of %s, not of %s", m->tag, o_tag);
 	switch (um_judge(m, ours)) {
@@ -418,22 +424,44 @@ static void ask(struct um_manifest *m, const struct um_version *ours, int code)
 	}
 }
 
+/* the manifest fetched into text, its length returned, and judged */
+static size_t ask(char text[UM_MAX], struct um_manifest *m, const struct um_version *ours, int code)
+{
+	char url[2048];
+	struct get g = { .name = MANIFEST, .max = UM_MAX, .mem = text };
+	line("state checking");
+	if (o_tag)
+		snprintf(url, sizeof(url), "%s/download/%s/" MANIFEST, o_base, o_tag);
+	else
+		snprintf(url, sizeof(url), "%s/latest/download/" MANIFEST, o_base);
+	get(&g, url);
+	const char *why = um_parse(text, (size_t)g.got, m);
+	if (why)
+		END(1, "manifest %s", why);
+	judge(m, ours, code);
+	return (size_t)g.got;
+}
+
 /* ------------------------------------------------------------------ the download */
 
-/* The folder made when missing, held by a lock on itself, and emptied of what earlier downloads left:
- * only names this program makes, arielos-*.efi and arielos-*.efi.part. */
-static void open_folder(void)
+/* The folder held by a lock on itself. For a download it is made when missing, and emptied of what earlier
+ * ones left: only names this program makes, arielos-*.efi, arielos-*.efi.part and arielos-update.txt. */
+static void open_folder(bool down)
 {
 	struct stat st;
-	if (mkdir(o_dir, 0700) && errno != EEXIST)
+	if (down && mkdir(o_dir, 0700) && errno != EEXIST)
 		END(1, "io mkdir %s: %s", o_dir, strerror(errno));
 	g_dir = open(o_dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (g_dir < 0 && errno == ENOENT)
+		END(1, "no-file nothing was downloaded since the board started");
 	if (g_dir < 0 || fstat(g_dir, &st))
 		END(1, "io open %s: %s", o_dir, strerror(errno));
 	if (st.st_uid != geteuid() || (st.st_mode & 022))
 		END(1, "io %s can be written by another user", o_dir);
 	if (flock(g_dir, LOCK_EX | LOCK_NB))
-		END(1, "%s", errno == EWOULDBLOCK ? "busy another download is running" : "io the folder's lock");
+		END(1, "%s", errno == EWOULDBLOCK ? "busy another download or install is running" : "io the folder's lock");
+	if (!down)
+		return;
 	const int again = openat(g_dir, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 	DIR *d = again >= 0 ? fdopendir(again) : NULL;
 	if (!d)
@@ -441,7 +469,7 @@ static void open_folder(void)
 	for (struct dirent *e; (e = readdir(d)); ) {
 		const char *const n = e->d_name;
 		const size_t l = strlen(n);
-		if (!strncmp(n, "arielos-", 8) && ((l > 12 && !strcmp(n + l - 4, ".efi")) || (l > 17 && !strcmp(n + l - 9, ".efi.part"))) &&
+		if (!strncmp(n, "arielos-", 8) && (!strcmp(n, MANIFEST) || (l > 12 && !strcmp(n + l - 4, ".efi")) || (l > 17 && !strcmp(n + l - 9, ".efi.part"))) &&
 		    unlinkat(g_dir, n, 0))
 			END(1, "io remove %s/%s: %s", o_dir, n, strerror(errno));
 	}
@@ -471,11 +499,34 @@ static void need_room(uint64_t need)
 		END(1, "room %llu %llu", (unsigned long long)need, (unsigned long long)room);
 }
 
-static void fetch(const struct um_manifest *m)
+#define HEX_MAX (2 * EVP_MAX_MD_SIZE + 1)
+static void hex_of(EVP_MD_CTX *md, char hex[HEX_MAX])
 {
-	char url[2048], hex[2 * EVP_MAX_MD_SIZE + 1] = "", part[sizeof(g_part_name)];
 	unsigned char sum[EVP_MAX_MD_SIZE];
 	unsigned n = 0;
+	if (EVP_DigestFinal_ex(md, sum, &n) != 1)
+		END(1, "io SHA-256");
+	EVP_MD_CTX_free(md);
+	hex[0] = 0;
+	for (unsigned i = 0; i < n; i++)
+		snprintf(hex + 2 * i, 3, "%02x", sum[i]);
+}
+
+/* the manifest as it came, for install: before the file's rename, so a file with its name has it */
+static void keep_manifest(const char *text, size_t n)
+{
+	const int fd = openat(g_dir, MANIFEST, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (fd < 0)
+		END(1, "io make %s/" MANIFEST ": %s", o_dir, strerror(errno));
+	g_kept = true;
+	const ssize_t w = write(fd, text, n);
+	if (close(fd) || w != (ssize_t)n)
+		END(1, "io write %s/" MANIFEST, o_dir);
+}
+
+static void fetch(const struct um_manifest *m, const char *text, size_t text_n)
+{
+	char url[2048], hex[HEX_MAX], part[sizeof(g_part_name)];
 	struct get g = { .name = m->file, .max = m->size, .md = EVP_MD_CTX_new() };
 	if (!g.md || EVP_DigestInit_ex(g.md, EVP_sha256(), NULL) != 1)
 		END(1, "io libcrypto has no SHA-256");
@@ -493,11 +544,7 @@ static void fetch(const struct um_manifest *m)
 	get(&g, url);
 	if (g.got != m->size)
 		END(1, "size %s has %llu bytes, the manifest states %u", m->file, (unsigned long long)g.got, m->size);
-	if (EVP_DigestFinal_ex(g.md, sum, &n) != 1)
-		END(1, "io SHA-256");
-	EVP_MD_CTX_free(g.md);
-	for (unsigned i = 0; i < n; i++)
-		snprintf(hex + 2 * i, 3, "%02x", sum[i]);
+	hex_of(g.md, hex);
 	if (strcmp(hex, m->sha256))
 		END(1, "hash %s has the SHA-256 %s, the manifest states %s", m->file, hex, m->sha256);
 	if (g.got < 2 || g.head[0] != 'M' || g.head[1] != 'Z')
@@ -508,12 +555,141 @@ static void fetch(const struct um_manifest *m)
 		END(1, "io close %s: %s", m->file, strerror(errno));
 	if (m->size)
 		line("progress %u %u", m->size, m->size);
+	keep_manifest(text, text_n);
 	if (g_cancel)                           /* the last moment a signal is heard: past here the file is whole */
 		END(1, "cancelled");
 	if (renameat(g_dir, g_part_name, g_dir, m->file))
 		END(1, "io rename %s: %s", m->file, strerror(errno));
 	g_part_name[0] = 0;
+	g_kept = false;
 	END(0, "ready %s %u %s/%s", m->version, m->size, o_dir, m->file);
+}
+
+/* ------------------------------------------------------------------ the install */
+
+static void forget(const char *file)
+{
+	if (file)
+		unlinkat(g_dir, file, 0);
+	unlinkat(g_dir, MANIFEST, 0);
+}
+
+/* what the download left, checked again; it returns only with a file to install */
+static void recheck(struct um_manifest *m, const struct um_version *ours)
+{
+	static unsigned char b[1 << 20];
+	char text[UM_MAX + 1], hex[HEX_MAX];
+	const int mfd = openat(g_dir, MANIFEST, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	if (mfd < 0 && errno == ENOENT)
+		END(1, "no-file no download has ended well since the board started");
+	const ssize_t n = mfd >= 0 ? read(mfd, text, sizeof(text)) : -1;
+	if (n < 0)
+		END(1, "io read %s/" MANIFEST ": %s", o_dir, strerror(errno));
+	close(mfd);
+	const char *const why = um_parse(text, (size_t)n, m);
+	if (why) {
+		forget(NULL);
+		END(1, "manifest %s", why);
+	}
+	if (um_judge(m, ours) == UM_NONE) {
+		forget(m->file);
+		END(0, "none %s running this system is that version, or a higher one", m->version);
+	}
+	judge(m, ours, 1);
+	const int fd = openat(g_dir, m->file, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd < 0 && errno == ENOENT)
+		END(1, "no-file %s is not there", m->file);
+	if (fd < 0)
+		END(1, "io open %s/%s: %s", o_dir, m->file, strerror(errno));
+	EVP_MD_CTX *const md = EVP_MD_CTX_new();
+	if (!md || EVP_DigestInit_ex(md, EVP_sha256(), NULL) != 1)
+		END(1, "io libcrypto has no SHA-256");
+	uint64_t got = 0;
+	bool mz = false;
+	for (ssize_t r; (r = read(fd, b, sizeof(b))) != 0; got += (uint64_t)r) {
+		if (g_cancel)
+			END(1, "cancelled");
+		if (r < 0)
+			END(1, "io read %s: %s", m->file, strerror(errno));
+		if (!got)
+			mz = r > 1 && b[0] == 'M' && b[1] == 'Z';
+		if (EVP_DigestUpdate(md, b, (size_t)r) != 1)
+			END(1, "io SHA-256");
+	}
+	close(fd);
+	hex_of(md, hex);
+	const bool whole = got == m->size, same = !strcmp(m->sha256, hex);
+	if (whole && same && mz)
+		return;
+	forget(m->file);
+	if (!whole)
+		END(1, "size %s has %llu bytes, the manifest states %u", m->file, (unsigned long long)got, m->size);
+	if (!same)
+		END(1, "hash %s has the SHA-256 %s, the manifest states %s", m->file, hex, m->sha256);
+	END(1, "not-efi %s does not start with MZ", m->file);
+}
+
+/* ariel-update run on it, and its last word (its header, "Exit"; tools/ariel.py reads the same three) */
+static void install(const struct um_manifest *m)
+{
+	static const char *const word[] = { "ARIEL-UPDATE: done: ", "ARIEL-UPDATE: nothing to do: ", "ARIEL-UPDATE: refused: " };
+	static char out[65536];
+	char path[PATH_MAX];
+	snprintf(path, sizeof(path), "%s/%s", o_dir, m->file);
+	char *const argv[] = { (char *)o_program, path, (char *)m->sha256, NULL };
+	char *const env[] = { "PATH=/usr/sbin:/usr/bin:/sbin:/bin", NULL };
+	if (access(o_program, X_OK))
+		END(1, "io %s: %s", o_program, strerror(errno));
+	const int said = memfd_create("ariel-update", MFD_CLOEXEC), null = open("/dev/null", O_RDONLY | O_CLOEXEC);
+	if (said < 0 || null < 0)
+		END(1, "io its output: %s", strerror(errno));
+	if (!g_cancel)
+		line("state installing");
+	if (g_cancel)                           /* the last moment a signal is heard, or a reader's end */
+		END(1, "cancelled");
+	const pid_t pid = fork();
+	if (pid < 0)
+		END(1, "io fork: %s", strerror(errno));
+	if (!pid) {
+		setsid();
+		signal(SIGPIPE, SIG_DFL);       /* the caught ones go back to the default by themselves */
+		/* the folder's lock kept until it ends; high, away from the numbers a shell script uses */
+		if (fcntl(g_dir, F_DUPFD, 100) < 0 || dup2(null, 0) < 0 || dup2(said, 1) < 0 || dup2(said, 2) < 0)
+			_exit(127);
+		execve(o_program, argv, env);
+		_exit(127);
+	}
+	int ws = 0;
+	while (waitpid(pid, &ws, 0) < 0)
+		if (errno != EINTR)
+			END(1, "io waitpid: %s", strerror(errno));
+	const off_t end = lseek(said, 0, SEEK_END), most = (off_t)sizeof(out) - 1;
+	const ssize_t n = pread(said, out, sizeof(out) - 1, end > most ? end - most : 0);
+	out[n > 0 ? n : 0] = 0;
+	int k = -1;
+	const char *text = "", *last = "nothing";
+	for (char *l = strtok(out, "\n"); l; l = strtok(NULL, "\n")) {
+		last = l;
+		for (int i = 0; i < 3; i++)
+			if (!strncmp(l, word[i], strlen(word[i]))) {
+				k = i;
+				text = l + strlen(word[i]);
+			}
+	}
+	const int code = WIFEXITED(ws) ? WEXITSTATUS(ws) : -1;
+	if (k == 0 && code == 0) {
+		forget(m->file);
+		END(0, "installed %s", m->version);
+	}
+	if (k == 1 && code == 0) {
+		forget(m->file);
+		END(0, "none %s %s %s", m->version, strstr(text, "it starts at the next boot") ? "next" : "running", text);
+	}
+	if (k == 2 && code == 1)
+		END(1, "refused %s", text);
+	if (WIFSIGNALED(ws))
+		END(1, "io %s was ended by signal %d; its last line: %s", o_program, WTERMSIG(ws), last);
+	END(1, "io %s ended with %d; its last line: %s", o_program, code, last);
 }
 
 static bool seconds(const char *s, long *out)
@@ -529,7 +705,8 @@ int main(int argc, char **argv)
 {
 	static const struct option opts[] = {
 		{ "tag", 1, NULL, 't' }, { "base", 1, NULL, 'b' }, { "ca", 1, NULL, 'c' }, { "version-file", 1, NULL, 'v' },
-		{ "dir", 1, NULL, 'd' }, { "connect-limit", 1, NULL, 'n' }, { "stall-limit", 1, NULL, 's' }, { NULL, 0, NULL, 0 }
+		{ "dir", 1, NULL, 'd' }, { "connect-limit", 1, NULL, 'n' }, { "stall-limit", 1, NULL, 's' },
+		{ "update-program", 1, NULL, 'u' }, { NULL, 0, NULL, 0 }
 	};
 	const char *wrong = NULL;
 	clearenv();
@@ -549,12 +726,13 @@ int main(int argc, char **argv)
 		case 'd': o_dir = optarg; break;
 		case 'n': if (!seconds(optarg, &o_connect)) wrong = "--connect-limit is 1 to 600"; break;
 		case 's': if (!seconds(optarg, &o_stall)) wrong = "--stall-limit is 1 to 600"; break;
+		case 'u': o_program = optarg; break;
 		default: wrong = "an unknown option, or one with no value";
 		}
 	const char *const op = optind == argc - 1 ? argv[optind] : "";
-	const bool down = !strcmp(op, "download");
-	if (!wrong && !down && strcmp(op, "check"))
-		wrong = "ariel-system-update [options] check|download";
+	const bool down = !strcmp(op, "download"), put = !strcmp(op, "install");
+	if (!wrong && !down && !put && strcmp(op, "check"))
+		wrong = "ariel-system-update [options] check|download|install";
 	if (!wrong && o_tag && !um_tag(o_tag, strlen(o_tag)))
 		wrong = "--tag is v<x.y.z> or daily-YYYY-MM-DD";
 	if (!wrong && (strncmp(o_base, "https://", 8) || strlen(o_base) > 1024))
@@ -565,20 +743,25 @@ int main(int argc, char **argv)
 		line("ariel-system-update 1 - -");
 		END(2, "usage %s", wrong);
 	}
-	char text[64];
+	char text[64], manifest[UM_MAX];
 	struct um_version ours;
 	struct um_manifest m;
 	const bool known = own_version(text, sizeof(text), &ours);
 	line("ariel-system-update 1 %s %s", op, known ? text : "-");
 	if (down)                               /* first: no later end leaves an earlier file */
-		open_folder();
+		open_folder(true);
 	if (!known)
 		END(1, "version %s does not hold one", o_version);
+	if (put) {
+		open_folder(false);
+		recheck(&m, &ours);
+		install(&m);
+	}
 	const CURLcode rc = curl_global_init(CURL_GLOBAL_DEFAULT);
 	if (rc != CURLE_OK)
 		END(1, "io libcurl: %s", curl_easy_strerror(rc));
-	ask(&m, &ours, down ? 1 : 0);
+	const size_t n = ask(manifest, &m, &ours, down ? 1 : 0);
 	if (!down)
 		END(0, "update %s %u", m.version, m.size);
-	fetch(&m);
+	fetch(&m, manifest, n);
 }

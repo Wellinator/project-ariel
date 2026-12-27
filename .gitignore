@@ -465,6 +465,7 @@ __pycache__/
 /shell/ariel-system-update
 /shell/update_manifest_test
 /shell/update_certs
+/shell/update_run_test
 /shell/report_run_test
 /shell/copy_run_test
 /shell/copy_draw_test

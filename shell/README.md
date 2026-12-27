@@ -4575,12 +4575,14 @@ drawing (the GPU's reference) and the HUD thread's; over white and the ground th
 (seen: 0). Controls: `NB_CTL_SHADOW_STEPS` on both (steps of 18: fails), on the HUD thread's alone (not alike: fails).
 `ui_cpu_test`'s atlas width counts the region. Not judged: the board (the author's batch), the look (the author's).
 
-### The system update: `ariel-system-update` (2026-12-26, `sdk/PROPOSAL-system-update.md` step 4)
+### The system update: `ariel-system-update` (2026-12-26, `sdk/PROPOSAL-system-update.md` steps 4 and 5)
 
-A separate program, as `ariel_copy` is: the launcher will start it (step 5), and it runs the same from SSH. `check`
+A separate program, as `ariel_copy` is: the launcher starts it, and it runs the same from SSH. `check`
 asks the latest GitHub release for `arielos-update.txt` and compares its version with `/etc/arielos-version`;
 `download` asks again, then fetches the system file into `/run/ariel/update/` (RAM), checked by size, SHA-256 and its
-`MZ` before it gets its name. `install` is not written. The manifest's reader is `update_manifest.h` (no I/O; the
+`MZ` before it gets its name, and leaves the manifest beside it. `install` checks that file again against that manifest,
+without the network, and runs `/usr/bin/ariel-update FILE SHA256` (`os/README/boot-system.md`); it never restarts the
+board, and nothing stops it after its line "state installing". The manifest's reader is `update_manifest.h` (no I/O; the
 format: `os/release.sh`, above `cmd_manifest`). The protocol, the statuses, what is trusted and why the test options
 are safe are in `ariel_system_update.c`'s header. For example:
 
@@ -4592,9 +4594,22 @@ are safe are in `ariel_system_update.c`'s header. For example:
                                                progress 41116672 41116672
                                                end ready 0.1.2 41116672 /run/ariel/update/arielos-0.1.2.efi
 
+    ariel-system-update 1 install 0.1.1        ariel-system-update 1 install 0.1.1
+    state installing                           state installing
+    end installed 0.1.2                        end refused the running system ... is not marked good yet (...)
+
 Check (`make check-system-update`, part of `make check`; about 30 s): `update_manifest_test`, each refusal of the format with
 samples that must be refused for it and near ones that must be taken, each rule turned off in turn as its control;
-`system_update_test.py`, 31 cases against HTTPS servers on 127.0.0.1 with certificates made at the start, no internet
-needed, and 27 controls (a copy of the source with one check broken, which its case must see); one that cannot run here is
+`system_update_test.py`, 39 cases against HTTPS servers on 127.0.0.1 with certificates made at the start, no internet
+needed, and 44 controls (a copy of the source with one check broken, which its case must see); one that cannot run here is
 said and counted as not run. The container needs
-`libcurl-devel`. Not judged: the image (not built), the board, GitHub's own two redirects.
+`libcurl-devel`. `install` runs a stand-in for `ariel-update`, and in one case the overlay's own on a folder in place of the
+boot partition. Not judged: the image (not built), the board, GitHub's own two redirects.
+
+**The launcher's side** (`launcher/update_run.h`, `system/libs/update_state.h`; no drawing): one state for a screen
+(`enum upd_at`), the figures, every failure with a sentence for the user and whether trying again makes sense, no install
+with a title open. `launcher.c` does what needs no screen: once per start of the board, when the launcher is up and the
+network has had an address for 5 s, it asks for a new version (Settings' value `update-check`, on by default); a new one
+gives one notification, any failure is silent. When the previous system came back (`/run/ariel/system-returned`), it says
+so once per event. The screens are the UI track's: the list is in `update_run.h`'s header.
+Check: `update_run_test`, 18 checks against a stand-in, 18 controls. Not judged: `launcher.c`'s loop (it needs the screen).

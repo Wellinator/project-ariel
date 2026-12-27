@@ -155,9 +155,9 @@ stuck drive they wait for it. `kill -TERM 1` (restart) and `kill -USR2 1` (power
   without a stuck USB drive, keeps a file written with no `fsync`; `ext1-write end` beside a stuck drive.
 - Not run by a test: `launcher.c`'s own loop (it needs the screen), and a real drive in state D.
 
-## Every function with file calls, locks or waits for a process (132)
+## Every function with file calls, locks or waits for a process (134)
 
-`menu_calls.py --list` prints it. 38 run on a job, 38 on console storage or system files, 6 only at
+`menu_calls.py --list` prints it. 38 run on a job, 40 on console storage or system files, 6 only at
 the start, 10 only by the tests. 33 take a lock (`pthread_mutex_lock`): none is held during a call that
 can reach a drive. 7 look whether a process ended: each `waitpid` has `WNOHANG` (one without is listed as
 `waitpid_waits`; there is none).
@@ -235,6 +235,7 @@ can reach a drive. 7 look whether a process ended: each `waitpid` has `WNOHANG` 
 | `library.h` | `lib_scan` | `lib_scan_keep` | the tests only: `lib_scan_keep` with nothing kept |
 | `library.h` | `lib_signature_keep` | `opendir stat` | a job: a title's files, in `lib_look.h`'s job |
 | `library.h` | `lib_signature` | `lib_signature_keep` | the tests only: the same |
+| `on_screen.h` | `on_screen_say` | `fopen rename unlink` | menu, console or system files: the word to PID 1 in `/run/ariel`, once |
 | `overlay_probe.h` | `probe_crc` | `fopen open` | menu, console or system files: debugfs, `--overlay-probe` only |
 | `overlay_probe.h` | `probe_hud_stop` | `pthread_join` | menu, console or system files: debugfs, `--overlay-probe` only |
 | `pad_ctl.h` | `ariel_pad_inject_begin` | `pthread_mutex_lock` | menu, a short lock: state in memory, `--pad-control` only; the frame's file is written without it |
@@ -293,6 +294,7 @@ can reach a drive. 7 look whether a process ended: each `waitpid` has `WNOHANG` 
 | `title.h` | `title_poll` | `waitpid` | menu, never waits: `WNOHANG` |
 | `title_options.h` | `title_opts_load` | `fopen` | menu, console or system files: `/user/home` settings |
 | `title_options.h` | `title_opts_save` | `chown fopen mkdir rename unlink (6)` | menu, console or system files: `/user/home` settings |
+| `update_run.h` | `upd_auto_turn` | `access open` | menu, console or system files: `/run/ariel/update-checked`, once a second at most until the check at start |
 | `usb_reg.h` | `usb_reg_step` | `reg_live_step` | the tests only: the same |
 | `usb_state.h` | `usb_watch_set` | `inotify_add_watch (2)` | menu, console or system files: `/run/ariel/usb` |
 | `usb_state.h` | `usb_file_read` | `fopen` | menu, console or system files: the slot files in `/run/ariel/usb` |

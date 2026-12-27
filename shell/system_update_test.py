@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Project Ariel - ariel-system-update against local HTTPS servers (sdk/PROPOSAL-system-update.md, step 4).
+"""Project Ariel - ariel-system-update against local HTTPS servers (sdk/PROPOSAL-system-update.md, steps 4 and 5).
 
     python3 -I system_update_test.py [--helper P] [--certs P] [--source F] [--no-mutants]    (from shell/)
 
@@ -8,7 +8,8 @@ Every server is on 127.0.0.1, at a port the kernel picks, with certificates upda
 start under a CA of the test; the helper is pointed there by its test options. Nothing leaves the
 machine but one name lookup, of "ariel-update.invalid" (a name that never exists, RFC 6761 6.4),
 which passes with or without a network; the case with no way to a host makes a network namespace of
-its own. The cases are independent (their own servers and folders)
+its own. "install" runs a stand-in for ariel-update (--update-program), and in one case the real one of the
+image's overlay on a folder in place of the boot partition. The cases are independent (their own servers and folders)
 and run in parallel. Each judges the end line, the exit code, that the output is the protocol's, and
 what the download folder holds.
 
@@ -37,7 +38,8 @@ import time
 LATEST = "/latest/download/arielos-update.txt"
 EFI = b"MZ" + bytes((i * 7 + i // 251) & 255 for i in range(300_000))
 STATUS = ("update none min-version data-version ready network resolve server http certificate clock redirect "
-          "manifest size hash not-efi room busy version cancelled io usage").split()
+          "manifest size hash not-efi room busy version cancelled io usage installed no-file refused").split()
+OVERLAY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../os/br2-external/board/arielos/rootfs-overlay")
 
 
 def manifest(version="0.1.2", tag=None, body=EFI, **over):
@@ -144,13 +146,13 @@ class Run:
     def judge(self, out, code, op):
         lines = self.lines = out.splitlines()
         assert lines and re.fullmatch(rf"ariel-system-update 1 ({op}|-) (\S+)", lines[0]), "first line: " + out
-        kinds = r"state (checking|downloading)|update \S+ \d+|progress \d+ \d+"
+        kinds = r"state (checking|downloading|installing)|update \S+ \d+|progress \d+ \d+"
         assert all(re.fullmatch(kinds, l) for l in lines[1:-1]), "a line that is not the protocol's: " + out
         assert lines[-1].startswith("end ") and out.endswith("\n"), "no end line: " + out
         status = lines[-1].split()[1]
         assert status in STATUS, "an unknown status: " + lines[-1]
         want = 2 if status == "usage" else 0 if status == "ready" or \
-            (op == "check" and status in STATUS[:4]) else 1
+            (op == "check" and status in STATUS[:4]) or (op == "install" and status in ("installed", "none")) else 1
         assert code == want, f"exit {code} with {lines[-1]}"
         return lines[-1][4:]
 
@@ -200,11 +202,13 @@ def c_download(r):
                   "/download/v0.1.2/arielos-update.txt": (302, {"Location": store.url + "/blob/m"}, b"moved"),
                   "/download/v0.1.2/arielos-0.1.2.efi": (302, {"Location": store.url + "/blob/f"}, b"moved")})
     os.mkdir(r.dir, 0o700)
-    for n in ("arielos-0.1.1.efi", "arielos-0.1.2.efi.part", "mine.txt"):
+    for n in ("arielos-0.1.1.efi", "arielos-0.1.2.efi.part", "arielos-update.txt", "mine.txt"):
         open(os.path.join(r.dir, n), "w").close()
     path = os.path.join(r.dir, "arielos-0.1.2.efi")
     assert r.run("download", s) == f"ready 0.1.2 {len(EFI)} {path}"
-    assert sorted(os.listdir(r.dir)) == ["arielos-0.1.2.efi", "mine.txt"], os.listdir(r.dir)
+    assert sorted(os.listdir(r.dir)) == ["arielos-0.1.2.efi", "arielos-update.txt", "mine.txt"], os.listdir(r.dir)
+    with open(os.path.join(r.dir, "arielos-update.txt"), "rb") as f:
+        assert f.read() == text, "the manifest beside it is not the one published"
     with open(path, "rb") as f:
         assert f.read() == EFI, "the file is not the one published"
     p = [l for l in r.lines if l.startswith("progress ")]
@@ -538,12 +542,264 @@ def c_usage(r):
     r.want(r.run("check", s.url.replace("https", "http")), "usage")
     for more in (("--tag", "../x"), ("--tag", "latest"), ("--insecure",), ("--stall-limit", "0"), ("check",)):
         r.want(r.run("check", s, *more), "usage")
-    r.want(r.run("install", s), "usage")
+    r.want(r.run("instal", s), "usage")
     assert not s.seen
     r.version("one")
     r.want(r.run("check", s), "version")
     os.unlink(os.path.join(r.tmp, "version"))
     r.want(r.run("check", s), "version")
+
+
+def c_behind(r):
+    """a reader that stops reading (the launcher, while a title plays) does not hold the download"""
+    def page(h):
+        h.answer(200, {}, len(EFI))
+        for i in range(0, len(EFI), 10_000):
+            h.wfile.write(EFI[i:i + 10_000])
+            h.wfile.flush()
+            h.server_stop.wait(0.12)
+    rd, wr = os.pipe()
+    p = subprocess.Popen(r.args("download", r.release(page=page).url), stdout=wr)
+    out = b""
+    while b"progress 1" not in out:
+        out += os.read(rd, 4096)
+    os.set_blocking(wr, False)
+    fill = 0
+    try:
+        while True:
+            fill += os.write(wr, b"#" * 4096)
+    except BlockingIOError:
+        pass
+    os.set_blocking(wr, True)                   # one flag for the helper too: it is its stdout
+    os.close(wr)
+    part, end = os.path.join(r.dir, "arielos-0.1.2.efi.part"), time.monotonic() + 15
+    while os.path.getsize(part) < len(EFI):
+        assert time.monotonic() < end, f"held at {os.path.getsize(part)} bytes"
+        time.sleep(0.05)
+    while b := os.read(rd, 65536):
+        out += b
+    os.close(rd)
+    assert out.count(b"#") == fill
+    r.want(r.judge(out.replace(b"#", b"").decode(), p.wait(timeout=10), "download"), "ready")
+
+
+# ---------------------------------------------------------------- install
+
+NOWHERE = "https://127.0.0.1:1"         # install asks nobody: every case gives it this
+
+
+class Installer:
+    """The stand-in for ariel-update: it writes its arguments to `ran`, does `script` (sh) and ends."""
+
+    def __init__(self, r, script):
+        self.path, self.ran = os.path.join(r.tmp, "ariel-update"), os.path.join(r.tmp, "ran")
+        with open(self.path, "w") as f:
+            f.write(f'#!/bin/sh\ncd {r.tmp}\necho "$#|$1|$2" > ran\necho "ARIEL-UPDATE: some other line"\n{script}\n')
+        os.chmod(self.path, 0o755)
+
+    def took(self):
+        """what it was given, once; None: it was not run"""
+        if not os.path.exists(self.ran):
+            return None
+        with open(self.ran) as f:
+            text = f.read().strip()
+        os.unlink(self.ran)
+        return text
+
+
+def says(word, code=0):
+    return f'echo "ARIEL-UPDATE: {word}"\nexit {code}'
+
+
+DONE = says("done: arielos-0.1.2-0123456789ab is installed, 300002 bytes; it starts at the next boot, 3 times at most")
+
+
+def downloaded(r, **over):
+    r.want(r.run("download", r.release(**over)), "ready")
+
+
+def put(r, i, *starts):
+    return r.want(r.run("install", NOWHERE, "--update-program", i.path if isinstance(i, Installer) else i), *starts)
+
+
+def c_install(r):
+    """the file and the SHA-256 of the manifest given to ariel-update; its files removed after it"""
+    downloaded(r)
+    i = Installer(r, DONE)
+    assert put(r, i, "installed") == "installed 0.1.2"
+    assert r.lines[1:-1] == ["state installing"], r.lines
+    assert i.took() == f"2|{r.dir}/arielos-0.1.2.efi|{hashlib.sha256(EFI).hexdigest()}"
+    r.empty()
+    put(r, i, "no-file")                        # nothing to install twice
+    assert i.took() is None
+
+
+def c_install_answers(r):
+    """each of ariel-update's words, and ends that are none of them; what it did not install stays"""
+    downloaded(r)
+    both = ["arielos-0.1.2.efi", "arielos-update.txt"]
+    refused = "the running system x is not marked good yet"
+    assert put(r, Installer(r, says("refused: " + refused, 1)), "refused") == "refused " + refused
+    for script in (says("done: x", 1), says("refused: x", 0), "exit 0", "exit 3", "kill -9 $$"):
+        assert put(r, Installer(r, script), "io").endswith("last line: ARIEL-UPDATE: " + (
+            "done: x" if "done" in script else "refused: x" if "refused" in script else "some other line"))
+        assert sorted(os.listdir(r.dir)) == both, os.listdir(r.dir)
+    assert put(r, "/none/ariel-update", "io").startswith("io /none/ariel-update: ")
+    assert len(r.lines) == 2, "installing was said and nothing ran"
+    put(r, Installer(r, says("nothing to do: it is there: it starts at the next boot")), "none 0.1.2 next it is there:")
+    r.empty()
+    downloaded(r)
+    put(r, Installer(r, says("nothing to do: this system is the running one")), "none 0.1.2 running this system")
+    r.empty()
+
+
+def c_install_checked(r):
+    """the file and the manifest checked again; what is wrong is never given to ariel-update, and is removed"""
+    i, path = Installer(r, DONE), os.path.join(r.dir, "arielos-0.1.2.efi")
+
+    def change(name, text):
+        with open(os.path.join(r.dir, name), "wb") as f:
+            f.write(text)
+    for text, want in ((EFI[:-1] + b"?", "hash"), (EFI[:-1], "size"), (EFI + b"x", "size")):
+        downloaded(r)
+        change("arielos-0.1.2.efi", text)
+        put(r, i, want)
+        r.empty()
+    downloaded(r)
+    change("arielos-0.1.2.efi", b"ZM" + EFI[2:])
+    change("arielos-update.txt", manifest(body=b"ZM" + EFI[2:]))
+    put(r, i, "not-efi")
+    r.empty()
+    downloaded(r)
+    change("arielos-update.txt", manifest()[:-1])
+    put(r, i, "manifest")
+    assert os.path.exists(path) and not os.path.exists(os.path.join(r.dir, "arielos-update.txt"))
+    downloaded(r)
+    change("arielos-update.txt", manifest(data_version=2))
+    put(r, i, "data-version 0.1.2 2")
+    r.version("0.1.2")
+    change("arielos-update.txt", manifest())
+    put(r, i, "none 0.1.2 running")
+    r.empty()
+    assert i.took() is None, "ariel-update was run"
+
+
+def c_install_no_file(r):
+    i = Installer(r, DONE)
+    put(r, i, "no-file")
+    assert not os.path.exists(r.dir), "the folder was made"
+    os.mkdir(r.dir, 0o700)
+    put(r, i, "no-file")
+    with open(os.path.join(r.dir, "arielos-update.txt"), "wb") as f:
+        f.write(manifest())
+    put(r, i, "no-file arielos-0.1.2.efi")
+    assert i.took() is None
+
+
+def wait_for(what, why):
+    end = time.monotonic() + 10
+    while not what():
+        assert time.monotonic() < end, why
+        time.sleep(0.02)
+
+
+def begun(r, i):
+    """an install, in a process group of its own, whose ariel-update is at work"""
+    p = subprocess.Popen(r.args("install", NOWHERE, "--update-program", i.path), stdout=subprocess.PIPE, text=True,
+                         start_new_session=True)
+    wait_for(lambda: os.path.exists(i.ran), "ariel-update was not run")
+    return p
+
+
+def at_work(r):
+    """a stand-in at work until the file "go" is there; it writes "ended" at its end"""
+    return Installer(r, "n=0\nwhile [ ! -e go ] && [ $n -lt 200 ]; do sleep 0.05; n=$((n + 1)); done\n"
+                        "echo 'ARIEL-UPDATE: writing'\n: > ended\n" + DONE)
+
+
+def touch(r, name):
+    open(os.path.join(r.tmp, name), "w").close()
+
+
+def c_install_cancel(r):
+    """a signal while the file is read again ends it; none does, to the whole group too, once ariel-update works"""
+    downloaded(r)
+    path = os.path.join(r.dir, "arielos-0.1.2.efi")
+    os.unlink(path)
+    os.mkfifo(path)                             # a file whose reading waits
+    fd = os.open(path, os.O_RDWR)
+    os.write(fd, EFI[:1000])
+    i = at_work(r)
+    p = subprocess.Popen(r.args("install", NOWHERE, "--update-program", i.path), stdout=subprocess.PIPE, text=True)
+    wait_for(lambda: struct.unpack("i", fcntl.ioctl(fd, 0x541B, bytes(4)))[0] == 0, "the file was not read")   # FIONREAD
+    p.send_signal(signal.SIGTERM)
+    r.want(r.judge(p.communicate(timeout=10)[0], p.returncode, "install"), "cancelled")
+    assert i.took() is None and os.path.exists(path), "the file was not kept"
+    os.close(fd)
+    downloaded(r)
+    p = begun(r, i)
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGQUIT):
+        os.killpg(p.pid, sig)
+        time.sleep(0.1)
+    assert p.poll() is None, "a signal ended it"
+    touch(r, "go")
+    r.want(r.judge(p.communicate(timeout=10)[0], p.returncode, "install"), "installed")
+
+
+def c_install_alone(r):
+    """the launcher gone, then this program killed: ariel-update still ends, and the folder is held until then"""
+    downloaded(r)
+    i = at_work(r)
+    p = begun(r, i)
+    p.stdout.close()
+    touch(r, "go")
+    assert p.wait(timeout=10) == 0
+    r.empty()
+    for n in ("go", "ended", "ran"):
+        os.unlink(os.path.join(r.tmp, n))
+    downloaded(r)
+    p = begun(r, i)
+    p.kill()
+    p.communicate(timeout=10)
+    s = r.release()
+    r.want(r.run("download", s), "busy")
+    put(r, i, "busy")
+    touch(r, "go")
+    wait_for(lambda: os.path.exists(os.path.join(r.tmp, "ended")), "ariel-update was cut")
+    time.sleep(0.3)
+    r.want(r.run("download", s), "ready")
+
+
+def c_install_real(r):
+    """the overlay's own ariel-update, on a folder in place of the boot partition: its three words as they are"""
+    def system(seed):
+        return b"MZ" + seed * 512 + b"HdrS" + seed * 262_144
+    old, new = system(b"A"), system(b"B")
+    root, esp = os.path.join(r.tmp, "root"), os.path.join(r.tmp, "esp")
+    name = "0.1.1-" + hashlib.sha256(old).hexdigest()[:12]
+    shutil.copytree(os.path.join(OVERLAY, "usr/lib/arielos"), os.path.join(root, "usr/lib/arielos"))
+    for d in ("run/ariel", "etc", "proc"):
+        os.makedirs(os.path.join(root, d))
+    for d in ("EFI/BOOT", "ARIEL/SYSTEM", "loader/entries"):
+        os.makedirs(os.path.join(esp, d))
+    entry = os.path.join(esp, f"loader/entries/arielos-{name}.conf")
+    for path, text in ((f"{root}/proc/cmdline", f"ariel.system={name}\n".encode()), (f"{root}/etc/arielos-version", b"0.1.1\n"),
+                       (f"{esp}/EFI/BOOT/BOOTX64.EFI", b"MZ a loader"), (f"{esp}/ARIEL/SYSTEM/{name}.efi", old),
+                       (entry, f"title ArielOS 0.1.1\nsort-key arielos\nversion 5\nefi /ARIEL/SYSTEM/{name}.efi\n"
+                               f"options ariel.system={name}\n".encode())):
+        with open(path, "wb") as f:
+            f.write(text)
+    i = Installer(r, f'ARIEL_UPDATE_ESP={esp} ARIEL_SYSTEM_ROOT={root} exec sh {OVERLAY}/usr/bin/ariel-update "$@"')
+    downloaded(r, body=new)
+    os.rename(entry, entry.replace(".conf", "+2-1.conf"))      # still on trial
+    put(r, i, f"refused the running system {name} is not marked good yet")
+    os.rename(entry.replace(".conf", "+2-1.conf"), entry)
+    put(r, i, "installed 0.1.2")
+    with open(f"{esp}/ARIEL/SYSTEM/0.1.2-{hashlib.sha256(new).hexdigest()[:12]}.efi", "rb") as f:
+        assert f.read() == new, "not the file published"
+    downloaded(r, body=new)
+    put(r, i, "none 0.1.2 next")
+    r.empty()
 
 
 CASES = {n[2:]: f for n, f in list(globals().items()) if n.startswith("c_")}
@@ -577,6 +833,23 @@ MUTANTS = [
     ("SIGQUIT not caught", "cancel", "sigaction(SIGQUIT, &sa, NULL);", ";"),
     ("the user agent changed", "download", '"ArielOS");', '"ArielOS/0.1.1");'),
     ("no lock", "busy", "if (flock(g_dir, LOCK_EX | LOCK_NB))", "if (0)"),
+    ("a full pipe holds the download", "behind", " && !reader_behind()", ""),
+    ("the manifest not kept", "install", "keep_manifest(text, text_n);", ";"),
+    ("the file left after the install", "install", "if (k == 0 && code == 0) {\n\t\tforget(m->file);", "if (k == 0 && code == 0) {"),
+    ("ariel-update's exit code not read", "install_answers", "if (k == 0 && code == 0) {", "if (k == 0) {"),
+    ("a refused file removed", "install_answers", "if (k == 2 && code == 1)", "if (k == 2 && (forget(m->file), code == 1))"),
+    ("installed before taken as running", "install_answers", '? "next" : "running"', '? "running" : "running"'),
+    ("the file's hash not compared again", "install_checked", "same = !strcmp(m->sha256, hex)", "same = true"),
+    ("the file's size not compared again", "install_checked", "whole = got == m->size", "whole = true"),
+    ("the MZ not looked for again", "install_checked", "if (whole && same && mz)", "if (whole && same)"),
+    ("the manifest not judged again", "install_checked", "\tjudge(m, ours, 1);", "\t;"),
+    ("a file that is not newer installed", "install_checked", "if (um_judge(m, ours) == UM_NONE) {", "if (0) {"),
+    ("no folder not named", "install_no_file", "if (g_dir < 0 && errno == ENOENT)", "if (0)"),
+    ("no manifest not named", "install_no_file", "if (mfd < 0 && errno == ENOENT)", "if (0)"),
+    ("a signal not heard while the file is read", "install_cancel", "if (g_cancel)\n\t\t\tEND(1, \"cancelled\");\n\t\tif (r < 0)", "if (r < 0)"),
+    ("ariel-update in the launcher's group", "install_cancel", "setsid();", ";"),
+    ("a signal ends the wait for ariel-update", "install_cancel", "if (errno != EINTR)\n\t\t\tEND(1, \"io waitpid", "if (1)\n\t\t\tEND(1, \"io waitpid"),
+    ("the folder not held by ariel-update", "install_alone", "fcntl(g_dir, F_DUPFD, 100) < 0 || ", ""),
     ("the tag not compared", "tag", "if (o_tag && strcmp(o_tag, m->tag))", "if (0)"),
 ]
 

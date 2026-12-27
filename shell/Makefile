@@ -106,6 +106,8 @@
 #                 step 4; needs libcurl and libcrypto); update_manifest_test: its manifest's reader (update_manifest.h);
 #                 system_update_test.py: the program against HTTPS servers on 127.0.0.1, certificates by update_certs,
 #                 no internet, with controls (check-system-update)
+#   update_run_test CPU: launcher/update_run.h and system/libs/update_state.h, the launcher's side of it (the state, the
+#                 failures, the check at start, "the previous system came back"), against a stand-in; each check has a control
 #   gclk_row_test  CPU: Settings > Advanced, the GPU clock and the temperature limit (launcher/gclk_row.h) from files
 #                  in a folder under /tmp, the launcher's path, with controls (--png <dir>: previews)
 #   about_test     CPU: Settings > System's About rows, the open-source list and the licence reader (launcher/about_screen.h,
@@ -171,7 +173,7 @@ LDLIBS  += $(SDK)/build/libariel.a $(shell pkg-config --libs $(PKGS)) -lm
 PACK    := python3 ../tools/asb_pack.py
 FONTC   := ../tools/fontc
 
-PROGS   := slow_drive_test notify_test notif_draw_test notif_set_test notif_live_test notif_list_test icons_test pad_ctl_test about_test about_data_test usb_sign_test usb_state_test usb_reg_test ariel_copy ariel_report ariel_report_ctl ariel-system-update update_manifest_test update_certs report_run_test copy_run_test copy_draw_test copy_show_test copy_store_test wgp_screen_test gclk_row_test pad_test pad_sony_test pad_sdl_test pad_dump ui_cpu_test ui_layout_test ui_test blur_test ariel_launcher title_test lease_test hud_test menu_test osk_test osk_draw_test msg_draw_test save_draw_test dialog_test osk_pad_test osk_move_test msg_pad_test hold_test home_open_test audio_test tone png_test param_test reg_sched_test reg_usb_test run_end_test on_screen_test power_test played_test title_opts_test appdb_test ariel-dialog-host dialog_host_run_test
+PROGS   := slow_drive_test notify_test notif_draw_test notif_set_test notif_live_test notif_list_test icons_test pad_ctl_test about_test about_data_test usb_sign_test usb_state_test usb_reg_test ariel_copy ariel_report ariel_report_ctl ariel-system-update update_manifest_test update_certs update_run_test report_run_test copy_run_test copy_draw_test copy_show_test copy_store_test wgp_screen_test gclk_row_test pad_test pad_sony_test pad_sdl_test pad_dump ui_cpu_test ui_layout_test ui_test blur_test ariel_launcher title_test lease_test hud_test menu_test osk_test osk_draw_test msg_draw_test save_draw_test dialog_test osk_pad_test osk_move_test msg_pad_test hold_test home_open_test audio_test tone png_test param_test reg_sched_test reg_usb_test run_end_test on_screen_test power_test played_test title_opts_test appdb_test ariel-dialog-host dialog_host_run_test
 BLOBS   := ui_vs.asb ui_fs.asb ui_img_fs.asb ui_shafts_fs.asb ui_dust_vs.asb ui_dust_fs.asb ui_move_vs.asb \
           ui_move_fs.asb ui_move_img_fs.asb ui_blur_across.asb ui_blur_comp.asb
 UI_H    := launcher/ui.h launcher/ui_gpu.h launcher/backdrop.h launcher/shafts.h launcher/dust.h launcher/move.h launcher/afn.h ../tests/graphics/blend_ref.h
@@ -242,7 +244,7 @@ blur_test: blur_test.c launcher/backdrop.h $(UI_H) $(LIB_H) $(SDK)/build/libarie
 PAD_CTL_SRC := ../system/libs/pad_control.c
 PAD_CTL_H   := launcher/pad_ctl.h ../system/libs/pad_control.h launcher/home_menu.h launcher/dialog_host.h
 
-ariel_launcher: launcher/launcher.c launcher/lib_look.h launcher/drive_space.h launcher/place_look.h launcher/title_follow.h launcher/copy_wait.h launcher/copy_nested.h launcher/damaged.h launcher/ssd_guard.h $(PAD_CTL_SRC) $(PAD_CTL_H) launcher/title.h launcher/notify.h ../system/libs/gpu_clock.h ../system/libs/wgp_file.h ../system/libs/wgp_var.h launcher/dialog_host.h launcher/osk.h launcher/osk_pad.h launcher/osk_move.h launcher/msg_pad.h launcher/msg_draw.h launcher/save_draw.h launcher/save_list.h ../system/libs/savedata_param.h ../system/libs/dialog_page.h launcher/lease.h launcher/overlay_probe.h launcher/hud.h launcher/hud_draw.h launcher/hud_live.h launcher/notif_live.h launcher/notif_draw8.h launcher/home_menu.h launcher/notif_list.h launcher/home_menu_draw.h launcher/notif_panel.h launcher/icons.h launcher/hold.h launcher/home_open.h launcher/canvas.h ../system/libs/frame_ring.h launcher/sound.h launcher/register.h launcher/usb_reg.h launcher/run_end.h launcher/on_screen.h ../system/libs/launcher_start.h launcher/played.h launcher/appdb.h launcher/title_options.h ../system/libs/process.h ../system/libs/root_rule.h $(HOME_H) $(UI_H) $(LIB_H) $(SDK)/include/ariel/pad.h $(SDK)/include/ariel/audio.h $(SDK)/build/libariel.a
+ariel_launcher: launcher/launcher.c launcher/update_run.h ../system/libs/update_state.h net_address.h launcher/lib_look.h launcher/drive_space.h launcher/place_look.h launcher/title_follow.h launcher/copy_wait.h launcher/copy_nested.h launcher/damaged.h launcher/ssd_guard.h $(PAD_CTL_SRC) $(PAD_CTL_H) launcher/title.h launcher/notify.h ../system/libs/gpu_clock.h ../system/libs/wgp_file.h ../system/libs/wgp_var.h launcher/dialog_host.h launcher/osk.h launcher/osk_pad.h launcher/osk_move.h launcher/msg_pad.h launcher/msg_draw.h launcher/save_draw.h launcher/save_list.h ../system/libs/savedata_param.h ../system/libs/dialog_page.h launcher/lease.h launcher/overlay_probe.h launcher/hud.h launcher/hud_draw.h launcher/hud_live.h launcher/notif_live.h launcher/notif_draw8.h launcher/home_menu.h launcher/notif_list.h launcher/home_menu_draw.h launcher/notif_panel.h launcher/icons.h launcher/hold.h launcher/home_open.h launcher/canvas.h ../system/libs/frame_ring.h launcher/sound.h launcher/register.h launcher/usb_reg.h launcher/run_end.h launcher/on_screen.h ../system/libs/launcher_start.h launcher/played.h launcher/appdb.h launcher/title_options.h ../system/libs/process.h ../system/libs/root_rule.h $(HOME_H) $(UI_H) $(LIB_H) $(SDK)/include/ariel/pad.h $(SDK)/include/ariel/audio.h $(SDK)/build/libariel.a
 	$(CC) $(CFLAGS) -pthread $(shell pkg-config --cflags $(PKGS) sqlite3) -o $@ $< $(PAD_CTL_SRC) $(LDLIBS) -lz $(shell pkg-config --libs sqlite3)
 
 # the test and its controls: PAD_CTL_MUTATION 1 (no injection), 2 (the merge drops the real pad), 3 (the file
@@ -327,11 +329,15 @@ ariel_report: ariel_report.c zipw.h launcher/param.h ../system/libs/title_id_rul
 ariel_report_ctl: ariel_report.c zipw.h launcher/param.h ../system/libs/title_id_rule.h
 	$(CC) $(CFLAGS) -Wno-format-truncation -DARIEL_REPORT_CONTROLS -DZIPW_CONTROLS -o $@ $< -lz
 
-ariel-system-update: ariel_system_update.c update_manifest.h
+ariel-system-update: ariel_system_update.c update_manifest.h net_address.h
 	$(CC) $(CFLAGS) $(shell pkg-config --cflags libcurl libcrypto) -o $@ $< $(shell pkg-config --libs libcurl libcrypto)
 
 update_manifest_test: update_manifest_test.c update_manifest.h
 	$(CC) $(CFLAGS) -o $@ $<
+
+# The update's launcher side (sdk/PROPOSAL-system-update.md step 5), against a stand-in for the program
+update_run_test: update_run_test.c launcher/update_run.h ../system/libs/update_state.h ../system/libs/wgp_file.h net_address.h launcher/hud_opacity.h launcher/notify.h launcher/report_run.h launcher/copy_run.h launcher/nest_view.h
+	$(CC) $(CFLAGS) -Wno-format-truncation -pthread -o $@ $<
 
 update_certs: update_certs.c
 	$(CC) $(CFLAGS) -o $@ $< $(shell pkg-config --libs libcrypto)
@@ -386,6 +392,7 @@ check: all
 	bash report_test.sh
 	./report_run_test ./ariel_report
 	$(MAKE) --no-print-directory check-system-update
+	./update_run_test
 	./copy_run_test
 	cd .. && ./shell/copy_draw_test
 	cd .. && ./shell/copy_show_test
