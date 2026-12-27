@@ -490,10 +490,10 @@ Tests: selftest check 17 (`image/update-test.sh`: a folder as the boot partition
 write but those of a `failed` after an `again` (reasoned through in the review only), the refusals, each rule taken out and seen), 28 (`init/trial_test.c`) and `os/build.sh test-update OLD.img.xz`
 (`image/update-boot-test.sh`: QEMU, from the published 0.1.0).
 
-Result 2026-12-27, not on the board. At 04d868b: check 17, 108 passed; 28, 53; in QEMU (no KVM)
-`test-update` cases 1 to 8 and 10 to 14 in one run, 48 passed, 0 failed, 64 min (limit 900 s a start: a loaded PC took 374 s
-to `ready` before); case 9 last ran before the wait for a late monitor, 0 failed: every case back to the system it names, with its `why`; a panicking system with two entries gave
-way after 5 starts, and with a start's number used twice never (the control). The stand-in plays the launcher: the real
-one's statuses and first flip are not seen there. The panic's 10 s were not measured.
+Result 2026-12-27, not on the board. At 70b9014: check 17, 108 passed; 28, 0 bad; in QEMU (no KVM)
+`test-update`, all 15 cases in one run, 71 passed, 0 failed, 37 min (limit 900 s a start: a loaded PC took 374 s
+to `ready` before; [the test](kernel-image/image-and-boot-test.md), "The update test"): every case back to the system it names, with its `why`; a panicking system with two entries gave
+way after 5 starts, and with a start's number used twice never (the control). The stand-in plays the launcher but in
+case 15: the real one's statuses for a screen are not seen there. The panic's 10 s were not measured.
 
 The swap of one file that this replaced, on the board: [board.md](board.md), its last section.

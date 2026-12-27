@@ -126,7 +126,7 @@ wireless regulatory database, asked for by `cfg80211` of `x86_64_defconfig`), no
 group has its own disk, variable store, SSH port, log (`os/out/update-boot-test/<group>/`) and exit code, and each lane
 its own half of the processors. The run passes only when every group does and each case both judged something and came to
 its end. Before, one after the other, cases 1 to 8 and 10 to 14 took 3836 s (2026-12-27: 1764 s, 1674 s and 398 s for the
-three groups), and nothing said that case 9 was not among them. Two at a time has not been timed yet.
+three groups), and nothing said that case 9 was not among them. Two at a time: all 15 cases in 2201 s, at most 5.7 GiB used (below).
 
 **Case 15, an update made in the launcher's screen** (`image/update-screen-test.sh`). With no GPU the launcher ends at
 its first step (`sdk/src/device.c` `open_node`: "no amdgpu node found"), so a card made up for the test
@@ -135,6 +135,6 @@ the buttons; the server is the test's own machine, by a CA that only the guest's
 a damaged file, Not Now, a changed file of the user. It does not show: anything drawn, the real card and its flips, a
 pad, GitHub, the board's firmware, and the new system's own launcher (the stand-in plays it after the restart).
 
-Not run in QEMU yet (2026-12-27). Case 15's steps were run once in a container, with stand-ins for the boot partition,
-`ariel-update` and PID 1: from the check at start to Restart Now, each line as expected; and once with an install that
-fails, which fails the case.
+Result 2026-12-27, the image of 70b9014, no KVM, limit 900 s a start: all 15 cases, 71 passed, 0 failed (27, 18, 17, 5 and
+4 for the groups 1, 10, 15, 14 and 9). Case 15: from the check at start to the new system marked good, 336 s. An install
+that fails was seen to fail the case once, in a container with stand-ins for the boot partition, `ariel-update` and PID 1.

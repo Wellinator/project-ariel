@@ -4653,7 +4653,8 @@ so once per event.
 System > System Software. The navigation only asks (`NAV_UPDATE`), `launcher.c` `update_act` does it, and `update_page_turn` draws
 again what changed. While `upd_holds` says so, `play_refused` starts no title and Restart and Power off are off (`home.h` `ui_power_rule`).
 Check: `update_screen_test`, 18 checks, 16 controls: the rules and the drawing at 1920 and 2560, on states set by hand.
-`--dump-update STATE[:ROW]` draws each state. Not judged: a real update through the page (the image in QEMU, the board), and
-`launcher.c`'s part, which was read and not run.
+`--dump-update STATE[:ROW]` draws each state. In QEMU the image's launcher made a whole update through the page,
+by its buttons (2026-12-27, `os/image/update-screen-test.sh`), on a card that draws nothing. Not judged: the page on a real screen, the
+board, and in `launcher.c` what is held during an install.
 
 Check of the state: `update_run_test`, 30 checks, 41 controls: against a stand-in (also killed, it or the process it started, while a child holds the lock), and every sequence of up to 4 operations with no process. Not judged: `launcher.c`'s loop (it needs the screen).
