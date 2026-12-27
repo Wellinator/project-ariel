@@ -203,6 +203,7 @@ void _sceKernelRtldThreadAtexitDecrement(void),
 /* kernel_apr.c */
 void sceKernelAprResolveFilepathsToIds(void), sceKernelAprResolveFilepathsToIdsAndFileSizes(void), sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizes(void), sceKernelAprResolveFilepathsWithPrefixToIds(void), sceKernelAprResolveFilepathsToIdsForEach(void), sceKernelAprResolveFilepathsToIdsAndFileSizesForEach(void), sceKernelAprResolveFilepathsWithPrefixToIdsForEach(void), sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizesForEach(void), sceKernelAprGetFileSize(void);
 void sceKernelAprSubmitCommandBuffer(void), sceKernelAprSubmitCommandBufferAndGetId(void), sceKernelAprSubmitCommandBufferAndGetResult(void), sceKernelAprWaitCommandBuffer(void), sceAmprCommandBufferConstructor(void), sceAmprCommandBufferSetBuffer(void), sceAmprCommandBufferReset(void), sceAmprAprCommandBufferConstructor(void), sceAmprAprCommandBufferReadFile(void);
+void sceAmprAmmCommandBufferConstructor(void), sceAmprAmmCommandBufferDestructor(void), sceAmprAprCommandBufferDestructor(void), sceAmprCommandBufferClearBuffer(void), sceAmprCommandBufferDestructor(void), sceAmprCommandBufferGetCurrentOffset(void), sceAmprCommandBufferGetSize(void), sceAmprCommandBufferWriteKernelEventQueue_04_00(void), sceAmprMeasureCommandSizeReadFile(void), sceAmprMeasureCommandSizeWriteKernelEventQueue_04_00(void);
 /* ampr.c, lot 7 (title D) */
 void sceAmprAprCommandBufferMapBegin(void), sceAmprAprCommandBufferMapDirectBegin(void), sceAmprAprCommandBufferMapEnd(void),
 	sceAmprAprCommandBufferReadFileGather(void), sceAmprAprCommandBufferReadFileGatherScatter(void), sceAmprAprCommandBufferReadFileScatter(void),
@@ -823,6 +824,8 @@ static const struct ariel_export g_exports[] = {
 	{ "libkernel", "ASoW5WE-UPo", "sceKernelAprSubmitCommandBufferAndGetResult", (void *)sceKernelAprSubmitCommandBufferAndGetResult },
 	{ "libkernel", "rqwFKI4PAiM", "sceKernelAprWaitCommandBuffer", (void *)sceKernelAprWaitCommandBuffer },
 	/* libSceAmpr command buffers (ampr.c) */
+	{ "libSceAmpr", "EDq5bqCqYpA", "sceAmprAmmCommandBufferConstructor", (void *)sceAmprAmmCommandBufferConstructor },
+	{ "libSceAmpr", "pvUFDOHilnE", "sceAmprAmmCommandBufferDestructor", (void *)sceAmprAmmCommandBufferDestructor },
 	{ "libSceAmpr", "8aI7R7WaOlc", "sceAmprCommandBufferConstructor", (void *)sceAmprCommandBufferConstructor },
 	{ "libSceAmpr", "N-FSPA4S3nI", "sceAmprCommandBufferSetBuffer", (void *)sceAmprCommandBufferSetBuffer },
 	{ "libSceAmpr", "baQO9ez2gL4", "sceAmprCommandBufferReset", (void *)sceAmprCommandBufferReset },
