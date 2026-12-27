@@ -2836,7 +2836,10 @@ int ariel_videoout_buffer_busy(int handle, int index)
 		return 0;
 	pthread_mutex_lock(&g_lock);
 	const struct vo_queue *fq = &g_fq[handle];
-	int busy = 0;
+	/* A buffer is still in use off the screen when a flip of it is queued, or when it is the
+	 * buffer on screen while another flip is queued to replace it. Shown with an empty queue is
+	 * already safe for reuse. */
+	int busy = fq->n && g_port[handle].flip.current_buffer == index;
 	for (unsigned i = 0; i < fq->n && !busy; i++)
 		busy = fq->q[(fq->head + i) % VO_FLIP_QUEUE].index == index;
 	pthread_mutex_unlock(&g_lock);
