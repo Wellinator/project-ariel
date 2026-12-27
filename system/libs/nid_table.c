@@ -590,6 +590,15 @@ struct ariel_export {
 };
 
 /* More title F imports */
+void scePsmlMfsr2Init(void);
+void scePsmlMfsr2GetSharedResourcesInitRequirement(void);
+void scePsmlMfsr2CreateSharedResources(void);
+void scePsmlMfsr2ReleaseSharedResources(void);
+void scePsmlMfsr2GetContextInitRequirement(void);
+void scePsmlMfsr2CreateContext(void);
+void scePsmlMfsr2ReleaseContext(void);
+void scePsmlMfsr2GetDispatchPacketsSizeInDwords(void);
+void scePsmlMfsr2GetDispatchPackets(void);
 void sceAcm_FFT(void);
 void sceAmprAmmCommandBufferMapAsPrt(void);
 void sceAmprAmmCommandBufferAllocatePaForPrt(void);
@@ -2565,6 +2574,15 @@ static const struct ariel_export g_exports[] = {
 	{ "libSceVoice", "b7kJI+nx2hg", "sceVoiceDeletePort", (void *)sceVoiceDeletePort },
 	{ "libSceVoice", "cJLufzou6bc", "sceVoiceGetBitRate", (void *)sceVoiceGetBitRate },
 	{ "libkernel", "ApkYaHb8Sek", "sceKernelAprGetFileStat", (void *)sceKernelAprGetFileStat },
+	{ "libScePsml_mfsr2", "o+NM86gEwFE", "scePsmlMfsr2Init", (void *)scePsmlMfsr2Init },
+	{ "libScePsml_mfsr2", "1ic5q-kdOsc", "scePsmlMfsr2GetSharedResourcesInitRequirement", (void *)scePsmlMfsr2GetSharedResourcesInitRequirement },
+	{ "libScePsml_mfsr2", "gMduXCLYrNg", "scePsmlMfsr2CreateSharedResources", (void *)scePsmlMfsr2CreateSharedResources },
+	{ "libScePsml_mfsr2", "0GAw7SmkwII", "scePsmlMfsr2ReleaseSharedResources", (void *)scePsmlMfsr2ReleaseSharedResources },
+	{ "libScePsml_mfsr2", "5z2gBlqxJ+0", "scePsmlMfsr2GetContextInitRequirement", (void *)scePsmlMfsr2GetContextInitRequirement },
+	{ "libScePsml_mfsr2", "m9JLPc3wOQw", "scePsmlMfsr2CreateContext", (void *)scePsmlMfsr2CreateContext },
+	{ "libScePsml_mfsr2", "Kyy1baXgaVU", "scePsmlMfsr2ReleaseContext", (void *)scePsmlMfsr2ReleaseContext },
+	{ "libScePsml_mfsr2", "ZLL31lzzxr4", "scePsmlMfsr2GetDispatchPacketsSizeInDwords", (void *)scePsmlMfsr2GetDispatchPacketsSizeInDwords },
+	{ "libScePsml_mfsr2", "lrJwpLjKXRc", "scePsmlMfsr2GetDispatchPackets", (void *)scePsmlMfsr2GetDispatchPackets },
 	{ NULL, NULL, NULL, NULL },
 };
 
