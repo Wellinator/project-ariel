@@ -4641,15 +4641,17 @@ boot partition. Not judged: the image (not built), the board, GitHub's own two r
 with a title open. The version and the bytes shown are always those of what the state names. While a file is in RAM, a
 cancel and a dismissed failure (`upd_dismiss`) lead back to it, whatever a later check found; a check that finds another
 version still shows that one. When the program dies while `ariel-update` writes, the result is not known and is said so;
-trying again finds it out, or asks for a new download when the file was already removed.
+trying again finds it out, or asks for a new download when the file was already removed. Until `ariel-update` has ended, no
+title starts and Restart and Power off stay off: it keeps the download folder's lock, which the launcher looks at once a
+second (`upd_look`), and once when it starts, for an install begun before PID 1 started it again (`upd_found`).
 `launcher.c` does what needs no screen: once per start of the board, when the launcher is up and the network has had an address for 5 s, it asks for a new version (Settings' value `update-check`, on by default); a new one
 gives one notification, any failure is silent. When the previous system came back (`/run/ariel/system-returned`), it says
 so once per event. 
 **The page** (`launcher/update_screen.h`, `launcher/update_draw.h`; `DESIGN/screens.md` "Settings, System Software"): Settings >
 System > System Software. The navigation only asks (`NAV_UPDATE`), `launcher.c` `update_act` does it, and `update_page_turn` draws
-again what changed. While an install goes `play_refused` starts no title and Restart and Power off are off.
-Check: `update_screen_test`, 16 checks, 13 controls: the rules and the drawing at 1920 and 2560, on states set by hand.
+again what changed. While `upd_holds` says so, `play_refused` starts no title and Restart and Power off are off.
+Check: `update_screen_test`, 17 checks, 14 controls: the rules and the drawing at 1920 and 2560, on states set by hand.
 `--dump-update STATE[:ROW]` draws each state. Not judged: a real update through the page (the image in QEMU, the board), and
 `launcher.c`'s part, which was read and not run.
 
-Check of the state: `update_run_test`, 26 checks, 30 controls: against a stand-in, and every sequence of up to 4 operations with no process. Not judged: `launcher.c`'s loop (it needs the screen).
+Check of the state: `update_run_test`, 29 checks, 37 controls: against a stand-in (also killed while a child of its own holds the lock), and every sequence of up to 4 operations with no process. Not judged: `launcher.c`'s loop (it needs the screen).

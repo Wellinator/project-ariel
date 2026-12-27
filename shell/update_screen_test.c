@@ -9,7 +9,7 @@
  * Checks: each state's first row and its act; the install asks first with Not Now focused, and only Install asks for it; no
  * Cancel while it writes; a first row that just changed does not answer; Try Again only when it can help; going back leaves a
  * failure; a title open: no install, and Restart Now asks first; the check at start is quiet; the page closes with Settings;
- * Restart and Power off held during an install; each state drawn at 1920 and 2560: nothing past the panel or the rows' box.
+ * Restart and Power off held during an install; an install whose program died said to go on only while it may; each state drawn at 1920 and 2560: nothing past the panel or the rows' box.
  * A control must fail each rule and the drawing's places (the words and Power's rows have none). Exit: 0 every check passes and every control fails, 1 otherwise.
  */
 #include <math.h>
@@ -356,18 +356,58 @@ static bool held(char *why, size_t n)
 	}
 	return true;
 }
+static bool says(const char *what)
+{
+	static struct upp_panel p;
+	const struct upp_ui u = { .open = true };
+	upp_panel(&R, &u, UPP_ASK, "0.4", false, &p);
+	for (unsigned i = 0; i < p.npar; i++)
+		if (p.par[i].ink && strstr(p.par[i].text, what))
+			return true;
+	return false;
+}
+static bool lost(char *why, size_t n)
+{
+	static const struct { enum upd_at at; enum upd_fail f; } of[] = {
+		{ UPD_FAILED, UPD_F_LOST_INSTALL }, { UPD_FAILED, UPD_F_BUSY }, { UPD_DOWNLOADED, UPD_F_NONE },
+		{ UPD_AVAILABLE, UPD_F_NONE }, { UPD_IDLE, UPD_F_NONE } };
+	for (unsigned i = 0; i < sizeof of / sizeof of[0]; i++) {
+		run_at(of[i].at);
+		R.fail = of[i].f;
+		R.fail_op = of[i].f ? UPD_OP_INSTALL : UPD_OP_NONE;
+		R.lost = true;
+		struct state s = page();
+		draw(&s, 1920);
+		WANT(says("Do not turn the console off yet.") && text(UI_LABEL, "off yet."), "%s, failure %u: not said while it may write",
+		     upd_at_word[of[i].at], (unsigned)of[i].f);
+		R.lost = false;
+		draw(&s, 1920);
+		WANT(!says("going on") && !text(UI_LABEL, "off yet."), "%s, failure %u: said after it ended", upd_at_word[of[i].at],
+		     (unsigned)of[i].f);
+	}
+	run_at(UPD_FAILED);                     /* a launcher started again under it: no version is known */
+	upd_name(&R, "", 0);
+	R.fail = UPD_F_LOST_INSTALL;
+	R.fail_op = UPD_OP_INSTALL;
+	struct state s = page();
+	WANT(ok(&s) == NAV_MOVED && s.upp.ask, "Try Again does not ask");
+	draw(&s, 1920);
+	WANT(text(UI_TITLE, "Install the new version?"), "the question with no version known");
+	return true;
+}
 /* every state's text inside the panel (its text's 470 px, over its foot) and the rows' box, at two widths */
 static bool fits(char *why, size_t n)
 {
 	for (unsigned w = 1920; w <= 2560; w += 640)
 		for (unsigned at = 0; at < (unsigned)UPD_FAILED + UPD_FAILS; at++)
-			for (unsigned sel = 0; sel < 4; sel++) {
+			for (unsigned sel = 0; sel < 5; sel++) {      /* 3: the question; 4: the first row, an install lost */
 				if (at < UPD_FAILED)
 					run_at((enum upd_at)at);
 				else
-					fail_at((enum upd_fail)(at - UPD_FAILED), sel & 1 ? UPD_OP_INSTALL : UPD_OP_CHECK);
+					fail_at((enum upd_fail)(at - UPD_FAILED), (sel & 1) || sel == 4 ? UPD_OP_INSTALL : UPD_OP_CHECK);
 				struct state s = page();
-				s.upp.sel = sel;
+				s.upp.sel = sel % 4;
+				R.lost = sel == 4;
 				s.upp.ask = sel == 3;
 				s.upp.refused = UPD_F_START;
 				s.upd_ms = 700;
@@ -440,6 +480,7 @@ int main(void)
 	check(leaves, "going back leaves a failure", UPP_CTL_KEEP_FAIL, "keep-fail");
 	check(quiet, "the check at start is quiet, and the user's check takes it over", UPP_CTL_LOUD_AUTO, "loud-auto");
 	check(held, "Restart and Power off held during an install, with the reason", 0, "");
+	check(lost, "an install whose program died: said to go on while it may, no longer", UPP_CTL_STILL, "still");
 	check(fits, "every state and failure, every row, inside its place at 1920 and 2560", UPP_CTL_WIDE, "wide");
 	printf("update_screen_test: %d checks, %d failures, %d/%d controls seen\n", checks, fails, seen, controls);
 	return fails || seen != controls;

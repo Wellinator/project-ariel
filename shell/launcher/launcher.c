@@ -1299,6 +1299,8 @@ static void update_begin(void)
 {
 	char why[PATH_MAX + 96];
 	upd_init(&g_upd);
+	if (upd_found(&g_upd, UPD_FOLDER))      /* this launcher was started again while ariel-update writes */
+		printf("[update] an install begun before this start still writes: games, Restart and Power off are held until it ends\n");
 	copy_prog(g_upd_prog, sizeof g_upd_prog);
 	char *slash = strrchr(g_upd_prog, '/');
 	snprintf(slash ? slash + 1 : g_upd_prog, sizeof g_upd_prog - (size_t)(slash ? slash + 1 - g_upd_prog : 0), UPD_PROGRAM);
@@ -1313,7 +1315,7 @@ static void update_begin(void)
 		ups_said_forget(g_gclk.data_dir);       /* here, not on a thread: before the loop, and nothing writes it yet */
 }
 /* The page and System's row follow the update: drawn again on a change of what they show; Restart and Power off are held
- * while an install goes (upd_holds), here for every place that offers them (state.pwr_can); the first row waits a moment
+ * while the drive is written (upd_holds), here for every place that offers them (state.pwr_can); the first row waits a moment
  * after it changed (update_screen.h). */
 static bool g_pwr_guard;                /* PID 1 is ArielOS's init (launcher/power.h power_guard), as read at the start */
 static void update_page_turn(struct state *st, uint64_t now)
@@ -1446,6 +1448,8 @@ static void update_turn(struct state *st, bool up, uint64_t now)
 	}
 	if (upd_auto_turn(&g_upd_auto, &g_upd, up, g_upd_on != UPD_OFF, has_address, UPD_MARK, g_upd_prog, now, 0))
 		printf("[update] the check at start: %s, pid %d\n", g_upd_prog, (int)g_upd.run.pid);
+	if (upd_look(&g_upd, UPD_FOLDER, now))
+		printf("[update] the install whose program died has ended, or cannot be seen any more: nothing is held\n");
 	if (!upd_poll(&g_upd, update_log_line))
 		return;
 	printf("[update] now %s%s%s\n", upd_at_word[g_upd.at], g_upd.version[0] ? " " : "", g_upd.version);

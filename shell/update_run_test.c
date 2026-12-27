@@ -7,7 +7,8 @@
  *
  * The program is this one, started by upd_start as "<self> check|download|install" with UPD_FAKE set: it prints that
  * text (a '|' ends a line, a '~' waits for the file UPD_GO, a '!' for a SIGTERM) and ends 0, or 1 when the text has a
- * '#'. Every check is a predicate of a control word: with 0 it is the check, with its control's word a defect is fed into
+ * '#'. A '^' does what the program does before ariel-update runs: it takes the lock of UPD_DIR/update, or ends "busy", and
+ * leaves it to a child in a session of its own, which ends when UPD_GO is there. Every check is a predicate of a control word: with 0 it is the check, with its control's word a defect is fed into
  * the same predicate, which must fail. Check 24 starts no process. The names of the checks are in main().
  */
 #define _GNU_SOURCE
@@ -15,12 +16,29 @@
 
 #include "launcher/notify.h"
 
-static char self[PATH_MAX], tmpd[] = "/tmp/update_run_test.XXXXXX", go_path[PATH_MAX], mark[PATH_MAX], back[PATH_MAX];
+static char self[PATH_MAX], tmpd[] = "/tmp/update_run_test.XXXXXX", go_path[PATH_MAX], folder[PATH_MAX], mark[PATH_MAX], back[PATH_MAX];
 static int fails;
 
 /* ---- the stand-in ---- */
 static volatile sig_atomic_t fake_term;
 static void on_term(int s) { (void)s; fake_term = 1; }
+static bool fake_writer(void)
+{
+	const int d = open(folder, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (d < 0 || flock(d, LOCK_EX | LOCK_NB))
+		return false;
+	const pid_t pid = fork();
+	if (!pid) {
+		const int null = open("/dev/null", O_RDWR | O_CLOEXEC);
+		setsid();
+		if (fcntl(d, F_DUPFD, 100) < 0 || dup2(null, 0) < 0 || dup2(null, 1) < 0 || dup2(null, 2) < 0)
+			_exit(127);
+		execl("/bin/sh", "sh", "-c", "n=0; while [ ! -e \"$0\" ] && [ $n -lt 2000 ]; do sleep 0.01; n=$((n + 1)); done", go_path,
+		      (char *)NULL);
+		_exit(127);
+	}
+	return pid > 0;
+}
 static int fake(const char *t)
 {
 	int rc = 0;
@@ -28,6 +46,12 @@ static int fake(const char *t)
 	for (; *t; t++) {
 		if (*t == '#')
 			rc = 1;
+		else if (*t == '^') {
+			if (!fake_writer()) {
+				printf("end busy another download or install is running\n");
+				return 1;
+			}
+		}
 		else if (*t == '~' || *t == '!') {
 			fflush(stdout);
 			for (int k = 0; k < 1000 && !(*t == '!' ? fake_term : !access(go_path, F_OK)); k++)
@@ -503,6 +527,120 @@ static bool c_lost(unsigned ctl, char *why, size_t n)
 	return ok;
 }
 
+/* ---- the hold of an install whose program died ---- */
+#define S 1000000000ull
+#define WRITES V "^state installing|~"
+static uint64_t look_now = 100 * S;             /* a second later at each look */
+static bool look(struct upd_run *r, const char *dir) { return upd_look(r, dir, look_now += S); }
+static bool lost(struct upd_run *r, const char *text, unsigned ctl)
+{
+	if (begin(r, UPD_OP_INSTALL, text, ctl) != UPD_F_NONE || !until(r, is_writing))
+		return false;
+	kill(r->run.pid, SIGKILL);
+	return until_end(r) && r->at == UPD_FAILED && r->fail == UPD_F_LOST_INSTALL;
+}
+/* the writer told to end, and gone */
+static bool writer_ends(void)
+{
+	bool m;
+	put(go_path, "");
+	for (int k = 0; k < 1000 && upd_lock_of(folder, &m) != UPD_L_FREE; k++)
+		usleep(5000);
+	return upd_lock_of(folder, &m) == UPD_L_FREE;
+}
+
+static bool c_hold(unsigned ctl, char *why, size_t n)
+{
+	struct upd_run r;
+	unsigned ok = 0;
+	upd_init(&r);
+	/* the program is dead, its child writes */
+	if (run(&r, UPD_OP_DOWNLOAD, READY, ctl) && lost(&r, WRITES, ctl) && upd_holds(&r) && !look(&r, folder) &&
+	    !look(&r, folder) && upd_holds(&r))
+		ok |= 1;
+	/* Try Again */
+	if (run(&r, UPD_OP_INSTALL, V "^state installing|end installed 0.1.2|", ctl) && r.fail == UPD_F_BUSY &&
+	    !look(&r, folder) && upd_holds(&r))
+		ok |= 2;
+	if (upd_dismiss(&r) && r.at == UPD_DOWNLOADED && !look(&r, folder) && upd_holds(&r))
+		ok |= 4;
+	if (run(&r, UPD_OP_CHECK, V "state checking|end update 0.1.2 1000|", ctl) && !look(&r, folder) && upd_holds(&r))
+		ok |= 8;
+	if (run(&r, UPD_OP_DOWNLOAD, V "^state checking|end ready 0.1.2 1000 /r|", ctl) && r.fail == UPD_F_BUSY &&
+	    !look(&r, folder) && upd_holds(&r))
+		ok |= 16;
+	const bool ended = writer_ends(), before = upd_holds(&r);
+	const bool early = upd_look(&r, folder, look_now);      /* the same second: not looked at */
+	const bool told = look(&r, folder);
+	SAY("held 0x%x of 0x1f; the writer ended %d, released by itself %d", ok, ended, told && !upd_holds(&r));
+	return ok == 31 && ended && before && !early && told && !upd_holds(&r) && !look(&r, folder);
+}
+
+static bool c_hold_ends(unsigned ctl, char *why, size_t n)
+{
+	struct upd_run r;
+	unsigned ok = 0;
+	char none[PATH_MAX + 8];
+	snprintf(none, sizeof none, "%s/none", tmpd);
+	/* 0: killed before ariel-update began: the lock is free */
+	upd_init(&r);
+	if (lost(&r, V "state installing|~", ctl) && upd_holds(&r) && look(&r, folder) && !upd_holds(&r))
+		ok |= 1;
+	/* 1: no folder */
+	upd_init(&r);
+	if (lost(&r, V "state installing|~", ctl) && look(&r, none) && !upd_holds(&r))
+		ok |= 2;
+	/* 2: a download: not looked at while it goes, and its first "state" says that the lock is its own */
+	upd_init(&r);
+	if (lost(&r, V "state installing|~", ctl) && begin(&r, UPD_OP_DOWNLOAD, V "~state checking|progress 1 2|", ctl) == UPD_F_NONE) {
+		const bool kept = !look(&r, folder) && upd_holds(&r);
+		put(go_path, "");
+		until_end(&r);
+		if (kept && !upd_holds(&r))
+			ok |= 4;
+	}
+	/* 3: a folder that cannot be looked at (here a file: ENOTDIR): held, but not for ever */
+	upd_init(&r);
+	put(mark, "");
+	if (lost(&r, V "state installing|~", ctl)) {
+		unsigned held = 0;
+		while (held < 1000 && !look(&r, mark))
+			held++;
+		if (held == UPD_BLIND_NS / S && !upd_holds(&r))
+			ok |= 8;
+	}
+	unlink(mark);
+	SAY("the four ways 0x%x of 0xf", ok);
+	return ok == 15;
+}
+
+/* a launcher started again while the lock is held: by a download (no manifest is there), by an install (it is); by nobody */
+static bool c_found(unsigned ctl, char *why, size_t n)
+{
+	struct upd_run r, next;
+	unsigned ok = 0;
+	char manifest[PATH_MAX + 32];
+	snprintf(manifest, sizeof manifest, "%s/%s", folder, UPD_MANIFEST);
+	upd_init(&r);
+	upd_init(&next);
+	next.ctl = ctl;
+	const bool nobody = !upd_found(&next, folder) && !upd_holds(&next) && next.at == UPD_IDLE;
+	const bool there = lost(&r, WRITES, 0);
+	if (there && !upd_found(&next, folder) && !upd_holds(&next) && next.at == UPD_IDLE)
+		ok |= 1;
+	upd_init(&next);
+	next.ctl = ctl;
+	put(manifest, "");
+	if (there && upd_found(&next, folder) && upd_holds(&next) && !upd_going(&next) && next.fail == UPD_F_LOST_INSTALL &&
+	    upd_retry(&next) == UPD_OP_INSTALL && !look(&next, folder) && upd_holds(&next))
+		ok |= 2;
+	if (writer_ends() && look(&next, folder) && !upd_holds(&next) && upd_dismiss(&next) && is(&next, UPD_IDLE, "", 0))
+		ok |= 4;
+	unlink(manifest);
+	SAY("nobody %d; a download, an install, its end: 0x%x of 0x7", nobody, ok);
+	return nobody && ok == 7;
+}
+
 static bool c_writing(unsigned ctl, char *why, size_t n)
 {
 	struct upd_run r;
@@ -531,7 +669,6 @@ static bool c_start(char *why, size_t n)
 /* ---- the check at start ---- */
 static bool address;
 static bool fake_address(void) { return address; }
-#define S 1000000000ull
 
 /* turns of 0.1 s from *now for `secs`; the turn's time it began at, or 0 */
 static uint64_t turns(struct upd_auto *a, struct upd_run *r, bool up, bool on, uint64_t *now, unsigned secs, unsigned ctl)
@@ -736,6 +873,7 @@ int main(int argc, char **argv)
 	const char *t = getenv("UPD_FAKE"), *d = getenv("UPD_DIR");
 	if (t && d && argc == 2) {
 		snprintf(go_path, sizeof go_path, "%s/go", d);
+		snprintf(folder, sizeof folder, "%s/update", d);
 		return fake(t);
 	}
 	const ssize_t l = readlink("/proc/self/exe", self, sizeof self - 1);
@@ -746,6 +884,11 @@ int main(int argc, char **argv)
 	}
 	setenv("UPD_DIR", tmpd, 1);
 	snprintf(go_path, sizeof go_path, "%s/go", tmpd);
+	snprintf(folder, sizeof folder, "%s/update", tmpd);
+	if (mkdir(folder, 0700)) {
+		perror("mkdir");
+		return 1;
+	}
 	snprintf(mark, sizeof mark, "%s/update-checked", tmpd);
 	snprintf(back, sizeof back, "%s/system-returned", tmpd);
 	static const struct check checks[] = {
@@ -774,6 +917,11 @@ int main(int argc, char **argv)
 		{ "23 an install whose program was killed with the file removed", c_lost_late, { UPD_CTL_SAME_RETRY } },
 		{ "24 every short sequence", c_every,
 		  { UPD_CTL_BURY_FILE, UPD_CTL_OLD_BYTES, UPD_CTL_LAST_NAME, UPD_CTL_HIDE_FILE, UPD_CTL_GHOST } },
+		{ "25 its program killed, ariel-update writes on: held until it ended, whatever is tried", c_hold,
+		  { UPD_CTL_LET_GO, UPD_CTL_FORGET, UPD_CTL_STUCK } },
+		{ "26 nothing writes, or it cannot be known: not held for ever", c_hold_ends,
+		  { UPD_CTL_STUCK, UPD_CTL_LOOK_OVER, UPD_CTL_BLIND } },
+		{ "27 a launcher started again finds the install that writes, and takes no download for one", c_found, { UPD_CTL_ANY_LOCK } },
 	};
 	unsigned seen = 0, controls = 0;
 	char why[1024];
@@ -789,10 +937,10 @@ int main(int argc, char **argv)
 		}
 	}
 	bool ok = c_sentences(why, sizeof why);
-	printf("%s 25 a sentence of its own for every failure: %s\n", ok ? "[ok]   " : "[FAIL] ", why);
+	printf("%s 28 a sentence of its own for every failure: %s\n", ok ? "[ok]   " : "[FAIL] ", why);
 	fails += !ok;
 	ok = c_start(why, sizeof why);
-	printf("%s 26 no program: %s\n", ok ? "[ok]   " : "[FAIL] ", why);
+	printf("%s 29 no program: %s\n", ok ? "[ok]   " : "[FAIL] ", why);
 	fails += !ok;
 	printf("update_run_test: %d failures, %u/%u controls seen\n", fails, seen, controls);
 	char cmd[PATH_MAX + 16];

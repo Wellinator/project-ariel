@@ -28,6 +28,8 @@
 #define UPP_RESTART     "Restart to finish"
 #define UPP_NOT_NOW     "Not Now"
 #define UPP_INSTALL     "Install"
+#define UPP_STILL       "It may still be going on. Do not turn the console off yet."
+#define UPP_STILL_ELSE  "An installation may still be going on. Do not turn the console off yet."
 #define UPP_PLAY        "The system is being updated. %.90s can start when it ends"
 
 enum upp_act { UPP_NONE, UPP_CHECK, UPP_DOWNLOAD, UPP_CANCEL, UPP_ASK, UPP_START, UPP_RETRY, UPP_RESTART_NOW, UPP_LATER,
@@ -53,6 +55,7 @@ enum {
 	UPP_CTL_NO_BAR     = 1u << 8,   /* the panel without its bar */
 	UPP_CTL_WIDE       = 1u << 10,  /* the panel's text wrapped 40 px wider than its column */
 	UPP_CTL_RETRY_AT_ONCE = 1u << 11,       /* an install that failed tried again without the question */
+	UPP_CTL_STILL      = 1u << 13,  /* an install whose program died said to go on after it ended */
 	UPP_CTL_LISTED_ONLY = 1u << 12,         /* home.h ui_title_open: a title that left the library not seen as open */
 	UPP_CTL_NO_QUESTION = 1u << 9,  /* Restart Now with a title open restarts without asking */
 };
@@ -219,6 +222,8 @@ static inline void upp_panel(const struct upd_run *r, const struct upp_ui *u, en
 {
 	char name[48] = "the new version", a[32], b[32], line[320];
 	const enum upd_at at = upp_at(r);
+	/* update_run.h r->lost: ariel-update may still write, whatever was done since; gone once it ended */
+	const bool still = r->lost || ((upp_ctl & UPP_CTL_STILL) && r->fail == UPD_F_LOST_INSTALL);
 	memset(p, 0, sizeof *p);
 	p->bar = UPP_BAR_NONE;
 	if (r->version[0])
@@ -299,14 +304,16 @@ static inline void upp_panel(const struct upd_run *r, const struct upp_ui *u, en
 	case UPD_FAILED:
 		snprintf(p->head, sizeof p->head, "%s", upp_fail_head(r));
 		upp_par(p, false, upd_fail_text(r->fail));
+		if (still)
+			upp_par(p, true, r->fail == UPD_F_LOST_INSTALL ? UPP_STILL : UPP_STILL_ELSE);
 		if (r->detail[0]) {
 			snprintf(line, sizeof line, "Details: %s", r->detail);
 			upp_par(p, false, line);
 		}
-		if (r->fail == UPD_F_LOST_INSTALL)      /* ariel-update may still write (update_run.h) */
-			upp_par(p, true, "It may still be going on. Do not turn the console off yet.");
 		break;
 	}
+	if (still && at != UPD_FAILED && at != UPD_INSTALLING)          /* the failure was closed, or a check was made */
+		upp_par(p, true, UPP_STILL_ELSE);
 	if (title_open && at == UPD_FAILED && upp_installs(r))
 		upp_par(p, true, upd_fail_text(UPD_F_TITLE_OPEN));
 	else if (u->refused != UPD_F_NONE && u->refused != UPD_F_TITLE_OPEN)

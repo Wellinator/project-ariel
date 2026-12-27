@@ -20,7 +20,10 @@ static inline void upp_rows_draw(struct layers *L, const struct ui_font *f, cons
 {
 #define S(v) ((int)((long)(v) * (long)h / 1080))
 	char q[80];
-	snprintf(q, sizeof q, "Install ArielOS %s?", r->version);
+	if (r->version[0])
+		snprintf(q, sizeof q, "Install ArielOS %s?", r->version);
+	else                                    /* a launcher started again under an install (update_run.h upd_found) */
+		snprintf(q, sizeof q, "Install the new version?");
 	ui_text(&L->over, f, UI_TITLE, ox + S(SET_ROWS_X + SET_ROW_PAD_X),
 	        S(ui_baseline(f, UI_TITLE, SET_ROWS_Y + SET_SQ_PAD_TOP)), u->ask ? q : UPP_LABEL, ink);
 	for (unsigned i = 0; i < n; i++) {
