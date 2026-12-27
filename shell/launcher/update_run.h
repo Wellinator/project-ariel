@@ -11,15 +11,16 @@
  *                     it was (UPD_F_TITLE_OPEN: an install with a title open, also one kept behind Home; UPD_F_GOING: one
  *                     goes already; UPD_F_RESTART: installed, only a restart is left; UPD_F_START: err says why)
  *   upd_poll(r, log)  once a turn while upd_going(r): its lines read, r's fields renewed; true on the turn it ended
- *   upd_cancel(r)     asks it to stop: it ends within about a second, back in the last state that was no operation and no
- *                     failure (a download: UPD_AVAILABLE, the earlier file is gone). false: nothing goes, or the install is
- *                     writing (upd_can_cancel says it beforehand)
+ *   upd_cancel(r)     asks it to stop: it ends within about a second, in UPD_DOWNLOADED while a file is in RAM, whatever a
+ *                     later check found; with none, in the last state that was no operation and no failure (a download
+ *                     removes the earlier file when it begins). false: nothing goes, or the install is writing
+ *                     (upd_can_cancel says it beforehand)
  *   upd_percent(r)    0 to 100, 100 only with every byte there
  *   upd_fail_text(f)  the default sentence of a failure or a refusal; r->detail has the program's own words (English, for
  *                     a details line and the log, not for the headline)
  *   upd_retry(r)      after UPD_FAILED: the operation a "Try Again" starts, UPD_OP_NONE when trying again changes nothing
- *   upd_dismiss(r)    leaves UPD_FAILED for the state a cancel leads to: after a check that failed, a file in RAM is
- *                     UPD_DOWNLOADED again, and its install needs no network. false: not in UPD_FAILED
+ *   upd_dismiss(r)    leaves UPD_FAILED for the state a cancel leads to: a file in RAM is UPD_DOWNLOADED again, and its
+ *                     install needs no network. false: not in UPD_FAILED
  *   upd_holds(r)      the install goes: no title may be started and no restart or power off offered until it ended
  *   upd_stop(r)       the launcher ends: a check or a download is told to stop and not waited for (nothing of theirs is on
  *                     a disk; the next download removes what is left in RAM); an install goes on by itself
@@ -34,7 +35,8 @@
  *   UPD_INSTALLING   version: the file's. No figure exists (about 20 s for 30 MB were seen: os/README/boot-system.md); r->writing: no cancel now
  *   UPD_INSTALLED    version: starts at the next restart. The last state: nothing else starts after it
  *   UPD_FAILED       fail, fail_op, detail. UPD_F_LOST_INSTALL: the program died while ariel-update wrote, which goes on
- *                    without it, so the result is not known: "Try Again" is busy until that ends, then says UPD_INSTALLED
+ *                    without it, so the result is not known. "Try Again" is busy until that ends, then finds it out; if
+ *                    the program had already removed the file, it gives no-file, and the next one is a download
  *
  * While a title is on the screen the menu loop does not turn, so nothing is polled: a download goes on (the program leaves
  * progress lines out when nobody reads them) and its end is seen back on Home.
@@ -108,6 +110,9 @@ enum {
 	UPD_CTL_LAST_NAME = 1u << 15,   /* the version of the last answer kept, whatever the state names */
 	UPD_CTL_HIDE_FILE = 1u << 16,   /* a failure dismissed leads to UPD_IDLE */
 	UPD_CTL_SURE = 1u << 17,        /* an install lost while it wrote said to have stopped */
+	UPD_CTL_BURY_FILE = 1u << 18,   /* a cancel and a dismissal lead to the last answer, a file in RAM or not */
+	UPD_CTL_OLD_BYTES = 1u << 19,   /* "none" keeps the bytes of the version before */
+	UPD_CTL_GHOST = 1u << 20,       /* a file that is gone still taken for one in RAM */
 };
 
 enum upd_op { UPD_OP_NONE, UPD_OP_CHECK, UPD_OP_DOWNLOAD, UPD_OP_INSTALL };
@@ -163,12 +168,13 @@ struct upd_run {
 	enum upd_fail fail;             /* UPD_FAILED: why, and of what */
 	enum upd_op fail_op;
 	char version[32];               /* of what the state names (above), "" not known */
-	unsigned long long bytes, done; /* its system file's; those downloaded */
+	unsigned long long bytes, done; /* its system file's, 0 not known; those downloaded */
 	char detail[256];               /* the end line's text (a failure's own words) */
 	bool writing;                   /* the install: ariel-update works, nothing stops it */
 	/* the rest is this header's */
 	bool quiet, notice;             /* the check at start; it found a version, not told yet */
-	struct upd_was back;            /* where a cancel and upd_dismiss lead; never an operation or UPD_FAILED */
+	struct upd_was back;            /* where a cancel and upd_dismiss lead with no file in RAM; never an operation,
+	                                 * UPD_FAILED or UPD_DOWNLOADED */
 	char file[32];                  /* the version of the file in RAM, "" none */
 	unsigned long long file_bytes;
 	char end[512];                  /* the end line, without "end " */
@@ -204,18 +210,40 @@ static inline void upd_name(struct upd_run *r, const char *version, unsigned lon
 
 static inline void upd_go_back(struct upd_run *r)
 {
-	r->at = r->back.at;
+	const bool file = r->file[0] && !(r->ctl & UPD_CTL_BURY_FILE);
+	r->at = file ? UPD_DOWNLOADED : r->back.at;
 	if (!(r->ctl & UPD_CTL_LAST_NAME))
-		upd_name(r, r->back.version, r->back.bytes);
+		upd_name(r, file ? r->file : r->back.version, file ? r->file_bytes : r->back.bytes);
 }
 
-/* the file in RAM is no more: its version can only be downloaded again */
 static inline void upd_file_gone(struct upd_run *r)
 {
+	if (r->ctl & UPD_CTL_GHOST)
+		return;
 	r->file[0] = 0;
 	r->file_bytes = 0;
-	if (r->back.at == UPD_DOWNLOADED)
-		r->back.at = UPD_AVAILABLE;
+}
+
+/* the operation's process is there: the state from now on */
+static inline void upd_begun(struct upd_run *r, enum upd_op op, unsigned ctl)
+{
+	r->ctl = ctl;
+	if (r->at != UPD_FAILED) {              /* after a failure: still the state before it */
+		r->back.at = r->at == UPD_DOWNLOADED ? UPD_AVAILABLE : r->at;   /* the file gone, its version is one to download */
+		snprintf(r->back.version, sizeof r->back.version, "%.31s", r->version);
+		r->back.bytes = r->bytes;
+	}
+	r->op = op;
+	r->at = op == UPD_OP_CHECK ? UPD_CHECKING : op == UPD_OP_DOWNLOAD ? UPD_DOWNLOADING : UPD_INSTALLING;
+	r->fail = UPD_F_NONE;
+	r->fail_op = UPD_OP_NONE;
+	r->detail[0] = r->end[0] = 0;
+	r->quiet = r->notice = r->writing = false;
+	r->done = 0;
+	if (op == UPD_OP_DOWNLOAD)
+		upd_file_gone(r);               /* the program removes an earlier one first */
+	if (op == UPD_OP_INSTALL && !(ctl & UPD_CTL_LAST_NAME))
+		upd_name(r, r->file, r->file_bytes);
 }
 
 static inline enum upd_fail upd_start(struct upd_run *r, enum upd_op op, const char *prog, bool title_open, unsigned ctl,
@@ -236,23 +264,7 @@ static inline enum upd_fail upd_start(struct upd_run *r, enum upd_op op, const c
 	if (report_start(&r->run, argv, 0, 0, err, errn))
 		return UPD_F_START;
 	r->run.timeout_ms = UINT_MAX;           /* the program has its own limits, and an install must never be cut */
-	r->ctl = ctl;
-	if (r->at != UPD_FAILED) {              /* after a failure: still the state before it */
-		r->back.at = r->at;
-		snprintf(r->back.version, sizeof r->back.version, "%.31s", r->version);
-		r->back.bytes = r->bytes;
-	}
-	r->op = op;
-	r->at = op == UPD_OP_CHECK ? UPD_CHECKING : op == UPD_OP_DOWNLOAD ? UPD_DOWNLOADING : UPD_INSTALLING;
-	r->fail = UPD_F_NONE;
-	r->fail_op = UPD_OP_NONE;
-	r->detail[0] = r->end[0] = 0;
-	r->quiet = r->notice = r->writing = false;
-	r->done = 0;
-	if (op == UPD_OP_DOWNLOAD)
-		upd_file_gone(r);               /* the program removes an earlier one first */
-	if (op == UPD_OP_INSTALL && !(ctl & UPD_CTL_LAST_NAME))
-		upd_name(r, r->file, r->file_bytes);
+	upd_begun(r, op, ctl);
 	return UPD_F_NONE;
 }
 
@@ -313,7 +325,7 @@ static inline void upd_ended(struct upd_run *r)
 		upd_name(r, v, bytes);
 		r->at = !strcmp(r->file, v) && r->file_bytes == bytes && !(r->ctl & UPD_CTL_LOSE_FILE) ? UPD_DOWNLOADED : UPD_AVAILABLE;
 	} else if (!strcmp(w, "none") && v[0]) {
-		snprintf(r->version, sizeof r->version, "%s", v);
+		upd_name(r, v, (r->ctl & UPD_CTL_OLD_BYTES) ? r->bytes : 0);    /* the line states no size */
 		r->at = op == UPD_OP_INSTALL && !strcmp(next, "next") && !(r->ctl & UPD_CTL_NEXT_IS_OLD) ? UPD_INSTALLED : UPD_UP_TO_DATE;
 		if (op == UPD_OP_INSTALL)
 			upd_file_gone(r);       /* the program removed it */
@@ -334,8 +346,7 @@ static inline void upd_ended(struct upd_run *r)
 				f = (enum upd_fail)k;
 		if ((f == UPD_F_MIN_VERSION || f == UPD_F_DATA_VERSION) && v[0]) {
 			upd_name(r, v, 0);
-			if (r->back.at != UPD_DOWNLOADED)
-				memset(&r->back, 0, sizeof r->back);    /* what was known before is no longer what is published */
+			memset(&r->back, 0, sizeof r->back);    /* what was known before is no longer what is published */
 		}
 		if (op == UPD_OP_INSTALL && (upd_fails[f].again == UPD_R_FETCH || f == UPD_F_NOT_EFI))
 			upd_file_gone(r);       /* the program removed it, or never had it */

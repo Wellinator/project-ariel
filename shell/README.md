@@ -4637,10 +4637,11 @@ boot partition. Not judged: the image (not built), the board, GitHub's own two r
 
 **The launcher's side** (`launcher/update_run.h`, `system/libs/update_state.h`; no drawing): one state for a screen
 (`enum upd_at`), the figures, every failure with a sentence for the user and whether trying again makes sense, no install
-with a title open. The version shown is always that of what the state names: a file in RAM keeps its own when a later
-check finds another one, fails or is cancelled, and a failure can be dismissed (`upd_dismiss`) to get back to it. When the
-program dies while `ariel-update` writes, the result is not known and is said so; trying again finds it out.
+with a title open. The version and the bytes shown are always those of what the state names. While a file is in RAM, a
+cancel and a dismissed failure (`upd_dismiss`) lead back to it, whatever a later check found; a check that finds another
+version still shows that one. When the program dies while `ariel-update` writes, the result is not known and is said so;
+trying again finds it out, or asks for a new download when the file was already removed.
 `launcher.c` does what needs no screen: once per start of the board, when the launcher is up and the network has had an address for 5 s, it asks for a new version (Settings' value `update-check`, on by default); a new one
 gives one notification, any failure is silent. When the previous system came back (`/run/ariel/system-returned`), it says
 so once per event. The screens are the UI track's: the list is in `update_run.h`'s header.
-Check: `update_run_test`, 22 checks against a stand-in, 22 controls. Not judged: `launcher.c`'s loop (it needs the screen).
+Check: `update_run_test`, 26 checks, 30 controls: against a stand-in, and every sequence of up to 4 operations with no process. Not judged: `launcher.c`'s loop (it needs the screen).
