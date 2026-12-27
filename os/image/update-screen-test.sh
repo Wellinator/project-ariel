@@ -19,7 +19,8 @@
 # changed one is seen).
 #
 # Not seen here: a single pixel (the launcher's own check says that each frame is black, and its words on the
-# page are shell/update_screen_test.c's), a pad, the frames' pace on the board, GitHub itself, and the new
+# page are shell/update_screen_test.c's), that Restart, Power off and Play are off while it installs, and an
+# install that fails (shell/update_run_test.c, update_screen_test.c), a pad, the frames' pace on the board, GitHub itself, and the new
 # system's own launcher: after the restart the stand-in plays it, as in the other cases.
 
 launcher_log=/run/ariel/launcher.log

@@ -48,6 +48,7 @@ done
 queue=()
 for g in "${order[@]}"; do [ -z "${wanted[$g]:-}" ] || queue+=("$g"); done
 
+[ ${#queue[@]} -gt 0 ] || { echo "update-lanes: no case was named"; exit 2; }
 mkdir -p "$out" || exit 2
 begin=$(date +%s)
 half=$(( $(nproc) / 2 ))
