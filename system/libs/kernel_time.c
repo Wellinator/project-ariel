@@ -291,6 +291,35 @@ int sceKernelIsTrinityMode(void)
 	return 0;
 }
 
+/* sceKernelHasTrinityMode: 0, a title running on the base console (not the PS5 Pro "Trinity" mode).
+ * NID yu17wG8L5FI (ps5rs/aerolib NID database); title F calls it during start-up. */
+int sceKernelHasTrinityMode(void)
+{
+	ARIEL_CALL("");
+	return 0;
+}
+
+/* sceKernelIsAuthenticTrinity: 0, the hardware is not a PS5 Pro (NID X0HkB92+NRE). */
+int sceKernelIsAuthenticTrinity(void)
+{
+	ARIEL_CALL("");
+	return 0;
+}
+
+/* getargc / getargv: the process's command line. The loader starts every title as eboot.bin with
+ * no arguments (system/loader/ariel_run.c's params block). title F imports both. */
+static char *g_ariel_argv[] = { (char *)"eboot.bin", NULL };
+int getargc(void)
+{
+	ARIEL_CALL("");
+	return 1;
+}
+char **getargv(void)
+{
+	ARIEL_CALL("");
+	return g_ariel_argv;
+}
+
 /* sceKernelSetGPO: the bits are kept (for a later sceKernelGetGPI) and logged when they change
  * (AnyPS5 Process.cpp:171, 944-950; Kyty LibKernel.cpp:437-442 prints them) */
 static uint32_t g_gpo;

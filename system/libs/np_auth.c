@@ -33,6 +33,7 @@
 
 #define NP_AUTH_ERROR_INVALID_ARGUMENT  ((int)0x80550301u)
 #define NP_AUTH_ERROR_INVALID_SIZE      ((int)0x80550302u)
+#define NP_AUTH_ERROR_ABORTED           ((int)0x80550304u)
 #define NP_AUTH_ERROR_REQUEST_NOT_FOUND ((int)0x80550306u)
 #define NP_AUTH_ERROR_INVALID_ID        ((int)0x80550307u)
 #define NP_ERROR_SIGNED_OUT             ((int)0x80550006u)
@@ -63,6 +64,7 @@ struct auth_request {
 	bool async;
 	bool started;           /* a V3 getter accepted it */
 	bool polled;            /* PollAsync has answered RUNNING once since it started */
+	bool aborted;           /* AbortRequest was called (AnyPS5 Export.cpp:58-70) */
 };
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -143,6 +145,27 @@ int sceNpAuthDeleteRequest(int id)
 	return 0;
 }
 
+/* int sceNpAuthAbortRequest(int): an unknown id REQUEST_NOT_FOUND; an unstarted request or a
+ * started asynchronous one is marked aborted (AnyPS5 Export.cpp:58-70); a synchronous one that
+ * already started has nothing to abort; 0 either way for a known id. */
+int sceNpAuthAbortRequest(int id)
+{
+	ARIEL_CALL("%d", id);
+	pthread_mutex_lock(&g_lock);
+	struct auth_request *r = find(id);
+	int answer = 0;
+	if (!r) {
+		answer = NP_AUTH_ERROR_REQUEST_NOT_FOUND;
+	} else if (!r->started) {
+		r->aborted = true;
+	} else if (r->async) {
+		r->aborted = true;
+		r->polled = true;
+	}
+	pthread_mutex_unlock(&g_lock);
+	return answer;
+}
+
 /* the V3 getters' shared part, once the output was seen not null: an unknown id, then a started
  * request, then the start (SIGNED_OUT now for a synchronous one, later for an asynchronous one) */
 static int start(int id)
@@ -154,6 +177,8 @@ static int start(int id)
 		answer = NP_AUTH_ERROR_REQUEST_NOT_FOUND;
 	} else if (r->started && NP_AUTH_MUTATION != 2) {
 		answer = NP_AUTH_ERROR_INVALID_ARGUMENT;
+	} else if (r->aborted) {
+		answer = NP_AUTH_ERROR_ABORTED;
 	} else {
 		r->started = true;
 		r->polled = false;
@@ -195,6 +220,9 @@ static int async_result(int id, int *result, bool poll)
 		answer = NP_AUTH_ERROR_REQUEST_NOT_FOUND;
 	} else if (!r->async || !r->started) {
 		answer = NP_AUTH_ERROR_INVALID_ID;
+	} else if (r->aborted) {
+		*result = NP_AUTH_ERROR_ABORTED;
+		answer = NP_AUTH_POLL_FINISHED;
 	} else if (poll && !r->polled && NP_AUTH_MUTATION != 3) {
 		r->polled = true;
 		answer = NP_AUTH_POLL_RUNNING;

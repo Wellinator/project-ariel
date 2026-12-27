@@ -291,6 +291,58 @@ int sceKernelAprGetFileSize(uint32_t id, uint64_t *size)
 	return 0;
 }
 
+/* the console's struct stat (FreeBSD amd64 pre-ino64, 0x78 bytes), filled from fstat(2) as
+ * kernel_file.c fills it: Linux stat to the PS5's 32-bit dev/ino, times, ctime as birth time. */
+struct apr_ps5_ts { int64_t tv_sec, tv_nsec; };
+struct apr_ps5_stat {
+	uint32_t st_dev, st_ino;
+	uint16_t st_mode, st_nlink;
+	uint32_t st_uid, st_gid, st_rdev;
+	struct apr_ps5_ts st_atim, st_mtim, st_ctim;
+	int64_t st_size, st_blocks;
+	uint32_t st_blksize, st_flags, st_gen;
+	int32_t st_lspare;
+	struct apr_ps5_ts st_birthtim;
+};
+_Static_assert(sizeof(struct apr_ps5_stat) == 0x78, "PS5 struct stat is 0x78 bytes");
+
+/* sceKernelAprGetFileStat(id, stat): an unknown id EOPNOTSUPP before the null pointer (as
+ * sceKernelAprGetFileSize), a null output EINVAL; fill the console's stat from the open file's
+ * fstat (AnyPS5 Apr.cpp:2348-2356, research/libkernel-spec/apr.md). title F's first APR call. */
+int sceKernelAprGetFileStat(uint32_t id, void *stat)
+{
+	ARIEL_CALL_HOT("%u, %p", id, stat);
+	pthread_mutex_lock(&g_lk);
+	const bool known = id < g_nfiles;
+	const int fd = known ? g_files[id].fd : -1;
+	pthread_mutex_unlock(&g_lk);
+	if (!known)
+		return fail(APR_PATH_MUTATION == 4 ? BSD_EINVAL : BSD_EOPNOTSUPP);
+	if (!stat)
+		return fail(BSD_EINVAL);
+	struct stat s;
+	if (fstat(fd, &s) != 0)
+		return fail(5);       /* BSD EIO */
+	struct apr_ps5_stat o;
+	memset(&o, 0, sizeof o);
+	o.st_dev = (uint32_t)s.st_dev;
+	o.st_ino = (uint32_t)s.st_ino;
+	o.st_mode = (uint16_t)s.st_mode;
+	o.st_nlink = (uint16_t)s.st_nlink;
+	o.st_uid = s.st_uid;
+	o.st_gid = s.st_gid;
+	o.st_rdev = (uint32_t)s.st_rdev;
+	o.st_atim = (struct apr_ps5_ts){ s.st_atim.tv_sec, s.st_atim.tv_nsec };
+	o.st_mtim = (struct apr_ps5_ts){ s.st_mtim.tv_sec, s.st_mtim.tv_nsec };
+	o.st_ctim = (struct apr_ps5_ts){ s.st_ctim.tv_sec, s.st_ctim.tv_nsec };
+	o.st_birthtim = o.st_ctim;
+	o.st_size = (int64_t)s.st_size;
+	o.st_blocks = (int64_t)s.st_blocks;
+	o.st_blksize = (uint32_t)s.st_blksize;
+	memcpy(stat, &o, sizeof o);
+	return 0;
+}
+
 /* for the command-buffer reads to come: the Linux descriptor behind an id, or -1 */
 int ariel_apr_fd(uint32_t id)
 {

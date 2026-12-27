@@ -73,9 +73,14 @@ static bool initialized(void)
 	return i;
 }
 
+static bool label_ok_since(const struct np_entitlement_label *l, uint32_t gate)
+{
+	return sdk_version() < gate || all_zero(l->padding, sizeof l->padding);
+}
+
 static bool label_ok(const struct np_entitlement_label *l)
 {
-	return sdk_version() < SDK_CHECKS_FROM || all_zero(l->padding, sizeof l->padding);
+	return label_ok_since(l, SDK_CHECKS_FROM);
 }
 
 static bool is_mount(const struct ac_mount_point *m, const char *name)
@@ -152,6 +157,44 @@ int sceAppContentAddcontMount(uint32_t service_label, const struct np_entitlemen
 	if (!label || !mp || !label_ok(label))
 		return AC_ERROR_PARAMETER;
 	printf("[appcontent] add-on \"%.17s\": not installed (NOT_FOUND)\n", label->data);
+	return AC_ERROR_NOT_FOUND;
+}
+
+/* title F's add-on calls: no add-on is installed (NOT_FOUND), with AnyPS5's order of checks
+ * (libSceAppContent/Export.cpp:469-492): the label's padding is checked from SDK 0x01500000 for
+ * EnqueueDownload and from 0x03500000 for Delete and GetAddcontDownloadProgress. */
+int sceAppContentAddcontEnqueueDownload(uint32_t service_label, const struct np_entitlement_label *label)
+{
+	ARIEL_CALL("%u, %p", service_label, (const void *)label);
+	if (!initialized())
+		return AC_ERROR_NOT_INITIALIZED;
+	if (!label || !label_ok_since(label, 0x01500000u))
+		return AC_ERROR_PARAMETER;
+	printf("[appcontent] add-on \"%.17s\": download not queued (NOT_FOUND)\n", label->data);
+	return AC_ERROR_NOT_FOUND;
+}
+
+int sceAppContentAddcontDelete(uint32_t service_label, const struct np_entitlement_label *label)
+{
+	ARIEL_CALL("%u, %p", service_label, (const void *)label);
+	if (!initialized())
+		return AC_ERROR_NOT_INITIALIZED;
+	if (!label || !label_ok_since(label, 0x03500000u))
+		return AC_ERROR_PARAMETER;
+	printf("[appcontent] add-on \"%.17s\": delete not available (NOT_FOUND)\n", label->data);
+	return AC_ERROR_NOT_FOUND;
+}
+
+int sceAppContentGetAddcontDownloadProgress(uint32_t service_label, const struct np_entitlement_label *label,
+					    void *progress)
+{
+	ARIEL_CALL("%u, %p, %p", service_label, (const void *)label, progress);
+	if (!initialized())
+		return AC_ERROR_NOT_INITIALIZED;
+	if (!progress)
+		return AC_ERROR_PARAMETER;
+	if (!label || !label_ok_since(label, 0x03500000u))
+		return AC_ERROR_PARAMETER;
 	return AC_ERROR_NOT_FOUND;
 }
 

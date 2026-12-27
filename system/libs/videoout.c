@@ -41,6 +41,7 @@
 
 #define VO_ERROR_INVALID_VALUE  ((int)0x80290001u)
 #define VO_ERROR_RESOURCE_BUSY  ((int)0x80290009u)
+#define VO_ERROR_UNSUPPORTED_OPERATION ((int)0x8029001cu)
 #define VO_BUS_MAIN             0
 #define VO_BUS_OVERLAY          1
 #define VO_BUS_SUB              2
@@ -89,6 +90,8 @@ struct vo_port {
 	int bus;
 	int32_t priority;       /* the service thread's, recorded (Ariel has no service thread) */
 	uint64_t affinity;
+	int flip_master;        /* handle of the port this one is a flip slave of, 0 none */
+	int flip_slaves;        /* ports whose flip master this one is */
 	struct vo_flip_status flip;
 	uint64_t grid0_ns;      /* the port's vblank grid starts at its open (CLOCK_MONOTONIC) */
 };
@@ -562,6 +565,82 @@ int sceVideoOutAdjustColor_(int handle, const struct vo_color_settings *s, uint3
 	g_gamma[handle] = s->gamma;
 	pthread_mutex_unlock(&g_lock);
 	printf("[videoout] port %d: gamma %.3f recorded, not applied to the screen\n", handle, (double)s->gamma);
+	return 0;
+}
+
+/* title F's five VideoOut calls (AnyPS5 src/Output.cpp:334-345, 454-471, 583-590; the flip master
+ * in VideoOutDriver.cpp:1036-1075): a slave port's flips follow a master port, the global blend
+ * space is accepted and not applied, the latency calls validate their arguments and wait for
+ * nothing. Unknown/open checks return the console's error codes; nothing stops the run. */
+int sceVideoOutSetFlipMaster(int handle, int master_handle)
+{
+	ARIEL_CALL("%d, %d", handle, master_handle);
+	pthread_mutex_lock(&g_lock);
+	int r = 0;
+	if (handle <= 0 || handle >= VO_NUM_MAX || master_handle <= 0 || master_handle >= VO_NUM_MAX ||
+	    !g_port[handle].opened || !g_port[master_handle].opened || handle == master_handle) {
+		r = VO_ERROR_INVALID_HANDLE;
+	} else {
+		struct vo_port *slave = &g_port[handle], *master = &g_port[master_handle];
+		if (slave->flip_master || slave->flip_slaves || master->flip_master)
+			r = VO_ERROR_UNSUPPORTED_OPERATION;
+		else if (slave->flip.flip_pending_num || master->flip.flip_pending_num)
+			r = VO_ERROR_RESOURCE_BUSY;
+		else {
+			slave->flip_master = master_handle;
+			master->flip_slaves++;
+		}
+	}
+	pthread_mutex_unlock(&g_lock);
+	return r;
+}
+
+int sceVideoOutClearFlipMaster(int handle)
+{
+	ARIEL_CALL("%d", handle);
+	pthread_mutex_lock(&g_lock);
+	int r = 0;
+	if (handle <= 0 || handle >= VO_NUM_MAX || !g_port[handle].opened) {
+		r = VO_ERROR_INVALID_HANDLE;
+	} else {
+		int m = g_port[handle].flip_master;
+		if (!m) {
+			r = VO_ERROR_UNSUPPORTED_OPERATION;
+		} else {
+			g_port[handle].flip_master = 0;
+			if (m > 0 && m < VO_NUM_MAX && g_port[m].flip_slaves > 0)
+				g_port[m].flip_slaves--;
+		}
+	}
+	pthread_mutex_unlock(&g_lock);
+	return r;
+}
+
+int sceVideoOutSetGlobalBlendSpace(int handle, uint32_t space, uint32_t option)
+{
+	ARIEL_CALL("%d, %u, %u", handle, space, option);
+	if (!ariel_videoout_is_open(handle))
+		return VO_ERROR_INVALID_HANDLE;
+	return 0;
+}
+
+int sceVideoOutLatencyControlWaitBeforeInput(int handle, const void *input)
+{
+	ARIEL_CALL("%d, %p", handle, input);
+	if (!ariel_videoout_is_open(handle))
+		return VO_ERROR_INVALID_HANDLE;
+	if (!input)
+		return VO_ERROR_INVALID_ADDRESS;
+	volatile uint8_t probe = *(const volatile uint8_t *)input;
+	(void)probe;
+	return 0;
+}
+
+int sceVideoOutLatencyMeasureSetStartPoint(int handle, uint32_t point)
+{
+	ARIEL_CALL("%d, %u", handle, point);
+	if (!ariel_videoout_is_open(handle))
+		return VO_ERROR_INVALID_HANDLE;
 	return 0;
 }
 
@@ -3438,6 +3517,16 @@ int sceVideoOutClose(int handle)
 	memset(g_flip_eq[handle], 0, sizeof g_flip_eq[handle]);
 	memcpy(vbs, g_vblank_eq[handle], sizeof vbs);
 	memset(g_vblank_eq[handle], 0, sizeof g_vblank_eq[handle]);
+	{
+		int m = g_port[handle].flip_master;
+		if (m > 0 && m < VO_NUM_MAX && g_port[m].flip_slaves > 0)
+			g_port[m].flip_slaves--;
+		for (int h = 1; h < VO_NUM_MAX; h++)
+			if (g_port[h].flip_master == handle)
+				g_port[h].flip_master = 0;
+		g_port[handle].flip_master = 0;
+		g_port[handle].flip_slaves = 0;
+	}
 	g_port[handle].opened = 0;
 	memset(g_registered[handle], 0, sizeof g_registered[handle]);
 	memset(g_buf_data[handle], 0, sizeof g_buf_data[handle]);

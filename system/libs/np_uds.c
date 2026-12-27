@@ -565,6 +565,13 @@ int sceNpUniversalDataSystemDestroyHandle(int handle)
 	return 0;
 }
 
+/* the handle carries no state: aborting it answers 0 (AnyPS5 libSceNpUniversalDataSystem/src/Handle.cpp:23-25) */
+int sceNpUniversalDataSystemAbortHandle(int handle)
+{
+	ARIEL_CALL("%d", handle);
+	return 0;
+}
+
 /* events */
 
 int sceNpUniversalDataSystemCreateEvent(const char *name, const struct uds_object *prop, struct uds_event **event,

@@ -31,6 +31,16 @@ int sceNpEntitlementAccessInitialize(const void *init_param, void *boot_param)
 	return 0;
 }
 
+/* the trial flag: 0 (not a trial) in *flag; null parameter 0x817D0002 (AnyPS5 Export.cpp:212-217) */
+int sceNpEntitlementAccessGetGameTrialsFlag(uint32_t *flag)
+{
+	ARIEL_CALL("%p", (void *)flag);
+	if (!flag)
+		return EA_KEY_ERROR_PARAMETER;
+	*flag = 0;
+	return 0;
+}
+
 int sceNpEntitlementAccessGetSkuFlag(uint32_t *flag)
 {
 	ARIEL_CALL("%p", (void *)flag);

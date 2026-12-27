@@ -670,6 +670,116 @@ int sceAcm_ConvReverb_SharedInput(struct acm_batch_info *info, uint32_t mode, st
 }
 
 /* ------------------------------------------------------------------------------------------ */
+/* sceAcm_FFT(batch, transformSize, transformCount, inputFormat, inputs, outputFormat, outputs,
+ * flags): a forward FFT job of transformCount transforms into the batch buffer (AnyPS5
+ * libSceAcm/Export.cpp EncodeTransforms: 256/512/1024/2048 points, 0/1 input/output format,
+ * real flag bit 0, paired inputs bit 1, paired outputs bit 2, raw-header flag bit 3). The words
+ * are the transform job the console's audio processor reads; Ariel writes them and later stops
+ * at the batch start naming the job, as with the panner and reverb jobs. */
+int sceAcm_FFT(struct acm_batch_info *batch, int32_t transform_size, uint32_t transform_count,
+	       int32_t input_format, const void *const *inputs, int32_t output_format,
+	       void *const *outputs, int32_t flags)
+{
+	ARIEL_CALL("%p, %d, %u, %d, %p, %d, %p, %d", (void *)batch, transform_size, transform_count,
+		   input_format, (const void *)inputs, output_format, (void *)outputs, flags);
+	if (!batch || transform_count == 0 || transform_count > 0x7FFFFFFFu || !inputs || !outputs ||
+	    (flags & 3) == 3 || input_format < 0 || input_format > 1 || output_format < 0 ||
+	    output_format > 1)
+		return ACM_E_POINTER;
+	if (transform_size != 256 && transform_size != 512 && transform_size != 1024 &&
+	    transform_size != 2048)
+		return ACM_E_POINTER;
+	const int is_real = (flags & 1) != 0;
+	const int is_wide = transform_size == 2048;
+	if (is_wide && !is_real)
+		return ACM_E_POINTER;
+	const uint32_t size_index = transform_size == 256 ? 0u : transform_size == 512 ? 1u :
+				    transform_size == 1024 ? 2u : 3u;
+	const uint32_t input_bytes = (uint32_t)transform_size * (input_format == 1 ? 2u : 4u);
+	const uint32_t output_bytes = (uint32_t)transform_size * (output_format == 1 ? 2u : 4u);
+	const uint64_t input_blocks = ((uint64_t)input_bytes >> 8) >> (is_real ? 1 : 0);
+	const uint64_t output_blocks = (uint64_t)output_bytes >> 8;
+	uint32_t input_command, transform_command, output_command;
+	if (is_wide) {
+		input_command = (uint32_t)(2 * input_format);
+		transform_command = 6;
+		output_command = 4u | (uint32_t)output_format;
+	} else {
+		input_command = (is_real ? 0u : 2u) | (uint32_t)input_format;
+		transform_command = is_real ? 0xAu : 0xBu;
+		output_command = 8u | (uint32_t)output_format;
+	}
+	uint64_t header = 0;
+	if (!(flags & 8)) {
+		const uint32_t encoded = transform_count < 64000u ? transform_count : 64000u;
+		header = (uint64_t)1 << 16 | ((uint64_t)(flags & 6) << 20) |
+			 (is_real ? (uint64_t)1 << 24 : 0) |
+			 (uint64_t)1 << (input_format == 1 ? 25 : 27) |
+			 (uint64_t)1 << (output_format == 1 ? 26 : 28) |
+			 (uint64_t)1 << (17 + size_index) |
+			 ((uint64_t)encoded << 29);
+	}
+	header |= (uint64_t)(7 + size_index) << 8;
+	if (batch->buffer == NULL)
+		return ACM_E_POINTER;
+	uint8_t *base = batch->buffer;
+	uint64_t offset = batch->offset, capacity = batch->size;
+#define FFT_ROOM(n) (offset <= capacity && capacity - offset >= (uint64_t)(n))
+	if (!FFT_ROOM(16))
+		return ACM_E_FULL;
+	store64(base + offset, header);
+	offset += 8;
+	store64(base + offset, 10ull | ((uint64_t)(is_wide ? 8u : 0xDu) << 8));
+	offset += 8;
+	const int paired_inputs = (flags & 2) != 0;
+	const int paired_outputs = (flags & 4) != 0;
+	for (uint32_t index = 0; index < transform_count; index++) {
+		const size_t ii = (size_t)index * (paired_inputs ? 2 : 1);
+		const void *in0 = inputs[ii];
+		const void *in1 = paired_inputs ? inputs[ii + 1] : NULL;
+		if (!paired_inputs && !in0)
+			return ACM_E_POINTER;
+		if (((uintptr_t)in0 | (uintptr_t)in1) & 127u)
+			return ACM_E_ALIGN;
+		if (!FFT_ROOM((paired_inputs ? 24 : 16) + 24))
+			return ACM_E_FULL;
+		store64(base + offset, (uint64_t)(paired_inputs ? 7 : 6) | (input_blocks << 32) |
+					       (paired_inputs ? ((uint64_t)(input_bytes / 2) << 48) : 0));
+		offset += 8;
+		store64(base + offset, (uint64_t)(uintptr_t)in0);
+		offset += 8;
+		if (paired_inputs) {
+			store64(base + offset, (uint64_t)(uintptr_t)in1);
+			offset += 8;
+		}
+		store64(base + offset, 10ull | ((uint64_t)input_command << 8));
+		offset += 8;
+		store64(base + offset, 10ull | ((uint64_t)transform_command << 8));
+		offset += 8;
+		store64(base + offset, 10ull | ((uint64_t)output_command << 8));
+		offset += 8;
+		const size_t oi = (size_t)index * (paired_outputs ? 2 : 1);
+		const void *out0 = outputs[oi];
+		const void *out1 = paired_outputs ? outputs[oi + 1] : NULL;
+		if (((uintptr_t)out0 | (uintptr_t)out1) & 127u)
+			return ACM_E_ALIGN;
+		if (!FFT_ROOM(paired_outputs ? 24 : 16))
+			return ACM_E_FULL;
+		store64(base + offset, (uint64_t)(paired_outputs ? 9 : 8) | (output_blocks << 32) |
+					       (paired_outputs ? ((uint64_t)(output_bytes / 2) << 48) : 0));
+		offset += 8;
+		store64(base + offset, (uint64_t)(uintptr_t)out0);
+		offset += 8;
+		if (paired_outputs) {
+			store64(base + offset, (uint64_t)(uintptr_t)out1);
+			offset += 8;
+		}
+	}
+#undef FFT_ROOM
+	batch->offset = offset;
+	return 0;
+}
+
 /* Batches (spec, sceAcmBatchStartBuffers / sceAcmBatchWait)                                    */
 
 /* Names the first job in buffer `index` and stops the run. It relies on acm_stop (ariel_stop)

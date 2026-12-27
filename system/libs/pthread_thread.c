@@ -716,6 +716,14 @@ int scePthreadAttrGetguardsize(struct ps5_attr **slot, size_t *size)
 	return 0;
 }
 
+int scePthreadAttrSetguardsize(struct ps5_attr **slot, size_t size)
+{
+	ARIEL_CALL_HOT("%p, %#zx", (void *)slot, size);
+	ATTR_OR_EINVAL(a, slot);
+	a->guardsize = size;
+	return 0;
+}
+
 /* ---- lot hb2 (research/libkernel-spec/threads-hb2.md) ---- */
 
 int scePthreadAttrGetinheritsched(struct ps5_attr **slot, int *inherit)
@@ -1206,6 +1214,17 @@ int scePthreadGetschedparam(struct ps5_thread *t, int *policy, struct sched_para
 		return sce(BSD_ESRCH);
 	*policy = t->policy;
 	p->prio = t->prio;
+	return 0;
+}
+
+int scePthreadGetprio(struct ps5_thread *t, int *prio)
+{
+	ARIEL_CALL("%p, %p", (void *)t, (void *)prio);
+	if (!t || !prio)
+		return sce(BSD_EINVAL);
+	if (!thread_live(t))
+		return sce(BSD_ESRCH);
+	*prio = t->prio;
 	return 0;
 }
 

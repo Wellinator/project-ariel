@@ -42,6 +42,16 @@ int sceNpGetNpReachabilityState(int32_t user, uint32_t *state)
 }
 
 /* no account: SIGNED_OUT, nothing written, no argument checked (kept code, np-auth.md 1; rank 6) */
+/* int sceNpGetAccountAge(request, user, uint8_t *age): no account, so SIGNED_OUT; a null age
+ * pointer INVALID_ARGUMENT (AnyPS5 libSceNpManager/Export.cpp:1150-1155) */
+int sceNpGetAccountAge(int req_id, int user_id, uint8_t *age)
+{
+	ARIEL_CALL("%d, %d, %p", req_id, user_id, (void *)age);
+	if (!age)
+		return NP_ERROR_INVALID_ARGUMENT;
+	return NP_ERROR_SIGNED_OUT;
+}
+
 int sceNpGetAccountIdA(int32_t user, uint64_t *account_id)
 {
 	ARIEL_CALL("%#x, %p", user, (void *)account_id);

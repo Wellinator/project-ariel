@@ -1044,6 +1044,72 @@ int sceAudioOut2GetSpeakerInfo(struct ao2_speaker_info *info, uint32_t flags)
 	return 0;
 }
 
+/* Speaker arrays (AnyPS5 src/AudioOut2SpeakerArray.cpp:17-28, 101-137): the title allocates
+ * memory from sceAudioOut2GetSpeakerArrayMemorySize, SpeakerArrayCreate writes a magic, the
+ * speaker count and up to 32 directions into it and returns that address as the handle;
+ * SpeakerArrayDestroy clears the magic. title F's three imports. */
+struct ao2_position { float x, y, z; };
+struct ao2_speaker_array {
+	uint32_t magic;
+	uint32_t num_speakers;
+	struct ao2_position directions[32];
+};
+struct ao2_vbap_params {
+	const struct ao2_position *positions;
+	uint32_t num_speakers;
+	uint8_t is_3d;
+	void *memory;
+	size_t memory_size;
+	uint32_t reserved;
+};
+_Static_assert(sizeof(struct ao2_position) == 12, "AudioOut2Position");
+_Static_assert(sizeof(struct ao2_speaker_array) == 392, "AudioOut2SpeakerArray");
+_Static_assert(sizeof(struct ao2_vbap_params) == 40, "AudioOut2VbapParams");
+#define AO2_SPEAKER_ARRAY_MAGIC 0x53504b41u
+#define AO2_SPEAKER_ARRAY_MAX   32u
+
+size_t sceAudioOut2GetSpeakerArrayMemorySize(uint32_t num_speakers, uint8_t is_3d, uint8_t is_ambisonics)
+{
+	ARIEL_CALL("%u, %u, %u", num_speakers, is_3d, is_ambisonics);
+	if (num_speakers == 0 || num_speakers > AO2_SPEAKER_ARRAY_MAX)
+		return 0;
+	return sizeof(struct ao2_speaker_array);
+}
+
+int sceAudioOut2SpeakerArrayCreate(void **handle, const void *vbap_params, const void *ambi_params)
+{
+	ARIEL_CALL("%p, %p, %p", (void *)handle, vbap_params, ambi_params);
+	(void)ambi_params;
+	if (!handle || !vbap_params)
+		return AO2_ERROR_INVALID_PARAM;
+	struct ao2_vbap_params p;
+	memcpy(&p, vbap_params, sizeof p);
+	if (!p.positions || p.num_speakers == 0 || p.num_speakers > AO2_SPEAKER_ARRAY_MAX ||
+	    !p.memory || p.memory_size < sizeof(struct ao2_speaker_array) ||
+	    ((uintptr_t)p.memory & (_Alignof(struct ao2_speaker_array) - 1u)) != 0)
+		return AO2_ERROR_INVALID_PARAM;
+	struct ao2_speaker_array a;
+	memset(&a, 0, sizeof a);
+	a.magic = AO2_SPEAKER_ARRAY_MAGIC;
+	a.num_speakers = p.num_speakers;
+	memcpy(a.directions, p.positions, (size_t)p.num_speakers * sizeof(struct ao2_position));
+	memcpy(p.memory, &a, sizeof a);
+	*handle = p.memory;
+	return 0;
+}
+
+int sceAudioOut2SpeakerArrayDestroy(void *handle)
+{
+	ARIEL_CALL("%p", handle);
+	if (!handle)
+		return AO2_ERROR_INVALID_PARAM;
+	struct ao2_speaker_array *a = handle;
+	if (a->magic != AO2_SPEAKER_ARRAY_MAGIC)
+		return AO2_ERROR_INVALID_PARAM;
+	a->magic = 0;
+	return 0;
+}
+
 /* sceAudioOut2Set3DLatency(selector, output): two 32-bit arguments; selector 0 takes outputs 0-2,
  * selector 255 outputs 1 and 2, anything else answers 0x80268001; the validation "matches the
  * system library" (AnyPS5 5e58891 src/AudioOut2System.cpp:24-28, its note libSceAudioOut.md:105,

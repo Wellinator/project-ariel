@@ -118,6 +118,13 @@ int sceNpTrophy2DestroyHandle(int handle)
 	return 0;
 }
 
+/* the handle carries no state: aborting it answers 0 (AnyPS5 libSceNpTrophy2/src/Handle.cpp:26-29) */
+int sceNpTrophy2AbortHandle(int handle)
+{
+	ARIEL_CALL("%d", handle);
+	return 0;
+}
+
 /* the callback is kept and never called: neither its arguments nor the moment a console would call
  * it is known (AnyPS5's note) */
 int sceNpTrophy2RegisterUnlockCallback(void *callback, void *user)

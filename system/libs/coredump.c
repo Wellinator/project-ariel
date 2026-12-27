@@ -22,6 +22,7 @@
  */
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include "process.h"
 
@@ -80,4 +81,30 @@ int sceCoredumpWriteUserString(uint32_t index, const char *text, int len)
 	if (!text || index > 15 || len < 0 || len > 256)
 		return COREDUMP_ERROR_INVALID_ARGUMENT;
 	return 0;
+}
+
+/* sceCoredumpDebugTextOut(str, len): the title's debug text on the coredump console; AnyPS5
+ * System/src/Coredump.cpp:93-126 prints it, without a trailing newline the text already has.
+ * Ariel logs the first 4096 bytes to stderr; invalid length or a null text is ignored. */
+void sceCoredumpDebugTextOut(const char *str, int len)
+{
+	ARIEL_CALL("%p, %d", (const void *)str, len);
+	if (len <= 0 || !str)
+		return;
+	size_t n = 0;
+	while (n < (size_t)len && str[n])
+		n++;
+	if (n && str[n - 1] == '\n')
+		n--;
+	if (n > 4096)
+		n = 4096;
+	fprintf(stderr, "[coredump] %.*s\n", (int)n, str);
+}
+
+/* sceCoredumpAttachUserMemoryFile(userValue, mem, size): outside a coredump handler a size of
+ * 0 or more answers NOT_IN_COREDUMP_HANDLER, a negative size 0 (AnyPS5 Coredump.cpp:152-156). */
+int sceCoredumpAttachUserMemoryFile(uint32_t user_value, const void *mem, int32_t size)
+{
+	ARIEL_CALL("%#x, %p, %d", user_value, mem, size);
+	return size < 0 ? 0 : COREDUMP_ERROR_NOT_IN_COREDUMP_HANDLER;
 }

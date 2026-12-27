@@ -1179,6 +1179,20 @@ uint32_t *sceAgcAcbAcquireMem(struct agc_cb *buf, uint32_t gcr, const volatile v
 	return p;
 }
 
+/* sceAgcAcquireMemSetEngine(packet, engine): sets ENGINE_SEL (dw1 bit 31) of an ACQUIRE_MEM
+ * packet (opcode byte 0x58), as AnyPS5 Patch/src/WaitRegMem.cpp:148-158: another opcode answers
+ * 0x8a6c000c and the packet is not changed. title F imports it. */
+int sceAgcAcquireMemSetEngine(uint32_t *packet, uint8_t engine)
+{
+	ARIEL_CALL_HOT("%p, %u", (void *)packet, engine);
+	if (!packet)
+		cb_stop(__func__, "a null packet", NULL);
+	if (((packet[0] >> 8) & 0xffu) != 0x58u)
+		return (int)0x8a6c000cu;
+	packet[1] = (packet[1] & 0x7fffffffu) | ((uint32_t)engine << 31);
+	return 0;
+}
+
 /*
  * sceAgcDcbDmaData(buf, engine, dst, dstCachePolicy, dstAddress, src, srcCachePolicy, srcAddress,
  * numBytes, waitForPrevious, writeConfirm, blockEngine) and sceAgcAcbDmaData (the same without engine

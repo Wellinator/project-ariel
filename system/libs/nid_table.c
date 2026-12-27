@@ -44,6 +44,9 @@ int sceKernelReserveVirtualRange(void **, size_t, int, size_t);
 int sceKernelReleaseDirectMemory(int64_t, size_t), sceKernelCheckedReleaseDirectMemory(int64_t, size_t);
 void sceKernelVirtualQuery(void), sceKernelDirectMemoryQuery(void);
 void sceKernelGetOperationMode(void), sceKernelIsTrinityMode(void), sceKernelSetGPO(void), sceKernelGetGPI(void);
+int sceKernelHasTrinityMode(void), sceKernelIsAuthenticTrinity(void);
+int getargc(void); char **getargv(void);
+int scePthreadAttrSetguardsize(void), scePthreadGetprio(void);
 /* libc_core.c: batch libc 1 for a stub libc.prx (sdk/PROPOSAL-libc-internal.md) */
 void ariel_malloc(void), ariel_free(void), ariel_calloc(void), ariel_realloc(void),
 	ariel_posix_memalign(void), ariel_aligned_alloc(void), ariel_malloc_usable_size(void),
@@ -200,7 +203,6 @@ void _sceKernelRtldThreadAtexitDecrement(void),
 /* kernel_apr.c */
 void sceKernelAprResolveFilepathsToIds(void), sceKernelAprResolveFilepathsToIdsAndFileSizes(void), sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizes(void), sceKernelAprResolveFilepathsWithPrefixToIds(void), sceKernelAprResolveFilepathsToIdsForEach(void), sceKernelAprResolveFilepathsToIdsAndFileSizesForEach(void), sceKernelAprResolveFilepathsWithPrefixToIdsForEach(void), sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizesForEach(void), sceKernelAprGetFileSize(void);
 void sceKernelAprSubmitCommandBuffer(void), sceKernelAprSubmitCommandBufferAndGetId(void), sceKernelAprSubmitCommandBufferAndGetResult(void), sceKernelAprWaitCommandBuffer(void), sceAmprCommandBufferConstructor(void), sceAmprCommandBufferSetBuffer(void), sceAmprCommandBufferReset(void), sceAmprAprCommandBufferConstructor(void), sceAmprAprCommandBufferReadFile(void);
-void sceAmprAmmCommandBufferConstructor(void), sceAmprAmmCommandBufferDestructor(void), sceAmprAprCommandBufferDestructor(void), sceAmprCommandBufferClearBuffer(void), sceAmprCommandBufferDestructor(void), sceAmprCommandBufferGetCurrentOffset(void), sceAmprCommandBufferGetSize(void), sceAmprCommandBufferWriteKernelEventQueue_04_00(void), sceAmprMeasureCommandSizeReadFile(void), sceAmprMeasureCommandSizeWriteKernelEventQueue_04_00(void);
 /* ampr.c, lot 7 (title D) */
 void sceAmprAprCommandBufferMapBegin(void), sceAmprAprCommandBufferMapDirectBegin(void), sceAmprAprCommandBufferMapEnd(void),
 	sceAmprAprCommandBufferReadFileGather(void), sceAmprAprCommandBufferReadFileGatherScatter(void), sceAmprAprCommandBufferReadFileScatter(void),
@@ -297,6 +299,7 @@ void sceKernelGetModuleInfoForUnwind(void), sceSysmoduleGetModuleInfoForUnwind(v
 void sceRtcGetCurrentTick(void), sceRtcGetCurrentClockLocalTime(void), sceRtcGetDayOfWeek(void), sceRtcGetTick(void), sceRtcGetTickResolution(void),
 	sceRtcIsLeapYear(void), sceRtcSetTick(void), sceRtcFormatRFC3339(void), sceRtcParseRFC3339(void),
 	sceRtcConvertUtcToLocalTime(void), sceRtcConvertLocalTimeToUtc(void), sceRtcGetTime_t(void), sceRtcGetCurrentNetworkTick(void);
+int sceRtcGetCurrentClock(void), sceRtcSetTime_t(void);
 /* net.c */
 void sceNetPoolCreate(void), sceNetPoolDestroy(void), sceNetGetMemoryPoolStats(void), sceNetGetMacAddress(void),
 	sceNetErrnoLoc(void), sceNetSocket(void), sceNetSocketClose(void), sceNetSocketAbort(void), sceNetConnect(void), sceNetSend(void),
@@ -585,6 +588,39 @@ struct ariel_export {
 	void *fn;
 };
 
+/* More title F imports */
+void sceAcm_FFT(void);
+void sceAgcAcquireMemSetEngine(void);
+void sceAppContentAddcontEnqueueDownload(void);
+void sceAppContentAddcontDelete(void);
+void sceAppContentGetAddcontDownloadProgress(void);
+void sceAudioOut2GetSpeakerArrayMemorySize(void);
+void sceAudioOut2SpeakerArrayCreate(void);
+void sceAudioOut2SpeakerArrayDestroy(void);
+void sceContentDeleteInitialize(void);
+void sceContentDeleteTerminate(void);
+void sceContentSearchInit(void);
+void sceContentSearchTerm(void);
+void sceCoredumpDebugTextOut(void);
+void sceCoredumpAttachUserMemoryFile(void);
+void sceFontCharacterGetBidiLevel(void);
+void sceFontCloseFont(void);
+void _ZN3sce4Json11Initializer10initializeEPKNS0_13InitParameterE(void);
+void sceNpAuthAbortRequest(void);
+void sceNpEntitlementAccessGetGameTrialsFlag(void);
+void sceNpGetAccountAge(void);
+void sceNpTrophy2AbortHandle(void);
+void sceNpUniversalDataSystemAbortHandle(void);
+void sceVideoOutSetFlipMaster(void);
+void sceVideoOutSetGlobalBlendSpace(void);
+void sceVideoOutLatencyControlWaitBeforeInput(void);
+void sceVideoOutLatencyMeasureSetStartPoint(void);
+void sceVideoOutClearFlipMaster(void);
+void sceVoiceStart(void);
+void sceVoiceDeletePort(void);
+void sceVoiceGetBitRate(void);
+void sceKernelAprGetFileStat(void);
+
 static const struct ariel_export g_exports[] = {
 	{ "libkernel", "959qrazPIrg", "sceKernelGetProcParam", (void *)sceKernelGetProcParam },
 	{ "libkernel", "rNhWz+lvOMU", "_sceKernelSetThreadDtors", (void *)_sceKernelSetThreadDtors },
@@ -630,6 +666,12 @@ static const struct ariel_export g_exports[] = {
 	{ "libkernel", "yS8U2TGCe1A", "nanosleep", (void *)ariel_nanosleep },
 	{ "libkernel", "NH6xARDOVv8", "sceKernelGetOperationMode", (void *)sceKernelGetOperationMode },
 	{ "libkernel", "tU5e3f9gSiU", "sceKernelIsTrinityMode", (void *)sceKernelIsTrinityMode },
+	{ "libkernel", "yu17wG8L5FI", "sceKernelHasTrinityMode", (void *)sceKernelHasTrinityMode },
+	{ "libkernel", "X0HkB92+NRE", "sceKernelIsAuthenticTrinity", (void *)sceKernelIsAuthenticTrinity },
+	{ "libkernel", "iKJMWrAumPE", "getargc", (void *)getargc },
+	{ "libkernel", "FJmglmTMdr4", "getargv", (void *)getargv },
+	{ "libkernel", "El+cQ20DynU", "scePthreadAttrSetguardsize", (void *)scePthreadAttrSetguardsize },
+	{ "libkernel", "1tKyG7RlMJo", "scePthreadGetprio", (void *)scePthreadGetprio },
 	{ "libkernel", "ca7v6Cxulzs", "sceKernelSetGPO", (void *)sceKernelSetGPO },
 	{ "libkernel", "4oXYe9Xmk0Q", "sceKernelGetGPI", (void *)sceKernelGetGPI },
 	/* wait / wake on an address (sync_on_address.c) */
@@ -787,8 +829,6 @@ static const struct ariel_export g_exports[] = {
 	{ "libSceAmpr", "a8uLzYY--tM", "sceAmprAprCommandBufferConstructor", (void *)sceAmprAprCommandBufferConstructor },
 	{ "libSceAmpr", "mQ16-QdKv7k", "sceAmprAprCommandBufferReadFile", (void *)sceAmprAprCommandBufferReadFile },
 	{ "libSceAmpr", "Qs1xtplKo0U", "sceAmprAprCommandBufferDestructor", (void *)sceAmprAprCommandBufferDestructor },
-	{ "libSceAmpr", "EDq5bqCqYpA", "sceAmprAmmCommandBufferConstructor", (void *)sceAmprAmmCommandBufferConstructor },
-	{ "libSceAmpr", "pvUFDOHilnE", "sceAmprAmmCommandBufferDestructor", (void *)sceAmprAmmCommandBufferDestructor },
 	{ "libSceAmpr", "ULvXMDz56po", "sceAmprCommandBufferClearBuffer", (void *)sceAmprCommandBufferClearBuffer },
 	{ "libSceAmpr", "GuchCTefuZw", "sceAmprCommandBufferDestructor", (void *)sceAmprCommandBufferDestructor },
 	{ "libSceAmpr", "GnxKOHEawhk", "sceAmprCommandBufferGetCurrentOffset", (void *)sceAmprCommandBufferGetCurrentOffset },
@@ -1248,6 +1288,8 @@ static const struct ariel_export g_exports[] = {
 	{ "libSceNgs2", "AbYvTOZ8Pts", "sceNgs2VoiceRunCommands", (void *)sceNgs2VoiceRunCommands },
 	/* real-time clock (rtc.c, research/libSceRtc-spec.md) */
 	{ "libSceRtc", "18B2NS1y9UU", "sceRtcGetCurrentTick", (void *)sceRtcGetCurrentTick },
+	{ "libSceRtc", "8lfvnRMqwEM", "sceRtcGetCurrentClock", (void *)sceRtcGetCurrentClock },
+	{ "libSceRtc", "bDEVVP4bTjQ", "sceRtcSetTime_t", (void *)sceRtcSetTime_t },
 	{ "libSceRtc", "ZPD1YOKI+Kw", "sceRtcGetCurrentClockLocalTime", (void *)sceRtcGetCurrentClockLocalTime },
 	{ "libSceRtc", "M1TvFst-jrM", "sceRtcConvertUtcToLocalTime", (void *)sceRtcConvertUtcToLocalTime },
 	{ "libSceRtc", "8Yr143yEnRo", "sceRtcConvertLocalTimeToUtc", (void *)sceRtcConvertLocalTimeToUtc },
@@ -2476,6 +2518,38 @@ static const struct ariel_export g_exports[] = {
 	 * research/libkernel-spec/write-throttling.md) */
 	{ "libkernel_write_throttling", "YFC3dBBipj8", "sceKernelWriteThrottlingStatus", (void *)sceKernelWriteThrottlingStatus },
 	{ "libkernel", "uWyW3v98sU4", "sceKernelCheckReachability", (void *)sceKernelCheckReachability },
+	/* Title F's remaining imported functions */
+	{ "libSceAcm", "KovqaFbmtsM", "sceAcm_FFT", (void *)sceAcm_FFT },
+	{ "libSceAgc", "W0WEyog0f74", "sceAgcAcquireMemSetEngine", (void *)sceAgcAcquireMemSetEngine },
+	{ "libSceAppContent", "7gxh+5QubhY", "sceAppContentAddcontEnqueueDownload", (void *)sceAppContentAddcontEnqueueDownload },
+	{ "libSceAppContent", "ZiATpP9gEkA", "sceAppContentAddcontDelete", (void *)sceAppContentAddcontDelete },
+	{ "libSceAppContent", "5bvvbUSiFs4", "sceAppContentGetAddcontDownloadProgress", (void *)sceAppContentGetAddcontDownloadProgress },
+	{ "libSceAudioOut2", "G1YOKDJYX2Y", "sceAudioOut2GetSpeakerArrayMemorySize", (void *)sceAudioOut2GetSpeakerArrayMemorySize },
+	{ "libSceAudioOut2", "+k91hoTuoA8", "sceAudioOut2SpeakerArrayCreate", (void *)sceAudioOut2SpeakerArrayCreate },
+	{ "libSceAudioOut2", "erCWQR5eKiQ", "sceAudioOut2SpeakerArrayDestroy", (void *)sceAudioOut2SpeakerArrayDestroy },
+	{ "libSceContentDelete", "zoxb0wEChEM", "sceContentDeleteInitialize", (void *)sceContentDeleteInitialize },
+	{ "libSceContentDelete", "5XLSih32qHA", "sceContentDeleteTerminate", (void *)sceContentDeleteTerminate },
+	{ "libSceContentSearch", "dPj4ZtRcIWk", "sceContentSearchInit", (void *)sceContentSearchInit },
+	{ "libSceContentSearch", "1xSZodB2geA", "sceContentSearchTerm", (void *)sceContentSearchTerm },
+	{ "libSceCoredump", "dei8oUx6DbU", "sceCoredumpDebugTextOut", (void *)sceCoredumpDebugTextOut },
+	{ "libSceCoredump", "DoKHmUw1yiQ", "sceCoredumpAttachUserMemoryFile", (void *)sceCoredumpAttachUserMemoryFile },
+	{ "libSceFont", "6DFUkCwQLa8", "sceFontCharacterGetBidiLevel", (void *)sceFontCharacterGetBidiLevel },
+	{ "libSceFont", "vzHs3C8lWJk", "sceFontCloseFont", (void *)sceFontCloseFont },
+	{ "libSceJson2", "Cxwy7wHq4J0", "_ZN3sce4Json11Initializer10initializeEPKNS0_13InitParameterE", (void *)_ZN3sce4Json11Initializer10initializeEPKNS0_13InitParameterE },
+	{ "libSceNpAuth", "cE7wIsqXdZ8", "sceNpAuthAbortRequest", (void *)sceNpAuthAbortRequest },
+	{ "libSceNpEntitlementAccess", "y7JD1gfwyfA", "sceNpEntitlementAccessGetGameTrialsFlag", (void *)sceNpEntitlementAccessGetGameTrialsFlag },
+	{ "libSceNpManager", "+4DegjBqV1g", "sceNpGetAccountAge", (void *)sceNpGetAccountAge },
+	{ "libSceNpTrophy2", "fYapWA9xVmA", "sceNpTrophy2AbortHandle", (void *)sceNpTrophy2AbortHandle },
+	{ "libSceNpUniversalDataSystem", "jZCqWFgMehE", "sceNpUniversalDataSystemAbortHandle", (void *)sceNpUniversalDataSystemAbortHandle },
+	{ "libSceVideoOut", "WkYtyOg30do", "sceVideoOutSetFlipMaster", (void *)sceVideoOutSetFlipMaster },
+	{ "libSceVideoOut", "pA8xxaySl7A", "sceVideoOutSetGlobalBlendSpace", (void *)sceVideoOutSetGlobalBlendSpace },
+	{ "libSceVideoOut", "eb-gvTYQcoY", "sceVideoOutLatencyControlWaitBeforeInput", (void *)sceVideoOutLatencyControlWaitBeforeInput },
+	{ "libSceVideoOut", "MCJ8SkzsQxY", "sceVideoOutLatencyMeasureSetStartPoint", (void *)sceVideoOutLatencyMeasureSetStartPoint },
+	{ "libSceVideoOut", "T0ynQY3mH-0", "sceVideoOutClearFlipMaster", (void *)sceVideoOutClearFlipMaster },
+	{ "libSceVoice", "54phPH2LZls", "sceVoiceStart", (void *)sceVoiceStart },
+	{ "libSceVoice", "b7kJI+nx2hg", "sceVoiceDeletePort", (void *)sceVoiceDeletePort },
+	{ "libSceVoice", "cJLufzou6bc", "sceVoiceGetBitRate", (void *)sceVoiceGetBitRate },
+	{ "libkernel", "ApkYaHb8Sek", "sceKernelAprGetFileStat", (void *)sceKernelAprGetFileStat },
 	{ NULL, NULL, NULL, NULL },
 };
 

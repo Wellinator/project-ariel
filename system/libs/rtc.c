@@ -304,6 +304,44 @@ int sceRtcGetCurrentClockLocalTime(struct rtc_date *time)
 	return 0;
 }
 
+/* sceRtcGetCurrentClock(time, time_zone_minutes): the current UTC tick moved by the given zone
+ * offset in minutes (AnyPS5 Export.cpp:539-546; a null pointer INVALID_POINTER, a tick outside
+ * 1..9999 after the shift INVALID_VALUE; title F's first libSceRtc call, NID 8lfvnRMqwEM). */
+int sceRtcGetCurrentClock(struct rtc_date *time, int time_zone_minutes)
+{
+	ARIEL_CALL_HOT("%p, %d", (void *)time, time_zone_minutes);
+	if (!time)
+		return RTC_ERROR_INVALID_POINTER;
+	uint64_t tick = ariel_rtc_current_tick();
+	if (tick > RTC_LAST_TICK)
+		return RTC_ERROR_INVALID_VALUE;
+	const int64_t unit = 60ll * (int64_t)RTC_TICKS_PER_SECOND;
+	int64_t count = time_zone_minutes;
+	if (count != 0 && (count > INT64_MAX / unit || count < INT64_MIN / unit))
+		return RTC_ERROR_INVALID_VALUE;
+	int64_t delta = count * unit;
+	if (delta < 0 ? tick < (uint64_t)(-(delta + 1)) + 1 : RTC_LAST_TICK - tick < (uint64_t)delta)
+		return RTC_ERROR_INVALID_VALUE;
+	tick = (uint64_t)((int64_t)tick + delta);
+	date_of(tick, time);
+	return 0;
+}
+
+/* sceRtcSetTime_t(time, seconds): the date of whole seconds since 1970-01-01 00:00:00 UTC, as
+ * AnyPS5 Export.cpp:602-614 (negative seconds INVALID_VALUE before the null check; the tick
+ * wraps as the 64-bit product does). NID bDEVVP4bTjQ. */
+int sceRtcSetTime_t(struct rtc_date *time, int64_t seconds)
+{
+	ARIEL_CALL_HOT("%p, %lld", (void *)time, (long long)seconds);
+	if (seconds < 0)
+		return RTC_ERROR_INVALID_VALUE;
+	if (!time)
+		return RTC_ERROR_INVALID_POINTER;
+	uint64_t tick = RTC_UNIX_EPOCH_TICK + (uint64_t)seconds * RTC_TICKS_PER_SECOND;
+	date_of(tick, time);
+	return 0;
+}
+
 int sceRtcConvertUtcToLocalTime(const uint64_t *utc, uint64_t *local)
 {
 	ARIEL_CALL_HOT("%p, %p", (const void *)utc, (void *)local);

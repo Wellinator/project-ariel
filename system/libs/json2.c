@@ -122,6 +122,15 @@ struct init_param {             /* InitParameter2, 0x28 bytes (spec 2.1) */
 };
 _Static_assert(sizeof(struct init_param) == 0x28, "InitParameter2 is 0x28 bytes (spec 2.1)");
 
+/* the old InitParameter (24 bytes: allocator, user, file buffer size), which title F's eboot
+ * imports: AnyPS5 InitializeResources copies only these three fields (Export.cpp:1660-1669) */
+struct init_param_old {
+	void *allocator;
+	void *user;
+	uint64_t file_buffer_size;
+};
+_Static_assert(sizeof(struct init_param_old) == 24, "InitParameter is 24 bytes");
+
 /* ---- stops ---- */
 __attribute__((noreturn, format(printf, 1, 2))) static void json_stop(const char *fmt, ...)
 {
@@ -903,6 +912,48 @@ int _ZN3sce4Json11Initializer10initializeEPKNS0_14InitParameter2E(uint8_t *self,
 	g_lib.user = p->user;
 	g_lib.file_buffer_size = p->file_buffer_size;
 	g_lib.float_format = p->float_format;
+	g_lib.context = context;
+	g_lib.on = 1;
+	pthread_mutex_unlock(&g_state_lock);
+	self[0] = 1;
+	pthread_mutex_unlock(&g_init_lock);
+	return 0;
+}
+
+/* Initializer::initialize(const InitParameter *) (NID Cxwy7wHq4J0, title F's old parameter):
+ * AnyPS5 libSceJson2/Export.cpp:3178-3187: already initialised or this Initializer taken ->
+ * 0x80848111; null parameter -> 0x80848120; null allocator -> 0x80848102; a failed 24-byte
+ * context allocation -> 0x80848102; format 2, file buffer size at +0x10, byte 0 = 1. */
+int _ZN3sce4Json11Initializer10initializeEPKNS0_13InitParameterE(uint8_t *self, const struct init_param_old *p)
+{
+	ARIEL_CALL("%p, %p", (void *)self, (const void *)p);
+	pthread_mutex_lock(&g_init_lock);
+	int rc = 0;
+	if (lib_now().on || self[0])
+		rc = JSON_ERR_ALREADY_INIT;
+	else if (!p)
+		rc = JSON_ERR_INVALID;
+	else if (!p->allocator)
+		rc = JSON_ERR_NOMEM;
+	if (rc) {
+		pthread_mutex_unlock(&g_init_lock);
+		printf("[json2] initialize(InitParameter): %#x\n", (unsigned)rc);
+		return rc;
+	}
+	uint64_t *context = ((alloc_slot)vtable_of(p->allocator)[2])(p->allocator, 24, p->user);
+	if (!context) {
+		pthread_mutex_unlock(&g_init_lock);
+		printf("[json2] initialize(InitParameter): the 24-byte context could not be allocated\n");
+		return JSON_ERR_NOMEM;
+	}
+	context[0] = (uintptr_t)p->allocator;
+	context[1] = (uintptr_t)p->user;
+	context[2] = p->file_buffer_size;
+	pthread_mutex_lock(&g_state_lock);
+	g_lib.allocator = p->allocator;
+	g_lib.user = p->user;
+	g_lib.file_buffer_size = p->file_buffer_size;
+	g_lib.float_format = 2;
 	g_lib.context = context;
 	g_lib.on = 1;
 	pthread_mutex_unlock(&g_state_lock);
