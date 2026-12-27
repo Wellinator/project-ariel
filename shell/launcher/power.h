@@ -55,6 +55,7 @@ static const char *const power_sent[POWER_NACTS] = { "Restarting...", "Turning o
 #define POWER_SAFE          "Cancel"                /* the safe answer, nothing open */
 #define POWER_SAFE_OPEN     "Keep the title"        /* with a title open behind Home (U7d's words) */
 #define POWER_HELD          "Installing an update"  /* the same while the system is installed (update_run.h upd_holds) */
+#define POWER_UNNAMED       "the open game"         /* an open title that left the library: its name is not at hand */
 #define POWER_NOT_HERE      "Not on this system"    /* an item's value when PID 1 is not ArielOS's init */
 /* what Restart cannot promise: the image writes no EFI variable, so the firmware's own boot order picks the system
  * that starts (on the author's board the NVMe's Bazzite comes before the pendrive, os/README/boot-system.md "Updating the

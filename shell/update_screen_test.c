@@ -274,6 +274,11 @@ static bool unlisted(char *why, size_t n)
 	draw(&s, 1920);
 	WANT(text(UI_LABEL, "Restarting closes the open game."), "Restart Now does not say that the game closes");
 	WANT(ok(&s) == NAV_MOVED && s.spw.at == POWER_ASK, "Restart Now does not ask");
+	draw(&s, 1920);
+	WANT(text(UI_TITLE, "Close the open game and"), "the question does not say that the game closes");
+	s = page();
+	draw(&s, 1920);
+	WANT(!text(UI_LABEL, "Restarting closes the open game."), "the text stays after the game ended");
 	return true;
 }
 static bool tries(char *why, size_t n)

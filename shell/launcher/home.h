@@ -1680,6 +1680,12 @@ static inline bool ui_title_open(const struct state *s)
 	return s->open >= 0 || (s->open_any && !(upp_ctl & UPP_CTL_LISTED_ONLY));
 }
 
+/* Its name for Power's question (NULL: none open); one that left the library has none here */
+static inline const char *ui_open_name(const struct state *s, const struct title *t, unsigned nt)
+{
+	return s->open >= 0 && (unsigned)s->open < nt ? t[s->open].name : ui_title_open(s) ? POWER_UNNAMED : NULL;
+}
+
 /* Its input (launcher/update_screen.h upp_nav); Restart Now restarts, or with a title open asks Power's question first (it
  * closes that title), the safe answer focused, over the page */
 static inline enum ui_nav_res nav_upp(struct state *s, int dx, int dy, bool back, bool ok)
@@ -3879,7 +3885,7 @@ static inline void settings_scene(struct layers *L, const struct ui_font *f, con
 	const bool asking = (power || wmap || upage) && rows && s->spw.at != POWER_CLOSED;
 	static struct set_pw_lay pl;
 	if (asking) {
-		set_pw_layout(f, &s->spw, s->open >= 0 && (unsigned)s->open < nt ? t[s->open].name : NULL, h, &pl);
+		set_pw_layout(f, &s->spw, ui_open_name(s, t, nt), h, &pl);
 		for (unsigned k = 0; k < pl.nq; k++)
 			ui_text(&L->over, f, UI_TITLE, ox + S(SET_ROWS_X + SET_ROW_PAD_X),
 			        S(ui_baseline(f, UI_TITLE, pl.q_top + (int)k * (int)ui_styles[UI_TITLE].line)), pl.ql[k], ink);
@@ -4401,7 +4407,7 @@ static inline void power_scene(struct layers *L, const struct ui_font *f, const 
 	ui_tok_rgba(th->dim, dim);
 	ui_tok_rgba(th->has_focus ? th->focus : th->ink, focus);
 	ui_tok_rgba(th->ground, ground);
-	const char *open = s->open >= 0 && (unsigned)s->open < nt ? t[s->open].name : NULL;
+	const char *open = ui_open_name(s, t, nt);
 	static struct pwr_lay l;
 	pwr_layout(f, &s->pwr, open, h, &l);
 	const int x = ox + S(l.x), y = S(l.y), w = S(l.x + l.w) - S(l.x), hh = S(l.y + l.h) - y;

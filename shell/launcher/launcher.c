@@ -694,7 +694,7 @@ static bool state_eq(const struct state *a, const struct state *b)
 	       a->about.sel == b->about.sel && a->about.top == b->about.top && a->nstore == b->nstore &&
 	       a->upd == b->upd && a->upd_gen == b->upd_gen && a->upd_on == b->upd_on && a->upp.open == b->upp.open &&
 	       a->upp.ask == b->upp.ask && a->upp.sel == b->upp.sel && a->upp.refused == b->upp.refused &&
-	       (!a->upp.open || ui_title_open(a) == ui_title_open(b)) && a->upd_ms == b->upd_ms &&
+	       a->open_any == b->open_any && (!a->upp.open || ui_title_open(a) == ui_title_open(b)) && a->upd_ms == b->upd_ms &&
 	       a->nl.at == b->nl.at && a->nl.sel == b->nl.sel && a->nl.sel_id == b->nl.sel_id && a->nl.top == b->nl.top &&
 	       a->nl.open_id == b->nl.open_id && a->nl.asel == b->nl.asel && a->nl_gen == b->nl_gen && a->slide == b->slide && a->launch_a == b->launch_a && a->launch == b->launch && a->launch_ms == b->launch_ms && a->boot_a == b->boot_a && a->shafts == b->shafts &&
 	       !memcmp(a->shaft_beam, b->shaft_beam, sizeof a->shaft_beam) && a->dust == b->dust && a->dust_t == b->dust_t &&

@@ -246,7 +246,7 @@ static inline void set_power_panel(const struct power *p, const char *open, char
 	} else {
 		snprintf(head, nh, "%s", power_label[a]);
 		if (t)
-			snprintf(note, nn, "%s closes, then the console %s.", open, off ? "turns off" : "restarts");
+			snprintf(note, nn, "%s closes, then the console %s.", strcmp(open, POWER_UNNAMED) ? open : "The open game", off ? "turns off" : "restarts");
 		else
 			snprintf(note, nn, "The console %s now.", off ? "turns off" : "restarts");
 	}
