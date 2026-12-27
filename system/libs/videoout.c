@@ -2826,19 +2826,43 @@ int ariel_videoout_flips(int handle)
 	return n;
 }
 
-/* for a rendering wait (libSceAgcDriver): 1 while buffer `index` of the port is the one shown or the
- * buffer of a flip submitted and not yet shown; 0 once it is neither */
+/* for a rendering wait (libSceAgcDriver): 1 while a flip of buffer `index` is submitted and not yet
+ * shown (still in the flip queue); 0 once no such flip is pending. A buffer that is only the one
+ * currently shown (current_buffer, no flip queued) is not busy: the reuse tracker captures the
+ * flips of that buffer reserved before the wait and completes when those have been shown. */
 int ariel_videoout_buffer_busy(int handle, int index)
 {
 	if (handle <= 0 || handle >= VO_NUM_MAX)
 		return 0;
 	pthread_mutex_lock(&g_lock);
 	const struct vo_queue *fq = &g_fq[handle];
-	int busy = g_port[handle].flip.current_buffer == index;
+	int busy = 0;
 	for (unsigned i = 0; i < fq->n && !busy; i++)
 		busy = fq->q[(fq->head + i) % VO_FLIP_QUEUE].index == index;
 	pthread_mutex_unlock(&g_lock);
 	return busy;
+}
+
+/* detailed flip state at a rendering-wait timeout (agc_submit.c): what is on the screen, queued,
+ * pending and whether the flip worker is inside a sample */
+void ariel_videoout_flip_report(int handle)
+{
+	if (handle <= 0 || handle >= VO_NUM_MAX)
+		return;
+	pthread_mutex_lock(&g_lock);
+	const struct vo_queue *fq = &g_fq[handle];
+	const struct vo_port *p = &g_port[handle];
+	printf("[videoout] flip report port %d: current_buffer %d pending %d queue %u head %u running %d hold %d "
+	       "sampling %d flips %d ds_shown %d ds_queued %d place %d away %d back_pending %d\n",
+	       handle, (int)p->flip.current_buffer, (int)p->flip.flip_pending_num, fq->n, fq->head,
+	       (int)fq->running, (int)fq->hold, (int)fq->sampling, (int)p->flip.count, (int)g_ds.shown,
+	       (int)g_ds.queued, (int)g_ds.place.on, (int)g_away.away, (int)g_back.pending);
+	for (unsigned i = 0; i < fq->n; i++) {
+		const struct vo_flip *f = &fq->q[(fq->head + i) % VO_FLIP_QUEUE];
+		printf("[videoout] flip report   queue[%u]: index %d mode %d arg %#llx submitted_ns %llu gpu_flags %#x\n",
+		       i, f->index, f->mode, (long long)f->arg, (unsigned long long)f->submitted_ns, f->gpu_flags);
+	}
+	pthread_mutex_unlock(&g_lock);
 }
 
 /* GPU time per frame (sdk/PROPOSAL-gpu-frame-time.md 3A): for a flip the title makes from the CPU,

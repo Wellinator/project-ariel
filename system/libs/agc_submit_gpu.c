@@ -87,7 +87,13 @@ static amdgpu_bo_handle g_gds;
 static amdgpu_bo_list_handle g_list;
 static struct ariel_heap g_ibs, g_labels;
 static struct ariel_gfx_device g_gfx;
-static struct ariel_alloc g_pre, g_marks[AGC_MAX_MARKS], g_gates[AGC_MAX_MARKS], g_label, g_traces[AGC_MAX_IBS];
+static struct ariel_alloc g_pre, g_marks[AGC_MAX_MARKS], g_gates[AGC_MAX_MARKS], g_label, g_traces[AGC_MAX_TRACES];
+/* BC-250: pieces of a part are concatenated here into one IB per contiguous run between markers and
+ * cuts, so a part stays one kernel submission (register state does not cross jobs). 8 MiB: title F's
+ * streamed world frames build chains past the old 1 MiB (AR-203 at 391 s: need 265018 dwords,
+ * 262144 held). The g_ibs heap below holds this plus the traces and other fixed IBs. */
+#define AGC_MERGE_BYTES (8u << 20)
+static struct ariel_alloc g_merge;
 /* GPU time per frame (sdk/PROPOSAL-gpu-frame-time.md, agc_private.h AGC_STAMP_*): the stamps of the
  * submission in flight, 64-bit GPU counter values, and the IBs of its start and end stamps */
 static struct ariel_alloc g_stamps, g_stamp_ibs[2];
@@ -135,7 +141,7 @@ static int up_locked(void)
 		return -1;
 	if (ariel_gfx_device_init(&g_gfx, d))
 		return -2;
-	if (ariel_heap_create_va32(d, &g_ibs, "agc-system-ibs", ARIEL_HEAP_GTT_UPLOAD, 2u << 20, true))
+	if (ariel_heap_create_va32(d, &g_ibs, "agc-system-ibs", ARIEL_HEAP_GTT_UPLOAD, 16u << 20, true))
 		return -3;
 	/* the heaps are carved in pieces (below, cq_up, decompress_up, lib_mem): one line each for the
 	 * whole heap, none per piece (gpu_alloc_log.h) */
@@ -153,9 +159,11 @@ static int up_locked(void)
 	for (unsigned k = 0; k < AGC_MAX_MARKS; k++)
 		if (!ariel_heap_alloc(&g_ibs, 256, 256, &g_marks[k]) || !ariel_heap_alloc(&g_ibs, 256, 256, &g_gates[k]))
 			return -5;
-	for (unsigned k = 0; k < AGC_MAX_IBS; k++)
+	for (unsigned k = 0; k < AGC_MAX_TRACES; k++)
 		if (!ariel_heap_alloc(&g_ibs, 256, 256, &g_traces[k]))
 			return -5;
+	if (!ariel_heap_alloc(&g_ibs, AGC_MERGE_BYTES, 256, &g_merge))
+		return -5;
 	/* the marks' labels, then the trace label */
 	if (!ariel_heap_alloc(&g_labels, LABEL_BYTES, 256, &g_label))
 		return -5;
@@ -334,7 +342,7 @@ static int trace(unsigned i, uint32_t value, bool cs_flush, struct agc_ib *ib)
 	int r = up();
 	if (r)
 		return r;
-	if (i >= AGC_MAX_IBS)
+	if (i >= AGC_MAX_TRACES)
 		return -7;
 	struct ariel_cmdbuf cb;
 	ariel_cmd_begin(&cb, &g_traces[i]);
@@ -365,6 +373,17 @@ static void trace_reset(void)
 {
 	if (!up())
 		*(volatile uint32_t *)((uint8_t *)g_label.cpu + AGC_MAX_MARKS * 64u) = 0;
+}
+
+static int stage(void **cpu, uint64_t *va, unsigned *dwords)
+{
+	int r = up();
+	if (r)
+		return r;
+	*cpu = g_merge.cpu;
+	*va = g_merge.va;
+	*dwords = (unsigned)(g_merge.size / 4u);
+	return 0;
 }
 
 static int submit(const struct agc_ib *ibs, unsigned n, uint64_t *seq)
@@ -989,7 +1008,7 @@ static int lib_mem(uint32_t bytes, bool gpu_writes, uint64_t *va, void **cpu)
 	return 0;
 }
 
-static const struct agc_gpu_ops g_ops = { preamble, mark, label, submit, wait, trace, trace_label, trace_reset,
+static const struct agc_gpu_ops g_ops = { preamble, mark, label, submit, wait, trace, trace_label, trace_reset, stage,
 					  gate, open_gate, decompress, decompress_time,
 					  cq_preamble, cq_mark, cq_label, cq_submit, cq_wait, stamp_ib, stamp, lib_mem,
 					  wb, wb_done, wb_vm };

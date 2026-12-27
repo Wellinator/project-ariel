@@ -36,6 +36,7 @@ int ariel_gpu_image(uint64_t va, uint64_t len);   /* kernel_direct.c: a module i
  * yet shown (1), or neither (0) */
 int ariel_videoout_is_open(int handle);
 int ariel_videoout_buffer_busy(int handle, int index);
+void ariel_videoout_flip_report(int handle);
 int ariel_videoout_slot_at(uint64_t va, int *handle, uint64_t *meta);
 
 /* agc_dump.c: ARIEL_SUBMIT_DUMP, the title's submission n and the memory it points at, to files */
@@ -165,6 +166,9 @@ struct agc_target {
 };
 /* the kernel's limit for one GFX job (linux amdgpu_cs.c:127, amdgpu_ring.c:58 amdgpu_ring_max_ibs) */
 #define AGC_MAX_IBS 192
+/* progress-marker IBs kept for ARIEL_AGC_PROGRESS=1: one per piece of a part (up to AGC_MAX_PIECES
+ * in agc_submit.c), each an own BO of the IB heap so a GFX job chunk can point at it */
+#define AGC_MAX_TRACES 2048
 /* the kernel's limit for one compute job (linux v6.18 amdgpu_ring.c:63-64 amdgpu_ring_max_ibs) */
 #define AGC_MAX_CQ_IBS 125
 struct agc_gpu_ops {
@@ -185,6 +189,8 @@ struct agc_gpu_ops {
 	int (*trace)(unsigned i, uint32_t value, bool cs_flush, struct agc_ib *ib);
 	uint32_t (*trace_label)(void);
 	void (*trace_reset)(void);
+	/* the merged-IB staging buffer in the system IB heap: CPU pointer, GPU VA and size in dwords */
+	int (*stage)(void **cpu, uint64_t *va, unsigned *dwords);
 	/* gate k: an IB that holds the CP (WAIT_REG_MEM on the ME, then PFP_SYNC_ME) until gate k's
 	 * label holds `value`; the CPU's write of it */
 	int (*gate)(unsigned k, uint32_t value, struct agc_ib *ib);
@@ -344,7 +350,8 @@ struct agc_memwait {
 	uint8_t func;
 	bool wide;
 };
-#define AGC_MAX_WAITS 16     /* title C's Acb: 4 */
+#define AGC_MAX_WAITS 1024   /* kept in the census/job: a world frame of title F has >600 waits */
+#define AGC_MAX_WAITS_REPORT 16 /* first ones printed in print_waits / pending reports / stop dumps */
 
 /* for the tests' controls only: false turns off the cut at a wait on memory in a buffer's opening
  * (sdk/PROPOSAL-compute-queue/amendment-2.md, W-A; agc_submit.c "The waits carried on the CPU"), so the
@@ -405,8 +412,8 @@ struct agc_pending_buf {
 	uint64_t va;
 	const char *state;
 	unsigned nwaits, gpu_waits;
-	struct agc_memwait wait[AGC_MAX_MARKS + AGC_MAX_WAITS];
-	bool opening[AGC_MAX_MARKS + AGC_MAX_WAITS];
+	struct agc_memwait wait[AGC_MAX_MARKS + AGC_MAX_WAITS_REPORT];
+	bool opening[AGC_MAX_MARKS + AGC_MAX_WAITS_REPORT];
 	unsigned writes, writes_lost;
 	struct agc_write write[AGC_MAX_WRITES];
 };

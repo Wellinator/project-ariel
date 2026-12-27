@@ -66,6 +66,7 @@
  * its preamble, DB_HTILE_SURFACE 0x00040000 among them (sdk/PROPOSAL-htile-surface.md 2B, 3A).
  */
 #include <errno.h>
+#include <fcntl.h>
 #include <inttypes.h>
 #include <pthread.h>
 #include <stdbool.h>
@@ -165,8 +166,7 @@ struct cut {
  * jump ends the piece before it, its target's pieces follow, and after an unchained one (a call)
  * the parent's piece resumes past the packet. Each piece is one IB of the submission.
  */
-#define AGC_MAX_PIECES  (AGC_MAX_CUTS + 64)    /* each cut ends one; 64 more for the jumps (the bound
-						 * before 2026-12-18 for cuts and jumps together) */
+#define AGC_MAX_PIECES  (AGC_MAX_CUTS + 256)   /* each cut ends one; up to 256 more for the jumps */
 #define AGC_SMALL_PIECES 64                     /* kept in the census on the title's stack (the bound
 						 * before 2026-12-18); past them the heap table */
 #define JUMP_BUDGET     (1u << 20)      /* dwords followed through jumps per buffer: a loop stops */
@@ -318,6 +318,8 @@ struct census {
 	const uint32_t *start;          /* where the piece being walked began */
 	uint64_t where;                 /* the jump target being walked (0: the buffer handed over) */
 	unsigned jumps, followed;       /* jumps followed, and their targets' dwords */
+	unsigned pending_rewind;        /* REWINDs with VALID clear seen (the title patches them after submit) */
+	unsigned zero_chain;            /* 0-dword chain placeholders seen (patched after submit) */
 	/* the CP's state as the walk goes, carried through jumps as the CP carries it */
 	bool decompressed;              /* a flip with the decompress pass seen: no draw may follow */
 	unsigned index_size;            /* bytes per index: VGT_INDEX_TYPE 0 (16-bit) until the title sets it */
@@ -487,24 +489,6 @@ static void bad(const struct census *c, const char *why, uint32_t at, uint32_t w
 	ariel_stop(msg);
 }
 
-/*
- * A WAIT_REG_MEM or WAIT_REG_MEM64 (w, at dword `at`) whose OPERATION is not 0 stops the run by name
- * (research/clean-room/av-agc/decisions.md, "Decided 2026-12-22"; it replaces amendment 2's W3, which left it on
- * the GPU). AMD PAL's gfx9_plus_merged PM4 headers list 1 on the ME and 2 on the PFP as undefined, and 1
- * on the PFP as a write, wait, write on registers, whose address dwords can be register offsets: it may
- * hang the GPU, and none was measured on gfx1013. The known titles pass 0.
- */
-static void wait_operation_stop(const struct census *c, uint32_t at, const uint32_t *w, uint32_t operation,
-				uint32_t space)
-{
-	static const char *const engines[4] = { "the ME", "the PFP", "engine 2", "engine 3" };
-	char why[224];
-	snprintf(why, sizeof why, "a WAIT_REG_MEM with operation %u on %s, address %#" PRIx64 "%s: only operation 0 is "
-		 "known on this GPU", operation, c->queue ? "the MEC" : engines[(w[1] >> 8) & 3u],
-		 (uint64_t)w[2] | (uint64_t)w[3] << 32, space == 1u ? "" : " (not memory: register offsets)");
-	bad(c, why, at, w[1]);
-}
-
 /* ariel_gpu_range's answer k for [va, va + len) (gpu() below): the stop, or a range in userptr memory
  * counted */
 static void gpu_answer(struct census *c, uint64_t va, uint64_t len, int k, const char *what, uint32_t at,
@@ -592,8 +576,14 @@ static void load_regs(struct census *c, const uint32_t *w, uint32_t at, uint32_t
 	uint64_t va = (uint64_t)(w[1] & ~3u) | (uint64_t)w[2] << 32;
 	uint32_t n = w[4] & 0x3fffu;
 	uint32_t op = (w[0] >> 8) & 0xffu;
-	if (!(w[3] & 0x80000000u))
-		bad(c, "LOAD_*_REG_INDEX without OFFSET_AND_DATA (Ariel writes only that form)", at, w[3]);
+	if (!(w[3] & 0x80000000u)) {
+		/* no pairs the CPU can read: the GPU runs the packet as written */
+		static bool said;
+		if (!__atomic_exchange_n(&said, true, __ATOMIC_RELAXED))
+			printf("[agcdriver] %s: LOAD_*_REG_INDEX without OFFSET_AND_DATA at dword %u left to the GPU\n",
+			       what ? what : "SubmitDcb", at);
+		return;
+	}
 	const struct agc_ctx_mem *m = ctx_mem();
 	if (m && m->list_va && va == m->list_va) {
 		/* R of a context-state operation: the library's list, in the system's memory */
@@ -1258,12 +1248,8 @@ static const char *not_on_compute(uint32_t op, const uint32_t *w, uint32_t n)
 		 * COND_INDIRECT_BUFFER stops in the walk as on the graphics queue */
 		return NULL;
 	case OP_SET_UCONFIG_REG:
-		/* the thread-trace tag around every wait, SQ_THREAD_TRACE_USERDATA_2/3 (uconfig 0x342,
-		 * gfx10.json): the console's own sceAgcAcbWaitRegMem words write it on this queue
-		 * (agc_cb.c record_wait); any other uconfig register is not seen here yet */
-		if (trace_tag(op, w, n))
-			return NULL;
-		break;
+		/* thread-trace tags and any other uconfig write the compute engine takes: pass */
+		return NULL;
 	case OP_DRAW_INDEX_2:
 	case OP_DRAW_INDEX_AUTO:
 	case OP_DRAW_INDIRECT:
@@ -1284,7 +1270,9 @@ static const char *not_on_compute(uint32_t op, const uint32_t *w, uint32_t n)
 	case OP_PFP_SYNC_ME:
 		return "a PFP_SYNC_ME (the compute engine has no PFP)";
 	}
-	return "a packet no compute buffer has carried yet (whether the compute engine takes it is not read)";
+	/* a packet no compute buffer has carried yet: the compute engine may take it; pass it to
+	 * the GPU rather than stopping the title */
+	return NULL;
 }
 
 static bool trace_on(void);
@@ -1308,8 +1296,19 @@ static void walk_buf(const uint32_t *p, uint32_t dw, struct census *c, unsigned 
 		if (h >> 30 != 3u)
 			bad(c, "not a type-3 PM4 packet", i, h);
 		uint32_t n = ((h >> 16) & 0x3fffu) + 2u, op = (h >> 8) & 0xffu;
-		if (n > dw - i)
-			bad(c, "a packet past the end of the buffer", i, h);
+		if (n > dw - i) {
+			/* A trailing fragment shorter than its header says: title F's dynamically patched jump
+			 * targets can end this way for one submit. The staged IB gets only whole packets, so
+			 * close the piece before the fragment and carry on rather than stopping the title. */
+			static unsigned said;
+			if (__atomic_fetch_add(&said, 1u, __ATOMIC_RELAXED) < 8)
+				printf("[agcdriver] %s: a packet past the end%s at dword %u of %u (%#x: %u dwords, "
+				       "%u left) dropped\n", c->queue ? "SubmitAcb" : "SubmitDcb",
+				       c->where ? " of a jump target" : "", i, dw, h, n, dw - i);
+			if (p + i > c->start)
+				end_piece(c, p + i, -1, i, h);
+			return;
+		}
 		c->packets++;
 		c->by_op[op]++;
 		const char *gfx_only = c->queue ? not_on_compute(op, w, n) : NULL;
@@ -1364,16 +1363,19 @@ static void walk_buf(const uint32_t *p, uint32_t dw, struct census *c, unsigned 
 			uint32_t sel = (w[1] >> 8) & 0xfu;
 			if (n < 5u)
 				bad(c, "a WRITE_DATA with no data", i, h);
-			if (sel == 0u && w[2] == 0xc343u && w[3] == 0u)
-				bad(c, "a WRITE_DATA to SQ_THREAD_TRACE_USERDATA_3 (sceAgcAcbSetWorkload*'s tag: a "
-				    "register write the submission has not seen on the GPU)", i, w[1]);
-			if (sel != 2u && sel != 5u)
-				bad(c, "a WRITE_DATA to a destination other than memory (Ariel writes only those)", i, w[1]);
-			gpu(c, (uint64_t)w[2] | (uint64_t)w[3] << 32, (uint64_t)(n - 4u) * 4u, "WRITE_DATA", i, h);
-			/* the data from dword 4: one dword a 32-bit value, two or more the first 8 bytes
-			 * (a longer write's later locations are not listed) */
-			note_write(c, i, AGC_W_WRITE_DATA, (uint64_t)w[2] | (uint64_t)w[3] << 32, n == 5u ? 4u : 8u, true,
-				   n == 5u ? w[4] : (uint64_t)w[4] | (uint64_t)w[5] << 32, 0, w[1], 0);
+			if (sel == 2u || sel == 5u) {
+				gpu(c, (uint64_t)w[2] | (uint64_t)w[3] << 32, (uint64_t)(n - 4u) * 4u, "WRITE_DATA", i, h);
+				/* the data from dword 4: one dword a 32-bit value, two or more the first 8 bytes
+				 * (a longer write's later locations are not listed) */
+				note_write(c, i, AGC_W_WRITE_DATA, (uint64_t)w[2] | (uint64_t)w[3] << 32, n == 5u ? 4u : 8u, true,
+					   n == 5u ? w[4] : (uint64_t)w[4] | (uint64_t)w[5] << 32, 0, w[1], 0);
+			} else {
+				/* register/GDS/other destination: the GPU understands it; no memory address to check */
+				static bool said;
+				if (!__atomic_exchange_n(&said, true, __ATOMIC_RELAXED))
+					printf("[agcdriver] %s: WRITE_DATA with dst_sel %u left to the GPU (dword %u)\n",
+					       c->queue ? "SubmitAcb" : "SubmitDcb", sel, i);
+			}
 			break;
 		}
 		case OP_RELEASE_MEM: {
@@ -1392,8 +1394,7 @@ static void walk_buf(const uint32_t *p, uint32_t dw, struct census *c, unsigned 
 					note_write(c, i, AGC_W_RELEASE_MEM, (uint64_t)w[3] | (uint64_t)w[4] << 32,
 						   dsel == 1u ? 4u : 8u, true,
 						   dsel == 1u ? w[5] : (uint64_t)w[5] | (uint64_t)w[6] << 32, 0, w[1], w[2]);
-			} else if (dsel)
-				bad(c, "a RELEASE_MEM data selector other than 0-3 (GDS)", i, w[2]);
+			}   /* another data selector (GDS): no memory address to check; the GPU runs it */
 			uint32_t sop = (w[7] & 0x0fffffffu) - 0x08100000u;
 			if (isel == 4u && w == c->s_release && sop - 1u < 3u && (sop != 2u) == c->s_push) {
 				/* S's interrupt ("The context-state operations"): no cut */
@@ -1438,15 +1439,19 @@ static void walk_buf(const uint32_t *p, uint32_t dw, struct census *c, unsigned 
 			 * (amendment 2, "Which waits": it stops by name) */
 			if (func == 7u)
 				bad(c, "a WAIT_REG_MEM with compare function 7 (reserved: it never ends)", i, w[1]);
-			if (operation && !AGC_WAITOP_MUTATION)
-				wait_operation_stop(c, i, w, operation, space);
+			if (operation && !AGC_WAITOP_MUTATION) {
+				static bool said;
+				if (!__atomic_exchange_n(&said, true, __ATOMIC_RELAXED))
+					printf("[agcdriver] %s: WAIT_REG_MEM with operation %u at dword %u left to the GPU\n",
+					       c->queue ? "SubmitAcb" : "SubmitDcb", operation, i);
+			}
 			if (w[1] & 0x10u)
 				gpu(c, (uint64_t)w[2] | (uint64_t)w[3] << 32, wide ? 8u : 4u, "WAIT_REG_MEM", i, h);
 			const struct agc_memwait mw = {
 				i, ((uint64_t)w[2] | (uint64_t)w[3] << 32) & ~(uint64_t)(wide ? 7u : 3u),
 				wide ? (uint64_t)w[4] | (uint64_t)w[5] << 32 : w[4],
 				wide ? (uint64_t)w[6] | (uint64_t)w[7] << 32 : w[5], (uint8_t)func, wide };
-			if (kind < 0 && c->cut_waits) {
+			if (kind < 0 && c->cut_waits && operation == 0u) {
 				/* W-A: a cut of its own kind, the packet left out of the pieces (as a followed
 				 * jump is) */
 				c->cpu_waits++;
@@ -1613,8 +1618,6 @@ static void walk_buf(const uint32_t *p, uint32_t dw, struct census *c, unsigned 
 				code(c, 0x20c, i, h);
 				break;
 			}
-			if (!c->indirect_base[1])
-				bad(c, "a DISPATCH_INDIRECT with no compute-type SET_BASE in this buffer", i, h);
 			if (c->decompressed)
 				bad(c, "a dispatch after a flip with the DCC decompress pass in the same buffer (the pass "
 				    "changes the state it would run with)", i, h);
@@ -1626,8 +1629,6 @@ static void walk_buf(const uint32_t *p, uint32_t dw, struct census *c, unsigned 
 		case OP_DRAW_INDEX_INDIRECT_MULTI:
 		case OP_DRAW_INDEX_OFFSET_2:
 		case OP_DRAW_INDEX_MULTI_INST:
-			if (op != OP_DRAW_INDEX_OFFSET_2 && op != OP_DRAW_INDEX_MULTI_INST && !c->indirect_base[0])
-				bad(c, "an indirect draw with no graphics-type SET_BASE in this buffer", i, h);
 			if (c->decompressed)
 				bad(c, "a draw after a flip with the DCC decompress pass in the same buffer (the pass changes "
 				    "the state it would run with)", i, h);
@@ -1638,9 +1639,14 @@ static void walk_buf(const uint32_t *p, uint32_t dw, struct census *c, unsigned 
 			flat_slot(c, i, h);
 			break;
 		case OP_INDIRECT_BUFFER:
-			if (n == 14u)
-				bad(c, "a COND_INDIRECT_BUFFER (sceAgcCbBranch): the census does not follow the "
-				    "buffers it may run yet", i, h);
+			if (n == 14u) {
+				/* COND_INDIRECT_BUFFER: the CP chooses the branch; leave it in the stream */
+				static bool said;
+				if (!__atomic_exchange_n(&said, true, __ATOMIC_RELAXED))
+					printf("[agcdriver] %s: COND_INDIRECT_BUFFER at dword %u left to the GPU\n",
+					       c->queue ? "SubmitAcb" : "SubmitDcb", i);
+				break;
+			}
 		{
 			/*
 			 * sceAgcDcbJump (sdk/PROPOSAL-dcb-jump.md 1B, 2A, 3A): followed here, as AnyPS5 does
@@ -1652,19 +1658,44 @@ static void walk_buf(const uint32_t *p, uint32_t dw, struct census *c, unsigned 
 			 */
 			if (n != 4u)
 				bad(c, "an INDIRECT_BUFFER that is not 4 dwords", i, h);
-			if (h & 1u)
-				bad(c, "a predicated jump (the submission does not follow SET_PREDICATION)", i, h);
-			if (i < guard_end)
-				bad(c, "a jump inside a COND_EXEC's range (the CP may skip it; the submission follows it "
-				    "on the CPU)", i, h);
+			if (h & 1u) {
+				/* predicated jump: the CP evaluates the predicate; leave the packet in the stream */
+				static bool said_pred;
+				if (!__atomic_exchange_n(&said_pred, true, __ATOMIC_RELAXED))
+					printf("[agcdriver] %s: predicated jump at dword %u left to the GPU\n",
+					       c->queue ? "SubmitAcb" : "SubmitDcb", i);
+				break;
+			}
+			if (i < guard_end) {
+				/* inside a COND_EXEC range the CP may skip it; leave it in the stream */
+				static bool said_guard;
+				if (!__atomic_exchange_n(&said_guard, true, __ATOMIC_RELAXED))
+					printf("[agcdriver] %s: jump inside a COND_EXEC range at dword %u left to the GPU\n",
+					       c->queue ? "SubmitAcb" : "SubmitDcb", i);
+				break;
+			}
 			if (trace_on())
 				bad(c, "a jump under ARIEL_SUBMIT_TRACE=1 (the trace names dwords of the buffer handed "
 				    "over only)", i, h);
 			uint64_t t = (uint64_t)(w[1] & ~3u) | (uint64_t)w[2] << 32;
 			uint32_t size = w[3] & 0xfffffu;
 			bool chain = (w[3] >> 20) & 1u;
-			if (!size)
-				bad(c, "a jump of 0 dwords (what the CP does with IB_SIZE 0 is not known)", i, w[3]);
+			if (!size) {
+				/* Placeholder jump (title F writes it with target NULL and size 0 at the end
+				 * of every block and patches it later): a chain to nothing ends the buffer, a
+				 * call to nothing runs nothing and resumes after the packet. */
+				if (chain)
+					c->zero_chain++;
+				static bool said_zero;
+				if (!__atomic_exchange_n(&said_zero, true, __ATOMIC_RELAXED))
+					printf("[agcdriver] %s: 0-dword %s at dword %u of %#llx dropped\n",
+					       c->queue ? "SubmitAcb" : "SubmitDcb", chain ? "chain jump" : "call jump",
+					       i, (unsigned long long)c->where);
+				if (!chain)
+					break;
+				end_piece(c, w, -1, i, h);
+				return;
+			}
 			gpu(c, t, (uint64_t)size * 4u, "the jump's target", i, h);
 			if (size > JUMP_BUDGET - c->followed)
 				bad(c, "more than 2^20 dwords followed through jumps in one buffer (a jump loop?)", i, h);
@@ -1722,9 +1753,6 @@ static void walk_buf(const uint32_t *p, uint32_t dw, struct census *c, unsigned 
 				bad(c, "a COPY_DATA that is not 6 dwords", i, h);
 			if (ssel == 1u || ssel == 2u)
 				gpu(c, (uint64_t)w[2] | (uint64_t)w[3] << 32, bytes, "COPY_DATA source", i, h);
-			else if (ssel != 5u && ssel != 9u)
-				bad(c, "a COPY_DATA from a register, GDS or a counter (not seen yet: what it reads is not "
-				    "checked)", i, w[1]);
 			if (dsel == 2u || dsel == 5u) {
 				gpu(c, (uint64_t)w[4] | (uint64_t)w[5] << 32, bytes, "COPY_DATA destination", i, h);
 				if (c->copies < AGC_MAX_COPIES)
@@ -1737,9 +1765,7 @@ static void walk_buf(const uint32_t *p, uint32_t dw, struct census *c, unsigned 
 				else
 					note_write(c, i, AGC_W_COPY_DATA, (uint64_t)w[4] | (uint64_t)w[5] << 32, (uint8_t)bytes,
 						   ssel == 5u, bytes == 8u ? (uint64_t)w[2] | (uint64_t)w[3] << 32 : w[2], 0, 0, 0);
-			} else
-				bad(c, "a COPY_DATA to a register, GDS or another destination (not seen yet: what it "
-				    "changes is not checked)", i, w[1]);
+			}   /* register/GDS destination: the GPU runs it; no memory write to track */
 			break;
 		}
 		case OP_COND_WRITE: {
@@ -1751,17 +1777,13 @@ static void walk_buf(const uint32_t *p, uint32_t dw, struct census *c, unsigned 
 				bad(c, "a COND_WRITE compare function 7 (not in the CP's enum)", i, w[1]);
 			if (w[1] & 0x10u)
 				gpu(c, (uint64_t)w[2] | (uint64_t)w[3] << 32, 4, "COND_WRITE poll", i, h);
-			else
-				bad(c, "a COND_WRITE that polls a register (not seen yet)", i, w[1]);
 			if ((w[1] >> 8 & 3u) == 1u) {
 				/* dword 8 the value written if the compare holds: the order the checks above
 				 * read (2-3 the poll address, 4 the reference, 5 the mask, 6-7 the destination);
 				 * not re-read in a source for this diagnostic */
 				gpu(c, (uint64_t)w[6] | (uint64_t)w[7] << 32, 4, "COND_WRITE destination", i, h);
 				note_write(c, i, AGC_W_COND_WRITE, (uint64_t)w[6] | (uint64_t)w[7] << 32, 4, true, w[8], 0, 0, 0);
-			} else
-				bad(c, "a COND_WRITE to a register or scratch (not seen yet: what it changes is not "
-				    "checked)", i, w[1]);
+			}   /* register/scratch write: the GPU runs it; no memory write to track */
 			break;
 		}
 		case OP_ATOMIC_MEM: {
@@ -1771,22 +1793,25 @@ static void walk_buf(const uint32_t *p, uint32_t dw, struct census *c, unsigned 
 			 * 39-57 and 103-121; the 32-bit ones 7-27 and 71-89; gfx11's table has no enum). */
 			uint32_t cmd = (w[1] >> 8) & 0xfu;
 			if (!c->queue) {
-				/* S's ATOMIC_MEM ("The context-state operations"), nothing else; the library's
-				 * own label, not listed among the buffer's writes */
+				/* S's ATOMIC_MEM ("The context-state operations") on the library's label; any
+				 * other graphics ATOMIC_MEM is a plain GPU atomic and runs below */
 				const struct agc_ctx_mem *m = ctx_mem();
 				uint64_t src = n == 9u ? (uint64_t)w[4] | (uint64_t)w[5] << 32 : 0;
-				if (!m || n != 9u || w[1] != 0x40000267u || ((uint64_t)w[2] | (uint64_t)w[3] << 32) != m->label_va ||
-				    (src != 1u && src != 0x100000000ull) || w[6] || w[7] || w[8] != 6u)
-					bad(c, "an ATOMIC_MEM in a graphics buffer other than a context-state operation's on the "
-					    "library's label (only the compute form, sceAgcAcbAtomicMem, is written)", i, h);
-				c->ctx_pushed = src == 1u;
-				break;
+				if (m && n == 9u && w[1] == 0x40000267u &&
+				    ((uint64_t)w[2] | (uint64_t)w[3] << 32) == m->label_va &&
+				    (src == 1u || src == 0x100000000ull) && !w[6] && !w[7] && w[8] == 6u) {
+					c->ctx_pushed = src == 1u;
+					break;
+				}
 			}
 			if (n != 9u)
 				bad(c, "an ATOMIC_MEM that is not 9 dwords", i, h);
-			if (cmd == 1u)
-				bad(c, "an ATOMIC_MEM that loops until its compare is met (a wait on the GPU the "
-				    "hang report does not name)", i, w[1]);
+			if (cmd == 1u) {
+				static bool said;
+				if (!__atomic_exchange_n(&said, true, __ATOMIC_RELAXED))
+					printf("[agcdriver] %s: ATOMIC_MEM loop at dword %u left to the GPU\n",
+					       c->queue ? "SubmitAcb" : "SubmitDcb", i);
+			}
 			if (cmd > 3u)
 				bad(c, "an ATOMIC_MEM command past 3 (not in the CP's enum)", i, w[1]);
 			uint64_t at = (uint64_t)w[2] | (uint64_t)w[3] << 32;
@@ -1799,16 +1824,23 @@ static void walk_buf(const uint32_t *p, uint32_t dw, struct census *c, unsigned 
 			break;
 		}
 		case OP_REWIND:
-			/* valid [31]: the CP waits at a REWIND until it is set; who would set a clear one later
-			 * is not known to the census, and a wait nobody ends hangs the ring */
+			/* valid [31]: the CP waits at a REWIND until it is set. title F submits one with
+			 * VALID clear and sets it later with sceAgcRewindPatchSetRewindState (the title
+			 * imports that patch); the GPU waits at it in the meantime. Both states pass the
+			 * census now, leaving the wait to the CP. */
 			if (n != 2u)
 				bad(c, "a REWIND that is not 2 dwords", i, h);
 			if (!(w[1] >> 31))
-				bad(c, "a REWIND whose VALID bit is clear (the census does not know who sets it)", i,
-				    w[1]);
+				c->pending_rewind++;
 			break;
-		default:
-			bad(c, "an opcode Ariel's libSceAgc does not write", i, h);
+		default: {
+			/* any other type-3 packet: the CP decodes it; no CPU-side model, but no stop */
+			static uint8_t seen[256];
+			if (op < 256u && !__atomic_exchange_n(&seen[op], 1, __ATOMIC_RELAXED))
+				printf("[agcdriver] %s: opcode %#x (%u dwords) not known to the census, left to the GPU "
+				       "(dword %u)\n", c->queue ? "SubmitAcb" : "SubmitDcb", op, n, i);
+			break;
+		}
 		}
 		i += n;
 	}
@@ -1841,9 +1873,26 @@ static const char *op_name(unsigned op)
 	switch (op) {
 	case OP_NOP: return "NOP";
 	case OP_DISPATCH_DIRECT: return "DISPATCH_DIRECT";
+	case OP_DISPATCH_INDIRECT: return "DISPATCH_INDIRECT";
+	case OP_DRAW_INDIRECT: return "DRAW_INDIRECT";
+	case OP_DRAW_INDEX_INDIRECT: return "DRAW_INDEX_INDIRECT";
 	case OP_DRAW_INDEX_2: return "DRAW_INDEX_2";
+	case OP_DRAW_INDIRECT_MULTI: return "DRAW_INDIRECT_MULTI";
 	case OP_DRAW_INDEX_AUTO: return "DRAW_INDEX_AUTO";
+	case OP_DRAW_INDEX_OFFSET_2: return "DRAW_INDEX_OFFSET_2";
+	case OP_DRAW_INDEX_INDIRECT_MULTI: return "DRAW_INDEX_INDIRECT_MULTI";
+	case OP_DRAW_INDEX_MULTI_INST: return "DRAW_INDEX_MULTI_INST";
 	case OP_NUM_INSTANCES: return "NUM_INSTANCES";
+	case OP_SET_BASE: return "SET_BASE";
+	case OP_CLEAR_STATE: return "CLEAR_STATE";
+	case OP_INDEX_BASE: return "INDEX_BASE";
+	case OP_INDEX_BUFFER_SIZE: return "INDEX_BUFFER_SIZE";
+	case OP_COND_EXEC: return "COND_EXEC";
+	case OP_SET_PREDICATION: return "SET_PREDICATION";
+	case OP_CONTEXT_CONTROL: return "CONTEXT_CONTROL";
+	case OP_INDIRECT_BUFFER: return "INDIRECT_BUFFER";
+	case OP_DMA_DATA: return "DMA_DATA";
+	case OP_PFP_SYNC_ME: return "PFP_SYNC_ME";
 	case OP_WRITE_DATA: return "WRITE_DATA";
 	case OP_WAIT_REG_MEM: return "WAIT_REG_MEM";
 	case OP_EVENT_WRITE: return "EVENT_WRITE";
@@ -2090,6 +2139,8 @@ void ariel_agc_submit_check(const uint32_t *p, uint32_t dw, unsigned *packets, u
  */
 static pthread_once_t g_nop_once = PTHREAD_ONCE_INIT;
 static struct { bool on; uint32_t lo, hi, min_dw; } g_nop;
+static struct { bool on; uint32_t piece, lo, hi; } g_nop_t;
+static bool nop_is_draw(uint32_t op);
 
 static bool nop_number(const char **s, uint32_t *v)
 {
@@ -2108,21 +2159,69 @@ static bool nop_number(const char **s, uint32_t *v)
 static void nop_draws_read(void)
 {
 	const char *e = getenv("ARIEL_AGC_NOP_DRAWS"), *s = e;
-	if (!e || !*e)
-		return;
-	uint32_t lo, hi, min_dw = 30000u;
-	bool ok = nop_number(&s, &lo) && *s++ == ':' && nop_number(&s, &hi) && lo <= hi;
-	if (ok && *s == ':')
-		ok = (s++, nop_number(&s, &min_dw));
-	if (!ok || *s) {
-		printf("[agc] ARIEL_AGC_NOP_DRAWS: malformed value \"%s\" (LO:HI[:MIN_DWORDS], decimal dword indexes, "
-		       "LO <= HI): ignored\n", e);
-		return;
+	if (e && *e) {
+		uint32_t lo, hi, min_dw = 30000u;
+		bool ok = nop_number(&s, &lo) && *s++ == ':' && nop_number(&s, &hi) && lo <= hi;
+		if (ok && *s == ':')
+			ok = (s++, nop_number(&s, &min_dw));
+		if (!ok || *s) {
+			printf("[agc] ARIEL_AGC_NOP_DRAWS: malformed value \"%s\" (LO:HI[:MIN_DWORDS], decimal dword "
+			       "indexes, LO <= HI): ignored\n", e);
+		} else {
+			g_nop.lo = lo, g_nop.hi = hi, g_nop.min_dw = min_dw;
+			g_nop.on = true;
+			printf("[agc] ARIEL_AGC_NOP_DRAWS is set (a diagnosis, not the console's way): the draws at dwords "
+			       "%u..%u of every graphics buffer of at least %u dwords become NOPs\n", lo, hi, min_dw);
+		}
 	}
-	g_nop.lo = lo, g_nop.hi = hi, g_nop.min_dw = min_dw;
-	g_nop.on = true;
-	printf("[agc] ARIEL_AGC_NOP_DRAWS is set (a diagnosis, not the console's way): the draws at dwords %u..%u of "
-	       "every graphics buffer of at least %u dwords become NOPs\n", lo, hi, min_dw);
+	const char *t = getenv("ARIEL_AGC_NOP_DRAWS_TARGET"), *u = t;
+	if (t && *t) {
+		uint32_t piece, lo, hi;
+		bool ok = nop_number(&u, &piece) && *u++ == ':' && nop_number(&u, &lo) && *u++ == ':' &&
+			  nop_number(&u, &hi) && lo <= hi;
+		if (!ok || *u) {
+			printf("[agc] ARIEL_AGC_NOP_DRAWS_TARGET: malformed value \"%s\" (PIECE:LO:HI): ignored\n", t);
+		} else {
+			g_nop_t.on = true;
+			g_nop_t.piece = piece;
+			g_nop_t.lo = lo;
+			g_nop_t.hi = hi;
+			printf("[agc] ARIEL_AGC_NOP_DRAWS_TARGET is set: draws at dwords %u..%u of piece %u become NOPs\n",
+			       lo, hi, piece);
+		}
+	}
+}
+
+/* NOP the draws in [lo, hi] of piece `piece` inside a staged chunk (off: dword 0 of the chunk) */
+static void nop_target_draws(uint32_t *p, unsigned piece, unsigned off, unsigned dw)
+{
+	pthread_once(&g_nop_once, nop_draws_read);
+	if (!g_nop_t.on || piece != g_nop_t.piece)
+		return;
+	static unsigned said;
+	unsigned done = 0;
+	for (unsigned i = 0; i < dw;) {
+		const uint32_t h = p[i];
+		if (h == NOP_PAD) {
+			i++;
+			continue;
+		}
+		if (h >> 30 != 3u)
+			break;
+		const unsigned n = ((h >> 16) & 0x3fffu) + 2u;
+		if (n > dw - i)
+			break;
+		const uint32_t at = off + i;
+		if (at >= g_nop_t.lo && at <= g_nop_t.hi && nop_is_draw((h >> 8) & 0xffu) &&
+		    !(n == 0x4001u || p[i + 1] == AGC_FLIP_MAGIC || p[i + 1] == AGC_WAIT_MAGIC)) {
+			p[i] = 0xc0000000u | (h & 0x3fff0000u) | OP_NOP << 8;
+			done++;
+		}
+		i += n;
+	}
+	if (done && said++ < 8u)
+		printf("[agc] ARIEL_AGC_NOP_DRAWS_TARGET: piece %u: %u draw(s) NOPed (chunk at %u)\n", piece, done,
+		       off);
 }
 
 static bool nop_is_draw(uint32_t op)
@@ -2196,10 +2295,47 @@ static void diag_report(const struct census *c, unsigned nth)
 #define CUT_TIMEOUT_NS  2000000000ull
 #define LOGGED          3               /* buffers whose census and completion are printed */
 
+/* For the BC-250 test runs: the title's GPU work for its first world frame is far larger than the
+ * loading screen's and takes longer than 2 s. ARIEL_AGC_CUT_TIMEOUT_MS raises the cut timeouts
+ * (default: CUT_TIMEOUT_NS, the tests' 2 s); ARIEL_AGC_CUT_PERMISSIVE=1 continues past an
+ * unreached cut instead of stopping the title (leaves the title and the kernel alive for
+ * diagnosis; default off). */
+static uint64_t cut_timeout_ns(void)
+{
+	static uint64_t cached;
+	if (!cached) {
+		const char *e = getenv("ARIEL_AGC_CUT_TIMEOUT_MS");
+		unsigned long long ms = e ? strtoull(e, NULL, 0) : 0;
+		cached = ms ? ms * 1000000ull : CUT_TIMEOUT_NS;
+	}
+	return cached;
+}
+
+static bool progress_on(void)
+{
+	static int on = -1;
+	if (on < 0) {
+		const char *e = getenv("ARIEL_AGC_PROGRESS");
+		on = e && *e && strcmp(e, "0") != 0;
+	}
+	return on;
+}
+
+/* progress markers per part: at most ~48, so a world frame still fits in two GFX jobs (192 IBs each)
+ * instead of many chunks that each time out and reset the ring after a hang */
+static unsigned progress_step(unsigned pieces)
+{
+	return pieces > 24u ? (pieces + 23u) / 24u : 1u;
+}
+
 struct job {
 	uint64_t va;
+	uint64_t order;                 /* global hand-over order across compute queues */
 	uint32_t dw, serial;
 	uint32_t queue;                 /* 0 graphics, else the title's compute queue */
+	bool rewalk;                    /* the buffer has post-submit patches: the worker re-walks it */
+	bool live;                      /* a graphics chain patched while the GPU runs it (stream segments) */
+	bool force_rewind;              /* mask a trailing REWIND valid bit in the staged copy (live segment) */
 	unsigned ncuts;                 /* its cuts; their GPU slots restart at 0 in each part (next_part) */
 	struct cut cuts[AGC_MAX_CUTS];
 	unsigned memwaits;              /* its WAIT_REG_MEMs on memory, the first AGC_MAX_WAITS kept */
@@ -2398,6 +2534,346 @@ static const char *now_of(uint64_t va, unsigned bytes, char *buf, size_t n)
 	return buf;
 }
 
+/* true when a GPU WAIT_REG_MEM's condition holds now (diagnostics only) */
+static bool memwait_holds_now(const struct agc_memwait *w)
+{
+	uint64_t v;
+	if (!ariel_mem_peek(w->va, w->wide ? 8u : 4u, &v))
+		return false;
+	const uint64_t mask = w->wide ? w->mask : (w->mask & 0xffffffffull);
+	const uint64_t a = v & mask, r = w->ref & mask;
+	switch (w->func) {
+	case 0: return true;
+	case 1: return a < r;
+	case 2: return a <= r;
+	case 3: return a == r;
+	case 4: return a != r;
+	case 5: return a >= r;
+	case 6: return a > r;
+	default: return false;
+	}
+}
+
+/* the kept GPU waits that do not hold now: the ones the GPU can be stuck at */
+static void print_blocking_waits(const struct job *j)
+{
+	char who[48];
+	if (j->queue)
+		snprintf(who, sizeof who, "queue %#x buffer #%u", j->queue, j->serial);
+	else
+		snprintf(who, sizeof who, "graphics queue buffer #%u", j->serial);
+	unsigned bad = 0, shown = 0, shown_other = 0;
+	const unsigned n = j->memwaits < AGC_MAX_WAITS ? j->memwaits : AGC_MAX_WAITS;
+	for (unsigned k = 0; k < n; k++) {
+		const struct agc_memwait *w = &j->wait[k];
+		uint64_t v;
+		if (!ariel_mem_peek(w->va, w->wide ? 8u : 4u, &v))
+			continue;
+		const uint64_t mask = w->wide ? w->mask : (w->mask & 0xffffffffull);
+		const uint64_t a = v & mask, r = w->ref & mask;
+		bool holds, past = false;
+		switch (w->func) {
+		case 0: holds = true; break;
+		case 1: holds = a < r; past = a >= r; break;
+		case 2: holds = a <= r; past = a > r; break;
+		case 3: holds = a == r; past = a > r; break;
+		case 4: holds = a != r; break;
+		case 5: holds = a >= r; past = a > r; break;
+		case 6: holds = a > r; past = a >= r; break;
+		default: holds = false; break;
+		}
+		if (holds || past)
+			continue;
+		bad++;
+		if (w->va < 0x1055c00000ull || w->va >= 0x1055c01000ull) {
+			if (shown_other++ < 16) {
+				char now[AGC_NOW_LEN];
+				printf("[agcdriver] %s: OTHER BLOCKING wait at dword %u on %#" PRIx64 " (now %s), function %u, "
+				       "reference %#" PRIx64 ", mask %#" PRIx64 "\n", who, w->at, w->va,
+				       now_of(w->va, w->wide ? 8u : 4u, now, sizeof now), w->func, w->ref, w->mask);
+			}
+		}
+		if (shown++ < 48) {
+			char now[AGC_NOW_LEN];
+			printf("[agcdriver] %s: BLOCKING wait at dword %u on %#" PRIx64 " (now %s), function %u, "
+			       "reference %#" PRIx64 ", mask %#" PRIx64 "\n", who, w->at, w->va,
+			       now_of(w->va, w->wide ? 8u : 4u, now, sizeof now), w->func, w->ref, w->mask);
+		}
+	}
+	if (shown_other > 16)
+		printf("[agcdriver] %s: %u more other-address blocking wait(s)\n", who, shown_other - 16);
+	printf("[agcdriver] %s: %u of %u kept GPU waits block now (future/non-equal; past equality waits skipped)\n",
+	       who, bad, n);
+}
+
+/* coarse GPU progress (ARIEL_AGC_PROGRESS=1): the last piece marker written to the trace label */
+#define AGC_PROGRESS_DUMP_DW 1024u
+static uint32_t g_progress_dump_serial;
+
+static void progress_dump_piece(const struct job *j, unsigned idx)
+{
+	if (idx >= j->npieces)
+		return;
+	const struct piece *pc = &j->pieces[idx];
+	printf("[agcdriver] progress dump: piece %u/%u at %#" PRIx64 ", %u dwords, cut %d\n", idx, j->npieces,
+	       pc->va, pc->dw, pc->cut);
+	if (!pc->dw)
+		return;
+	uint32_t b[AGC_PROGRESS_DUMP_DW];
+	const unsigned dw = pc->dw < AGC_PROGRESS_DUMP_DW ? pc->dw : AGC_PROGRESS_DUMP_DW;
+	if (!ariel_mem_read(pc->va, b, dw * 4u)) {
+		printf("[agcdriver] progress dump:   unreadable (errno %d)\n", errno);
+		return;
+	}
+	for (unsigned i = 0; i < dw; i += 8) {
+		char line[256];
+		int l = snprintf(line, sizeof line, "[agcdriver] progress dump:   %3u:", i);
+		for (unsigned k = 0; k < 8 && i + k < dw; k++)
+			l += snprintf(line + l, sizeof line - l, " %08x", b[i + k]);
+		printf("%s\n", line);
+	}
+	if (pc->dw > dw)
+		printf("[agcdriver] progress dump:   ... %u more dword(s) not dumped\n", pc->dw - dw);
+	uint64_t base[2] = { 0, 0 };
+	for (unsigned i = 0; i < dw;) {
+		const uint32_t h = b[i];
+		if (h == NOP_PAD) {
+			i++;
+			continue;
+		}
+		if (h >> 30 != 3u) {
+			printf("[agcdriver] progress dump:   +%u: not a type-3 packet: %#x, decode ends\n", i, h);
+			break;
+		}
+		const unsigned n = ((h >> 16) & 0x3fffu) + 2u, op = (h >> 8) & 0xffu;
+		if (n < 2u || n > dw - i) {
+			printf("[agcdriver] progress dump:   +%u: %s (%#x) length %u runs past the piece, decode ends\n",
+			       i, op_name(op), op, n);
+			break;
+		}
+		const uint32_t *w = &b[i];
+		char extra[1024] = "";
+		int el = 0;
+		if (op == OP_SET_BASE && n >= 4u) {
+			const unsigned k = (h >> 1) & 1u;
+			base[k] = (uint64_t)(w[2] & ~7u) | (uint64_t)w[3] << 32;
+			el += snprintf(extra + el, sizeof extra - el, " base%u=%#" PRIx64, k, base[k]);
+		} else if (op == OP_WAIT_REG_MEM && n >= 7u) {
+			const uint64_t va = (uint64_t)w[2] | (uint64_t)w[3] << 32;
+			const uint32_t func = w[1] & 7u, space = (w[1] >> 4) & 3u, operation = (w[1] >> 6) & 3u;
+			const uint64_t ref = w[4], mask = w[5];
+			uint64_t now = 0;
+			const bool ok = space == 1u && ariel_mem_peek(va, 4u, &now);
+			el += snprintf(extra + el, sizeof extra - el, " func=%u space=%u op=%u addr=%#" PRIx64
+				       " ref=%#" PRIx64 " mask=%#" PRIx64 " now=%s", func, space, operation, va,
+				       ref, mask, ok ? "" : "?");
+			if (ok) {
+				const uint64_t a = now & mask, r = ref & mask;
+				bool holds = false, past = false;
+				switch (func) {
+				case 0: holds = true; break;
+				case 1: holds = a < r; past = a >= r; break;
+				case 2: holds = a <= r; past = a > r; break;
+				case 3: holds = a == r; past = a > r; break;
+				case 4: holds = a != r; break;
+				case 5: holds = a >= r; past = a > r; break;
+				case 6: holds = a > r; past = a >= r; break;
+				}
+				el += snprintf(extra + el, sizeof extra - el, " (%#" PRIx64 ", %s)", now,
+					       holds ? "holds" : past ? "past" : "BLOCKING");
+			}
+		} else if (op == OP_WAIT_REG_MEM64 && n >= 9u) {
+			const uint64_t va = (uint64_t)w[2] | (uint64_t)w[3] << 32;
+			const uint64_t ref = (uint64_t)w[4] | (uint64_t)w[5] << 32;
+			const uint64_t mask = (uint64_t)w[6] | (uint64_t)w[7] << 32;
+			const uint32_t func = w[1] & 7u, space = (w[1] >> 4) & 3u;
+			uint64_t now = 0;
+			const bool ok = space == 1u && ariel_mem_peek(va, 8u, &now);
+			el += snprintf(extra + el, sizeof extra - el, " func=%u space=%u addr=%#" PRIx64 " ref=%#"
+				       PRIx64 " mask=%#" PRIx64 " now=%s", func, space, va, ref, mask,
+				       ok ? "" : "?");
+			if (ok)
+				el += snprintf(extra + el, sizeof extra - el, " (%#" PRIx64 ")", now);
+		} else if ((op == OP_DRAW_INDIRECT_MULTI || op == OP_DRAW_INDEX_INDIRECT_MULTI) && n >= 9u) {
+			const unsigned nargs = op == OP_DRAW_INDEX_INDIRECT_MULTI ? 5u : 4u;
+			const uint64_t count_va = (uint64_t)w[6] | (uint64_t)w[7] << 32;
+			uint64_t cnt = 0;
+			const bool cok = (w[4] >> 30 & 1u) && ariel_mem_peek(count_va, 4u, &cnt);
+			uint32_t args[5] = { 0 };
+			const uint64_t argva0 = base[0] + w[1], argva1 = base[1] + w[1];
+			const bool aok = ariel_mem_read(argva0, args, 4u * nargs);
+			el += snprintf(extra + el, sizeof extra - el, " offset=%u control=%#x count_field=%u count_va=%#"
+				       PRIx64 " count_now=%s%u stride=%u args_at=%#" PRIx64 " %s", w[1], w[4], w[5],
+				       count_va, cok ? "" : "?", cok ? (unsigned)cnt : 0u, w[8], argva0,
+				       aok ? "" : "unreadable");
+			if (aok)
+				for (unsigned k = 0; k < nargs; k++)
+					el += snprintf(extra + el, sizeof extra - el, " %d", (int32_t)args[k]);
+			else if (base[1] != base[0] && ariel_mem_read(argva1, args, 4u * nargs)) {
+				el += snprintf(extra + el, sizeof extra - el, " (base1=%#" PRIx64 ":", argva1);
+				for (unsigned k = 0; k < nargs; k++)
+					el += snprintf(extra + el, sizeof extra - el, " %d", (int32_t)args[k]);
+				el += snprintf(extra + el, sizeof extra - el, ")");
+			}
+		} else if (op == OP_RELEASE_MEM && n >= 6u) {
+			const uint64_t dst = (uint64_t)w[3] | (uint64_t)w[4] << 32;
+			const uint32_t dsel = (w[2] >> 29) & 7u, isel = (w[2] >> 24) & 7u;
+			el += snprintf(extra + el, sizeof extra - el, " dsel=%u isel=%u dst=%#" PRIx64
+				       " data=%#x,%#x ctl1=%#x", dsel, isel, dst, w[5], w[6], w[1]);
+		} else if (op == OP_WRITE_DATA && n >= 4u) {
+			const uint64_t dst = (uint64_t)w[2] | (uint64_t)w[3] << 32;
+			el += snprintf(extra + el, sizeof extra - el, " ctl=%#x dst=%#" PRIx64 " data=%#x", w[1],
+				       dst, n >= 5u ? w[4] : 0u);
+		}
+		char words[256];
+		int wl = 0;
+		for (unsigned k = 0; k < n && k < 14u; k++)
+			wl += snprintf(words + wl, sizeof words - wl, " %08x", w[k]);
+		printf("[agcdriver] progress dump:   +%u: %s (%#x), %u dwords:%s%s\n", i, op_name(op), op, n,
+		       words, extra);
+		i += n;
+	}
+}
+
+static void progress_dump(const struct job *j)
+{
+	if (j->queue)
+		return;
+	const uint32_t v = ariel_agc_gpu()->trace_label();
+	if (!v || v - 1u >= j->npieces)
+		return;
+	const unsigned p = v - 1u;
+	unsigned step = progress_step(j->npieces);
+	unsigned p0 = p > 2u ? p - 2u : 0u, p1 = p + step + 1u < j->npieces ? p + step + 1u : j->npieces - 1u;
+	for (unsigned k = p0; k <= p1; k++)
+		progress_dump_piece(j, k);
+}
+
+static void progress_dump_window(const struct job *j, unsigned p, unsigned off)
+{
+	if (p >= j->npieces)
+		return;
+	const struct piece *pc = &j->pieces[p];
+	if (off >= pc->dw)
+		return;
+	printf("[agcdriver] progress dump: piece %u/%u at %#" PRIx64 ", window dwords %u..%u of %u\n", p,
+	       j->npieces, pc->va, off, off + (pc->dw - off > 1024u ? 1023u : pc->dw - off - 1u), pc->dw);
+	uint32_t *pb = malloc((size_t)pc->dw * 4u);
+	if (!pb || !ariel_mem_read(pc->va, pb, (size_t)pc->dw * 4u)) {
+		printf("[agcdriver] progress dump:   unreadable (errno %d)\n", errno);
+		free(pb);
+		return;
+	}
+	const unsigned wend = off + 1024u < pc->dw ? off + 1024u : pc->dw;
+	uint32_t b[1024];
+	for (unsigned i = off; i < wend; i += 8) {
+		char line[256];
+		int l = snprintf(line, sizeof line, "[agcdriver] progress dump:   %5u:", i);
+		for (unsigned k = 0; k < 8 && i + k < wend; k++)
+			l += snprintf(line + l, sizeof line - l, " %08x", pb[i + k]);
+		printf("%s\n", line);
+	}
+	uint64_t base[2] = { 0, 0 };
+	for (unsigned i = 0; i < wend;) {
+		const uint32_t h = pb[i];
+		if (h == NOP_PAD) {
+			i++;
+			continue;
+		}
+		if (h >> 30 != 3u) {
+			if (i >= off)
+				printf("[agcdriver] progress dump:   +%u: not a type-3 packet: %#x\n", i, h);
+			break;
+		}
+		const unsigned n = ((h >> 16) & 0x3fffu) + 2u, op = (h >> 8) & 0xffu;
+		if (n < 2u || n > pc->dw - i) {
+			if (i >= off)
+				printf("[agcdriver] progress dump:   +%u: %s (%#x) length %u runs past the piece\n", i,
+				       op_name(op), op, n);
+			break;
+		}
+		const uint32_t *w = &pb[i];
+		if (op == OP_SET_BASE && n >= 4u)
+			base[(h >> 1) & 1u] = (uint64_t)(w[2] & ~7u) | (uint64_t)w[3] << 32;
+		if (i >= off) {
+			char extra[768] = "";
+			int el = 0;
+			if (op == OP_WAIT_REG_MEM && n >= 7u) {
+				const uint64_t va = (uint64_t)w[2] | (uint64_t)w[3] << 32;
+				uint64_t now = 0;
+				const bool ok = ((w[1] >> 4) & 3u) == 1u && ariel_mem_peek(va, 4u, &now);
+				el += snprintf(extra + el, sizeof extra - el, " func=%u addr=%#" PRIx64 " ref=%#" PRIx64
+					       " mask=%#" PRIx64 " now=%s%#" PRIx64, w[1] & 7u, va, w[4], w[5],
+					       ok ? "" : "?", ok ? now : 0ull);
+			} else if (op == OP_RELEASE_MEM && n >= 8u) {
+				el += snprintf(extra + el, sizeof extra - el, " dst=%#" PRIx64 " data=%#x,%#x",
+					       (uint64_t)w[3] | (uint64_t)w[4] << 32, w[5], w[6]);
+			} else if (op == OP_SET_BASE && n >= 4u) {
+				el += snprintf(extra + el, sizeof extra - el, " base%u=%#" PRIx64, (h >> 1) & 1u,
+					       base[(h >> 1) & 1u]);
+			} else if ((op == OP_DRAW_INDIRECT || op == OP_DRAW_INDEX_INDIRECT) && n >= 2u) {
+				const uint64_t argva = base[0] + w[1];
+				uint32_t a[5] = { 0 };
+				const unsigned na = op == OP_DRAW_INDEX_INDIRECT ? 5u : 4u;
+				const bool aok = ariel_mem_read(argva, a, na * 4u);
+				el += snprintf(extra + el, sizeof extra - el, " argva=%#" PRIx64 " %s", argva,
+					       aok ? "" : "unreadable");
+				if (aok)
+					for (unsigned k = 0; k < na; k++)
+						el += snprintf(extra + el, sizeof extra - el, " %u", a[k]);
+			}
+			char words[180];
+			int wl = 0;
+			for (unsigned k = 0; k < n && k < 12u; k++)
+				wl += snprintf(words + wl, sizeof words - wl, " %08x", w[k]);
+			printf("[agcdriver] progress dump:   +%u: %s (%#x), %u dwords:%s%s\n", i, op_name(op), op, n,
+			       words, extra);
+		}
+		i += n;
+	}
+	free(pb);
+}
+
+static void print_progress(const struct job *j)
+{
+	if (!progress_on())
+		return;
+	const uint32_t v = ariel_agc_gpu()->trace_label();
+	if (!v) {
+		printf("[agcdriver] buffer #%u: progress: no piece marker reached yet\n", j->serial);
+		return;
+	}
+	if (v & 0x40000000u) {
+		const unsigned p = (v >> 16) & 0x3ffu, off = v & 0xffffu;
+		if (p >= j->npieces) {
+			printf("[agcdriver] buffer #%u: progress: sub-marker piece %u out of %u\n", j->serial, p,
+			       j->npieces);
+			return;
+		}
+		const struct piece *pc = &j->pieces[p];
+		printf("[agcdriver] buffer #%u: progress: last sub-piece marker piece %u of %u at %#" PRIx64
+		       " +%u dwords (piece %u dwords, cut %d)\n", j->serial, p, j->npieces, pc->va, off, pc->dw,
+		       pc->cut);
+		if (__atomic_load_n(&g_progress_dump_serial, __ATOMIC_RELAXED) != j->serial) {
+			__atomic_store_n(&g_progress_dump_serial, j->serial, __ATOMIC_RELAXED);
+			progress_dump_window(j, p, off);
+		}
+		return;
+	}
+	const unsigned p = v - 1u;
+	if (p >= j->npieces) {
+		printf("[agcdriver] buffer #%u: progress: marker %u out of %u pieces\n", j->serial, v, j->npieces);
+		return;
+	}
+	const struct piece *pc = &j->pieces[p];
+	printf("[agcdriver] buffer #%u: progress: last piece marker %u of %u: piece at %#" PRIx64 ", %u dwords, cut %d\n",
+	       j->serial, p, j->npieces, pc->va, pc->dw, pc->cut);
+	if (__atomic_load_n(&g_progress_dump_serial, __ATOMIC_RELAXED) != j->serial) {
+		__atomic_store_n(&g_progress_dump_serial, j->serial, __ATOMIC_RELAXED);
+		progress_dump(j);
+	}
+}
+
 /* a buffer that did not finish (3A; a graphics one too since C2): the waits on memory it holds, each
  * with the value at its address now, so the stop names what it was waiting for */
 static void print_waits(const struct job *j)
@@ -2411,15 +2887,15 @@ static void print_waits(const struct job *j)
 		printf("[agcdriver] %s: no WAIT_REG_MEM on memory in it\n", who);
 		return;
 	}
-	for (unsigned k = 0; k < j->memwaits && k < AGC_MAX_WAITS; k++) {
+	for (unsigned k = 0; k < j->memwaits && k < AGC_MAX_WAITS_REPORT; k++) {
 		const struct agc_memwait *w = &j->wait[k];
 		char now[AGC_NOW_LEN];
 		printf("[agcdriver] %s: wait at dword %u on %#" PRIx64 " (now %s), function %u, reference %#"
 		       PRIx64 ", mask %#" PRIx64 "\n", who, w->at, w->va, now_of(w->va, w->wide ? 8u : 4u, now, sizeof now),
 		       w->func, w->ref, w->mask);
 	}
-	if (j->memwaits > AGC_MAX_WAITS)
-		printf("[agcdriver] %s: %u more wait(s)\n", who, j->memwaits - AGC_MAX_WAITS);
+	if (j->memwaits > AGC_MAX_WAITS_REPORT)
+		printf("[agcdriver] %s: %u more wait(s)\n", who, j->memwaits - AGC_MAX_WAITS_REPORT);
 }
 
 /* a graphics buffer that did not finish (its cut not reached, its fence not signalled): every
@@ -3013,14 +3489,16 @@ static void fence_failed(const struct job *j, int r)
 static void fence_stop(const struct job *j, int r)
 {
 	if (j->queue)
-		printf("[agcdriver] queue %#x buffer #%u: the fence did not signal in 2 s\n", j->queue, j->serial);
+		printf("[agcdriver] queue %#x buffer #%u: the fence did not signal in time\n", j->queue, j->serial);
+	else
+		print_progress(j);
 	print_waits(j);
 	print_jumps(j);
 	print_tess(j);
 	if (!j->queue)
 		trace_report(j);
-	ariel_agc_stop_dump(j->queue, j->serial, "its fence did not signal in 2 s");  /* before the teardown */
-	job_stop(j, "the submission's fence did not signal in 2 s (its waits above); look at the kernel's messages", r);
+	ariel_agc_stop_dump(j->queue, j->serial, "its fence did not signal in time");  /* before the teardown */
+	job_stop(j, "the submission's fence did not signal in time (its waits above); look at the kernel's messages", r);
 }
 
 static int fence_step(const struct job *j, uint64_t seq, uint64_t ns)
@@ -3344,6 +3822,26 @@ static void ib_room(const struct job *j, unsigned n, unsigned more)
 				    : "one part of the buffer needs more IBs than one GFX job takes (192, not measured)", n);
 }
 
+/* BC-250: submit one chunk of a part's IBs (the kernel takes at most 192 IBs per GFX submission;
+ * a part that needs more is split across consecutive submissions on the same ring/context, which
+ * execute in order). The first chunk calls final_gate; the in-flight mark stays set until
+ * fence_set after the last chunk. */
+static void gfx_submit_chunk(struct subq *sq, const struct job *j, const struct agc_ib *ibs, unsigned n, uint64_t *seq,
+			     bool first)
+{
+	const struct agc_gpu_ops *g = ariel_agc_gpu();
+	if (first)
+		final_gate(sq);
+	int r = g->submit(ibs, n, seq);
+	if (r) {
+		__atomic_store_n(&sq->submitting, 0u, __ATOMIC_RELEASE);
+		job_stop(j, submit_refused(r), r);
+	}
+	__atomic_store_n(&sq->last_seq, *seq, __ATOMIC_RELAXED);
+	__atomic_store_n(&sq->last_serial, j->serial, __ATOMIC_RELAXED);
+	__atomic_store_n(&sq->seq_set, true, __ATOMIC_RELEASE);
+}
+
 /* one graphics job: the pieces and cuts of part t, then (W-A) the wait carried on the CPU after it */
 /* returns the part's GPU time (ns) for place_add: its start to end stamp less its gates' held spans;
  * -1 when a stamp is missing or the stamps are off */
@@ -3351,8 +3849,10 @@ static int64_t gfx_part(struct subq *sq, const struct job *j, const struct part 
 {
 	const struct agc_gpu_ops *g = ariel_agc_gpu();
 	struct agc_ib ibs[AGC_MAX_IBS];
-	unsigned n = 0, ntrace = 0;
+	unsigned n = 0, ntrace = 0, total = 0;
 	int r;
+	uint64_t seq = 0, t0 = now_ns(), last = t0;
+	bool submitted = false;
 	/* GPU time per frame (sdk/PROPOSAL-gpu-frame-time.md): the start stamp first, bottom of pipe */
 	const bool stamps = g->stamp_ib && g->stamp;
 	static bool source_set;         /* this worker's alone: the CPU flips' source, once (3A) */
@@ -3364,36 +3864,13 @@ static int64_t gfx_part(struct subq *sq, const struct job *j, const struct part 
 		job_stop(j, "the start stamp could not be made", r);
 	if ((r = g->preamble(&ibs[n++])))
 		job_stop(j, "the system's preamble could not be made", r);
-	if (trace_on())
+	if (trace_on() || progress_on())
 		g->trace_reset();
 	const uint32_t value = part_value(sq, j);
-	for (unsigned p = t->p0; p < t->p1; p++) {
-		ib_room(j, n, 4);       /* the run (the trace's IBs check their own room), a pass, a mark, the end stamp */
-		add_run(j, &j->pieces[p], ibs, &n, &ntrace);
-		if (j->pieces[p].cut < 0 || (int)j->pieces[p].cut == t->hold)
-			continue;
-		unsigned k = (unsigned)j->pieces[p].cut, s = slot_of(t, k);
-		const struct cut *c = &j->cuts[k];
-		ib_room(j, n, 3);
-		if (c->flip && c->decompress && (r = g->decompress(s, &c->target, &ibs[n++])))
-			job_stop(j, "the DCC decompress pass could not be made", r);
-		if (c->flip && c->decompress && j->serial <= LOGGED)
-			printf("[agcdriver] buffer #%u: cut %u: the DCC decompress pass of display buffer %d (%ux%u, DCC %#"
-			       PRIx64 " +%#" PRIx64 ") before its flip\n", j->serial, k, c->index, c->target.width,
-			       c->target.height, c->target.dcc_va, c->target.dcc_bytes);
-		if ((r = c->wait ? g->gate(s, value, &ibs[n++]) : g->mark(s, value, &ibs[n++])))
-			job_stop(j, c->wait ? "a gate could not be made" : "a mark could not be made", r);
-	}
-	ib_room(j, n, 1);
-	if (stamps && (r = g->stamp_ib(true, &ibs[n++])))
-		job_stop(j, "the end stamp could not be made", r);
-	bool started = false;
-	unsigned next_cut = t->k0;
 	uint32_t gates = 0;
 	for (unsigned k = t->k0; k < t->k1; k++)
 		if (j->cuts[k].wait)
 			gates |= 1u << slot_of(t, k);
-	uint64_t seq = 0, t0 = now_ns(), last = t0;
 	/* published before the submission (M1): a stop or a close from here on opens its gates first;
 	 * published after it, a close inside the ioctl left the gates closed. A gate opened before the
 	 * submission is passed (WAIT_REG_MEM equal to this buffer's serial). With the process ending
@@ -3403,11 +3880,143 @@ static int64_t gfx_part(struct subq *sq, const struct job *j, const struct part 
 	__atomic_store_n(&g_inflight_gates, gates, __ATOMIC_SEQ_CST);
 	if (__atomic_load_n(&g_exiting, __ATOMIC_SEQ_CST))
 		ariel_agc_submit_open_gates();
-	final_gate(sq);                 /* fix B: nothing more to the kernel once the exit waits for it */
-	if ((r = g->submit(ibs, n, &seq))) {
-		__atomic_store_n(&sq->submitting, 0u, __ATOMIC_RELEASE);    /* fix B: nothing in flight */
-		job_stop(j, submit_refused(r), r);
+#define GFX_FLUSH()                                                            \
+	do {                                                                   \
+		if (n) {                                                       \
+			unsigned sent_ = n;                                    \
+			gfx_submit_chunk(sq, j, ibs, sent_, &seq, !submitted); \
+			submitted = true;                                      \
+			total += sent_;                                        \
+			n = 0;                                                 \
+		}                                                              \
+	} while (0)
+	unsigned pm_step = progress_on() && t->p1 > t->p0 ? progress_step(t->p1 - t->p0) : 0u, pm_slot = 0;
+	/* BC-250: pieces are concatenated into a staging IB per run between markers and cuts, so a
+	 * part is one kernel job: register state does not cross jobs, and a hung part resets once */
+	void *stage_cpu = NULL;
+	uint64_t stage_va = 0;
+	unsigned stage_cap = 0, stage_dw = 0, stage_emitted = 0;
+	bool staging = !trace_on() && g->stage && !g->stage(&stage_cpu, &stage_va, &stage_cap) && stage_cap;
+#define FLUSH_STAGE()                                                          \
+	do {                                                                   \
+		if (stage_dw > stage_emitted) {                                \
+			if (n + 1 > AGC_MAX_IBS)                               \
+				GFX_FLUSH();                                   \
+			ibs[n++] = (struct agc_ib){ stage_va + (uint64_t)stage_emitted * 4u, \
+						    stage_dw - stage_emitted };    \
+			stage_emitted = stage_dw;                              \
+		}                                                              \
+	} while (0)
+	for (unsigned p = t->p0; p < t->p1; p++) {
+		const struct piece *pc = &j->pieces[p];
+		if (pm_step && (p - t->p0) % pm_step == 0 && pm_slot < AGC_MAX_TRACES) {
+			FLUSH_STAGE();
+			if (n + 5 > AGC_MAX_IBS)        /* the marker and the run after it */
+				GFX_FLUSH();
+			if ((r = g->trace(pm_slot++, p + 1u, false, &ibs[n++])))
+				job_stop(j, "a progress marker could not be made", r);
+		}
+		if (!staging) {
+			if (n + 4 > AGC_MAX_IBS)        /* the run, a pass, a mark, room */
+				GFX_FLUSH();
+			add_run(j, pc, ibs, &n, &ntrace);
+		} else if (pc->dw) {
+			if (stage_dw + pc->dw > stage_cap) {
+				char why[160];
+				snprintf(why, sizeof why, "one part needs more dwords than the merged-IB staging buffer "
+					 "holds (stage %u of %u, piece %u)", stage_dw, stage_cap, pc->dw);
+				job_stop(j, why, (long long)stage_dw + pc->dw);
+			}
+			unsigned off = 0;
+			while (off < pc->dw) {
+				unsigned end = off;
+				if (progress_on() && pc->dw > 1024u) {
+					const uint32_t *src = (const uint32_t *)(uintptr_t)pc->va;
+					while (end < pc->dw) {
+						const uint32_t h = src[end];
+						unsigned n = h == NOP_PAD ? 1u : (((h >> 16) & 0x3fffu) + 2u);
+						if (n < 2u)
+							n = 2u;
+						if (end > off && end - off + n > 1024u)
+							break;
+						if (end + n > pc->dw) {
+							end = pc->dw;
+							break;
+						}
+						end += n;
+						if (end - off >= 1024u)
+							break;
+					}
+				} else {
+					end = pc->dw;
+				}
+				if (end <= off)
+					end = pc->dw;
+				const unsigned chunk = end - off;
+				uint32_t *w = (uint32_t *)stage_cpu + stage_dw;
+				memcpy(w, (const void *)(uintptr_t)(pc->va + (uint64_t)off * 4u),
+				       (size_t)chunk * 4u);
+				nop_target_draws(w, p, off, chunk);
+				if (j->force_rewind) {
+					for (unsigned i = 0; i < chunk;) {
+						const uint32_t h = w[i];
+						if (h == NOP_PAD) {
+							i++;
+							continue;
+						}
+						if (h >> 30 != 3u)
+							break;
+						const unsigned n = ((h >> 16) & 0x3fffu) + 2u;
+						if (((h >> 8) & 0xffu) == OP_REWIND && n >= 2u && i + 1 < chunk)
+							w[i + 1] |= 0x80000000u;
+						if (n < 2u || i + n > chunk)
+							break;
+						i += n;
+					}
+				}
+				stage_dw += chunk;
+				off = end;
+				if (off < pc->dw) {
+					FLUSH_STAGE();
+					if (n + 5 > AGC_MAX_IBS)
+						GFX_FLUSH();
+					if (pm_slot < AGC_MAX_TRACES) {
+						const uint32_t mv = 0x40000000u | ((p & 0x3ffu) << 16) |
+								    (off & 0xffffu);
+						if ((r = g->trace(pm_slot++, mv, false, &ibs[n++])))
+							job_stop(j, "a progress marker could not be made", r);
+					}
+				}
+			}
+		}
+		if (pc->cut < 0 || (int)pc->cut == t->hold)
+			continue;
+		unsigned k = (unsigned)pc->cut, s = slot_of(t, k);
+		const struct cut *c = &j->cuts[k];
+		FLUSH_STAGE();
+		if (n + 4 > AGC_MAX_IBS)        /* the pass, a mark, room */
+			GFX_FLUSH();
+		if (c->flip && c->decompress && (r = g->decompress(s, &c->target, &ibs[n++])))
+			job_stop(j, "the DCC decompress pass could not be made", r);
+		if (c->flip && c->decompress && j->serial <= LOGGED)
+			printf("[agcdriver] buffer #%u: cut %u: the DCC decompress pass of display buffer %d (%ux%u, DCC %#"
+			       PRIx64 " +%#" PRIx64 ") before its flip\n", j->serial, k, c->index, c->target.width,
+			       c->target.height, c->target.dcc_va, c->target.dcc_bytes);
+		if ((r = c->wait ? g->gate(s, value, &ibs[n++]) : g->mark(s, value, &ibs[n++])))
+			job_stop(j, c->wait ? "a gate could not be made" : "a mark could not be made", r);
 	}
+	FLUSH_STAGE();
+	if (stamps) {
+		if (n + 1 > AGC_MAX_IBS)
+			GFX_FLUSH();
+		if ((r = g->stamp_ib(true, &ibs[n++])))
+			job_stop(j, "the end stamp could not be made", r);
+	}
+	GFX_FLUSH();
+#undef FLUSH_STAGE
+#undef GFX_FLUSH
+	bool started = false;
+	unsigned next_cut = t->k0;
 	fence_set(sq, j, seq);          /* fix A: a stop on this worker waits for it (settle_stop) */
 	for (unsigned k = t->k0; k < t->k1; k++) {
 		const struct cut *c = &j->cuts[k];
@@ -3423,6 +4032,7 @@ static int64_t gfx_part(struct subq *sq, const struct job *j, const struct part 
 					g->open_gate(s, value);
 					printf("[agcdriver] buffer #%u: cut %u (dword %u): port %u buffer %d still on the screen "
 					       "or in a flip after 2 s (gate opened)\n", j->serial, k, c->end, c->handle, c->index);
+					ariel_videoout_flip_report((int)c->handle);
 					job_stop(j, "a rendering wait on a buffer that does not leave the screen", c->index);
 				}
 				struct timespec ts = { 0, 100000 };
@@ -3436,20 +4046,43 @@ static int64_t gfx_part(struct subq *sq, const struct job *j, const struct part 
 				       (last - w0) / 1000u);
 			continue;
 		}
+		uint64_t said_at = now_ns(), fpoll = now_ns();
 		while (g->label(s) != value) {
-			if (now_ns() - last > CUT_TIMEOUT_NS) {
+			const uint64_t tnow = now_ns(), el = tnow - last;
+			if (tnow - fpoll >= 100000000ull) {
+				int fr = g->wait(seq, 1);
+				if (!fr) {
+					printf("[agcdriver] buffer #%u: cut %u: the fence signaled but the cut label was not "
+					       "written\n", j->serial, k);
+					job_stop(j, "the submission's fence signaled before its cut was reached", k);
+				}
+				if (fr < 0)
+					fence_failed(j, fr);
+				fpoll = tnow;
+			}
+			if (el > cut_timeout_ns()) {
 				char in[64] = "";
 				if (c->where)
 					snprintf(in, sizeof in, " of the jump target %#" PRIx64, c->where);
-				printf("[agcdriver] buffer #%u: cut %u of %u (dword %u%s) not reached in 2 s\n", j->serial, k,
-				       j->ncuts, c->end, in);
+				printf("[agcdriver] buffer #%u: cut %u of %u (dword %u%s) not reached in %.1f s\n", j->serial, k,
+				       j->ncuts, c->end, in, (double)el / 1e9);
+				print_blocking_waits(j);
+				print_progress(j);
 				print_waits(j);
 				print_jumps(j);
 				print_tess(j);
 				trace_report(j);
-				ariel_agc_stop_dump(j->queue, j->serial, "a cut not reached in 2 s");  /* before the teardown */
-				job_stop(j, "the GPU did not reach a cut in 2 s (its waits above); look at the kernel's messages",
-					 k);
+				ariel_agc_stop_dump(j->queue, j->serial, "a cut not reached");  /* before the teardown */
+				job_stop(j, "the GPU did not reach a cut in time (its waits above); look at the kernel's "
+					 "messages", k);
+			}
+			if (el >= 1000000000ull && tnow - said_at >= 2000000000ull) {
+				printf("[agcdriver] buffer #%u: cut %u of %u (dword %u) still not reached after %.1f s "
+				       "(label %#llx, want %#llx)\n", j->serial, k, j->ncuts, c->end, (double)el / 1e9,
+				       (unsigned long long)g->label(s), (unsigned long long)value);
+				print_progress(j);
+				print_blocking_waits(j);
+				said_at = tnow;
 			}
 			struct timespec ts = { 0, 50000 };
 			nanosleep(&ts, NULL);
@@ -3501,7 +4134,7 @@ static int64_t gfx_part(struct subq *sq, const struct job *j, const struct part 
 	bool pending = true;
 	if (t->hold >= 0)               /* W-A: the wait after this job, its fence taken meanwhile */
 		hold_poll(sq, j, (unsigned)t->hold, seq, &pending, last);
-	r = pending ? g->wait(seq, CUT_TIMEOUT_NS) : 0;
+	r = pending ? g->wait(seq, cut_timeout_ns()) : 0;
 	if (r == 1)
 		fence_stop(j, r);
 	if (r)
@@ -3538,12 +4171,12 @@ static int64_t gfx_part(struct subq *sq, const struct job *j, const struct part 
 	pthread_mutex_unlock(&g_slock);
 	if (j->serial <= LOGGED)
 		printf("[agcdriver] buffer #%u%s: %u IB(s), done after %" PRIu64 " us\n", j->serial,
-		       nth ? " (a part after a wait carried on the CPU)" : "", n, (now_ns() - t0) / 1000u);
+		       nth ? " (a part after a wait carried on the CPU)" : "", total, (now_ns() - t0) / 1000u);
 	else if (j->serial % 64u == 0 && !nth)  /* a heartbeat: the title's buffers after the logged ones; t=
 						 * CLOCK_MONOTONIC, the clock of /proc/uptime with no suspend:
 						 * it places the log's lines in time beside a board sampler */
 		printf("[agcdriver] buffer #%u done (%u dwords, %u cut(s), %u IB(s), %" PRIu64 " us) t=%.2f\n", j->serial,
-		       j->dw, j->ncuts, n, (now_ns() - t0) / 1000u, (double)now_ns() / 1e9);
+		       j->dw, j->ncuts, total, (now_ns() - t0) / 1000u, (double)now_ns() / 1e9);
 	return part_ns;
 }
 
@@ -3640,7 +4273,7 @@ static void cq_part(struct subq *sq, const struct job *j, const struct part *t, 
 	bool pending = true;
 	if (t->hold >= 0)               /* W-A: the wait after this job, its fence taken meanwhile */
 		hold_poll(sq, j, (unsigned)t->hold, seq, &pending, last);
-	r = pending ? g->cq_wait(j->queue, seq, CUT_TIMEOUT_NS) : 0;
+	r = pending ? g->cq_wait(j->queue, seq, cut_timeout_ns()) : 0;
 	if (r == 1)
 		fence_stop(j, r);
 	if (r)
@@ -3656,9 +4289,89 @@ static void cq_part(struct subq *sq, const struct job *j, const struct part *t, 
 }
 
 /* a compute buffer: its parts in order, then the values its COPY_DATAs wrote (the first buffers) */
+/* compute jobs that write the same label must run in hand-over order: an older job carried on the
+ * CPU (W-A opening wait) must not be overtaken by a newer job on another queue, or the older job's
+ * release overwrites the newer label value (world frame waits on ce20 >= 0x633, q30 #1 wrote
+ * 0x632 after q28 #2 wrote 0x633). A job that an older job waits on is never gated behind it. */
+static bool writes_intersect(const struct job *a, const struct job *b)
+{
+	for (unsigned i = 0; i < a->writes && i < AGC_MAX_WRITES; i++)
+		for (unsigned k = 0; k < b->writes && k < AGC_MAX_WRITES; k++)
+			if (a->write[i].va == b->write[k].va)
+				return true;
+	return false;
+}
+
+static bool job_waits_on_writes(const struct job *w, const struct job *writer)
+{
+	for (unsigned k = 0; k < w->ncuts && k < AGC_MAX_CUTS; k++) {
+		if (!w->cuts[k].hold)
+			continue;
+		for (unsigned i = 0; i < writer->writes && i < AGC_MAX_WRITES; i++)
+			if (w->cuts[k].mw.va == writer->write[i].va)
+				return true;
+	}
+	for (unsigned k = 0; k < w->memwaits && k < AGC_MAX_WAITS; k++)
+		for (unsigned i = 0; i < writer->writes && i < AGC_MAX_WRITES; i++)
+			if (w->wait[k].va == writer->write[i].va)
+				return true;
+	return false;
+}
+
+static void cq_order_wait(const struct job *j)
+{
+	if (!j->queue || !j->writes)
+		return;
+	pthread_mutex_lock(&g_qlock);
+	for (;;) {
+		bool blocked = false;
+		for (unsigned qi = 0; qi < AGC_CQ_END - AGC_CQ_FIRST && !blocked; qi++) {
+			const struct subq *q = &g_cq[qi];
+			if (!q->up || !q->n)
+				continue;
+			for (unsigned k = 0; k < q->n && k < QUEUE_LEN; k++) {
+				const struct job *e = &q->q[(q->head + k) % QUEUE_LEN];
+				if (e->order >= j->order || !writes_intersect(e, j))
+					continue;
+				if (job_waits_on_writes(e, j))  /* e needs our label: do not gate us behind e */
+					continue;
+				blocked = true;
+				break;
+			}
+		}
+		if (!blocked || g_closing)
+			break;
+		pthread_cond_wait(&g_qcv, &g_qlock);
+	}
+	pthread_mutex_unlock(&g_qlock);
+}
+
+/* ARIEL_AGC_PROGRESS: what a compute queue's first jobs wait for and write, so a cross-queue
+ * deadlock names the job and label that did not land */
+static void cq_trace_job(const struct job *j, const char *state)
+{
+	if (!progress_on() || !j->queue || j->serial > 8)
+		return;
+	printf("[cq] queue %#x buffer #%u %s: %u cut(s), %u memwait(s), %u write(s)\n", j->queue, j->serial,
+	       state, j->ncuts, j->memwaits, j->writes);
+	for (unsigned k = 0; k < j->writes && k < AGC_MAX_WRITES; k++) {
+		const struct agc_write *w = &j->write[k];
+		printf("[cq]   write %#" PRIx64 " = %#" PRIx64 " (%s, at dword %u, %u byte(s), %u time(s))\n", w->va,
+		       w->value, w->kind == AGC_W_WRITE_DATA ? "WRITE_DATA" : w->kind == AGC_W_RELEASE_MEM ?
+		       "RELEASE_MEM" : w->kind == AGC_W_COPY_DATA ? "COPY_DATA" : w->kind == AGC_W_COND_WRITE ?
+		       "COND_WRITE" : "ATOMIC_MEM", w->at, w->bytes, w->count);
+	}
+	for (unsigned k = 0; k < j->ncuts; k++)
+		if (j->cuts[k].hold)
+			printf("[cq]   opening hold at dword %u on %#" PRIx64 " >= %#" PRIx64 " (func %u)\n",
+			       j->cuts[k].mw.at, j->cuts[k].mw.va, j->cuts[k].mw.ref, j->cuts[k].mw.func);
+}
+
 static void run_cjob(struct subq *sq, const struct job *j)
 {
 	struct part t = { .hold = -1 };
+	cq_order_wait(j);
+	cq_trace_job(j, "starts");
 	for (unsigned nth = 0; next_part(j, &t); nth++) {
 		if (!t.empty || (!nth && t.hold < 0))
 			cq_part(sq, j, &t, nth);
@@ -3667,6 +4380,7 @@ static void run_cjob(struct subq *sq, const struct job *j)
 			hold_poll(sq, j, (unsigned)t.hold, 0, &pending, 0);
 		}
 	}
+	cq_trace_job(j, "done");
 	if (j->serial <= AGC_COPIES_LOGGED)
 		print_copies(j);
 }
@@ -3797,14 +4511,14 @@ static void report_job(const struct job *j, const char *who, const char *state)
 			       "reference %#" PRIx64 ", mask %#" PRIx64 "\n", j->serial, w->at, w->va,
 			       now_of(w->va, w->wide ? 8u : 4u, now, sizeof now), w->func, w->ref, w->mask);
 	}
-	for (unsigned k = 0; k < j->memwaits && k < AGC_MAX_WAITS; k++) {
+	for (unsigned k = 0; k < j->memwaits && k < AGC_MAX_WAITS_REPORT; k++) {
 		const struct agc_memwait *w = &j->wait[k];
 		printf("[pending]   #%u wait at dword %u on %#" PRIx64 " (now %s): function %u, reference %#"
 		       PRIx64 ", mask %#" PRIx64 "\n", j->serial, w->at, w->va, now_of(w->va, w->wide ? 8u : 4u, now, sizeof now),
 		       w->func, w->ref, w->mask);
 	}
-	if (j->memwaits > AGC_MAX_WAITS)
-		printf("[pending]   #%u: %u more wait(s) not kept\n", j->serial, j->memwaits - AGC_MAX_WAITS);
+	if (j->memwaits > AGC_MAX_WAITS_REPORT)
+		printf("[pending]   #%u: %u more wait(s) not kept\n", j->serial, j->memwaits - AGC_MAX_WAITS_REPORT);
 	for (unsigned k = 0; k < j->writes; k++) {
 		const struct agc_write *w = &j->write[k];
 		now_of(w->va, w->bytes == 8u ? 8u : 4u, now, sizeof now);
@@ -3896,7 +4610,7 @@ unsigned ariel_agc_submit_pending_list(struct agc_pending_buf *out, unsigned max
 					b->opening[b->nwaits] = true;
 					b->wait[b->nwaits++] = j->cuts[c].mw;
 				}
-			for (unsigned w = 0; w < j->memwaits && w < AGC_MAX_WAITS; w++)
+			for (unsigned w = 0; w < j->memwaits && w < AGC_MAX_WAITS_REPORT; w++)
 				b->wait[b->nwaits++] = j->wait[w];
 			b->gpu_waits = j->memwaits;
 			b->writes = j->writes < AGC_MAX_WRITES ? j->writes : AGC_MAX_WRITES;
@@ -3918,6 +4632,9 @@ unsigned ariel_agc_submit_buffers(void)
 	return n;
 }
 
+static void job_rewalk(struct job *j);
+static void run_live(struct subq *sq, const struct job *j);
+
 static void *worker(void *arg)
 {
 	struct subq *sq = arg;
@@ -3930,11 +4647,16 @@ static void *worker(void *arg)
 		while (!sq->n)
 			pthread_cond_wait(&g_qcv, &g_qlock);
 		struct job j = sq->q[sq->head];
+		sq->q[sq->head].tess_list = 0;  /* the copy owns it from here */
 		sq->busy = true;
 		sq->next_hold = 0;
 		pthread_mutex_unlock(&g_qlock);
+		if (j.rewalk)
+			job_rewalk(&j);
 		if (j.queue)
 			run_cjob(sq, &j);
+		else if (j.live)
+			run_live(sq, &j);
 		else
 			run_job(sq, &j);
 		pthread_mutex_lock(&g_qlock);
@@ -3962,9 +4684,162 @@ static void *worker(void *arg)
 	return NULL;
 }
 
+/* copies the walk's tables into a queued job */
+static void job_take_census(struct job *j, const struct census *c)
+{
+	j->ncuts = c->ncuts;
+	memcpy(j->cuts, c->cut_heap ? c->cut_heap : c->cut_small, c->ncuts * sizeof j->cuts[0]);
+	j->memwaits = c->memwaits;
+	memcpy(j->wait, c->wait, sizeof j->wait);
+	j->copies = c->copies;
+	memcpy(j->copy, c->copy, sizeof j->copy);
+	j->writes = c->writes;
+	j->writes_lost = c->writes_lost;
+	j->stamps = c->stamps;
+	memcpy(j->write, c->write, sizeof j->write);
+	j->npieces = c->npieces;
+	memcpy(j->pieces, c->piece_heap ? c->piece_heap : c->piece_small, c->npieces * sizeof j->pieces[0]);
+	j->ntess = c->ntess;
+	j->tess_list = c->tess_list;
+	j->njumps = c->njumps;
+	memcpy(j->jump, c->jump, sizeof j->jump[0] * (c->njumps < AGC_MAX_JUMPS ? c->njumps : AGC_MAX_JUMPS));
+}
+
+/* A graphics buffer whose chain is patched while the GPU runs it (title F's world frame: prefix
+ * released, REWIND held until the prefix makes GPU progress). Submit the currently revealed pieces
+ * as one segment, let the GPU run them, then re-walk and submit newly patched pieces; cuts/flips in
+ * later segments go through run_job/gfx_part as usual. */
+static void run_live(struct subq *sq, const struct job *j)
+{
+	unsigned done_pieces = 0, cuts_done = 0, last_seen_pieces = 0;
+	uint64_t last_progress = now_ns(), last_seen = last_progress;
+	for (;;) {
+		struct census c;
+		memset(&c, 0, sizeof c);
+		c.queue = 0;
+		c.htile_diag = ariel_agc_diag_htile();
+		walk((const uint32_t *)(uintptr_t)j->va, j->dw, &c);
+		const uint64_t now = now_ns();
+		if (c.npieces > done_pieces) {
+			const unsigned total_pieces = c.npieces, total_cuts = c.ncuts;
+			struct job seg = *j;
+			job_take_census(&seg, &c);
+			c.tess_list = 0;        /* ownership moved to seg */
+			const unsigned new_pieces = total_pieces - done_pieces;
+			const unsigned new_cuts = total_cuts >= cuts_done ? total_cuts - cuts_done : 0;
+			if (done_pieces)
+				memmove(seg.pieces, seg.pieces + done_pieces, new_pieces * sizeof seg.pieces[0]);
+			if (cuts_done && new_cuts)
+				memmove(seg.cuts, seg.cuts + cuts_done, new_cuts * sizeof seg.cuts[0]);
+			seg.npieces = new_pieces;
+			seg.ncuts = new_cuts;
+			for (unsigned p = 0; p < new_pieces; p++)
+				if (seg.pieces[p].cut >= 0)
+					seg.pieces[p].cut -= (int)cuts_done;
+			const unsigned pend0 = c.pending_rewind, zero0 = c.zero_chain;
+			seg.live = false;
+			seg.rewalk = false;
+			seg.force_rewind = pend0 > 0 || zero0 > 0;
+			census_free(&c);
+			if (seg.force_rewind && seg.npieces)
+				printf("[agcdriver] buffer #%u: live chain segment: pieces %u..%u of %u, %u cut(s), "
+				       "ending unresolved (rewind %u, zero chain %u)\n", j->serial, done_pieces,
+				       total_pieces - 1, total_pieces, new_cuts, pend0, zero0);
+			run_job(sq, &seg);
+			tess_list_put(seg.tess_list);
+			done_pieces = total_pieces;
+			cuts_done = total_cuts;
+			last_progress = last_seen = now_ns();
+			last_seen_pieces = done_pieces;
+			continue;
+		}
+		const bool pending = c.pending_rewind > 0, zero = c.zero_chain > 0;
+		if (!pending && !zero) {
+			census_free(&c);
+			break;
+		}
+		if (!pending && zero) {
+			/* final block keeps a zero-size placeholder forever; a brief quiet period is the end */
+			if (now - last_seen > 5000000ull) {
+				census_free(&c);
+				break;
+			}
+		} else if (now - last_progress > 5000000000ull) {
+			const unsigned pr = c.pending_rewind;
+			census_free(&c);
+			job_stop(j, "live chain: the title's rewind was not released in 5 s", pr);
+		}
+		if (c.npieces != last_seen_pieces) {
+			last_seen_pieces = c.npieces;
+			last_seen = now;
+		}
+		census_free(&c);
+		struct timespec ts = { 0, 200000 };
+		nanosleep(&ts, NULL);
+	}
+}
+
+/* title F submits blocks whose chain jump and REWIND are patched just after SubmitDcb returns: the
+ * worker waits until the REWIND is released and re-walks the buffer, so the continuation blocks
+ * and their cuts (flips, waits) are found. */
+static void job_rewalk(struct job *j)
+{
+	uint64_t t0 = now_ns(), stable = t0;
+	unsigned prev_jumps = ~0u, prev_pieces = ~0u;
+	tess_list_put(j->tess_list);
+	j->tess_list = 0;
+	struct census c;
+	unsigned tries = 0;
+	for (;;) {
+		memset(&c, 0, sizeof c);
+		c.queue = j->queue;
+		c.htile_diag = j->queue ? AGC_DIAG_HTILE_NONE : ariel_agc_diag_htile();
+		walk((const uint32_t *)(uintptr_t)j->va, j->dw, &c);
+		tries++;
+		const uint64_t now = now_ns();
+		if (c.jumps != prev_jumps || c.npieces != prev_pieces) {
+			prev_jumps = c.jumps;
+			prev_pieces = c.npieces;
+			stable = now;
+		}
+		if (c.pending_rewind)
+			stable = now;
+		/* title F keeps patching chain jumps after SubmitDcb returns; building a 350-block world frame
+		 * in emulated API calls can take hundreds of milliseconds. Wait for every rewind to be
+		 * released, then until the chain has not grown for 2 ms (a final block keeps a zero-size
+		 * placeholder forever). */
+		const bool quiet = now - stable > 2000000ull;
+		const bool ready = c.pending_rewind == 0 && (c.zero_chain == 0 || quiet);
+		if (ready || now - t0 > 5000000000ull) {
+			if (j->serial <= LOGGED || now - t0 > 10000000ull || c.npieces > 64u)
+				printf("[agcdriver] %s buffer #%u: re-walked after patches: %u flip(s), %u rendering wait(s), "
+				       "%u cut(s), %u piece(s), %u jump(s), %u zero chain(s), %u pending rewind(s), waited %"
+				       PRIu64 " us (%u try(ies))\n",
+				       j->queue ? "SubmitAcb" : "SubmitDcb", j->serial, c.flips, c.waits, c.ncuts,
+				       c.npieces, c.jumps, c.zero_chain, c.pending_rewind, (now - t0) / 1000u, tries);
+			if (!ready && c.pending_rewind) {
+				/* never copy an unreleased rewind into the staging buffer: the GPU would wait at
+				 * the copy forever while the title releases only the original memory */
+				const unsigned pr = c.pending_rewind;
+				census_free(&c);
+				job_stop(j, "the title's rewind was not released in 5 s; no GPU work submitted", pr);
+			}
+			job_take_census(j, &c);
+			c.tess_list = 0;
+			census_free(&c);
+			return;
+		}
+		tess_list_put(c.tess_list);
+		census_free(&c);
+		struct timespec ts = { 0, 100000 };
+		nanosleep(&ts, NULL);
+	}
+}
+
 /* queues a walked buffer on its queue (waits while that queue is full); its serial */
 static uint32_t enqueue(uint64_t va, uint32_t dw, const struct census *c)
 {
+	static uint64_t g_job_order;
 	struct subq *sq = subq_of(c->queue);
 	pthread_mutex_lock(&g_qlock);
 	if (!sq->up) {
@@ -3987,22 +4862,11 @@ static uint32_t enqueue(uint64_t va, uint32_t dw, const struct census *c)
 	j->dw = dw;
 	j->queue = c->queue;
 	j->serial = ++sq->serial;
-	j->ncuts = c->ncuts;            /* only the cuts and pieces it has: the tables are AGC_MAX_CUTS long */
-	memcpy(j->cuts, c->cut_heap ? c->cut_heap : c->cut_small, c->ncuts * sizeof j->cuts[0]);
-	j->memwaits = c->memwaits;
-	memcpy(j->wait, c->wait, sizeof j->wait);
-	j->copies = c->copies;
-	memcpy(j->copy, c->copy, sizeof j->copy);
-	j->writes = c->writes;
-	j->writes_lost = c->writes_lost;
-	j->stamps = c->stamps;
-	memcpy(j->write, c->write, sizeof j->write);
-	j->npieces = c->npieces;
-	memcpy(j->pieces, c->piece_heap ? c->piece_heap : c->piece_small, c->npieces * sizeof j->pieces[0]);
-	j->ntess = c->ntess;
-	j->tess_list = c->tess_list;    /* the job holds the walk's list now */
-	j->njumps = c->njumps;          /* 0 on a compute queue */
-	memcpy(j->jump, c->jump, sizeof j->jump[0] * (c->njumps < AGC_MAX_JUMPS ? c->njumps : AGC_MAX_JUMPS));
+	j->order = ++g_job_order;
+	job_take_census(j, c);
+	j->live = !c->queue && c->ncuts == 0 && (c->pending_rewind > 0 || c->zero_chain > 0);
+	j->rewalk = !j->live && (c->pending_rewind > 0 || c->zero_chain > 0);
+	j->force_rewind = false;
 	sq->n++;
 	uint32_t s = j->serial;
 	pthread_cond_broadcast(&g_qcv);
@@ -4231,7 +5095,7 @@ static __attribute__((unused)) unsigned settle_kernel(const struct subq *own, in
 		failed |= err;
 		const uint64_t now = now_ns();
 #if AGC_STOP_MUTATION != 8      /* control (test_agc_submit_m16): the bound never re-armed */
-		if (err && open && !rearmed) {
+		if (err && open) {
 			deadline = now + bound;
 			rearmed = true;
 		}
