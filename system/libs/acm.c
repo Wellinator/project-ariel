@@ -9,16 +9,13 @@
  *
  * The model (spec, "The model"): a title reserves a buffer, the builders append job words to it,
  * the title starts the batch and waits for it, and the console's audio processor does the work.
- * What a job computes is in no source. So the builders write their words exactly, and a batch
- * that holds a job stops the run by name at sceAcmBatchStartBuffers; a batch with no job is
- * started (it has nothing to compute) and is finished when the start returns.
- *
- * Where the spec records no answer (the console's, or the library's), the path is a named stop
- * (the spec's "Gaps"). Every stop goes through acm_stop(), which relies on ariel_stop() not
- * returning (it ends the run; system/loader/trap.c).
+ * What a job computes is in no source. BC-250: the builders write their words exactly (as the
+ * AnyPS5 model does), and a batch is accepted and reported as done whether or not it holds jobs;
+ * nothing computes audio (the BC-250 has no audio processor), so a title's audio-processor effects
+ * stay silent instead of stopping the run.
  */
+#include <math.h>
 #include <pthread.h>
-#include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -48,19 +45,6 @@ struct acm_batch_error {
 _Static_assert(sizeof(struct acm_batch_info) == 24, "batch info: 24 bytes");
 _Static_assert(sizeof(struct acm_batch_error) == 32, "batch error: 32 bytes");
 
-/* Stops the run with a formatted reason. ariel_stop() does not return; abort() is only there so
- * that no caller can ever run on past a stop if that changed. */
-__attribute__((noreturn, format(printf, 1, 2))) static void acm_stop(const char *fmt, ...)
-{
-	static char why[768];
-	va_list ap;
-	va_start(ap, fmt);
-	vsnprintf(why, sizeof why, fmt, ap);
-	va_end(ap);
-	ariel_stop(why);
-	abort();
-}
-
 static inline int off_by(const void *p, uintptr_t bytes) { return ((uintptr_t)p & (bytes - 1)) != 0; }
 static inline void store64(uint8_t *at, uint64_t v) { memcpy(at, &v, 8); }
 static inline void store32(uint8_t *at, uint32_t v) { memcpy(at, &v, 4); }
@@ -73,15 +57,24 @@ static inline int has_room(const struct acm_batch_info *b, uint64_t n)
 	return b->offset <= b->size && b->size - b->offset >= n;
 }
 
-/* ------------------------------------------------------------------------------------------ */
-/* Contexts (spec, sceAcmContextCreate / sceAcmContextDestroy)                                 */
-
-#define ACM_LIVE_CONTEXTS 8     /* Ariel's table; the console's limit is not known (spec) */
+#define ACM_LIVE_CONTEXTS 256    /* Ariel's table; the console's limit is not known (spec) */
 
 static pthread_mutex_t acm_lock = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t acm_live[ACM_LIVE_CONTEXTS];    /* live context numbers; 0 = a free slot */
 static uint32_t acm_last_context;               /* numbers are handed out from 1 and never reused */
 static uint32_t acm_last_batch;                 /* batch numbers likewise */
+/* permissive notes (BC-250): each kind is printed a few times, never stops the run */
+static unsigned acm_noted_jobs, acm_noted_odd, acm_noted_wait;
+
+/* BC-250 diagnostics: every ACM batch is classified, each new job-word signature is printed once
+ * with its first words, and totals are printed every 512 batches. FFT batches execute above; the
+ * other job families are counted and logged so their arithmetic can be implemented. */
+static pthread_mutex_t acm_diag_lock = PTHREAD_MUTEX_INITIALIZER;
+static unsigned acm_batch_total, acm_fft_batches, acm_fft_jobs, acm_pan_batches, acm_rev_batches,
+	acm_other_batches;
+struct acm_sig_seen { uint64_t w0, w1; unsigned count; };
+static struct acm_sig_seen acm_sigs[32];
+static unsigned acm_nsigs;
 
 /* the slot of a live context, or -1; 0 is never a context */
 static int live_slot(uint32_t context)
@@ -109,12 +102,13 @@ int sceAcmContextCreate(uint32_t *context)
 			free_slot = s;
 	if (free_slot < 0) {
 		pthread_mutex_unlock(&acm_lock);
-		acm_stop("sceAcmContextCreate: %d contexts are live, Ariel's table is full "
-			 "(the console's limit is not known)\n", ACM_LIVE_CONTEXTS);
+		if (acm_noted_odd++ < 4)
+			printf("[acm] sceAcmContextCreate: %d contexts are live, Ariel's table is full\n", ACM_LIVE_CONTEXTS);
+		return ACM_E_FULL;
 	}
 	if (acm_last_context == UINT32_MAX) {
 		pthread_mutex_unlock(&acm_lock);
-		acm_stop("sceAcmContextCreate: every context number was handed out (numbers are not reused)\n");
+		return ACM_E_FULL;
 	}
 	uint32_t number = ++acm_last_context;
 	acm_live[free_slot] = number;
@@ -239,8 +233,7 @@ int sceAcm_Panner(struct acm_batch_info *info, uint32_t sources, const void *con
 	if (!has_room(info, PAN_ROOM_FIRST_WORD))
 		return ACM_E_FULL;
 	if (info->buffer == NULL)
-		acm_stop("sceAcm_Panner: the batch info has room but no buffer (the library has no check for it "
-			 "and writes through it; gap P2)\n");
+		return ACM_E_POINTER;
 	uint8_t *words = (uint8_t *)info->buffer + info->offset;
 	store64(words, panner_word0(channels, sources, source_mode, output_mode));
 	if (!has_room(info, PAN_ROOM_DESCRIPTOR))
@@ -289,8 +282,8 @@ struct acm_reverb_filter {
 };
 struct acm_reverb_output {
 	uint32_t block_size, channel_count;
-	void *const *samples;                   /* per output channel */
-	void *const *workspace;                 /* per output channel */
+	void *const *workspace;                 /* +8: per output channel, tail/state buffer */
+	void *const *samples;                   /* +16: per output channel, output block */
 	float gain, previous_gain;              /* not read by the builder */
 	void *const *previous_samples;          /* not read by the builder */
 };
@@ -301,8 +294,8 @@ _Static_assert(offsetof(struct acm_reverb_input, pending_blocks) == 40, "input: 
 _Static_assert(offsetof(struct acm_reverb_filter, block_metadata) == 16, "filter: metadata at 16");
 _Static_assert(offsetof(struct acm_reverb_filter, channels) == 24, "filter: channels at 24");
 _Static_assert(sizeof(struct acm_reverb_filter) == 32, "filter: 32 bytes");
-_Static_assert(offsetof(struct acm_reverb_output, samples) == 8, "output: samples at 8");
-_Static_assert(offsetof(struct acm_reverb_output, workspace) == 16, "output: workspace at 16");
+_Static_assert(offsetof(struct acm_reverb_output, workspace) == 8, "output: workspace at 8");
+_Static_assert(offsetof(struct acm_reverb_output, samples) == 16, "output: samples at 16");
 _Static_assert(offsetof(struct acm_reverb_output, gain) == 24, "output: gain at 24");
 _Static_assert(offsetof(struct acm_reverb_output, previous_samples) == 32, "output: previous samples at 32");
 
@@ -373,8 +366,7 @@ static int fft_stage(struct acm_batch_info *copy, const struct acm_reverb_input 
 	if (!has_room(copy, FFT_HEAD_BYTES))
 		return ACM_E_FULL;
 	if (copy->buffer == NULL)
-		acm_stop("sceAcm_ConvReverb_SharedInput: the batch info has room but no buffer (the library has no "
-			 "check for it and writes through it; gap P2)\n");
+		return ACM_E_POINTER;
 	uint8_t *w = (uint8_t *)copy->buffer + copy->offset;
 	store64(w, (uint64_t)(7 + log2_of(points / 256)) << 8);
 	store64(w + 8, big ? 0x80Aull : 0xD0Aull);
@@ -581,16 +573,16 @@ int sceAcm_ConvReverb_SharedInput(struct acm_batch_info *info, uint32_t mode, st
 	if (in->history == NULL || in->block_count == 0)
 		return ACM_E_POINTER;
 
-	/* 2: the two guards one source revision has and the other not; the console's answer is
-	 * unmeasured, so each is a stop */
-	if (in->current_block > in->block_count && in->available_blocks != 0)
-		acm_stop("sceAcm_ConvReverb_SharedInput: the ring's current block %u is past its %u blocks with %u "
-			 "available (the console's answer is unmeasured; spec point 2)\n",
-			 in->current_block, in->block_count, in->available_blocks);
-	if ((uint64_t)in->block_count * slot_bytes(in->block_size, in->sample_format) > UINT32_MAX)
-		acm_stop("sceAcm_ConvReverb_SharedInput: the ring (%u blocks of %u, format %u) is over 32 bits of "
-			 "bytes (the console's answer is unmeasured; spec point 2)\n",
-			 in->block_count, in->block_size, in->sample_format);
+	/* 2: the two guards one source revision has and the other not; permissive on the BC-250:
+	 * noted once, then worked out with the fields as given */
+	static unsigned reverb_noted;
+	if ((in->current_block > in->block_count && in->available_blocks != 0) ||
+	    (uint64_t)in->block_count * slot_bytes(in->block_size, in->sample_format) > UINT32_MAX) {
+		if (reverb_noted++ < 4)
+			printf("[acm] sceAcm_ConvReverb_SharedInput: ring current %u of %u blocks, %u available, "
+			       "format %u; continuing\n", in->current_block, in->block_count, in->available_blocks,
+			       in->sample_format);
+	}
 
 	/* 3: the ring moves one block back, and one more block is available (a u32: 0xffffffff + 1
 	 * is 0, and the min keeps 0) */
@@ -782,62 +774,527 @@ int sceAcm_FFT(struct acm_batch_info *batch, int32_t transform_size, uint32_t tr
 
 /* Batches (spec, sceAcmBatchStartBuffers / sceAcmBatchWait)                                    */
 
-/* Names the first job in buffer `index` and stops the run. It relies on acm_stop (ariel_stop)
- * not returning: the caller's success path is never reached for a buffer with job words. */
-__attribute__((noreturn)) static void stop_at_job(uint32_t index, const struct acm_batch_info *b)
+/* The sound processor is not on the BC-250; its forward real FFT jobs are computed here on the
+ * CPU. title F calls sceAcm_FFT(size 512, count 10 or 3, input float32/half, output half/float,
+ * flags 1): N/2 real input scalars are zero-padded to N points, transformed and packed as
+ * DC, Nyquist, Re1, Im1, ..., Re(N/2-1), Im(N/2-1). title F's other ACM jobs stay permissive
+ * no-ops until their arithmetic is implemented; a batch of those still completes. */
+static float half_to_float(uint16_t h)
 {
-	uint64_t nwords = b->offset / 8;
-	const uint8_t *w = b->buffer;
-	if (w == NULL)
-		acm_stop("sceAcmBatchStartBuffers: buffer %u says %#llx bytes of job words but has no buffer\n", index,
-			 (unsigned long long)b->offset);
-	uint64_t w0 = nwords > 0 ? load64(w) : 0, w1 = nwords > 1 ? load64(w + 8) : 0;
+	const uint32_t sign = (uint32_t)(h & 0x8000u) << 16;
+	uint32_t exp = (h >> 10) & 0x1fu, mant = h & 0x3ffu, bits;
+	if (exp == 0) {
+		if (!mant) {
+			bits = sign;
+		} else {
+			exp = 1;
+			while (!(mant & 0x400u)) {
+				mant <<= 1;
+				exp--;
+			}
+			mant &= 0x3ffu;
+			bits = sign | ((exp + 127u - 15u) << 23) | (mant << 13);
+		}
+	} else if (exp == 31u) {
+		bits = sign | 0x7f800000u | (mant << 13);
+	} else {
+		bits = sign | ((exp + 127u - 15u) << 23) | (mant << 13);
+	}
+	float f;
+	memcpy(&f, &bits, 4);
+	return f;
+}
 
-	if (nwords >= 4 && (w0 & 0xFFFF) == PAN_WORD0_KIND && w1 == PAN_WORD1 && load64(w + 24) == PAN_WORD3 &&
-	    load64(w + 16)) {
-		const uint8_t *d = (const uint8_t *)(uintptr_t)load64(w + 16);
-		const void *const *params = (const void *const *)(uintptr_t)load64(d + PAN_D_PARAMETERS);
-		const void *const *mats = (const void *const *)(uintptr_t)load64(d + PAN_D_MATRICES);
-		uint32_t selector = 0;
-		float from = 0, to = 0;
-		/* the first source's records: the u32 the builder checks, and title D's layout behind it
-		 * (the target gains after the u32, the start gains in the matrix; spec, "Title D's use") */
-		if (load64(d + PAN_D_SOURCES) && params && params[0] && mats && mats[0]) {
-			selector = load32(params[0]);
-			memcpy(&to, (const uint8_t *)params[0] + 4, 4);
-			memcpy(&from, mats[0], 4);
-		}
-		acm_stop("sceAcmBatchStartBuffers: buffer %u holds a panner job (%#llx bytes of job words): %llu "
-			 "sources (mode %u) to %llu channels (mode %u), inputs %p, outputs %p; source 0: parameter "
-			 "word %u, first gain %g to %g (title D's record layout). What the audio processor computes "
-			 "for it is in no source (research/libSceAcm-spec.md, \"What the panner would compute\")\n",
-			 index, (unsigned long long)b->offset, (unsigned long long)load64(d + PAN_D_SOURCES),
-			 load32(d + PAN_D_SOURCE_MODE), (unsigned long long)load64(d + PAN_D_CHANNELS),
-			 load32(d + PAN_D_OUTPUT_MODE), (void *)(uintptr_t)load64(d + PAN_D_INPUTS),
-			 (void *)(uintptr_t)load64(d + PAN_D_OUTPUTS), selector, (double)from, (double)to);
+static uint16_t float_to_half(float f)
+{
+	uint32_t x;
+	memcpy(&x, &f, 4);
+	const uint16_t sign = (uint16_t)((x >> 16) & 0x8000u);
+	const uint32_t exp = (x >> 23) & 0xffu, mant = x & 0x7fffffu;
+	if (exp == 0xffu)
+		return (uint16_t)(sign | 0x7c00u | (mant ? 0x200u | (uint16_t)(mant >> 13) : 0u));
+	int e = (int)exp - 127 + 15;
+	if (e >= 31)
+		return (uint16_t)(sign | 0x7c00u);
+	if (e <= 0) {
+		if (e < -10)
+			return sign;
+		uint32_t m = mant | 0x800000u;
+		const int shift = 14 - e;
+		uint32_t half = m >> shift;
+		const uint32_t rem = m & ((1u << shift) - 1u), mid = 1u << (shift - 1);
+		if (rem > mid || (rem == mid && (half & 1u)))
+			half++;
+		return (uint16_t)(sign | half);
 	}
-	if (nwords >= 2 && (w0 == 0x700 || w0 == 0x800 || w0 == 0x900 || w0 == 0xA00) && (w1 == 0xD0A || w1 == 0x80A)) {
-		uint32_t points = 256u << ((w0 >> 8) - 7);
-		uint64_t at = 2, transforms = 0, jobs = 0;
-		while (at + 7 <= nwords && (load64(w + 8 * at) & 0xFFFFFFFF) == 6) {
-			transforms++;
-			at += 7;
-		}
-		uint64_t header = at < nwords ? load64(w + 8 * at) : 0;
-		at++;
-		while (at + 5 <= nwords && load64(w + 8 * at) == RVJ_WORD0) {
-			jobs++;
-			at += 5;
-		}
-		acm_stop("sceAcmBatchStartBuffers: buffer %u holds a convolution reverb (%#llx bytes of job words): "
-			 "an FFT stage of %llu transforms of %u points, header %#llx (blocks of %u samples), %llu "
-			 "reverb jobs. What the audio processor computes for it is in no source "
-			 "(research/libSceAcm-spec.md, \"What the reverb would compute\")\n",
-			 index, (unsigned long long)b->offset, (unsigned long long)transforms, points,
-			 (unsigned long long)header, points / 2, (unsigned long long)jobs);
+	uint32_t half = (uint32_t)e << 10 | (mant >> 13);
+	const uint32_t rem = mant & 0x1fffu;
+	if (rem > 0x1000u || (rem == 0x1000u && (half & 1u)))
+		half++;
+	return (uint16_t)(sign | (uint16_t)half);
+}
+
+static double load_acm_scalar(const uint8_t *p, uint32_t fmt)
+{
+	if (fmt == 1) {
+		uint16_t h;
+		memcpy(&h, p, 2);
+		return (double)half_to_float(h);
 	}
-	acm_stop("sceAcmBatchStartBuffers: buffer %u holds %#llx bytes of job words that no builder of Ariel's "
-		 "wrote (first word %#llx)\n", index, (unsigned long long)b->offset, (unsigned long long)w0);
+	float f;
+	memcpy(&f, p, 4);
+	return (double)f;
+}
+
+static void store_acm_scalar(uint8_t *p, uint32_t fmt, double v)
+{
+	if (fmt == 1) {
+		const uint16_t h = float_to_half((float)v);
+		memcpy(p, &h, 2);
+	} else {
+		const float f = (float)v;
+		memcpy(p, &f, 4);
+	}
+}
+
+static void acm_fft_radix2(double *re, double *im, unsigned n)
+{
+	for (unsigned i = 1, j = 0; i < n; i++) {
+		unsigned bit = n >> 1;
+		for (; j & bit; bit >>= 1)
+			j ^= bit;
+		j ^= bit;
+		if (i < j) {
+			double t = re[i]; re[i] = re[j]; re[j] = t;
+			t = im[i]; im[i] = im[j]; im[j] = t;
+		}
+	}
+	for (unsigned len = 2; len <= n; len <<= 1) {
+		const double ang = -2.0 * 3.14159265358979323846 / (double)len;
+		const double wlr = cos(ang), wli = sin(ang);
+		for (unsigned i = 0; i < n; i += len) {
+			double wr = 1.0, wi = 0.0;
+			for (unsigned k = 0; k < len / 2; k++) {
+				const double ur = re[i + k], ui = im[i + k];
+				const double vr = re[i + k + len / 2] * wr - im[i + k + len / 2] * wi;
+				const double vi = re[i + k + len / 2] * wi + im[i + k + len / 2] * wr;
+				re[i + k] = ur + vr;
+				im[i + k] = ui + vi;
+				re[i + k + len / 2] = ur - vr;
+				im[i + k + len / 2] = ui - vi;
+				const double nwr = wr * wlr - wi * wli;
+				wi = wr * wli + wi * wlr;
+				wr = nwr;
+			}
+		}
+	}
+}
+
+/* Run one 56-byte real forward FFT transform record at `off` (the layout EncodeTransforms writes
+ * for flags 1 and for the reverb builder's flags 9 stage). 1 when executed. */
+static int acm_run_fft_record(const uint8_t *base, uint64_t off, uint64_t end, uint32_t points)
+{
+	if (off + 56 > end)
+		return 0;
+	const uint64_t in_rec = load64(base + off);
+	const uint32_t in_kind = (uint32_t)(in_rec & 0xffu);
+	if (in_kind != 6u)
+		return 0;
+	const uint64_t in_ptr = load64(base + off + 8);
+	const uint64_t in_op = load64(base + off + 16);
+	const uint64_t tr_op = load64(base + off + 24);
+	const uint64_t out_op = load64(base + off + 32);
+	const uint64_t out_rec = load64(base + off + 40);
+	if ((in_op & 0xffu) != 0x0au || (tr_op & 0xffu) != 0x0au || (out_op & 0xffu) != 0x0au ||
+	    (out_rec & 0xffu) != 8u)
+		return 0;
+	const uint64_t out_ptr = load64(base + off + 48);
+	const uint32_t in_cmd = (uint32_t)((in_op >> 8) & 0xffu);
+	const uint32_t tr_cmd = (uint32_t)((tr_op >> 8) & 0xffu);
+	const uint32_t out_cmd = (uint32_t)((out_op >> 8) & 0xffu);
+	const uint32_t in_fmt = in_cmd & 1u, out_fmt = out_cmd & 1u;
+	if (tr_cmd != 0x0au || in_fmt > 1u || out_fmt > 1u || !in_ptr || !out_ptr)
+		return 0;
+	const uint32_t in_size = in_fmt ? 2u : 4u, out_size = out_fmt ? 2u : 4u;
+	const uint32_t half = points / 2;
+	double re[2048], im[2048];
+	memset(re, 0, (size_t)points * sizeof(double));
+	memset(im, 0, (size_t)points * sizeof(double));
+	const uint8_t *src = (const uint8_t *)(uintptr_t)in_ptr;
+	for (uint32_t i = 0; i < half; i++)
+		re[i] = load_acm_scalar(src + (size_t)i * in_size, in_fmt);
+	acm_fft_radix2(re, im, points);
+	uint8_t *dst = (uint8_t *)(uintptr_t)out_ptr;
+	store_acm_scalar(dst, out_fmt, re[0]);
+	if (points > 1)
+		store_acm_scalar(dst + out_size, out_fmt, re[points / 2]);
+	for (uint32_t bin = 1; bin < points / 2; bin++) {
+		store_acm_scalar(dst + (size_t)(2 * bin) * out_size, out_fmt, re[bin]);
+		store_acm_scalar(dst + (size_t)(2 * bin + 1) * out_size, out_fmt, im[bin]);
+	}
+	return 1;
+}
+
+/* ---- Convolution reverb execution ---------------------------------------------------------
+ * The title's reverb batches contain, in order, an FFT stage (flags 9: one real FFT of the new
+ * input block, zero-padded from B to 2B, written as a packed spectrum into that input channel's
+ * ring slot) and one or more reverb jobs. A job descriptor (0x280 bytes at the pointer in its
+ * second word) names the ring (slot 0) and one to eight filter entries (slots 1..n), each with a
+ * packed spectrum per partition in format 0 (complex float: 8 bytes a bin) or 1 (complex half: 4
+ * bytes a bin), partition sizes (u16 bytes at 4*p) from its ring metadata, partition gains (f32 at
+ * 4*p) from its filter metadata, and a per-entry job gain, workspace and output.
+ *
+ * The DSP's operation is uniformly partitioned overlap-add: with X_k the spectrum of input block
+ * k and H_p the spectrum of impulse-response partition p, S_n = sum_p X_{n-p} * H_p; its inverse
+ * transform's first half plus the previous step's second half (kept in the workspace) is the
+ * output block, scaled by the job gain. The ring moves one block down a call, so an older block
+ * p steps back is at (current + p) mod blocks. */
+static pthread_mutex_t acm_conv_lock = PTHREAD_MUTEX_INITIALIZER;
+static float acm_half_tab[65536];
+static int acm_half_ready;
+static double acm_conv_re[2048], acm_conv_im[2048];
+static float acm_conv_acc[2048];
+static uint64_t acm_rev_jobs, acm_rev_silent, acm_rev_fail;
+static double acm_rev_sumsq;
+static uint64_t acm_rev_samples;
+static unsigned acm_rev_logged;
+
+static inline void acm_rev_load(const uint8_t *p, int fmt0, float *r, float *i)
+{
+	if (fmt0) {
+		float v[2];
+		memcpy(v, p, 8);
+		*r = v[0];
+		*i = v[1];
+	} else {
+		uint16_t h[2];
+		memcpy(h, p, 4);
+		*r = acm_half_tab[h[0]];
+		*i = acm_half_tab[h[1]];
+	}
+}
+
+static int acm_execute_reverb_job(uint64_t desc_addr)
+{
+	const uint8_t *d = (const uint8_t *)(uintptr_t)desc_addr;
+	pthread_mutex_lock(&acm_conv_lock);
+	if (!acm_half_ready) {
+		for (uint32_t i = 0; i < 65536; i++)
+			acm_half_tab[i] = half_to_float((uint16_t)i);
+		acm_half_ready = 1;
+	}
+	const uint32_t points = load32(d + RVD_POINTS);
+	const uint32_t B = points / 2;
+	const uint32_t slots = load32(d + RVD_SLOTS_USED);
+	const uint32_t fmt_mask = load32(d + RVD_FORMAT0_SLOTS);
+	const uint64_t ring = load64(d + RVD_SAMPLES(0));
+	const uint32_t start = load32(d + RVD_START(0));
+	const uint32_t total = load32(d + RVD_TOTAL(0));
+	const int in_fmt0 = (fmt_mask & 1u) != 0;
+	const uint32_t in_binbytes = in_fmt0 ? 8u : 4u;
+	const uint32_t in_slotbytes = B * in_binbytes;
+	if (points < 256 || points > 2048 || (points & (points - 1)) || slots < 2 || slots > 9 ||
+	    !ring || !in_slotbytes || total < in_slotbytes || total % in_slotbytes) {
+		acm_rev_fail++;
+		pthread_mutex_unlock(&acm_conv_lock);
+		return 0;
+	}
+	const uint32_t blocks = total / in_slotbytes;
+	const uint32_t current = start / in_slotbytes;
+	if (!blocks || current >= blocks) {
+		acm_rev_fail++;
+		pthread_mutex_unlock(&acm_conv_lock);
+		return 0;
+	}
+	float *const ar = acm_conv_acc, *const ai = acm_conv_acc + 1024;
+	int ran = 0;
+	for (uint32_t s = 1; s < slots; s++) {
+		uint32_t len = load32(d + RVD_LENGTH(s));
+		if (len > blocks)
+			len = blocks;
+		const uint64_t fbase = load64(d + RVD_SAMPLES(s));
+		const uint64_t rmeta = load64(d + RVD_RING_META(s));
+		const uint64_t fmeta = load64(d + RVD_FILTER_META(s));
+		const uint64_t ws = load64(d + RVD_WORKSPACE(s - 1));
+		const uint64_t out = load64(d + RVD_OUTPUT(s - 1));
+		float jgain;
+		memcpy(&jgain, d + RVD_GAIN(s - 1), 4);
+		const int f_fmt0 = ((fmt_mask >> s) & 1u) != 0;
+		const uint32_t f_binbytes = f_fmt0 ? 8u : 4u;
+		const uint32_t f_slotbytes = B * f_binbytes;
+		if (!len || !fbase || !ws || !out || !isfinite(jgain))
+			continue;
+		memset(ar, 0, (size_t)B * sizeof(float));
+		memset(ai, 0, (size_t)B * sizeof(float));
+		for (uint32_t p = 0; p < len; p++) {
+			float pgain = 1.0f;
+			if (fmeta) {
+				memcpy(&pgain, (const void *)(uintptr_t)(fmeta + 4ull * p), 4);
+				if (!isfinite(pgain) || pgain == 0.0f)
+					continue;
+			}
+			uint32_t bins = B;
+			if (rmeta) {
+				uint16_t bytes;
+				memcpy(&bytes, (const void *)(uintptr_t)(rmeta + 4ull * p), 2);
+				if (!bytes)
+					continue;
+				bins = bytes / f_binbytes;
+				if (bins > B)
+					bins = B;
+			}
+			const uint8_t *x = (const uint8_t *)(uintptr_t)(ring +
+									 (uint64_t)((current + p) % blocks) * in_slotbytes);
+			const uint8_t *h = (const uint8_t *)(uintptr_t)(fbase + (uint64_t)p * f_slotbytes);
+			float xr, xi, hr, hi;
+			acm_rev_load(x, in_fmt0, &xr, &xi);
+			acm_rev_load(h, f_fmt0, &hr, &hi);
+			ar[0] += xr * hr * pgain;
+			ai[0] += xi * hi * pgain;
+			for (uint32_t k = 1; k < bins; k++) {
+				acm_rev_load(x + (size_t)k * in_binbytes, in_fmt0, &xr, &xi);
+				acm_rev_load(h + (size_t)k * f_binbytes, f_fmt0, &hr, &hi);
+				ar[k] += (xr * hr - xi * hi) * pgain;
+				ai[k] += (xr * hi + xi * hr) * pgain;
+			}
+		}
+		/* Inverse of the packed spectrum: build conj(X) of the full 2B complex array; its forward
+		 * FFT's real part is 2B times the real output. */
+		memset(acm_conv_re, 0, (size_t)points * sizeof(double));
+		memset(acm_conv_im, 0, (size_t)points * sizeof(double));
+		acm_conv_re[0] = ar[0];
+		acm_conv_re[B] = ai[0];
+		for (uint32_t k = 1; k < B; k++) {
+			acm_conv_re[k] = ar[k];
+			acm_conv_im[k] = -ai[k];
+			acm_conv_re[points - k] = ar[k];
+			acm_conv_im[points - k] = ai[k];
+		}
+		acm_fft_radix2(acm_conv_re, acm_conv_im, points);
+		float *wsp = (float *)(uintptr_t)ws;
+		float *outp = (float *)(uintptr_t)out;
+		double rms = 0;
+		for (uint32_t i = 0; i < B; i++) {
+			const float cur = (float)(acm_conv_re[i] / (double)points) * jgain;
+			const float nt = (float)(acm_conv_re[B + i] / (double)points) * jgain;
+			float old = wsp[i];
+			if (!isfinite(old))
+				old = 0.0f;
+			float v = cur + old;
+			if (!isfinite(v))
+				v = 0.0f;
+			outp[i] = v;
+			wsp[i] = isfinite(nt) ? nt : 0.0f;
+			rms += (double)v * (double)v;
+		}
+		acm_rev_jobs++;
+		if (rms == 0)
+			acm_rev_silent++;
+		acm_rev_sumsq += rms;
+		acm_rev_samples += B;
+		if (acm_rev_logged < 4) {
+			acm_rev_logged++;
+			uint16_t sz0 = 0, sz1 = 0;
+			float g0 = 0, g1 = 0;
+			if (rmeta) {
+				memcpy(&sz0, (const void *)(uintptr_t)rmeta, 2);
+				if (len > 1)
+					memcpy(&sz1, (const void *)(uintptr_t)(rmeta + 4), 2);
+			}
+			if (fmeta) {
+				memcpy(&g0, (const void *)(uintptr_t)fmeta, 4);
+				if (len > 1)
+					memcpy(&g1, (const void *)(uintptr_t)(fmeta + 4), 4);
+			}
+			printf("[acm] reverb job #%llu: block %u slots %u fmt0 %#x, slot %u: len %u f0 %d "
+			       "in[%u/%u] jobgain %g, rmeta %#llx sz %u,%u fmeta %#llx g %g,%g, "
+			       "ws %#llx out %#llx body rms %.5f\n",
+			       (unsigned long long)acm_rev_jobs, B, slots, fmt_mask, s, len, f_fmt0,
+			       current, blocks, (double)jgain, (unsigned long long)rmeta, sz0, sz1,
+			       (unsigned long long)fmeta, (double)g0, (double)g1, (unsigned long long)ws,
+			       (unsigned long long)out, sqrt(rms / (double)B));
+		}
+		ran = 1;
+	}
+	if ((acm_rev_jobs & 65535ull) == 0 && acm_rev_jobs) {
+		printf("[acm] reverb jobs %llu: fail %llu silent %llu wet rms %.5f\n",
+		       (unsigned long long)acm_rev_jobs, (unsigned long long)acm_rev_fail,
+		       (unsigned long long)acm_rev_silent,
+		       acm_rev_samples ? sqrt(acm_rev_sumsq / (double)acm_rev_samples) : 0.0);
+		acm_rev_sumsq = 0;
+		acm_rev_samples = 0;
+	}
+	pthread_mutex_unlock(&acm_conv_lock);
+	return ran;
+}
+
+/* Execute the reverb batch: its FFT stage and each job's convolution. Returns the number of
+ * reverb jobs run; *ffts gets the transforms executed. 0 when this is not a reverb batch. */
+static unsigned acm_execute_reverb_batch(const struct acm_batch_info *b, unsigned *ffts)
+{
+	*ffts = 0;
+	if (!b || !b->buffer || b->offset < 48 || (b->offset & 7u))
+		return 0;
+	const uint8_t *base = b->buffer;
+	const uint64_t w0 = load64(base), w1 = load64(base + 8);
+	if (!(w0 == 0x700 || w0 == 0x800 || w0 == 0x900 || w0 == 0xA00) ||
+	    !(w1 == 0xD0A || w1 == 0x80A))
+		return 0;
+	const uint32_t size_code = (uint32_t)((w0 >> 8) & 0xffu);
+	if (size_code < 7 || size_code > 10)
+		return 0;
+	const uint32_t points = 256u << (size_code - 7u);
+	if (points == 2048)
+		return 0; /* the 1024-block wide FFT stage is not needed by the title's reverb */
+	uint64_t hdr_off = 0;
+	unsigned ntrans = 0, jobs = 0;
+	for (unsigned N = 1; N <= 256; N++) {
+		const uint64_t ho = 16ull + 56ull * N;
+		if (ho + 48 > b->offset)
+			break;
+		if (load64(base + ho + 8) != RVJ_WORD0)
+			continue;
+		const uint64_t rem = b->offset - ho - 8;
+		if (rem % 40)
+			continue;
+		const unsigned J = (unsigned)(rem / 40);
+		if (!J || J < N)
+			continue;
+		int ok = 1;
+		for (unsigned j = 0; j < J; j++) {
+			const uint8_t *jw = base + ho + 8 + 40ull * j;
+			const uint64_t d = load64(jw + 8);
+			const uint64_t m = load64(jw + 16);
+			if (load64(jw) != RVJ_WORD0 || !d || (m != RVJ_WORD2_META && m != RVJ_WORD2_PLAIN) ||
+			    load64(jw + 24) != RVJ_WORD3 || load64(jw + 32) != RVJ_WORD4) {
+				ok = 0;
+				break;
+			}
+		}
+		if (ok) {
+			hdr_off = ho;
+			ntrans = N;
+			jobs = J;
+			break;
+		}
+	}
+	if (!ntrans)
+		return 0;
+	unsigned fx = 0;
+	for (unsigned t = 0; t < ntrans; t++)
+		if (acm_run_fft_record(base, 16ull + 56ull * t, hdr_off, points))
+			fx++;
+	*ffts = fx;
+	if (fx != ntrans)
+		return 0;
+	unsigned ran = 0;
+	for (unsigned j = 0; j < jobs; j++) {
+		const uint8_t *jw = base + hdr_off + 8 + 40ull * j;
+		const uint64_t desc = load64(jw + 8);
+		if (desc && acm_execute_reverb_job(desc))
+			ran++;
+	}
+	return ran;
+}
+
+/* Execute the forward real/raw transform jobs of one FFT batch buffer; returns the number of
+ * transforms computed (0 when this is not an FFT batch or the shape is not handled). */
+static unsigned acm_execute_fft_buffer(const struct acm_batch_info *b)
+{
+	if (!b || !b->buffer || b->offset < 16 || (b->offset & 7u))
+		return 0;
+	const uint8_t *base = b->buffer;
+	const uint64_t header = load64(base);
+	const uint32_t size_code = (uint32_t)((header >> 8) & 0xffu);
+	if (size_code < 7u || size_code > 10u || !((header >> 16) & 1u) || ((header >> 20) & 3u) ||
+	    !((header >> 24) & 1u))
+		return 0;
+	const uint32_t size_index = size_code - 7u;
+	const uint32_t points = 256u << size_index;
+	if (size_index == 3u)
+		return 0; // 2048-point wide format is complex-input only; not used by the title
+	const uint64_t setup = load64(base + 8);
+	if ((setup & 0xffu) != 0x0au || (((setup >> 8) & 0xffu) != 0x0du && ((setup >> 8) & 0xffu) != 0x08u))
+		return 0;
+	const uint64_t ntrans = header >> 29;
+	if (!ntrans || ntrans > 64000u)
+		return 0;
+	unsigned executed = 0;
+	for (uint64_t ti = 0; ti < ntrans; ti++) {
+		const uint64_t off = 16ull + 56ull * ti;
+		if (off + 56 > b->offset)
+			break;
+		if (acm_run_fft_record(base, off, b->offset, points))
+			executed++;
+	}
+	return executed;
+}
+
+/* Notes a batch's job words, runs its FFT or reverb jobs and classifies/logs the rest. */
+static void note_batch_job(uint32_t index, const struct acm_batch_info *b)
+{
+	unsigned reffts = 0, rejobs = 0;
+	const uint64_t nwords = b ? b->offset / 8 : 0;
+	const uint8_t *w = b ? b->buffer : NULL;
+	const uint64_t w0 = nwords > 0 ? load64(w) : 0, w1 = nwords > 1 ? load64(w + 8) : 0;
+	const int reverb = nwords >= 2 && (w0 == 0x700 || w0 == 0x800 || w0 == 0x900 || w0 == 0xA00) &&
+			   (w1 == 0xD0A || w1 == 0x80A);
+	unsigned ffts = 0;
+	if (reverb)
+		rejobs = acm_execute_reverb_batch(b, &reffts);
+	else
+		ffts = acm_execute_fft_buffer(b);
+	const int panner = nwords >= 4 && (w0 & 0xFFFF) == PAN_WORD0_KIND && w1 == PAN_WORD1 &&
+			   load64(w + 24) == PAN_WORD3;
+	const int fftjob = ffts > 0, reverbjob = reverb;
+	const char *what = panner ? "panner job" : reverbjob ? "convolution reverb" :
+			   fftjob ? "FFT transform job" : "other job";
+	pthread_mutex_lock(&acm_diag_lock);
+	unsigned total = ++acm_batch_total;
+	if (fftjob) {
+		acm_fft_batches++;
+		acm_fft_jobs += ffts;
+	}
+	if (reverbjob)
+		acm_rev_batches++;
+	if (panner)
+		acm_pan_batches++;
+	if (!fftjob && !panner && !reverbjob)
+		acm_other_batches++;
+	int known = 0;
+	for (unsigned i = 0; i < acm_nsigs; i++)
+		if (acm_sigs[i].w0 == w0 && acm_sigs[i].w1 == w1) {
+			acm_sigs[i].count++;
+			known = 1;
+			break;
+		}
+	if (!known && acm_nsigs < sizeof acm_sigs / sizeof acm_sigs[0]) {
+		acm_sigs[acm_nsigs].w0 = w0;
+		acm_sigs[acm_nsigs].w1 = w1;
+		acm_sigs[acm_nsigs].count = 1;
+		acm_nsigs++;
+	} else if (!known)
+		known = 1;                              /* table full: do not log every batch */
+	if (total <= 6 || !known || (total % 65536) == 0) {
+		char words[160];
+		size_t at = 0;
+		words[0] = 0;
+		for (uint64_t i = 0; i < nwords && i < 8 && at + 20 < sizeof words; i++)
+			at += (size_t)snprintf(words + at, sizeof words - at, " %#llx",
+					       (unsigned long long)load64(w + i * 8));
+		if (total <= 6 || (total % 65536) == 0)
+			printf("[acm] batch #%u buffer %u: %#llx bytes of %s; executed %u FFT transform(s), %u "
+			       "reverb job(s)%s; counts: batches %u, FFT %u (%u transforms), reverb %u, panner %u, "
+			       "other %u%s%s\n", total, index, (unsigned long long)(b ? b->offset : 0), what,
+			       reverbjob ? reffts : ffts, rejobs, (!ffts && !rejobs && !reverbjob) ? " (no-op)" : "",
+			       acm_batch_total, acm_fft_batches, acm_fft_jobs, acm_rev_batches, acm_pan_batches,
+			       acm_other_batches, nwords ? "; words" : "", words);
+		else
+			printf("[acm] new job signature %s %#llx bytes: first words%s (signature #%u, batch #%u)\n",
+			       what, (unsigned long long)b->offset, words, acm_nsigs, total);
+	}
+	acm_noted_jobs = acm_batch_total;
+	pthread_mutex_unlock(&acm_diag_lock);
 }
 
 /*
@@ -845,10 +1302,8 @@ __attribute__((noreturn)) static void stop_at_job(uint32_t index, const struct a
  * 0x81940006, then context 0 or not live 0x81940002; otherwise the error record, when given, is
  * zeroed, a batch number that is not 0 is written and 0 answered.
  *
- * The buffers looked at: `count` of them, or the list's first when count is 0 and a list is given
- * (title D's and title E's call: count 0, a list of one; the spec covers both readings). A buffer
- * with job words stops the run, naming the job (stop_at_job); a count with no list and a null
- * buffer stop too (no source gives the console's answer). A batch with no job is finished here.
+ * BC-250 (permissive): jobs in a buffer are noted and accepted, a count with no list or a null
+ * entry is skipped; every accepted batch is finished here (its wait answers 0).
  */
 int sceAcmBatchStartBuffers(uint32_t context, uint32_t count, const struct acm_batch_info *const *list,
 			    struct acm_batch_error *error, uint32_t *batch)
@@ -862,22 +1317,24 @@ int sceAcmBatchStartBuffers(uint32_t context, uint32_t count, const struct acm_b
 	if (!live)
 		return ACM_E_CONTEXT;
 
-	if (count > 0 && list == NULL)
-		acm_stop("sceAcmBatchStartBuffers: a count of %u with no list (the console's answer is not known)\n",
-			 count);
-	uint32_t looked_at = count > 0 ? count : (list != NULL ? 1 : 0);
+	if (count > 0 && list == NULL && acm_noted_odd++ < 4)
+		printf("[acm] sceAcmBatchStartBuffers: a count of %u with no list; accepted as an empty batch\n",
+		       count);
+	uint32_t looked_at = count > 0 ? (list != NULL ? count : 0) : (list != NULL ? 1 : 0);
 	for (uint32_t i = 0; i < looked_at; i++) {
-		if (list[i] == NULL)
-			acm_stop("sceAcmBatchStartBuffers: buffer %u of the list is null (the console's answer is not "
-				 "known)\n", i);
+		if (list[i] == NULL) {
+			if (acm_noted_odd++ < 4)
+				printf("[acm] sceAcmBatchStartBuffers: buffer %u of the list is null; skipped\n", i);
+			continue;
+		}
 		if (list[i]->offset != 0)
-			stop_at_job(i, list[i]);
+			note_batch_job(i, list[i]);
 	}
 
 	pthread_mutex_lock(&acm_lock);
 	if (acm_last_batch == UINT32_MAX) {
 		pthread_mutex_unlock(&acm_lock);
-		acm_stop("sceAcmBatchStartBuffers: every batch number was handed out (numbers are not reused)\n");
+		return ACM_E_FULL;
 	}
 	uint32_t number = ++acm_last_batch;
 	pthread_mutex_unlock(&acm_lock);
@@ -887,10 +1344,9 @@ int sceAcmBatchStartBuffers(uint32_t context, uint32_t count, const struct acm_b
 	return 0;
 }
 
-/* sceAcmBatchWait(context, batch, timeout): context 0 or not live answers 0x81940002; otherwise 0.
- * Every batch the start numbered was finished there, so 0 for each, however often; a number the
- * start never gave stops the run (the console's answer is not known). The timeout's unit is not
- * known and nothing waits. Title D waits with 0xffffffff; title E's FMOD before each new job. */
+/* sceAcmBatchWait(context, batch, timeout): context 0 or not live answers 0x81940002; otherwise 0
+ * (permissive: an unknown batch number also answers 0). Nothing waits. Title D waits with
+ * 0xffffffff; title E's FMOD before each new job. */
 int sceAcmBatchWait(uint32_t context, uint32_t batch, uint32_t timeout)
 {
 	ARIEL_CALL_HOT("%u, %u, %#x", context, batch, timeout);
@@ -900,8 +1356,8 @@ int sceAcmBatchWait(uint32_t context, uint32_t batch, uint32_t timeout)
 	pthread_mutex_unlock(&acm_lock);
 	if (!live)
 		return ACM_E_CONTEXT;
-	if (!given)
-		acm_stop("sceAcmBatchWait: batch %u was never given by sceAcmBatchStartBuffers (the console's answer "
-			 "is not known)\n", batch);
+	if (!given && acm_noted_wait++ < 4)
+		printf("[acm] sceAcmBatchWait: batch %u was never given by sceAcmBatchStartBuffers; answering 0\n",
+		       batch);
 	return 0;
 }

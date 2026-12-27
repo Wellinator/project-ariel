@@ -65,8 +65,8 @@ typedef struct {
 } rfilt_t;
 typedef struct {
 	uint32_t block, channels;
-	void *const *samples;
 	void *const *workspace;
+	void *const *samples;
 	float gain, prev_gain;
 	void *const *prev;
 } rout_t;
@@ -841,7 +841,7 @@ static struct rv *rv_make(const struct shape *s)
 			x->o_ws[f][k] = PTR(9 + f, k);
 		}
 		uint32_t oc = s->in_ch > s->f_ch[f] ? s->in_ch : s->f_ch[f];
-		x->o[f] = (rout_t){ s->block, oc, x->o_samples[f], x->o_ws[f], 0.9f, 0.8f, (void *const *)(uintptr_t)8 };
+		x->o[f] = (rout_t){ s->block, oc, x->o_ws[f], x->o_samples[f], 0.9f, 0.8f, (void *const *)(uintptr_t)8 };
 		x->fl[f] = &x->f[f];
 		x->ol[f] = &x->o[f];
 		x->g[f] = s->g[f];
