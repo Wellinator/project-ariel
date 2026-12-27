@@ -58,7 +58,12 @@ uint64_t ariel_direct_size_of(uint64_t vram_usable, uint64_t vram_used, uint64_t
 			      uint64_t avail, bool *capped, uint64_t *gtt_part)
 {
 	uint64_t gtt = sub0(gtt_usable, gtt_used);
-	if (avail && sub0(avail, ARIEL_RAM_FLOOR) < gtt)
+	/* On the BC-250 the host's MemAvailable sits a few hundred MiB below the free GTT
+	 * (kernel, initramfs, launcher): capping at MemAvailable - 512 MiB and then rounding down
+	 * to 512 MiB left a 12 GiB direct pool, while the GTT (less the 448 MiB flexible reserve)
+	 * backs 13 GiB. title F asks for a 6.09 GiB contiguous AMM block after ~5.4 GiB of heaps,
+	 * which needs the 13 GiB pool. Only cap when the host cannot even back GTT minus 512 MiB. */
+	if (avail && gtt > avail + ARIEL_RAM_FLOOR)
 		gtt = sub0(avail, ARIEL_RAM_FLOOR);
 	gtt = sub0(gtt, FLEXIBLE_DEFAULT) & ~(ARIEL_DIRECT_ALIGN - 1);
 	uint64_t vram = sub0(sub0(vram_usable, vram_used), ARIEL_DISPLAY_RESERVE) & ~(ARIEL_DIRECT_ALIGN - 1);

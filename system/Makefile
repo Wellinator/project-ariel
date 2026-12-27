@@ -120,15 +120,15 @@ test_threads: $(THREADS_SRC) libs/process.h
 	$(CC) $(CFLAGS) -DSEM_TEST_HOOKS $(LDFLAGS) -o $@ $(THREADS_SRC)
 	for m in 1 2; do $(CC) $(CFLAGS) -DSEM_TEST_HOOKS -DPTHREAD_CANCEL_MUTATION=$$m $(LDFLAGS) -o test_threads_m$$m $(THREADS_SRC) || exit 1; done
 
-test_files: test_files.c libs/kernel_file.c libs/kernel_socket.c libs/app_content.c libs/kernel_apr.c libs/ampr.c libs/kernel_aio.c libs/kernel_equeue.c libs/apr_cmd.h libs/process.h libs/root_rule.h libs/title_id_rule.h
-	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--wrap=sync -o $@ test_files.c libs/kernel_file.c libs/kernel_socket.c libs/app_content.c libs/kernel_apr.c libs/ampr.c libs/kernel_aio.c libs/kernel_equeue.c
+test_files: test_files.c libs/kernel_file.c libs/kernel_socket.c libs/app_content.c libs/kernel_apr.c libs/ampr.c libs/kernel_aio.c libs/kernel_equeue.c test_ampr_stubs.c libs/apr_cmd.h libs/process.h libs/root_rule.h libs/title_id_rule.h
+	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--wrap=sync -o $@ test_files.c libs/kernel_file.c libs/kernel_socket.c libs/app_content.c libs/kernel_apr.c libs/ampr.c libs/kernel_aio.c libs/kernel_equeue.c test_ampr_stubs.c
 
 # libSceAmpr's recording calls and measures, libkernel's path calls (research/clean-room/lot5-ampr.md),
 # and the library controls: the same test against ampr.c with AMPR_MUTATION 1..19 (_m) and
 # kernel_apr.c with APR_PATH_MUTATION 1..6 (_p), each breaking one rule (their headers); `check`
 # requires every one of them to fail the check that names it
 AMPR_MUTANTS := test_ampr_m1 test_ampr_m2 test_ampr_m3 test_ampr_m4 test_ampr_m5 test_ampr_m6 test_ampr_m7 test_ampr_m8 test_ampr_m9 test_ampr_m10 test_ampr_m11 test_ampr_m12 test_ampr_m13 test_ampr_m14 test_ampr_m15 test_ampr_m16 test_ampr_m17 test_ampr_m18 test_ampr_m19 test_ampr_p1 test_ampr_p2 test_ampr_p3 test_ampr_p4 test_ampr_p5 test_ampr_p6
-AMPR_SRC := test_ampr.c libs/ampr.c libs/kernel_apr.c libs/kernel_file.c libs/kernel_socket.c libs/app_content.c libs/kernel_aio.c libs/kernel_equeue.c
+AMPR_SRC := test_ampr.c libs/ampr.c libs/kernel_apr.c libs/kernel_file.c libs/kernel_socket.c libs/app_content.c libs/kernel_aio.c libs/kernel_equeue.c test_ampr_stubs.c
 # the test sees the path each call looks up
 AMPR_WRAP := -Wl,--wrap=ariel_file_open_ro
 test_ampr: $(AMPR_SRC) libs/apr_cmd.h libs/process.h libs/root_rule.h libs/title_id_rule.h
@@ -137,8 +137,8 @@ test_ampr: $(AMPR_SRC) libs/apr_cmd.h libs/process.h libs/root_rule.h libs/title
 	for m in 1 2 3 4 5 6; do $(CC) $(CFLAGS) -DAPR_PATH_MUTATION=$$m $(LDFLAGS) $(AMPR_WRAP) -o test_ampr_p$$m $(AMPR_SRC) || exit 1; done
 
 # batch 2c, the POSIX sockets on loopback (research/libkernel-spec/sockets.md)
-test_ksocket: test_ksocket.c libs/kernel_socket.c libs/kernel_file.c libs/app_content.c libs/kernel_apr.c libs/ampr.c libs/kernel_aio.c libs/kernel_equeue.c libs/apr_cmd.h libs/process.h libs/title_id_rule.h
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_ksocket.c libs/kernel_socket.c libs/kernel_file.c libs/app_content.c libs/kernel_apr.c libs/ampr.c libs/kernel_aio.c libs/kernel_equeue.c
+test_ksocket: test_ksocket.c libs/kernel_socket.c libs/kernel_file.c libs/app_content.c libs/kernel_apr.c libs/ampr.c libs/kernel_aio.c libs/kernel_equeue.c test_ampr_stubs.c libs/apr_cmd.h libs/process.h libs/title_id_rule.h
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_ksocket.c libs/kernel_socket.c libs/kernel_file.c libs/app_content.c libs/kernel_apr.c libs/ampr.c libs/kernel_aio.c libs/kernel_equeue.c test_ampr_stubs.c
 
 test_soa: test_soa.c libs/sync_on_address.c libs/process.h
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_soa.c libs/sync_on_address.c

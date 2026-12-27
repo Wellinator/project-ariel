@@ -67,6 +67,12 @@ enum {
 	APR_OP_MAP_BEGIN = 0x28,
 	APR_OP_MAP_DIRECT_BEGIN,
 	APR_OP_MAP_END,
+	/* AMM commands (title F): records private to Ariel, sizes 3, 4 and 3 words. The compact
+	 * encoding (v1): page numbers address >> 14 and size >> 14 (each <= 0x3C0000000, 34 bits;
+	 * high 2 bits in own) and the protection in own; see ampr.c */
+	APR_OP_AMM_MAP_AS_PRT = 0x38,
+	APR_OP_AMM_ALLOCATE_PA_FOR_PRT,
+	APR_OP_AMM_UNMAP_TO_PRT,
 	/* nothing to run */
 	APR_OP_PUSH_MARKER = 0x30,
 	APR_OP_POP_MARKER,
@@ -152,5 +158,11 @@ static inline uint64_t apr_addr(uint32_t head, uint32_t w1)
 /* 1 when b was made an AMM command buffer (sceAmprAmmCommandBufferConstructor) and not destroyed
  * since: ampr.c keeps the set, as the stand-in module does; kernel_apr.c's submit stops on one */
 int ampr_is_amm_buffer(const struct apr_cmdbuf *b);
+
+/* AMM execution (ampr.c / kernel_apr.c): the three AMM records and the synchronous runner. */
+int ariel_amm_map_as_prt(uint64_t address, uint64_t size);
+int ariel_amm_allocate_pa_for_prt(uint64_t address, uint64_t size, int32_t type, int32_t protection);
+int ariel_amm_unmap_to_prt(uint64_t address, uint64_t size);
+int ariel_apr_run_amm(const void *bytes, uint32_t len, uint32_t priority);
 
 #endif

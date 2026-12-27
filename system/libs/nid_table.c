@@ -591,6 +591,12 @@ struct ariel_export {
 
 /* More title F imports */
 void sceAcm_FFT(void);
+void sceAmprAmmCommandBufferMapAsPrt(void);
+void sceAmprAmmCommandBufferAllocatePaForPrt(void);
+void sceAmprAmmCommandBufferUnmapToPrt(void);
+void sceAmprAmmGetVirtualAddressRanges(void);
+void sceAmprAmmGiveDirectMemory(void);
+void sceAmprAmmSubmitCommandBuffer(void);
 void sceAgcAcquireMemSetEngine(void);
 void sceAppContentAddcontEnqueueDownload(void);
 void sceAppContentAddcontDelete(void);
@@ -2523,6 +2529,12 @@ static const struct ariel_export g_exports[] = {
 	{ "libkernel", "uWyW3v98sU4", "sceKernelCheckReachability", (void *)sceKernelCheckReachability },
 	/* Title F's remaining imported functions */
 	{ "libSceAcm", "KovqaFbmtsM", "sceAcm_FFT", (void *)sceAcm_FFT },
+	{ "libSceAmpr", "ZJCgt+aPHAU", "sceAmprAmmCommandBufferMapAsPrt", (void *)sceAmprAmmCommandBufferMapAsPrt },
+	{ "libSceAmpr", "d3lKWPM6odc", "sceAmprAmmCommandBufferAllocatePaForPrt", (void *)sceAmprAmmCommandBufferAllocatePaForPrt },
+	{ "libSceAmpr", "3A2X6OCHtnA", "sceAmprAmmCommandBufferUnmapToPrt", (void *)sceAmprAmmCommandBufferUnmapToPrt },
+	{ "libSceAmpr", "wkQR9+xTFKY", "sceAmprAmmGetVirtualAddressRanges", (void *)sceAmprAmmGetVirtualAddressRanges },
+	{ "libSceAmpr", "Q07J7XpvhrU", "sceAmprAmmGiveDirectMemory", (void *)sceAmprAmmGiveDirectMemory },
+	{ "libSceAmpr", "lwS-7y3jcBI", "sceAmprAmmSubmitCommandBuffer", (void *)sceAmprAmmSubmitCommandBuffer },
 	{ "libSceAgc", "W0WEyog0f74", "sceAgcAcquireMemSetEngine", (void *)sceAgcAcquireMemSetEngine },
 	{ "libSceAppContent", "7gxh+5QubhY", "sceAppContentAddcontEnqueueDownload", (void *)sceAppContentAddcontEnqueueDownload },
 	{ "libSceAppContent", "ZiATpP9gEkA", "sceAppContentAddcontDelete", (void *)sceAppContentAddcontDelete },

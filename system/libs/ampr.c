@@ -32,15 +32,19 @@
 #define AMPR_MUTATION 0
 #endif
 
+#include <errno.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 
 #include "apr_cmd.h"
 #include "process.h"
 
 #define SCE_EPERM  ((int)0x80020001u)
+#define SCE_ENOMEM ((int)0x8002000c)
 #define SCE_EINVAL ((int)0x80020016u)
 #define MEASURE_INVALID ((uint64_t)0x80020016u) /* Export.cpp:168; the stand-in answers the same 32 bits */
 
@@ -240,14 +244,16 @@ int sceAmprCommandBufferReset(struct apr_cmdbuf *b)
 }
 
 /* room for n more bytes: 0 with *at where they go, EPERM with no bound memory */
-static int reserve(struct apr_cmdbuf *b, uint32_t n, uint8_t **at)
+static int reserve(struct apr_cmdbuf *b, uint32_t n, uint8_t **at, uint32_t head)
 {
 	if (!b->base)
 		return SCE_EPERM;
 	if (b->offset > b->size || n > b->size - b->offset) {
-		char why[200];
+		char why[320];
 		snprintf(why, sizeof why, "libSceAmpr: a %u-byte record does not fit: the title bound %u bytes and "
-			 "%u are used (research/libkernel-spec/apr.md)\n", n, b->size, b->offset);
+			 "%u are used (b %p base %p type %u flags %#x cmds %u, record head %#x op %u)\n", n, b->size,
+			 b->offset, (void *)b, (void *)b->base, (unsigned)b->type, (unsigned)b->recording,
+			 b->num_commands, head, head & 0x3Fu);
 		ariel_stop(why);
 	}
 	*at = b->base + b->offset;
@@ -263,7 +269,9 @@ static void advance(struct apr_cmdbuf *b, uint32_t bytes, uint32_t records)
 static int append(struct apr_cmdbuf *b, const void *rec, uint32_t n)
 {
 	uint8_t *to = NULL;
-	const int refused = reserve(b, n, &to);
+	uint32_t head = 0;
+	memcpy(&head, rec, n < 4 ? n : 4);
+	const int refused = reserve(b, n, &to, head);
 	if (!refused) {
 		advance(b, n, 1);
 		memcpy(to, rec, n);
@@ -542,7 +550,7 @@ static int store_marker(struct apr_cmdbuf *b, uint32_t op, const char *text, con
 	if (!words)
 		return SCE_EINVAL;
 	uint8_t *at;
-	const int r = reserve(b, words * 4, &at);
+	const int r = reserve(b, words * 4, &at, APR_HEAD_W(op, words < APR_MAX_WORDS ? words : APR_MAX_WORDS, 0));
 	if (r)
 		return r;
 	size_t left = strlen(text) + 1;
@@ -573,7 +581,7 @@ static int store_nop(struct apr_cmdbuf *b, uint32_t type, uint32_t words, const 
 {
 	const uint32_t head = APR_HEAD_W(APR_OP_NOP, words, type);
 	uint8_t *at;
-	const int r = reserve(b, words * 4, &at);
+	const int r = reserve(b, words * 4, &at, head);
 	if (r)
 		return r;
 	memcpy(at, &head, sizeof head);
@@ -593,14 +601,19 @@ int sceAmprAprCommandBufferReadFile(struct apr_cmdbuf *b, uint64_t *gather, uint
 {
 	ARIEL_CALL_HOT("%p, %p, %p, %u, %p, %#llx, %#llx", (void *)b, (void *)gather, (void *)scatter, file_id, dst,
 		       (unsigned long long)size, (unsigned long long)offset);
-	const struct apr_read_file rec = {
-		.head = APR_HEAD(APR_OP_READ_FILE, struct apr_read_file),
-		.file_id = AMPR_MUTATION == 12 ? (uint16_t)file_id : file_id,
-		.dst = (uintptr_t)dst,
-		.size = size,
-		.offset = AMPR_MUTATION == 11 ? (uint32_t)offset : offset,
-	};
-	const int r = store(b, &rec, room_ok(dst, size) && offset_ok(offset) ? sizeof rec : 0, false);
+	/* compact 6-word ReadFile record (24 bytes, as the console's 20/24): file_id, dst lo,
+	 * size-1, dst hi 16 | offset low 16, offset >> 16 (24 bits for the 40-bit offset) */
+	uint32_t rec[6];
+	const bool valid = room_ok(dst, size) && offset_ok(offset);
+	const uint32_t fid = AMPR_MUTATION == 12 ? (uint16_t)file_id : file_id;
+	const uint64_t off = AMPR_MUTATION == 11 ? (uint32_t)offset : offset;
+	rec[0] = APR_HEAD_W(APR_OP_READ_FILE, 6, 0);
+	rec[1] = fid;
+	rec[2] = (uint32_t)(uintptr_t)dst;
+	rec[3] = (uint32_t)(size - 1);
+	rec[4] = (uint32_t)(((uintptr_t)dst >> 32) & 0xffffu) | ((uint32_t)off << 16);
+	rec[5] = (uint32_t)(off >> 16);
+	const int r = store(b, rec, valid ? sizeof rec : 0, false);
 	if (!r && AMPR_MUTATION != 4)
 		b->recording |= APR_REC_SCATTER_GATHER;
 	return r;
@@ -710,6 +723,14 @@ int sceAmprCommandBufferWaitOnCounter_04_00(struct apr_cmdbuf *b, uint8_t counte
 {
 	ARIEL_CALL_HOT("%p, %u, %u, %#llx, %u, %u, %#llx, %u", (void *)b, counter, access, (unsigned long long)reference,
 		       compare, mask_op, (unsigned long long)mask, flush);
+	if (counter & 1) {
+		static unsigned noted_odd;
+		if (noted_odd++ < 16)
+			printf("[ampr] WaitOnCounter_04_00 call with odd counter %u: buffer %p base %p offset %u "
+			       "access %u ref %#llx compare %u mask_op %u mask %#llx flush %u\n", counter,
+			       (void *)b, b ? (void *)b->base : NULL, b ? b->offset : 0, access,
+			       (unsigned long long)reference, compare, mask_op, (unsigned long long)mask, flush);
+	}
 	return store_draft(b, draft_wait_counter(counter, access, reference, compare, mask_op, mask, flush), false);
 }
 
@@ -745,9 +766,12 @@ int sceAmprCommandBufferConstructNop(struct apr_cmdbuf *b, int16_t type, const v
 	const uint32_t lead = word ? 1 : 0;
 	if (bytes > sizeof body - lead * 4)
 		return SCE_EINVAL;
-	if (bytes && !payload)
-		ariel_stop("sceAmprCommandBufferConstructNop: a null payload with a length: no source gives the console's "
-			   "answer (research/clean-room/lot5-ampr.md)\n");
+	if (bytes && !payload) {
+		static unsigned noted;
+		if (noted++ < 4)
+			printf("[ampr] sceAmprCommandBufferConstructNop: null payload with %u bytes; EINVAL\n", bytes);
+		return SCE_EINVAL;
+	}
 	if (word)
 		body[0] = *word;
 	if (bytes)
@@ -837,6 +861,536 @@ int sceAmprAprCommandBufferMapEnd(struct apr_cmdbuf *b)
 	if (!r && AMPR_MUTATION != 9)
 		b->recording &= (uint16_t)~APR_REC_MAP_ACTIVE;
 	return r;
+}
+
+/* ===================================== AMM calls (title F) ===================================== */
+
+/* title F's six libSceAmpr AMM imports. The map/unmap/allocate-PA records are Ariel's own (3, 4 and
+ * 3 words: page numbers address >> 14 and size >> 14, high 2 bits and protection in own; the
+ * earlier 5/7/5-word layout made the title's AMM command buffers overflow their bound size), stored in
+ * the AMM command buffer with the same checks and answers as AnyPS5 libSceAmpr/Export.cpp:1048-1137: an invalid range EINVAL, no bound memory
+ * EPERM. The submit checks priority 0..2 and a non-null base and is a no-op (Ariel has no AMM
+ * page-table executor); GiveDirectMemory really allocates from libkernel's direct-memory pool,
+ * and GetVirtualAddressRanges reserves a 512 GiB PROT_NONE window (480 GiB range + 32 GiB
+ * multimap, the console's AnyPS5 Apr.cpp:1521-1524 split) once. */
+#define AMM_RANGE_BYTES   (480ull << 30)
+#define AMM_MULTIMAP_BYTES (32ull << 30)
+
+static int amm_range_ok(uint64_t address, uint64_t size)
+{
+	return address && size && (address | size) % MAP_PAGE == 0 && size <= APR_USER_LIMIT &&
+	       address <= APR_USER_LIMIT - size;
+}
+
+static int amm_append(struct apr_cmdbuf *b, const uint32_t *w, uint32_t words)
+{
+	return append(b, w, words * 4u);
+}
+
+int sceAmprAmmCommandBufferMapAsPrt(struct apr_cmdbuf *b, uint64_t address, uint64_t size)
+{
+	ARIEL_CALL_HOT("%p, %#llx, %#llx", (void *)b, (unsigned long long)address, (unsigned long long)size);
+	if (!b || !amm_range_ok(address, size))
+		return SCE_EINVAL;
+	if (!b->base)
+		return SCE_EPERM;
+	const uint64_t ap = address >> 14, sp = size >> 14;
+	const uint32_t own = (uint32_t)(ap >> 32) | (uint32_t)(sp >> 32) << 2;
+	const uint32_t rec[3] = { APR_HEAD_W(APR_OP_AMM_MAP_AS_PRT, 3, own), (uint32_t)ap, (uint32_t)sp };
+	return amm_append(b, rec, 3);
+}
+
+int sceAmprAmmCommandBufferAllocatePaForPrt(struct apr_cmdbuf *b, uint64_t address, uint64_t size,
+					    int32_t type, int32_t protection)
+{
+	ARIEL_CALL_HOT("%p, %#llx, %#llx, %d, %#x", (void *)b, (unsigned long long)address,
+		       (unsigned long long)size, type, (unsigned)protection);
+	if (((uint32_t)protection & ~MAP_PROTECTION) || !amm_range_ok(address, size))
+		return SCE_EINVAL;
+	if (!b)
+		return SCE_EINVAL;
+	if (!b->base)
+		return SCE_EPERM;
+	const uint64_t ap = address >> 14, sp = size >> 14;
+	const uint32_t own = ((uint32_t)(ap >> 32) & 3u) | (((uint32_t)(sp >> 32) & 3u) << 2) |
+			     (((uint32_t)protection & 0x3FFu) << 4);
+	const uint32_t rec[4] = { APR_HEAD_W(APR_OP_AMM_ALLOCATE_PA_FOR_PRT, 4, own), (uint32_t)ap, (uint32_t)sp,
+				  (uint32_t)type };
+	return amm_append(b, rec, 4);
+}
+
+int sceAmprAmmCommandBufferUnmapToPrt(struct apr_cmdbuf *b, uint64_t address, uint64_t size)
+{
+	ARIEL_CALL_HOT("%p, %#llx, %#llx", (void *)b, (unsigned long long)address, (unsigned long long)size);
+	if (!b)
+		return SCE_EINVAL;
+	if (!b->base)
+		return SCE_EPERM;
+	if (!amm_range_ok(address, size))
+		return SCE_EINVAL;
+	const uint64_t ap = address >> 14, sp = size >> 14;
+	const uint32_t own = (uint32_t)(ap >> 32) | (uint32_t)(sp >> 32) << 2;
+	const uint32_t rec[3] = { APR_HEAD_W(APR_OP_AMM_UNMAP_TO_PRT, 3, own), (uint32_t)ap, (uint32_t)sp };
+	return amm_append(b, rec, 3);
+}
+
+extern int sceKernelAllocateDirectMemory(int64_t, int64_t, size_t, size_t, int, int64_t *);
+extern int sceKernelAvailableDirectMemorySize(int64_t, int64_t, size_t, int64_t *, size_t *);
+extern int sceKernelMapDirectMemory(void **, size_t, int, int, int64_t, size_t);
+extern int sceKernelMunmap(void *, size_t);
+extern int sceKernelReserveVirtualRange(void **, size_t, int, size_t);
+extern int ariel_direct_map_prt(uint64_t va, uint64_t len);
+
+/* The AMM's physical pool: the direct-memory block title F gives it with
+ * sceAmprAmmGiveDirectMemory(..., usage=1). AllocatePaForPrt takes chunks from it in order and
+ * maps them into the PRT range with sceKernelMapDirectMemory (fixed, inside the 512 GiB
+ * reservation). A few blocks are kept; the title gives one 6.09 GiB block at start. */
+#define AMM_POOL_BLOCKS 8
+#define AMM_PAGE 0x4000u
+/* 512 GiB reserved inside kernel_direct.c's arena [64 GiB, 1008 GiB) so AllocatePaForPrt maps by
+ * sceKernelMapDirectMemory; the title's own 64-70 GiB direct views and its 20 MiB reservation near
+ * 1000 GiB are avoided by trying candidates with MAP_FIXED|NO_OVERWRITE. */
+#define AMM_WINDOW_SIZE (AMM_RANGE_BYTES + AMM_MULTIMAP_BYTES)
+static const uint64_t g_amm_window_candidates[] = {
+	0x2000000000ull, 0x3000000000ull, 0x4000000000ull, 0x5000000000ull,
+	0x6000000000ull, 0x7000000000ull, 0x7800000000ull, 0x1000000000ull,
+};
+struct amm_pool_block { int64_t off; uint64_t size, used; };
+struct amm_pool_extent { int64_t off; uint64_t size; };
+struct amm_pool_map { uint64_t va, size; int64_t off; int32_t type, protection; };
+static pthread_mutex_t g_amm_pool_lock = PTHREAD_MUTEX_INITIALIZER;
+/* BC-250: these tables grow on demand (title F maps thousands of PRT chunks; its UnmapToPrt
+ * calls must find every map so their pool space is returned and reused). */
+static struct amm_pool_block *g_amm_pool;
+static int g_amm_pool_n, g_amm_pool_cap;
+static struct amm_pool_extent *g_amm_free;
+static int g_amm_free_n, g_amm_free_cap;
+static struct amm_pool_map *g_amm_maps;
+static int g_amm_maps_n, g_amm_maps_cap;
+
+/* room for one more entry in a dynamic table (lock held); 0 when host memory is exhausted */
+static int amm_reserve(void **p, int *cap, int n, size_t unit)
+{
+	if (n < *cap)
+		return 1;
+	int nc = *cap ? *cap * 2 : 256;
+	while (nc <= n)
+		nc *= 2;
+	void *q = realloc(*p, (size_t)nc * unit);
+	if (!q)
+		return 0;
+	*p = q;
+	*cap = nc;
+	return 1;
+}
+
+/* Take `size` bytes from the AMM pool: a freed extent first (first fit), then the rest of the
+ * blocks GiveDirectMemory registered. -1 when the pool is exhausted. Under g_amm_pool_lock. */
+static int64_t amm_pool_take_locked(uint64_t size)
+{
+	for (int i = 0; i < g_amm_free_n; i++) {
+		struct amm_pool_extent *e = &g_amm_free[i];
+		if (e->size >= size) {
+			int64_t off = e->off;
+			if (e->size == size)
+				g_amm_free[i] = g_amm_free[--g_amm_free_n];
+			else {
+				e->off += (int64_t)size;
+				e->size -= size;
+			}
+			return off;
+		}
+	}
+	for (int i = 0; i < g_amm_pool_n; i++) {
+		struct amm_pool_block *b = &g_amm_pool[i];
+		if (b->size - b->used >= size) {
+			int64_t off = b->off + (int64_t)b->used;
+			b->used += size;
+			return off;
+		}
+	}
+	return -1;
+}
+
+/* Return [off, off + size) to the pool's free table, coalescing neighbours. Under
+ * g_amm_pool_lock. */
+static int amm_pool_give_locked(int64_t off, uint64_t size)
+{
+	if (!size)
+		return 1;
+	if (!amm_reserve((void **)&g_amm_free, &g_amm_free_cap, g_amm_free_n, sizeof *g_amm_free))
+		return 0;
+	struct amm_pool_extent e = { off, size };
+	for (int k = 0; k < g_amm_free_n; k++) {
+		struct amm_pool_extent *f = &g_amm_free[k];
+		if (f->off + (int64_t)f->size == e.off) {
+			e.off = f->off;
+			e.size += f->size;
+			g_amm_free[k] = g_amm_free[--g_amm_free_n];
+			k = -1;
+		} else if (e.off + (int64_t)e.size == f->off) {
+			e.size += f->size;
+			g_amm_free[k] = g_amm_free[--g_amm_free_n];
+			k = -1;
+		}
+	}
+	g_amm_free[g_amm_free_n++] = e;
+	return 1;
+}
+
+/* Drop tracking of an AMM map entry, keeping the dynamic array compact. Under lock. */
+static void amm_maps_drop_locked(int i)
+{
+	g_amm_maps[i] = g_amm_maps[--g_amm_maps_n];
+}
+
+/* Return the pool extents behind every tracked AMM map in [a, b). A map's pool extent is
+ * contiguous, so partial and multi-map unmaps return exactly the matched slices. Under
+ * g_amm_pool_lock. */
+static void amm_release_range_locked(uint64_t a, uint64_t b)
+{
+	for (int i = 0; i < g_amm_maps_n;) {
+		struct amm_pool_map *m = &g_amm_maps[i];
+		uint64_t lo = m->va, hi = m->va + m->size;
+		if (hi <= a || lo >= b) {
+			i++;
+			continue;
+		}
+		uint64_t ov_lo = lo > a ? lo : a, ov_hi = hi < b ? hi : b;
+		int64_t ov_off = m->off + (int64_t)(ov_lo - lo);
+		if (!amm_pool_give_locked(ov_off, ov_hi - ov_lo))
+			printf("[ampr] AMM: out of host memory; %#llx bytes at %#llx not reusable\n",
+			       (unsigned long long)(ov_hi - ov_lo), (unsigned long long)ov_lo);
+		if (ov_lo == lo && ov_hi == hi) {
+			amm_maps_drop_locked(i);
+			continue;
+		}
+		if (ov_lo == lo) {              /* keep the tail */
+			m->va = ov_hi;
+			m->size = hi - ov_hi;
+			m->off = ov_off + (int64_t)(ov_hi - ov_lo);
+			i++;
+		} else if (ov_hi == hi) {       /* keep the head */
+			m->size = ov_lo - lo;
+			i++;
+		} else {                        /* split: keep the head, append the tail */
+			uint64_t tail_va = ov_hi, tail_size = hi - ov_hi;
+			int64_t tail_off = ov_off + (int64_t)(ov_hi - ov_lo);
+			int32_t mtype = m->type, mprot = m->protection;
+			m->size = ov_lo - lo;
+			if (amm_reserve((void **)&g_amm_maps, &g_amm_maps_cap, g_amm_maps_n,
+					sizeof *g_amm_maps))
+				g_amm_maps[g_amm_maps_n++] = (struct amm_pool_map){ tail_va, tail_size, tail_off,
+										    mtype, mprot };
+			else
+				printf("[ampr] AMM: out of host memory; %#llx bytes at %#llx no longer tracked\n",
+				       (unsigned long long)tail_size, (unsigned long long)tail_va);
+			i++;
+		}
+	}
+}
+
+/* Any tracked AMM map overlapping [a, b)? Under lock. */
+static int amm_maps_overlap_locked(uint64_t a, uint64_t b)
+{
+	for (int i = 0; i < g_amm_maps_n; i++) {
+		struct amm_pool_map *m = &g_amm_maps[i];
+		if (m->va < b && m->va + m->size > a)
+			return 1;
+	}
+	return 0;
+}
+
+int sceAmprAmmGiveDirectMemory(int64_t search_start, int64_t search_end, size_t size, size_t alignment,
+			       int usage, int64_t *offset)
+{
+	ARIEL_CALL("%lld, %lld, %#zx, %#zx, %d, %p", (long long)search_start, (long long)search_end, size,
+		   alignment, usage, (void *)offset);
+	if (usage != 0 && usage != 1)
+		return SCE_EINVAL;
+	if (!offset)
+		return SCE_EINVAL;
+	int r = sceKernelAllocateDirectMemory(search_start, search_end, size, alignment, 0, offset);
+	if (r != 0) {
+		int64_t free_at = 0;
+		size_t free_size = 0;
+		int q = sceKernelAvailableDirectMemorySize(search_start, search_end,
+							   alignment ? alignment : 0x4000, &free_at, &free_size);
+		printf("[ampr] GiveDirectMemory: %#zx bytes in [%lld, %lld) alignment %#zx failed: %#x; "
+		       "largest free run %#zx bytes at %#llx (query %d)\n", size, (long long)search_start,
+		       (long long)search_end, alignment, (unsigned)r, free_size, (unsigned long long)free_at, q);
+		return r;
+	}
+	if (usage == 1) {
+		pthread_mutex_lock(&g_amm_pool_lock);
+		if (amm_reserve((void **)&g_amm_pool, &g_amm_pool_cap, g_amm_pool_n, sizeof *g_amm_pool)) {
+			g_amm_pool[g_amm_pool_n++] = (struct amm_pool_block){ *offset, size, 0 };
+			printf("[ampr] GiveDirectMemory: AMM pool block %d: offset %#llx, %#zx bytes\n",
+			       g_amm_pool_n - 1, (unsigned long long)*offset, size);
+		} else {
+			printf("[ampr] GiveDirectMemory: out of host memory; block at %#llx not kept\n",
+			       (unsigned long long)*offset);
+		}
+		pthread_mutex_unlock(&g_amm_pool_lock);
+	}
+	return 0;
+}
+
+static pthread_mutex_t g_amm_ranges_lock = PTHREAD_MUTEX_INITIALIZER;
+static uintptr_t g_amm_ranges_base;
+
+/* The AMM virtual address window: 480 GiB PRT + 32 GiB multimap, reserved through
+ * sceKernelReserveVirtualRange inside kernel_direct's arena so that the PRT mappings done by
+ * AllocatePaForPrt are ordinary fixed direct-memory maps (CPU + GPU) and the reservation keeps
+ * the title's other mappings out. AnyPS5 Apr.cpp:1521-1558 does the same through GuestArena. */
+int sceAmprAmmGetVirtualAddressRanges(uint64_t *start, uint64_t *end, uint64_t *multimap_start,
+				      uint64_t *multimap_end)
+{
+	ARIEL_CALL("%p, %p, %p, %p", (void *)start, (void *)end, (void *)multimap_start, (void *)multimap_end);
+	if (!start || !end || !multimap_start || !multimap_end)
+		return SCE_EINVAL;
+	uintptr_t base = __atomic_load_n(&g_amm_ranges_base, __ATOMIC_ACQUIRE);
+	if (!base) {
+		pthread_mutex_lock(&g_amm_ranges_lock);
+		if (!g_amm_ranges_base) {
+			for (size_t i = 0; i < sizeof g_amm_window_candidates / sizeof g_amm_window_candidates[0]; i++) {
+				uint64_t want_va = g_amm_window_candidates[i];
+				void *want = (void *)(uintptr_t)want_va;
+				int r = sceKernelReserveVirtualRange(&want, (size_t)AMM_WINDOW_SIZE, 0x10 | 0x80, 0x4000);
+				if (r == 0 && (uintptr_t)want == want_va) {
+					__atomic_store_n(&g_amm_ranges_base, (uintptr_t)want, __ATOMIC_RELEASE);
+					printf("[ampr] AMM window reserved at %#llx, %#llx bytes\n",
+					       (unsigned long long)want_va, (unsigned long long)AMM_WINDOW_SIZE);
+					break;
+				}
+				printf("[ampr] AMM window candidate %#llx refused: %#x\n",
+				       (unsigned long long)want_va, (unsigned)r);
+			}
+		}
+		base = g_amm_ranges_base;
+		pthread_mutex_unlock(&g_amm_ranges_lock);
+	}
+	if (!base)
+		return -1;
+	*start = (uint64_t)base;
+	*end = *start + AMM_RANGE_BYTES;
+	*multimap_start = *end;
+	*multimap_end = *end + AMM_MULTIMAP_BYTES;
+	return 0;
+}
+
+/* AMM record execution, called synchronously by ariel_apr_run_amm (kernel_apr.c) from
+ * sceAmprAmmSubmitCommandBuffer, or by the APR worker for an AMM command buffer. */
+int ariel_amm_map_as_prt(uint64_t address, uint64_t size)
+{
+	printf("[ampr] AMM MapAsPrt [%#llx, +%#llx)\n", (unsigned long long)address, (unsigned long long)size);
+	if (!address || !size || (address % AMM_PAGE) || (size % AMM_PAGE))
+		return SCE_EINVAL;
+	/* A range re-marked as PRT hands its backed pages back first (AnyPS5's _forgetPages). */
+	pthread_mutex_lock(&g_amm_pool_lock);
+	int backed = amm_maps_overlap_locked(address, address + size);
+	pthread_mutex_unlock(&g_amm_pool_lock);
+	if (backed) {
+		int r = sceKernelMunmap((void *)(uintptr_t)address, (size_t)size);
+		if (r)
+			return r;
+		pthread_mutex_lock(&g_amm_pool_lock);
+		amm_release_range_locked(address, address + size);
+		pthread_mutex_unlock(&g_amm_pool_lock);
+	}
+	/* GPU PRT entries: unbacked pages read as zero and drop writes instead of page-faulting. */
+	int r = ariel_direct_map_prt(address, size);
+	if (r) {
+		printf("[ampr] AMM MapAsPrt: PRT mapping at %#llx (%#llx bytes) failed: %#x\n",
+		       (unsigned long long)address, (unsigned long long)size, (unsigned)r);
+		return r;
+	}
+	return 0;
+}
+
+/* Split a tracked AMM map that straddles cut: the head keeps [va, cut), a new entry owns
+ * [cut, old_end) with the same pool extent offset shifted by the cut distance. Under lock. 0 when
+ * out of host memory (the map is left whole). */
+static int amm_split_at_locked(uint64_t cut)
+{
+	for (int i = 0; i < g_amm_maps_n; i++) {
+		struct amm_pool_map *m = &g_amm_maps[i];
+		uint64_t end = m->va + m->size;
+		if (!(m->va < cut && cut < end))
+			continue;
+		if (!amm_reserve((void **)&g_amm_maps, &g_amm_maps_cap, g_amm_maps_n + 1, sizeof *g_amm_maps)) {
+			printf("[ampr] AMM: out of host memory splitting a pool map at %#llx\n",
+			       (unsigned long long)cut);
+			return 0;
+		}
+		/* re-fetch m: amm_reserve may have moved the array */
+		m = &g_amm_maps[i];
+		struct amm_pool_map tail = *m;
+		uint64_t d = cut - m->va;
+		m->size = d;
+		tail.va = cut;
+		tail.size -= d;
+		tail.off += (int64_t)d;
+		g_amm_maps[g_amm_maps_n++] = tail;
+		return 1;
+	}
+	return 1;
+}
+
+/* Back the parts of [a, b) that are not backed yet, preserving already backed pool slices and
+ * updating their type/protection. [a, b) overlaps tracked maps. Under lock. */
+static int amm_back_preserving_locked(uint64_t a, uint64_t b, int32_t type, int32_t protection)
+{
+	if (!amm_split_at_locked(a) || !amm_split_at_locked(b))
+		return SCE_EINVAL;
+	uint64_t pos = a;
+	while (pos < b) {
+		struct amm_pool_map *hit = NULL;
+		uint64_t next_va = b;
+		for (int i = 0; i < g_amm_maps_n; i++) {
+			struct amm_pool_map *m = &g_amm_maps[i];
+			if (m->va == pos && m->size) {
+				hit = m;
+				break;
+			}
+			if (m->va > pos && m->va < next_va)
+				next_va = m->va;
+		}
+		if (hit) {
+			if (hit->type != type || hit->protection != protection) {
+				void *at = (void *)(uintptr_t)hit->va;
+				int r = sceKernelMapDirectMemory(&at, (size_t)hit->size, protection, 0x10, hit->off, 0);
+				if (r != 0) {
+					printf("[ampr] AMM AllocatePaForPrt: remap of backed %#llx at %#llx (%#llx bytes, prot %#x) failed: %#x\n",
+					       (unsigned long long)hit->off, (unsigned long long)hit->va,
+					       (unsigned long long)hit->size, (unsigned)protection, (unsigned)r);
+					return r;
+				}
+				hit->type = type;
+				hit->protection = protection;
+			}
+			pos += hit->size;
+			continue;
+		}
+		uint64_t end = next_va < b ? next_va : b;
+		uint64_t n = end - pos;
+		int64_t off = amm_pool_take_locked(n);
+		if (off < 0) {
+			printf("[ampr] AMM AllocatePaForPrt: no direct memory left in the AMM pool for %#llx bytes\n",
+			       (unsigned long long)n);
+			return SCE_EINVAL;
+		}
+		void *at = (void *)(uintptr_t)pos;
+		int r = sceKernelMapDirectMemory(&at, (size_t)n, protection, 0x10, off, 0);
+		if (r != 0) {
+			printf("[ampr] AMM AllocatePaForPrt: map of direct %#llx at %#llx (%#llx bytes, prot %#x) failed: %#x\n",
+			       (unsigned long long)off, (unsigned long long)pos, (unsigned long long)n,
+			       (unsigned)protection, (unsigned)r);
+			amm_pool_give_locked(off, n);
+			return r;
+		}
+		if (!amm_reserve((void **)&g_amm_maps, &g_amm_maps_cap, g_amm_maps_n + 1, sizeof *g_amm_maps)) {
+			printf("[ampr] AMM AllocatePaForPrt: out of host memory; %#llx at %#llx not tracked\n",
+			       (unsigned long long)off, (unsigned long long)pos);
+			return SCE_EINVAL;
+		}
+		g_amm_maps[g_amm_maps_n++] = (struct amm_pool_map){ pos, n, off, type, protection };
+		pos = end;
+	}
+	return 0;
+}
+
+int ariel_amm_allocate_pa_for_prt(uint64_t address, uint64_t size, int32_t type, int32_t protection)
+{
+	printf("[ampr] AMM AllocatePaForPrt at %#llx, %#llx bytes, type %d, prot %#x\n",
+	       (unsigned long long)address, (unsigned long long)size, type, (unsigned)protection);
+	if (!address || !size || (address % AMM_PAGE) || (size % AMM_PAGE))
+		return SCE_EINVAL;
+	uint64_t a = address, b = address + size;
+	if (b < a)
+		return SCE_EINVAL;
+
+	/* Fast, measured path (title F): [a, b) is not backed yet. One pool extent, one map. */
+	pthread_mutex_lock(&g_amm_pool_lock);
+	int overlap = amm_maps_overlap_locked(a, b);
+	if (!overlap) {
+		int64_t off = amm_pool_take_locked(size);
+		pthread_mutex_unlock(&g_amm_pool_lock);
+		if (off < 0) {
+			printf("[ampr] AMM AllocatePaForPrt: no direct memory left in the AMM pool for %#llx bytes\n",
+			       (unsigned long long)size);
+			return SCE_EINVAL;
+		}
+		void *at = (void *)(uintptr_t)address;
+		int r = sceKernelMapDirectMemory(&at, (size_t)size, protection, 0x10, off, 0);
+		if (r != 0) {
+			printf("[ampr] AMM AllocatePaForPrt: map of direct %#llx at %#llx (%#llx bytes, prot %#x) failed: %#x\n",
+			       (unsigned long long)off, (unsigned long long)address, (unsigned long long)size,
+			       (unsigned)protection, (unsigned)r);
+			pthread_mutex_lock(&g_amm_pool_lock);
+			amm_pool_give_locked(off, size);
+			pthread_mutex_unlock(&g_amm_pool_lock);
+			return r;
+		}
+		pthread_mutex_lock(&g_amm_pool_lock);
+		if (amm_reserve((void **)&g_amm_maps, &g_amm_maps_cap, g_amm_maps_n, sizeof *g_amm_maps))
+			g_amm_maps[g_amm_maps_n++] = (struct amm_pool_map){ address, size, off, type, protection };
+		else
+			printf("[ampr] AMM AllocatePaForPrt: out of host memory; %#llx at %#llx not tracked\n",
+			       (unsigned long long)off, (unsigned long long)address);
+		pthread_mutex_unlock(&g_amm_pool_lock);
+		return 0;
+	}
+
+	/* Overlapping an already backed range: keep every backed page's physical memory and only
+	 * allocate/map the unbacked gaps; backed subranges keep their data and get the requested
+	 * type/protection. (title F does partial overlaps while streaming pages; unmapping the whole
+	 * range would lose the old texture data and read as black.) */
+	pthread_mutex_lock(&g_amm_pool_lock);
+	int r = amm_back_preserving_locked(a, b, type, protection);
+	pthread_mutex_unlock(&g_amm_pool_lock);
+	return r;
+}
+
+int ariel_amm_unmap_to_prt(uint64_t address, uint64_t size)
+{
+	printf("[ampr] AMM UnmapToPrt [%#llx, +%#llx)\n", (unsigned long long)address, (unsigned long long)size);
+	if (!address || !size || (address % AMM_PAGE) || (size % AMM_PAGE))
+		return SCE_EINVAL;
+	int r = sceKernelMunmap((void *)(uintptr_t)address, (size_t)size);
+	if (r != 0)
+		return r;
+	/* Return the exact pool slices of every allocation the range covered (a subrange of one
+	 * allocation, or several allocations at once: title F does both). */
+	pthread_mutex_lock(&g_amm_pool_lock);
+	amm_release_range_locked(address, address + size);
+	pthread_mutex_unlock(&g_amm_pool_lock);
+	/* The pages go back to unbacked PRT pages, not to an unmapped hole: without this the GPU
+	 * page-faults on the next access (seen on the BC-250 at a 0x249d22e000 fetch). */
+	r = ariel_direct_map_prt(address, size);
+	if (r) {
+		printf("[ampr] AMM UnmapToPrt: PRT mapping at %#llx (%#llx bytes) failed: %#x\n",
+		       (unsigned long long)address, (unsigned long long)size, (unsigned)r);
+		return r;
+	}
+	return 0;
+}
+
+int sceAmprAmmSubmitCommandBuffer(void *base, uint32_t offset, uint32_t priority)
+{
+	ARIEL_CALL("%p, %u, %u", base, offset, priority);
+	if (priority > 2u)
+		return SCE_EINVAL;
+	if (!base)
+		return SCE_EPERM;
+	/* Queued and run asynchronously on AMM's own worker (the console's AMM unit is asynchronous):
+	 * an AMM buffer waits on counters the APR workers write, while those APR buffers wait on
+	 * counters the AMM buffer writes. Running it synchronously on the title's thread blocked the
+	 * thread from submitting the APR work, so the wait timed out early and unmapped a buffer
+	 * before its ReadFile, which then hit EFAULT. */
+	if (ariel_apr_run_amm(base, offset, priority) != 0)
+		return SCE_ENOMEM;
+	return 0;
 }
 
 /* ======================================== the measures ======================================== */

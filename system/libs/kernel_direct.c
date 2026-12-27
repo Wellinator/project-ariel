@@ -1148,6 +1148,25 @@ static int gpu_unmap(const struct kmr_rec *m)
 	return amdgpu_bo_va_op(m->bo, m->bo_off, m->len, m->va, 0, m->cut ? AMDGPU_VA_OP_CLEAR : AMDGPU_VA_OP_UNMAP);
 }
 
+/* Map [va, va + len) in the GPU VM as partially resident texture pages (AMDGPU_VM_PAGE_PRT). It is
+ * the console's PRT semantics for an unbacked range: reads return zero and writes are discarded by
+ * the hardware instead of faulting. The AMM's MapAsPrt and UnmapToPrt use it; AllocatePaForPrt then
+ * backs parts with a real BO mapping (map_piece's REPLACE replaces these PRT entries). The host
+ * range stays the AMM window's PROT_NONE reservation. */
+int ariel_direct_map_prt(uint64_t va, uint64_t len)
+{
+	if (!va || !len || (va % PS5_PAGE) || (len % PS5_PAGE) || va + len < va)
+		return SCE_EINVAL;
+	int r = amdgpu_bo_va_op_raw(g_ariel.dev->dev, NULL, 0, len, va, AMDGPU_VM_PAGE_PRT,
+				    AMDGPU_VA_OP_REPLACE);
+	if (r) {
+		printf("[memory] the GPU VM refused a PRT mapping of %#" PRIx64 " bytes at %#" PRIx64 " (%d)\n",
+		       len, va, r);
+		return SCE_ENOMEM;
+	}
+	return 0;
+}
+
 /* libdrm's hold on the GPU addresses [va, va + len), or NULL when it lies outside its manager
  * (the kernel's limits still hold) */
 static amdgpu_va_handle va_hold(uint64_t va, uint64_t len)
@@ -1473,7 +1492,13 @@ static struct kmr_rec *map_piece(uint64_t va, uint64_t len, amdgpu_bo_handle bo,
 			amdgpu_va_range_free(m->vh);
 		m->vh = NULL;   /* outside libdrm's manager: the kernel's limits still hold */
 	}
-	int gr = amdgpu_bo_va_op(bo, bo_off, len, va, 0, AMDGPU_VA_OP_MAP);
+	/* REPLACE rather than MAP: the AMM's PRT pages are mapped straight in the GPU VM (not in
+	 * this file's tables), and backing one (AllocatePaForPrt) replaces its PRT entries with the
+	 * BO's pages atomically. Elsewhere no mapping is left at va (meaningless on a console). */
+	int gr = amdgpu_bo_va_op_raw(g_ariel.dev->dev, bo, bo_off, len, va,
+				     AMDGPU_VM_PAGE_READABLE | AMDGPU_VM_PAGE_WRITEABLE |
+					     AMDGPU_VM_PAGE_EXECUTABLE,
+				     AMDGPU_VA_OP_REPLACE);
 	if (gr) {
 		printf("[memory] the GPU VM refused the map of %#" PRIx64 " bytes at %#" PRIx64 " from +%#" PRIx64
 		       " of a BO (%d)\n", len, va, bo_off, gr);
