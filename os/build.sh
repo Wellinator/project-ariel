@@ -16,8 +16,9 @@
 #                          (os/image/test-stamp.sh); `test --force` always runs it
 #   os/build.sh test-update OLD.img.xz   boot the image's two systems in QEMU: OLD (the published
 #                          0.1.0, only read) updated to this build and moved to the new layout, a good
-#                          update, two bad ones and the way back (os/image/update-boot-test.sh); logs
-#                          in os/out/update-boot-test/
+#                          update, bad ones and the way back, and an update made in the launcher's screen
+#                          (os/image/update-boot-test.sh); two QEMUs at a time (os/image/update-lanes.sh);
+#                          logs in os/out/update-boot-test/<group>/
 #   os/build.sh hot        only ariel-run (and its NID names) by the image's recipe, into
 #                          os/out/hot/, for `ariel hot` (a swap on the running board, no image)
 #   os/build.sh hot-launcher   only the launcher's program by the image's recipe, into
@@ -482,6 +483,13 @@ cmd_selftest() {
     if out="$(run_in "bash /work/os/image/usb-write-test.sh 2>&1 && gcc -std=gnu11 -Wall -Wextra -Werror -o /tmp/in_time_test /work/os/init/in_time_test.c && /tmp/in_time_test")"; then
         echo "PASS a drive that does not answer: $(grep -c '^PASS' <<<"$out") usb-write checks, $(grep -c '^\[ok\]' <<<"$out") of the shutdown's waits"
     else echo "FAIL a drive that does not answer"; grep -v '^PASS' <<<"$out"; bad=$((bad+1)); fi
+
+    # 29. The driver of test-update (os/image/update-lanes.sh) with a stand-in for its groups, no QEMU: two at a
+    #     time at most, every case of the test's files run; controls: a failed, cut, silent, empty or killed group
+    #     fails the run (os/image/update-lanes-test.sh).
+    if out="$(run_in "bash /work/os/image/update-lanes-test.sh 2>&1")"; then
+        echo "PASS the update test's lanes: $(grep -c '^PASS' <<<"$out") checks, $(grep -c '^PASS update-lanes: control' <<<"$out") of them controls"
+    else echo "FAIL the update test's lanes"; grep -v '^PASS' <<<"$out"; bad=$((bad+1)); fi
 
     echo "selftest: $bad failure(s), $skipped skipped"
     [ "$bad" -eq 0 ]
@@ -961,17 +969,21 @@ cmd_test() {
     return "$rc"
 }
 
-# The two systems of the boot partition in QEMU (os/image/update-boot-test.sh). No stamp: it runs when asked.
-# ARIEL_UPDATE_CASES chooses cases ("10 11"), for work on one; a result counts with all of them.
+# The two systems of the boot partition in QEMU (os/image/update-boot-test.sh, its groups of cases run by
+# update-lanes.sh). No stamp: it runs when asked. ARIEL_UPDATE_CASES chooses cases ("10 11"), for work on one; a
+# result counts with all of them. ARIEL_UPDATE_LANES=1: one QEMU at a time.
+# No network: case 15's server is the container itself, and nothing here can reach GitHub.
+# Memory: two guests of 4 GiB and their emulators, so 10 GiB unless ARIEL_OS_MEM says another.
 cmd_test_update() {
     [ -f "${1:-}" ] || { echo "usage: os/build.sh test-update OLD.img.xz (the published 0.1.0)"; exit 2; }
     local old; old="$(cd "$(dirname "$1")" && { pwd -W 2>/dev/null || pwd; })"
     one_build test-update
+    local m="${ARIEL_OS_MEM:-10g}"
     mkdir -p "$here/out/update-boot-test"
-    docker run --rm --name "$test_ctr" "${limits[@]}" "${volumes[@]}" -v "$old:/work/old:ro" \
+    docker run --rm --name "$test_ctr" --memory "$m" --memory-swap "$m" --network none "${volumes[@]}" -v "$old:/work/old:ro" \
            -v "$host_here/out/update-boot-test:/work/log" -e ARIEL_QEMU_TIMEOUT="${ARIEL_QEMU_TIMEOUT:-300}" \
-           -e ARIEL_UPDATE_CASES="${ARIEL_UPDATE_CASES:-}" "$image" \
-           bash /work/os/image/update-boot-test.sh "$br_out/images/$img_name" "$br_out/images/bzImage" \
+           -e ARIEL_UPDATE_CASES="${ARIEL_UPDATE_CASES:-}" -e ARIEL_UPDATE_LANES="${ARIEL_UPDATE_LANES:-2}" "$image" \
+           bash /work/os/image/update-lanes.sh "$br_out/images/$img_name" "$br_out/images/bzImage" \
                "$br_out/host/sbin/sfdisk" "/work/old/${1##*/}" /work/log
 }
 

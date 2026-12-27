@@ -116,3 +116,25 @@ changed. The board's boot log is where the same kernel meets real hardware.
 What QEMU does not prove: the GPU (no `amdgpu` device; since 2026-12-14 `ARIEL-REPORT: dri /dev/dri/card0 (simple-framebuffer)`, simpledrm's), the board's
 firmware, NIC and USB controller. The report's one firmware line in QEMU is `regulatory.db` (the
 wireless regulatory database, asked for by `cfg80211` of `x86_64_defconfig`), not an amdgpu blob.
+
+## The update test
+
+`os/build.sh test-update OLD.img.xz` (the published 0.1.0, only read). The cases are in the header of
+`image/update-boot-test.sh`; what the system does is in [boot-system.md](../boot-system.md).
+
+**Two at a time** (`image/update-lanes.sh`). Cases that share a disk are one group: 1 to 8, 10 to 13, 9, 14, 15. Each
+group has its own disk, variable store, SSH port, log (`os/out/update-boot-test/<group>/`) and exit code, and each lane
+its own half of the processors. The run passes only when every group does and each case both judged something and came to
+its end. Before, one after the other, cases 1 to 8 and 10 to 14 took 3836 s (2026-12-27: 1764 s, 1674 s and 398 s for the
+three groups), and nothing said that case 9 was not among them. Two at a time has not been timed yet.
+
+**Case 15, an update made in the launcher's screen** (`image/update-screen-test.sh`). With no GPU the launcher ends at
+its first step (`sdk/src/device.c` `open_node`: "no amdgpu node found"), so a card made up for the test
+(`image/made-up-card.c`) is preloaded under the image's own launcher, unchanged. The launcher's control channel presses
+the buttons; the server is the test's own machine, by a CA that only the guest's RAM has. Its controls: the server refused without that CA,
+a damaged file, Not Now, a changed file of the user. It does not show: anything drawn, the real card and its flips, a
+pad, GitHub, the board's firmware, and the new system's own launcher (the stand-in plays it after the restart).
+
+Not run in QEMU yet (2026-12-27). Case 15's steps were run once in a container, with stand-ins for the boot partition,
+`ariel-update` and PID 1: from the check at start to Restart Now, each line as expected; and once with an install that
+fails, which fails the case.
