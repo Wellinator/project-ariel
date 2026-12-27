@@ -25,8 +25,11 @@
 #   4  0.1.0's layout (BOOTX64.EFI the system): moved, then the update; a swap of 0.1.0's ariel-update cut
 #      between its renames; the move alone (system-boot good) with the same cuts
 #   5  system-boot: a counted start, the last one, one with nothing to go back to, a good one, the
-#      previous system back after a failed one; the counter removed; nothing written when nothing is due
+#      previous system back after a failed one, and why it failed (or that nobody knows); the counter
+#      removed; a try given back, and cut; nothing written when nothing is due
 #   6  the writes are synced before the step that depends on them (the commands' order)
+#   7  a copy that reads back wrong, in the update and in the move (each of its four files); another update
+#      at work; one killed at work, which refuses nobody; a move with no room. Each rule taken out is seen
 # Controls, each must exit 1 with A the system that starts and nothing left beside it: a wrong hash; a
 # file cut to half (its hash the whole file's); no hash at all; a hash that is not hexadecimal; a file that
 # does not start with MZ (its own hash given); an EFI program that is no system; a missing file; a
@@ -114,7 +117,7 @@ choose() {
 up() {   # ariel-update's arguments; sets out, rc
     out="$(ARIEL_SYSTEM_ROOT="$root" ARIEL_UPDATE_ESP="$e" $shell "$root/usr/bin/ariel-update" "$@" 2>&1)"; rc=$?
 }
-sb() { out="$(ARIEL_SYSTEM_ROOT="$root" ARIEL_UPDATE_ESP="$e" $shell "$root/usr/lib/arielos/system-boot" "$1" 2>&1)"; rc=$?; }
+sb() { out="$(ARIEL_SYSTEM_ROOT="$root" ARIEL_UPDATE_ESP="$e" $shell "$root/usr/lib/arielos/system-boot" "$@" 2>&1)"; rc=$?; }
 tree() { (cd "$e" && find . -type f | sort | xargs -d '\n' sha256sum); }
 keeps_a() {   # A's file and entry byte for byte, and what is not the update's
     local t; t="$(cat "$e/loader/entries/arielos-${N[A]}.conf" 2>/dev/null)"
@@ -129,7 +132,7 @@ only() {   # the systems and entries on the disk are exactly: letters
     have="$(ls "$e/ARIEL/SYSTEM" | sed 's/\.efi$//' | sort)"
     [ "$have" = "$want" ] && [ "$(ls "$e/loader/entries" | grep -v '^mine.conf$' | sed 's/^arielos-//; s/+.*//; s/\.conf$//' | sort)" = "$want" ]
 }
-clean() { [ ! -e "$e/EFI/BOOT/BOOTX64.NEW" ] && [ ! -e "$e/EFI/BOOT/BOOTX64.OLD" ] && [ ! -e "$root/run/ariel/update.lock" ]; }
+clean() { [ ! -e "$e/EFI/BOOT/BOOTX64.NEW" ] && [ ! -e "$e/EFI/BOOT/BOOTX64.OLD" ] && flock -n "$root/run/ariel/update.lock" true; }
 B="$work/arielos-0.1.2.efi"
 
 # --- 1. The update ---------------------------------------------------------------------------------
@@ -171,7 +174,8 @@ slots; cp "$work/B.efi" "$work/arielos-0.1.1.efi"; up "$work/arielos-0.1.1.efi" 
 
 # --- 3. and 4. A power cut at every write --------------------------------------------------------------
 # The commands that write, each counted; at number CUT_AT the script is killed (-9) before it runs, in its
-# middle (cp: half the bytes) or after it.
+# middle (cp: half the bytes) or after it. FAULT_ON (a regular expression) and FAULT_FILE: after that command
+# the file's first 4 bytes are others, as a drive that keeps something else than it was given.
 shim="$(mktemp -d)"   # not in $work: /dev/shm is noexec in a container
 for c in cp mv rm mkdir sync; do
     real="$(command -v "$c")"
@@ -184,6 +188,7 @@ if [ "\$n" = "\$CUT_AT" ] && [ "\$CUT_HOW" != after ]; then
     kill -9 "\$(cat "\$CUT_DIR/pid")"; exit 1
 fi
 $real "\$@"; r=\$?
+if [ -n "\${FAULT_ON:-}" ] && [[ "$c \$*" =~ \$FAULT_ON ]]; then printf XXXX | dd of="\$FAULT_FILE" conv=notrunc status=none; fi
 [ "\$n" != "\$CUT_AT" ] || kill -9 "\$(cat "\$CUT_DIR/pid")"
 exit \$r
 T
@@ -222,7 +227,7 @@ cuts() {
         if [ "$r" != 0 ] || [ "$(choose)" != "$end" ]; then echo "not cut: rc $r, starts '$(choose)', $(tr '\n' ' ' < "$work/cut.out")"; wrong=$((wrong + 1)); fi
     done
     echo "$k cuts at $last writes, $wrong wrong"
-    [ "$wrong" = 0 ] && [ "$last" -ge 6 ]
+    [ "$wrong" = 0 ] && [ "$last" -ge "${MIN:-6}" ]
 }
 upd=("$root/usr/bin/ariel-update" "$B" "${S[B]}")
 good=("$root/usr/lib/arielos/system-boot" good)
@@ -274,9 +279,44 @@ slots; mv "$e/loader/entries/arielos-${N[O]}.conf" "$e/loader/entries/arielos-${
 st "an older system that failed once, long before: not said" "" ""
 sed -i 's/^version 4/version 6/' "$e/loader/entries/arielos-${N[O]}+0-3.conf"; t="$(tree)"; sb boot
 st "the newer system used its starts: the previous one is back" "" 0.1.0
-[ "$(cat "$R/system-returned")" = "version=0.1.0"$'\n'"system=${N[O]}" ] && pass "system-returned names the version and the system" || fail "system-returned: $(cat "$R/system-returned")"
+[ "$(cat "$R/system-returned")" = "version=0.1.0"$'\n'"system=${N[O]}"$'\n'"why=no-start" ] && pass "system-returned names the version and the system; it left no word: no-start" || fail "system-returned: $(cat "$R/system-returned")"
 old_layout; t="$(tree)"; sb boot; st "0.1.0's layout" move ""
 slots; started ""; t="$(tree)"; sb boot; st "not started by the loader (QEMU's -kernel)" "" ""
+
+# A try given back.
+again() {   # $1 the counter, $2 what it becomes
+    counted "$1"; sb boot; sb began; sb again
+    [ "$rc" = 0 ] && [ "$(ls "$bl" | grep -c "^arielos-${N[A]}[+.]")" = 1 ] && [ -f "$bl/arielos-${N[A]}+$2.conf" ] && [ ! -e "$R/system-pending" ] &&
+        [ ! -e "$e/ARIEL/SYSTEM/${N[A]}.why" ] && [ "$(choose)" = "A ${2%%-*}" ] && pass "a try given back: +$1 is +$2" || fail "again from $1: rc $rc, '$out', $(ls "$bl")"
+}
+again 2-1 3; again 1-2 2-1; again 0-3 1-2
+t="$(tree)"; sb again; [ "$rc" = 0 ] && [ "$t" = "$(tree)" ] && pass "control: given back twice in one start: nothing written" || fail "again twice: rc $rc, '$out'"
+echo trial > "$R/system-pending"; mv "$bl/arielos-${N[A]}+1-2.conf" "$bl/arielos-${N[A]}+3.conf"; t="$(tree)"; sb again
+[ "$rc" = 1 ] && [ "$t" = "$(tree)" ] && pass "control: with no start used nothing can be given back" || fail "again at +3: rc $rc, '$out'"
+slots; t="$(tree)"; sb boot; sb began; sb again; sb failed launcher-ended
+[ "$rc" = 0 ] && [ "$t" = "$(tree)" ] && pass "a good system: began, again and failed write nothing" || fail "a good system's marks: rc $rc, '$out'"
+on_trial() { counted 0-3; echo trial > "$R/system-pending"; }
+if r="$(MIN=3 cuts on_trial "A O" "A 1" 0 "$root/usr/lib/arielos/system-boot" again)"; then pass "a cut at every write of a try given back: a system starts, and the try is back after ($r)"
+else fail "a cut in a try given back: $r"; fi
+
+# Why the system that came back's predecessor failed: O was put after A and used its starts; $1 what its last start left.
+why() {   # $1 the .why file's text ("none"), $2 the reason expected
+    slots; sed -i 's/^version 4/version 6/' "$e/loader/entries/arielos-${N[O]}.conf"
+    mv "$e/loader/entries/arielos-${N[O]}.conf" "$e/loader/entries/arielos-${N[O]}+0-3.conf"
+    [ "$1" = none ] || printf '%s' "$1" > "$e/ARIEL/SYSTEM/${N[O]}.why"
+    sb boot; r="$(sed -n 's/^why=//p' "$R/system-returned")"
+    [ "$r" = "$2" ] || { echo "'$1' is said to be '$r', not '$2'"; return 1; }
+}
+for x in "3 launcher-ended|launcher-ended" "3 launcher-hung|launcher-hung" "3 began|unknown" "2 launcher-ended|no-start" "none|no-start" "|unknown" "3 nonsense|unknown"; do
+    if why "${x%|*}" "${x##*|}"; then pass "why it failed: its last start left '${x%|*}': $r"; else fail "why: '${x%|*}' gives '$r', not '${x##*|}'"; fi
+done
+words() {   # what the failing system itself writes, start 2 of 3
+    counted 1-2; sb boot; sb began; local a; a="$(cat "$e/ARIEL/SYSTEM/${N[A]}.why")"; sb failed launcher-hung
+    [ "$rc" = 0 ] && [ "$a" = "2 began" ] && [ "$(cat "$e/ARIEL/SYSTEM/${N[A]}.why")" = "2 launcher-hung" ] && [ "$(choose)" = "A 1" ]
+}
+words && pass "a counted start leaves its number and how far it got" || fail "the words: '$(cat "$e/ARIEL/SYSTEM/${N[A]}.why")', '$out'"
+t="$(tree)"; sb failed because; [ "$rc" = 1 ] && [ "$t" = "$(tree)" ] && pass "control: a reason nobody knows is refused" || fail "an unknown reason: rc $rc"
+sb good; [ "$rc" = 0 ] && [ ! -e "$e/ARIEL/SYSTEM/${N[A]}.why" ] && pass "marked good: its word is gone" || fail "good after a word: rc $rc, '$out'"
 
 # --- 6. The order of the writes -----------------------------------------------------------------------
 # In a trace of the commands: each $3 line has a "sync -f" and a "sync <folder>" between it and the last
@@ -339,6 +379,50 @@ mutant "an update that removes the running system" "$root/usr/bin/ariel-update" 
 mutant "a new system with no counter" "$root/usr/bin/ariel-update" 's, "$BL_TRIES" ||, ||,' cuts slots "A" "B 3" 1 "${upd[@]}"
 mutant "an entry written before its file is on the drive" "$root/usr/bin/ariel-update" 's,"$part" && ss_sync,"$part",; s,^ss_remount,true,' \
     eval 'sed -i "s/ && ss_sync &&$/ \&\&/" "$lib/boot-loader"; order; r=$?; cp "$overlay/usr/lib/arielos/boot-loader" "$lib/boot-loader"; [ $r = 0 ]'
+
+mutant "a reason of an earlier start said of the last" "$lib/system-slots" 's,^    \[ "$ss_a" = "$(bl_done "$1")" \] ||.*,,' why "2 launcher-ended" no-start
+
+# --- 7. The rules of the copies and of the lock, each with it taken out -------------------------------------
+faulty() { FAULT_ON="$1" FAULT_FILE="$2" CUT_DIR="$work" CUT_AT=0 CUT_HOW=none PATH="$shim:$PATH" "${@:3}"; }
+bad_copy() {   # the update's copy is another on the drive
+    slots; faulty "^cp .*/ARIEL/SYSTEM/" "$e/ARIEL/SYSTEM/${N[B]}.efi" up "$B" "${S[B]}"
+    [ "$rc" = 1 ] && grep -q "refused: the copy on the boot partition hashes to" <<<"$out" && [ "$(choose)" = "A good" ] && keeps_a && only A && clean ||
+        { echo "rc $rc, starts '$(choose)'"; return 1; }
+}
+bad_move() {   # $1 the command after which, $2 the file: the move's is another on the drive
+    old_pending; faulty "$1" "$e/$2" sb good
+    [ "$rc" = 1 ] && grep -q "do not read back: BOOTX64.EFI left as it was" <<<"$out" && [ "$(sha "$e/EFI/BOOT/BOOTX64.EFI")" = "${S[A]}" ] ||
+        { echo "rc $rc, starts '$(choose)'"; return 1; }
+}
+moves=("the system's copy|^cp .*/ARIEL/SYSTEM/|ARIEL/SYSTEM/${N[A]}.efi" "the loader|^cp .*BOOTX64.NEW|EFI/BOOT/BOOTX64.NEW"
+       "loader.conf|^cp .*BOOTX64.NEW|loader/loader.conf" "the entry|^mv .*entries/|loader/entries/arielos-${N[A]}.conf")
+held() {   # another process has the lock
+    slots; local t; t="$(tree)"; exec 7> "$root/run/ariel/update.lock"; flock 7; up "$B" "${S[B]}"; exec 7>&-
+    [ "$rc" = 1 ] && grep -q "refused: another ariel-update is running" <<<"$out" && [ "$t" = "$(tree)" ] || { echo "rc $rc, starts '$(choose)'"; return 1; }
+}
+killed() {   # one killed at its fifth write, /run as it left it, then another
+    slots; cut_run 5 before "${upd[@]}"; local r=$?
+    flock -w 5 "$root/run/ariel/update.lock" true; up "$B" "${S[B]}"
+    [ "$r" = 137 ] && [ "$rc" = 0 ] && [ "$(choose)" = "B 3" ] && only A B && clean || { echo "cut $r, then rc $rc: $out"; return 1; }
+}
+no_room() {   # the move with 200 KiB free
+    old_pending; printf '#!/bin/sh\necho "x 1 1 200 1 x"\n' > "$shim/df"; chmod 0755 "$shim/df"
+    faulty '^$' "" sb good; rm -f "$shim/df"
+    [ "$rc" = 1 ] && grep -q "200 KiB free, a copy of the system needs" <<<"$out" && [ "$(sha "$e/EFI/BOOT/BOOTX64.EFI")" = "${S[A]}" ] && [ ! -e "$e/ARIEL/SYSTEM" ] ||
+        { echo "rc $rc, starts '$(choose)'"; return 1; }
+}
+judge() { local label="$1" r; shift; if r="$("$@")"; then pass "control: $label"; else fail "$label: $r"; fi; }
+judge "a copy that reads back wrong: refused, the running system the only one" bad_copy
+for x in "${moves[@]}"; do IFS='|' read -r x_l x_on x_f <<<"$x"; judge "the move, $x_l reads back wrong: BOOTX64.EFI stays the system" bad_move "$x_on" "$x_f"; done
+judge "another update at work: refused, nothing changed" held
+judge "an update killed at work: the next one is done" killed
+judge "the move with no room: refused, nothing copied" no_room
+mutant "an update that does not read its copy back" "$root/usr/bin/ariel-update" 's,^\[ "$back" = "$want" \].*,,' bad_copy
+back='s,^    { \[ "$(ss_hash "$esp/ARIEL/SYSTEM/$ss_new.efi")" = "$ss_old" \],    true || &,'
+for x in "${moves[@]}"; do IFS='|' read -r x_l x_on x_f <<<"$x"; mutant "a move that reads nothing back ($x_l)" "$lib/system-slots" "$back" bad_move "$x_on" "$x_f"; done
+mutant "an update without the lock" "$root/usr/bin/ariel-update" 's,^ss_lock 0 .*,,' held
+mutant "a lock its owner's death leaves" "$lib/system-slots" 's,until flock -n 8;,until mkdir "$SS_LOCK.d" 2>/dev/null;,' killed
+mutant "a move that does not ask for room" "$lib/system-slots" '/a copy of the system needs/d' no_room
 
 # Usage.
 slots; up

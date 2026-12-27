@@ -6,26 +6,31 @@
 #                      leaves for PID 1 and the launcher, in /run/ariel:
 #        system-name      the running system's name (ARIEL/SYSTEM/<name>.efi)
 #        system-pending   one word, what is settled once this system has proved good:
-#                           trial   a counted start: a launcher that never comes up restarts the board
+#                           trial   a counted start: a launcher that ends or draws nothing restarts the board
 #                           alone   the same, with no other good system to go back to: no restart
 #                           move    BOOTX64.EFI is the system itself (0.1.0's layout)
 #                         absent: nothing to settle
 #        system-returned  the system installed last used all its starts and this one, the previous, came
-#                         back: "version=<it>" and "system=<its name>", for the launcher to say. Written
-#                         at every start until another update replaces that system
-#   system-boot good   this system is good; run by PID 1 (os/init/init.c) when the launcher is up. trial and
-#                      alone: the counter leaves the entry's name; move: the disk gets the two systems'
-#                      layout (ss_move says what a power cut leaves)
+#                         back: "version=<it>", "system=<its name>" and "why=<launcher-ended, launcher-hung,
+#                         no-start or unknown>" (its last start: ss_why_get), for the launcher to say.
+#                         Written at every start until another update replaces that system
+#   system-boot began  the bring-up, after it: a counted start leaves its mark (ss_why_put)
+# and by PID 1 (os/init/init.c, step 4c), at most one of them a start:
+#   system-boot good   this system is good. trial and alone: the counter leaves the entry's name; move: the
+#                      disk gets the two systems' layout (ss_move says what a power cut leaves)
+#   system-boot again  this start proved nothing (no monitor; a shutdown before the first frame): the try it
+#                      used is given back
+#   system-boot failed launcher-ended|launcher-hung   why this start failed, before PID 1 restarts the board
 #
-# Lines "ARIEL-SYSTEM: ...": boot's on stdout (the bring-up reports them), good's to init.log and the serial
-# line. Exit 0, or 1 with the reason; a failed "good" changes nothing the next start needs.
+# Lines "ARIEL-SYSTEM: ...": boot's and began's on stdout (the bring-up reports them), the others' to init.log
+# and the serial line. Exit 0, or 1 with the reason; a failed "good" changes nothing the next start needs.
 . "${ARIEL_SYSTEM_ROOT:-}/usr/lib/arielos/system-slots"
 
 say() {
-    if [ "$mode" = good ]; then
+    if [ "$mode" != boot ] && [ "$mode" != began ]; then
         [ -w "$SS_LOG" ] && echo "ARIEL-SYSTEM: $*" >> "$SS_LOG"
         # In the background: a close of the serial line can wait (usr/lib/arielos/bringup, say).
-        ( echo "ARIEL-SYSTEM: $*" > /dev/ttyS0 ) 2>/dev/null &
+        ( echo "ARIEL-SYSTEM: $*" > /dev/ttyS0 ) 2>/dev/null 8>&- &
     fi
     echo "ARIEL-SYSTEM: $*"
 }
@@ -63,9 +68,32 @@ T
         [ "$good_other" = 1 ] && echo trial > "$SS_PENDING" || echo alone > "$SS_PENDING"
         say "$name runs on trial ($(cat "$SS_PENDING")), $tries more start(s) after this one"
     elif [ -n "$failed" ]; then
-        printf 'version=%s\nsystem=%s\n' "${failed##* }" "${failed% *}" > "$SS_RETURNED.tmp" && mv "$SS_RETURNED.tmp" "$SS_RETURNED"
-        say "$name runs: ${failed% *} used all its starts, the previous system is back"
+        why="$(ss_why_get "${failed% *}")"
+        printf 'version=%s\nsystem=%s\nwhy=%s\n' "${failed##* }" "${failed% *}" "$why" > "$SS_RETURNED.tmp" &&
+            mv "$SS_RETURNED.tmp" "$SS_RETURNED"
+        say "$name runs: ${failed% *} used all its starts ($why), the previous system is back"
     else say "$name runs"; fi
+    ;;
+began|again|failed)
+    # Only a counted start has a try to spend.
+    case "$(cat "$SS_PENDING" 2>/dev/null)" in trial|alone) ;; *) exit 0 ;; esac
+    word=began
+    if [ "$mode" = failed ]; then
+        case "$2" in launcher-ended|launcher-hung) word="$2" ;; *) fail "'$2' is no reason" ;; esac
+    fi
+    ss_lock 120 || fail "an ariel-update has held the boot partition for 120 s ($SS_LOCK)"
+    ss_mount rw || fail "$ss_why"
+    name="$(ss_running)"
+    if [ "$mode" = again ]; then
+        # The mark first: with the try given back, the next start has this one's number.
+        rm -f "$esp/ARIEL/SYSTEM/$name.why"
+        bl_again "$name" || fail "the try of $name could not be given back"
+        rm -f "$SS_PENDING"
+        say "$name stays on trial: this start does not count"
+    else
+        ss_why_put "$name" "$word" || fail "how far $name got could not be written"
+        [ "$mode" = began ] || say "$name failed this start: $word"
+    fi
     ;;
 good)
     ss_lock 120 || fail "an ariel-update has held the boot partition for 120 s ($SS_LOCK)"
@@ -80,11 +108,12 @@ good)
     *)
         name="$(ss_running)"
         bl_good "$name" || fail "the counter of $name could not be removed"
+        [ ! -f "$esp/ARIEL/SYSTEM/$name.why" ] || { rm -f "$esp/ARIEL/SYSTEM/$name.why" && ss_sync; }
         rm -f "$SS_PENDING"
         say "$name is marked good" ;;
     esac
     ;;
-*) echo "usage: system-boot boot | good" >&2; exit 2 ;;
+*) echo "usage: system-boot boot | began | good | again | failed WHY" >&2; exit 2 ;;
 esac
 ss_done
 exit 0

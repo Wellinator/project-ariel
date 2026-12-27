@@ -23,8 +23,8 @@
 #      copy is read back from the drive, not from memory, and hashed again;
 #   7. its entry is written last, with 3 starts, and synced.
 # A power cut anywhere in 5 to 7 leaves the running system as the only choice; after 7 the new one starts
-# next. It gets 3 starts: one that brings the launcher up is marked good (usr/lib/arielos/system-boot), and
-# after three that do not, the loader starts this system again. The running system is in RAM and reads
+# next. It gets 3 starts: one whose launcher draws is marked good (usr/lib/arielos/system-boot), and
+# after three that fail, the loader starts this system again. The running system is in RAM and reads
 # neither file, so nothing is stopped; --reboot: busybox reboot, where PID 1 stops the launcher first.
 #
 # Exit: 0 installed, or nothing to do; 1 refused; 2 usage. Each line "ARIEL-UPDATE: ..." also goes to
@@ -100,7 +100,7 @@ keep="$(ss_entry "$running")"
 read -r keep keep_num keep_tries _ <<T
 $keep
 T
-[ "$keep_tries" = good ] || refuse "the running system $keep is not marked good yet (it is once the launcher has been up for a minute)"
+[ "$keep_tries" = good ] || refuse "the running system $keep is not marked good yet (it is once the launcher has been on the screen for a minute)"
 keep_file="$esp/ARIEL/SYSTEM/$keep.efi"
 ss_is_system "$keep_file" || refuse "the file of $keep is not on the boot partition"
 short="$(ss_name "" "$want")"   # "-<12 digits>", the end of a name

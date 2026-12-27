@@ -470,6 +470,12 @@ cmd_selftest() {
         echo "PASS the licence texts: $(grep -c '^PASS' <<<"$out") checks, $(grep -c '^PASS about-licences: .*control' <<<"$out") of them controls$al_img"
     else echo "FAIL the licence texts"; grep -v '^PASS' <<<"$out"; bad=$((bad+1)); fi
 
+    # 28. What a start proves about a new system, and PID 1's wait in a shutdown (os/init/trial_test.c), with
+    #     the rules of before as controls.
+    if out="$(run_in "gcc -std=gnu11 -Wall -Wextra -Werror -o /tmp/trial_test /work/os/init/trial_test.c && /tmp/trial_test")"; then
+        echo "PASS a new system's trial: $(grep -c '^\[ok\]' <<<"$out") checks, $(grep -c '^\[ok\].*control' <<<"$out") of them controls"
+    else echo "FAIL a new system's trial"; grep -v '^\[ok\]' <<<"$out"; bad=$((bad+1)); fi
+
     # 27. A drive that does not answer (shell/docs/slow-drives.md): usb-write on a fake mount that waits
     #     (os/image/usb-write-test.sh) and the shutdown's bounded waits (os/init/in_time_test.c), each
     #     with its control.
@@ -956,13 +962,15 @@ cmd_test() {
 }
 
 # The two systems of the boot partition in QEMU (os/image/update-boot-test.sh). No stamp: it runs when asked.
+# ARIEL_UPDATE_CASES chooses cases ("10 11"), for work on one; a result counts with all of them.
 cmd_test_update() {
     [ -f "${1:-}" ] || { echo "usage: os/build.sh test-update OLD.img.xz (the published 0.1.0)"; exit 2; }
     local old; old="$(cd "$(dirname "$1")" && { pwd -W 2>/dev/null || pwd; })"
     one_build test-update
     mkdir -p "$here/out/update-boot-test"
     docker run --rm --name "$test_ctr" "${limits[@]}" "${volumes[@]}" -v "$old:/work/old:ro" \
-           -v "$host_here/out/update-boot-test:/work/log" -e ARIEL_QEMU_TIMEOUT="${ARIEL_QEMU_TIMEOUT:-300}" "$image" \
+           -v "$host_here/out/update-boot-test:/work/log" -e ARIEL_QEMU_TIMEOUT="${ARIEL_QEMU_TIMEOUT:-300}" \
+           -e ARIEL_UPDATE_CASES="${ARIEL_UPDATE_CASES:-}" "$image" \
            bash /work/os/image/update-boot-test.sh "$br_out/images/$img_name" "$br_out/images/bzImage" \
                "$br_out/host/sbin/sfdisk" "/work/old/${1##*/}" /work/log
 }

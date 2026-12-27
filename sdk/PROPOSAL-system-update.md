@@ -84,7 +84,8 @@ the updates after it.
   update does not change. The new system is written beside the running one, which is never
   touched, and gets 3 tries (a choice). It is marked good once the launcher is up. One that does
   not get there gives way to the previous system, and the launcher says so. No later update has
-  the power cut window of today's swap.
+  the power cut window of today's swap. Up = its first frame reached the screen; a start without a
+  monitor is no evidence and costs no try (`os/README/boot-system.md`, "A start on trial").
 - 3B: today's swap, keeping the old file for a repair on a PC. Less work, but a bad release leaves
   users with a drive that does not boot.
 
@@ -130,7 +131,8 @@ loader and the system file. A live and an installed system on one board update s
 **0.1.0 has no updater, so its users need one manual step, with no data lost**: download the new
 `.efi` on a PC, `scp` it to the board's `/tmp` and run `ariel-update --reboot` over SSH. The release
 notes carry the commands. After its first good boot the new system moves itself to the layout of
-point 3; that single move ends in one rename onto the existing name, which FAT writes in one sector (step 2). From then on, updates are on the screen.
+point 3; that single move ends in one rename onto the existing name, which FAT writes in one sector (step 2). Until that move this first
+update has no way back. From then on, updates are on the screen.
 
 ## Steps
 

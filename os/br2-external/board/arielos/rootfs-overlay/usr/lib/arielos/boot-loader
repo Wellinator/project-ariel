@@ -66,6 +66,32 @@ bl_good() {
     [ -f "$esp/loader/entries/arielos-$1.conf" ] && ss_sync
 }
 
+# bl_done NAME: the starts of its trial already used, this one too, as the loader counts them; empty without a
+# counter.
+bl_done() {
+    for bl_f in "$esp/loader/entries/arielos-$1"+*.conf; do
+        [ -f "$bl_f" ] || continue
+        bl_c="${bl_f##*+}"; bl_c="${bl_c%.conf}"
+        case "$bl_c" in *-*) echo "${bl_c#*-}" ;; *) echo 0 ;; esac
+        return 0
+    done
+}
+
+# bl_again NAME: the start the loader counted last given back: LEFT up, DONE down. Nothing to give back (no
+# counter, no start used): 1. A cut inside this rename loses the entry at worst, as in bl_good: the other
+# system starts.
+bl_again() {
+    bl_c="$(bl_done "$1")"
+    [ "${bl_c:-0}" -gt 0 ] 2>/dev/null || return 1
+    for bl_f in "$esp/loader/entries/arielos-$1"+*-"$bl_c.conf"; do
+        [ -f "$bl_f" ] || return 1
+        bl_t="${bl_f##*+}"; bl_t=$(( ${bl_t%%-*} + 1 )); bl_c=$((bl_c - 1))
+        [ "$bl_c" = 0 ] || bl_t="$bl_t-$bl_c"
+        mv -f "$bl_f" "$esp/loader/entries/arielos-$1+$bl_t.conf" && ss_sync
+        return
+    done
+}
+
 # bl_sweep: what a cut bl_add left.
 bl_sweep() { rm -f "$esp"/loader/entries/arielos-*.new; }
 

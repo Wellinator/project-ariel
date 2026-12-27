@@ -10,6 +10,8 @@
 # of a built-in initramfs). The bring-up it runs, /usr/lib/arielos/bringup, is in the overlay.
 # os/init/sound-out.c, the bring-up's sound stage (the screen's digital audio output on), is
 # built the same way and installed as /usr/lib/arielos/sound-out.
+# init.c takes system/libs/launcher_start.h (what the launcher says of its start) from the tree, as
+# wgp-boot does its headers.
 # The launcher log (sdk/PROPOSAL-launcher-log.md): os/logd/ariel-logd.c, the pipe's reader PID 1
 # starts, installed as /usr/lib/arielos/ariel-logd; os/logd/ariel-logcat.c, the socket's reader
 # `ariel log` runs over SSH, installed on the PATH as /usr/bin/ariel-logcat. Both are built from
@@ -35,7 +37,7 @@ ARIEL_INIT_LAUNCHER = $(BR2_EXTERNAL_ARIELOS_PATH)/../../tree/shell/launcher
 
 define ARIEL_INIT_BUILD_CMDS
 	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_LDFLAGS) -std=gnu11 -Wall -Wextra -Werror \
-		-o $(@D)/init $(@D)/init.c
+		-I$(ARIEL_INIT_WGPV) -o $(@D)/init $(@D)/init.c
 	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_LDFLAGS) -std=gnu11 -Wall -Wextra -Werror \
 		-o $(@D)/sound-out $(@D)/sound-out.c
 	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_LDFLAGS) -std=gnu11 -Wall -Wextra -Werror \

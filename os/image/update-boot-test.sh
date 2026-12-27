@@ -13,9 +13,10 @@
 #      are planted first and hashed again in every system that follows;
 #   2. this build finds itself in BOOTX64.EFI; QEMU killed inside the move leaves it bootable; the next
 #      start finishes the move, and the one after comes through the loader;
-#   3. a good update: on trial, marked good once the launcher (the stand-in) has been up for 60 s;
+#   3. a good update: an ariel-update killed at work first (the next one is done), then on trial, marked good
+#      once the launcher (the stand-in, which says that its first frame was shown) has been up for 60 s;
 #   4. a system that panics (rdinit=/broken on its entry): three starts, then the previous one, which
-#      says who failed; the next restart does not try it again;
+#      says who failed, and that it left no word; the next restart does not try it again;
 #   5. a system whose launcher ends at once (the real one: no GPU here): PID 1 restarts the board three
 #      times, then the previous one. Control: the same launcher ending in the good system restarts nothing;
 #   6. the safe mode (ARIEL/no-launcher): marked good at the end of the bring-up;
@@ -23,9 +24,19 @@
 #   8. the variable store: no record of the loader's vendor GUID after all that, "default @saved" (which
 #      makes the unpatched loader write one, loader-trial.sh (d)) included. Control: a record given that
 #      GUID is seen by the reader;
-#   9. a disk of 2026-12-16 or before (boot partition of 512 MiB, no ARIEL-GAMES) moves too.
+#   9. a disk of 2026-12-16 or before (boot partition of 512 MiB, no ARIEL-GAMES) with the published 0.1.0 in
+#      it, updated by that 0.1.0's own ariel-update, moves too; a save, a user's file and a title in
+#      /user/app kept;
+#  10. no monitor: four starts on trial, none restarted by PID 1, the entry back at 3 starts after each; then
+#      a start with a screen, marked good;
+#  11. a launcher that never has a first frame: a restart asked before its 60 s gives the try back; then three
+#      starts restarted by PID 1 at 60 s, and the previous system, which says "launcher-hung";
+#  12. a restart asked in the first minute with the first frame shown: marked good.
+# ARIEL_UPDATE_CASES="9 10": those only; 1 to 8 are one ("1"), 10 to 12 share a disk ("10" runs the three).
 # Not judged here: the board's firmware, a power cut at every single write (update-test.sh does that on
-# a folder), the launcher's real drawing.
+# a folder), the launcher's real drawing. In 10 to 12 the stand-in plays the launcher, with its exit status and
+# its file: that the real one gives them (no connector connected; the first flip) is shell/on_screen_test.c's,
+# on a made-up card, and the board's.
 set -uo pipefail
 img="$1"; new_efi="$2"; hsfdisk="$3"; old_xz="$4"; out="$5"
 limit="${ARIEL_QEMU_TIMEOUT:-300}"      # seconds to "ready"; TCG was ready at 20 to 40 s
@@ -39,6 +50,7 @@ bad=0
 pass() { echo "PASS [$(( $(date +%s) - begin )) s] $*"; }
 fail() { echo "FAIL [$(( $(date +%s) - begin )) s] $*"; bad=$((bad + 1)); }
 begin=$(date +%s)
+want() { [ -z "${ARIEL_UPDATE_CASES:-}" ] || [[ " $ARIEL_UPDATE_CASES " == *" $1 "* ]]; }
 end() {
     [ -z "$pid" ] || stop
     cp -f ./*.serial ./*.qemu store.txt "$out/" 2>/dev/null
@@ -102,9 +114,9 @@ kept() {
     local h; h="$(g "$plant" 2>/dev/null)"
     [ "$h" = "$planted" ] && pass "$1: the planted save, user file and game unchanged" || fail "$1: the planted files hash to '$h', not $planted"
 }
-returned() {   # $1 case, $2 version, $3 name
+returned() {   # $1 case, $2 version, $3 name, $4 why
     local r; r="$(g cat /run/ariel/system-returned 2>/dev/null | paste -sd' ' -)"
-    [ "$r" = "version=$2 system=$3" ] && pass "$1: /run/ariel/system-returned: $r" || fail "$1: system-returned '$r', expected version=$2 system=$3"
+    [ "$r" = "version=$2 system=$3 why=$4" ] && pass "$1: /run/ariel/system-returned: $r" || fail "$1: system-returned '$r', expected version=$2 system=$3 why=$4"
 }
 
 cat > store.py <<'PY'
@@ -140,6 +152,7 @@ loader="$(sum loader.efi)"
 [ "$(names "$img" ARIEL/SYSTEM)" = "$A.efi" ] && [ "$(espsum "$img" "ARIEL/SYSTEM/$A.efi")" = "$(sum a.efi)" ] &&
     pass "the image holds $A.efi, this build's bzImage, behind the loader" || fail "the image's ARIEL/SYSTEM: $(names "$img" ARIEL/SYSTEM)"
 : > empty
+if want 1; then
 xz -dc "$old_xz" > m.img && truncate -s +1G m.img || { fail "$old_xz does not unpack"; end; }
 mcopy -i m.img@@1M key.pub ::ARIEL/authorized_keys && mcopy -i m.img@@1M empty ::ARIEL/launcher-test || { fail "the ESP files"; end; }
 old_sum="$(espsum m.img EFI/BOOT/BOOTX64.EFI)"
@@ -190,6 +203,13 @@ seen "$ready" 1 "$limit" && [ "$(started)" = "$A" ] && [ "$(count "ARIEL-SYSTEM:
 kept 2
 
 # --- 3. a good update --------------------------------------------------------------------------
+# An ariel-update killed (-9) while it copies: its lock and its mount must not stop the next one.
+send b.efi arielos-9.0.1.efi
+k="$(g 'ariel-update /tmp/arielos-9.0.1.efi '"$(sum b.efi)"' > /dev/null 2>&1 & p=$!
+   n=0; until ls /run/ariel/update-esp/ARIEL/SYSTEM/9.0.1-* > /dev/null 2>&1 || [ $n -ge 600 ]; do n=$((n + 1)); usleep 50000; done
+   kill -9 $p && echo killed; grep -c " /run/ariel/update-esp " /proc/mounts
+   n=0; until flock -n /run/ariel/update.lock true || [ $n -ge 120 ]; do n=$((n + 1)); sleep 1; done; echo free' 2>&1 | paste -sd' ' -)"
+[ "$k" = "killed 1 free" ] && pass "3: an ariel-update killed inside its copy left the partition mounted; the lock went with its last process" || fail "3: the killed ariel-update: '$k'"
 update b.efi 9.0.1 --reboot || { fail "3: ariel-update"; end; }
 seen "$ready" 1 "$limit" && [ "$(started)" = "$B" ] && [ "$(names m.img loader/entries)" = "arielos-$A.conf arielos-$B+2-1.conf" ] &&
     pass "3: $B starts first, on trial: $(names m.img loader/entries)" || fail "3: started '$(started)', $(names m.img loader/entries)"
@@ -211,7 +231,7 @@ seen "$ready" 1 $((limit * 2)); r=$?
     [ "$(names m.img loader/entries)" = "arielos-$B.conf arielos-$C+0-3.conf" ] &&
     pass "4: three panics, each restarted by the kernel itself, then $B: $(names m.img loader/entries)" ||
     fail "4: rc $r, $(count "$panic") panics, started '$(started)', $(names m.img loader/entries)"
-returned 4 9.0.2 "$C"
+returned 4 9.0.2 "$C" no-start
 [ "$(espsum m.img "ARIEL/SYSTEM/$B.efi")" = "$(sum b.efi)" ] && pass "4: $B's file unchanged" || fail "4: $B's file changed"
 restart
 seen "$ready" 1 "$limit" && [ "$(started)" = "$B" ] && [ "$(count "$panic")" = 0 ] &&
@@ -227,7 +247,7 @@ seen "$gaveup" 4 120 || r=5
     [ "$(count "$panic")" = 0 ] && [ "$(names m.img loader/entries)" = "arielos-$B.conf arielos-$D+0-3.conf" ] &&
     pass "5: the launcher gave up in $D and PID 1 restarted the board, three times; then $B" ||
     fail "5: rc $r, started '$(started)', $(names m.img loader/entries)"
-returned 5 9.0.3 "$D"
+returned 5 9.0.3 "$D" launcher-ended
 # Longer than any of the three restarts above took after its give-up (they follow it at once).
 sleep 45
 [ "$(count 'Command line:')" = 4 ] && g true && pass "5: control: the same launcher gave up in $B, a good system: no restart in 45 s, SSH answers" ||
@@ -254,28 +274,90 @@ grep -q '^other BootOrder ' store.txt && ! grep -q '^LOADER' store.txt &&
 python3 -I store.py m.vars plant > planted.txt && grep -q '^LOADER BootOrder ' planted.txt &&
     pass "8: control: a record with the loader's GUID is seen" || fail "8: control: the reader does not see it"
 rm -f m.img
+fi
 
+if want 9; then
 # --- 9. the layout of 2026-12-16 and before: a boot partition of 512 MiB, ARIEL-DATA to the end ---
-# The table by the image's own (type, name), the sizes as they were; ARIEL/grown present, so nothing is laid
-# out. Its BOOTX64.EFI is this build, as that disk's own ariel-update leaves it.
-"$hsfdisk" -d "$img" > gpt.txt || fail "9: the image's table cannot be read"
+# The table by the published image's own (type, name), the sizes as they were; ARIEL/grown present, so nothing
+# is laid out. Its BOOTX64.EFI and its ARIEL-DATA are the published 0.1.0's.
+xz -dc "$old_xz" > old.img && mcopy -n -i old.img@@1M ::EFI/BOOT/BOOTX64.EFI old.efi || { fail "9: $old_xz"; end; }
+"$hsfdisk" -d old.img > gpt.txt || fail "9: the image's table cannot be read"
 field() { sed -n "s/^[^ ]*img$1 .*$2=\([^,]*\).*/\1/p" gpt.txt | tr -d ' "'; }
 p2_start="$(field 2 start)"; p2_size="$(field 2 size)"
 truncate -s 1100M w.img
 printf 'label: gpt\nstart=2048, size=1048576, type=%s, name=ARIELBOOT\nstart=1050624, size=%s, type=%s, name=ARIEL-DATA\n' \
     "$(field 1 type)" "$p2_size" "$(field 2 type)" | "$hsfdisk" w.img > /dev/null || fail "9: sfdisk"
 truncate -s 512M p1.img && "${hsfdisk%/*}/mkfs.fat" -F 32 -n ARIELBOOT p1.img > /dev/null || { fail "9: mkfs.fat"; end; }
-mmd -i p1.img ::EFI ::EFI/BOOT ::ARIEL && mcopy -i p1.img a.efi ::EFI/BOOT/BOOTX64.EFI &&
+mmd -i p1.img ::EFI ::EFI/BOOT ::ARIEL && mcopy -i p1.img old.efi ::EFI/BOOT/BOOTX64.EFI &&
     mcopy -i p1.img empty ::ARIEL/no-launcher && mcopy -i p1.img key.pub ::ARIEL/authorized_keys || fail "9: the ESP files"
 echo "grown 2026-12-01T00:00:00Z: 524288 -> old sectors" > grown; mcopy -i p1.img grown ::ARIEL/grown || fail "9: ARIEL/grown"
 dd if=p1.img of=w.img bs=1M seek=1 conv=notrunc,sparse 2>/dev/null
-dd if="$img" of=w.img bs=512 skip="$p2_start" count="$p2_size" seek=1050624 conv=notrunc,sparse 2>/dev/null
-rm -f p1.img
+dd if=old.img of=w.img bs=512 skip="$p2_start" count="$p2_size" seek=1050624 conv=notrunc,sparse 2>/dev/null
+rm -f p1.img old.img
 cp "$vars" w.vars
 boot w1 w.img w.vars
+seen "$ready" 1 "$limit" || { fail "9: 0.1.0 is not ready"; end; }
+g 'set -e; mkdir -p /user/app/PPSA00001
+   dd if=/dev/urandom of=/user/app/PPSA00001/eboot.bin bs=1M count=4 2>/dev/null
+   dd if=/dev/urandom of=/system_data/ariel-test-save bs=1k count=300 2>/dev/null
+   dd if=/dev/urandom of=/user/ariel-test-file bs=1k count=700 2>/dev/null; sync' || fail "9: the files could not be planted"
+plant='cat /system_data/ariel-test-save /user/ariel-test-file /user/app/PPSA00001/eboot.bin | sha256sum | cut -c1-64'
+planted="$(g "$plant")"
+[ "$(started)" = none ] && [ "${#planted}" = 64 ] && [ "$planted" != "$(sha256sum < empty | cut -d' ' -f1)" ] &&
+    pass "9: $(g cat /etc/arielos-version) runs from a boot partition of 512 MiB; a save, a user's file and a title planted (${planted:0:12})" || fail "9: planted: '$planted'"
+update a.efi "$v" --reboot || { fail "9: the update from 0.1.0"; end; }
 seen '^ARIEL-SYSTEM: moved: ' 1 $((limit + 60)) && seen "$ready" 1 60 && seen '^ARIEL-INIT: system ok settled' 1 30 || fail "9: not moved: $(text | grep -a 'ARIEL-SYSTEM\|ARIEL-INIT: .*FAIL' | paste -sd'|' -)"
 restart
 seen "$ready" 1 "$limit" && [ "$(started)" = "$A" ] && [ "$(espsum w.img EFI/BOOT/BOOTX64.EFI)" = "$loader" ] &&
     [ "$(names w.img loader/entries)" = "arielos-$A.conf" ] &&
     pass "9: a disk with a boot partition of 512 MiB moved and starts through the loader" || fail "9: started '$(started)', $(names w.img loader/entries)"
+kept 9
+stop; rm -f w.img
+fi
+
+# --- 10. to 12. a trial with no monitor, with no first frame, and cut short by the user -----------------
+if want 10; then
+play() { onesp "echo $1 > ARIEL/launcher-test" || fail "$1: ARIEL/launcher-test"; }    # what the stand-in does from the next start on
+cp "$img" t.img && truncate -s +1G t.img && cp "$vars" t.vars
+echo no-monitor > play.txt
+mcopy -i t.img@@1M key.pub ::ARIEL/authorized_keys && mcopy -i t.img@@1M play.txt ::ARIEL/launcher-test || { fail "10: the ESP files"; end; }
+boot t1 t.img t.vars
+seen "$ready" 1 "$limit" && seen "$gaveup" 1 60 && [ "$(started)" = "$A" ] && [ "$(names t.img loader/entries)" = "arielos-$A.conf" ] &&
+    pass "10: control: $A, a good system, with no monitor: the give-up of before, nothing counted" || fail "10: $A: started '$(started)', $(names t.img loader/entries)"
+update b.efi 9.0.1 --reboot || { fail "10: ariel-update"; end; }
+for n in 1 2 3 4; do
+    # 20 s more than the verdict: a restart by PID 1 would follow it at once
+    seen "^ARIEL-SYSTEM: $B stays on trial" 1 "$limit" && seen '^ARIEL-INIT: system ok no evidence' 1 30; r=$?; sleep 20
+    [ $r = 0 ] && [ "$(started)" = "$B" ] && [ "$(count 'launcher skipped: no monitor connected')" = 1 ] && g true &&
+        [ "$(names t.img loader/entries)" = "arielos-$A.conf arielos-$B+3.conf" ] && [ "$(names t.img ARIEL/SYSTEM)" = "$A.efi $B.efi" ] &&
+        pass "10: start $n with no monitor: no restart in 20 s, SSH answers, the try given back: arielos-$B+3.conf" ||
+        fail "10: start $n: rc $r, started '$(started)', $(names t.img loader/entries), $(names t.img ARIEL/SYSTEM)"
+    [ $n = 4 ] && play screen
+    restart
+done
+seen "^ARIEL-SYSTEM: $B is marked good" 1 $((limit + 60)) && [ "$(started)" = "$B" ] && [ "$(names t.img loader/entries)" = "arielos-$A.conf arielos-$B.conf" ] &&
+    pass "10: the fifth start, with a screen: marked good" || fail "10: with a screen: started '$(started)', $(names t.img loader/entries)"
+seen '^ARIEL-INIT: system ok settled' 1 30 || fail "10: PID 1 does not say it is settled"
+
+play no-frame
+update c.efi 9.0.2 --reboot || { fail "11: ariel-update"; end; }
+seen '^ARIEL-INIT: launcher started' 1 "$limit" && [ "$(started)" = "$C" ] && [ "$(names t.img loader/entries)" = "arielos-$B.conf arielos-$C+2-1.conf" ] || fail "11: started '$(started)', $(names t.img loader/entries)"
+g reboot > /dev/null 2>&1       # no mark: the same start's lines are read
+seen "^ARIEL-SYSTEM: $C stays on trial" 1 60 && seen '^ARIEL-INIT: launcher started' 2 "$limit" && [ "$(names t.img loader/entries)" = "arielos-$B.conf arielos-$C+2-1.conf" ] &&
+    [ "$(count 'launcher FAIL hung')" = 0 ] && pass "11: a restart asked before any frame and before 60 s: the try given back, the next start is the first again" ||
+    fail "11: the restart: started '$(started)', $(names t.img loader/entries), $(count 'launcher FAIL hung') hung"
+seen "$ready" 5 $((limit * 4)); r=$?
+[ $r = 0 ] && [ "$(started)" = "$C $C $C $C $B" ] && [ "$(count '^ARIEL-INIT: launcher FAIL hung: no first frame 60 s after its start')" = 3 ] && [ "$(count "$panic")" = 0 ] &&
+    [ "$(names t.img loader/entries)" = "arielos-$B.conf arielos-$C+0-3.conf" ] &&
+    pass "11: no first frame in 60 s: PID 1 restarted the board, three times; then $B" || fail "11: rc $r, started '$(started)', $(names t.img loader/entries)"
+returned 11 9.0.2 "$C" launcher-hung
+
+play screen
+update d.efi 9.0.3 --reboot || { fail "12: ariel-update"; end; }
+seen '^ARIEL-INIT: launcher started' 1 "$limit" && [ "$(started)" = "$D" ] || fail "12: started '$(started)'"
+sleep 3; t=$(date +%s); g reboot > /dev/null 2>&1
+seen "^ARIEL-SYSTEM: $D is marked good" 1 45 && [ "$(names t.img loader/entries)" = "arielos-$B.conf arielos-$D.conf" ] &&
+    pass "12: a restart asked with the first frame shown: marked good $(( $(date +%s) - t )) s later" || fail "12: $(names t.img loader/entries)"
+seen "$ready" 2 "$limit" && [ "$(started)" = "$D $D" ] && [ "$(count "ARIEL-SYSTEM: $D runs\$")" -ge 1 ] && pass "12: and it starts again, a good system" || fail "12: then started '$(started)'"
+fi
 end

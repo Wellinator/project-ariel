@@ -245,6 +245,7 @@
 #include "place_look.h"
 #include "title_follow.h"
 #include "../../system/libs/root_rule.h"
+#include "on_screen.h"           /* PID 1 told of the first frame, and of no monitor */
 #include "sound.h"
 #include "title.h"
 #include "ui_gpu.h"
@@ -3777,8 +3778,11 @@ int main(int argc, char **argv)
 	if (ariel_device_open(&d, NULL, false))         /* primary node: KMS needs DRM master */
 		return 1;
 	ariel_device_print(&d);
-	if (ariel_display_open(&ds, &d))
+	if (ariel_display_open(&ds, &d)) {
+		if (on_screen_no_monitor(d.fd))
+			rc = LAUNCHER_NO_MONITOR;
 		goto out;
+	}
 	/* the same picture placed 1:1 at the mode's size, so the overlay plane can be made
 	 * (ariel_display_overlay needs a placed display): the HUD's (launcher/hud_live.h), the probes' */
 	if (ariel_display_place(&ds, ds.width, ds.height))
@@ -3937,6 +3941,7 @@ int main(int argc, char **argv)
 	bool stale = false;             /* this frame's backdrop is not the judge's copy (the page's sweep): not judged */
 	uint64_t t_start = ariel_now_ns(), t_end = run_end_ns(t_start, seconds), next_check = t_start + 10000000000ull;
 	uint64_t flips0 = ds.flips_completed;
+	bool shown_said = false;        /* PID 1 told that a frame reached the screen (launcher/on_screen.h) */
 	unsigned launches = 0, title_bad = 0, back_fail = 0, auto_done = 0;
 	uint64_t title_ns = 0;          /* the titles' time, launch to the launcher's return: not the menu's */
 	uint64_t next_auto = auto_idx >= 0 ? t_start + AUTO_WAIT_NS : 0;
@@ -4951,6 +4956,7 @@ int main(int argc, char **argv)
 			}
 			last_b = (unsigned)b;
 		}
+		on_screen_say(ds.flips_completed, &shown_said, LAUNCHER_SHOWN);
 		frames++;
 		if (ariel_now_ns() >= next_check) {
 			next_check += 10000000000ull;

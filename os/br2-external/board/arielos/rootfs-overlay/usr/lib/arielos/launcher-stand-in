@@ -4,9 +4,18 @@
 # arguments, working folder and output (/run/ariel/launcher.log), when ARIEL/launcher-test is on the
 # ESP. QEMU has no GPU, so the real launcher exits at once; this one stays up until it is stopped,
 # which lets the test kill it (the restart) and power off (the shutdown's SIGTERM, seen in the log).
-# Never on an ordinary boot: only the ESP file selects it.
+# Never on an ordinary boot: only the ESP file selects it. That file's text chooses what it plays
+# (os/image/update-boot-test.sh; both values are system/libs/launcher_start.h's):
+#   no-monitor   ends with the launcher's "no monitor" status
+#   no-frame     runs, and never says that a frame reached the screen
+#   else         says it at once (PID 1 started this shell, so $$ is the pid it knows)
 echo "launcher-stand-in: started, pid $$, in $(pwd), args: $*"
 trap 'echo "launcher-stand-in: TERM, exiting 0"; exit 0' TERM
+case "$(cat /run/ariel/launcher-test 2>/dev/null)" in
+no-monitor) echo "launcher-stand-in: no monitor"; exit 20 ;;
+no-frame) ;;
+*) echo $$ > /run/ariel/launcher-shown ;;
+esac
 while :; do
     sleep 1
 done

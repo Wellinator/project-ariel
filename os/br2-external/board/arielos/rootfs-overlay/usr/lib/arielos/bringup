@@ -131,6 +131,7 @@ is_nvme "$esp_dev" || { [ -n "$esp_dev" ] && echo "$esp_dev" > /run/ariel/esp-de
 # step says below; settled by PID 1 once the launcher is up.
 if [ -s /run/ariel/esp-dev ]; then
     /usr/lib/arielos/system-boot boot > /run/ariel/system-boot.out 2>&1
+    /usr/lib/arielos/system-boot began >> /run/ariel/system-boot.out 2>&1
     while read -r l; do say "$l"; done < /run/ariel/system-boot.out
 fi
 data_ok=0
@@ -157,7 +158,7 @@ else
         # (sdk/PROPOSAL-boot-to-launcher.md 6): the safe mode (no launcher, the text screen and
         # SSH only) and the offline test's stand-in in the launcher's place.
         [ -f "$ESP/ARIEL/no-launcher" ] && : > /run/ariel/no-launcher
-        [ -f "$ESP/ARIEL/launcher-test" ] && : > /run/ariel/launcher-test
+        [ -f "$ESP/ARIEL/launcher-test" ] && cat "$ESP/ARIEL/launcher-test" > /run/ariel/launcher-test
         # The WGP map's "fused" switch (sdk/PROPOSAL-cu-map-boot.md, amendment 1, point 3): with
         # ARIEL/wgp-fused on the ESP (writable from any PC) step 2w loads amdgpu with the fused
         # map, the map file not read, whatever the file or the command line says.

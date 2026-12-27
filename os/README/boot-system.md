@@ -415,6 +415,7 @@ From the PC in one command: `ariel sync`, `ariel update` (`tools/README.md`).
 | `ARIEL/SYSTEM/<name>.efi` | a system; `<name>` is `<version>-<12 digits of its SHA-256>`. At most two |
 | `loader/entries/arielos-<name>.conf` | its entry: `version` is an install number (the last installed starts first, whatever its release), `options ariel.system=<name>` tells the system which one it is |
 | `...+<left>-<done>.conf` | the same, on trial: the loader renames it before each start; with 0 left it comes after the others |
+| `ARIEL/SYSTEM/<name>.why` | while on trial: how far its last start got, for the previous system to say |
 | `loader/loader.conf` | no menu, no keys, no `default` line |
 
 What is particular to this loader is in `usr/lib/arielos/boot-loader` and its package only; the rest is
@@ -425,17 +426,25 @@ order, each synced: the other entry removed, its file removed, the new file writ
 unmounted and mounted again and the file hashed from the drive, its entry with 3 starts written last. A
 power cut anywhere before that last write leaves the running system as the only choice.
 
-**A start on trial** is settled by PID 1 (`os/init/init.c`, step 4c). The launcher up = one start of
-it has run for 60 s, the opposite of PID 1's give-up rule (3 ends in 60 s); then `system-boot good`
-takes the counter off the entry. With `ARIEL/no-launcher`: at the end of the bring-up. A launcher that
-ends 3 times before that restarts the board, a kernel panic restarts it after 10 s
-(`CONFIG_PANIC_TIMEOUT`), and the third failure brings the previous system back. That one then writes
-`/run/ariel/system-returned` (`version=`, `system=` of the one that failed) at each start, and the
-failed one is not tried again unless it is installed again. A good system whose launcher gives up
-is not restarted: it behaves as before.
+**A start on trial** is settled once, by PID 1 (`os/init/init.c`, step 4c; the rules: `init/trial.h`):
+
+| What happens | What it does |
+|---|---|
+| the launcher's first flip was delivered (its pid in `/run/ariel/launcher-shown`) and that start has run 60 s; or `ARIEL/no-launcher`, at the bring-up's end | good: the counter goes |
+| a clean power-off or restart is asked for: the running launcher has shown a frame / has not | good / the try is given back |
+| the launcher ends with status 20, "no monitor" (every connector disconnected), 3 times in a row | the try is given back, no restart, the launcher off until the next start, SSH on |
+| the launcher ends otherwise 3 times (no GPU, no mode, no CRTC, not DRM master, a crash) | recorded, the board restarted, the try used |
+| no first frame 60 s after the launcher's start | the same, as "hung" |
+| a kernel panic (restart after 10 s, `CONFIG_PANIC_TIMEOUT`), a power cut | the try used |
+
+After the third used try the previous system starts, and writes `/run/ariel/system-returned` at each start:
+`version=`, `system=` and `why=` of the one that failed. `why` is its last start's: `launcher-ended`,
+`launcher-hung`, `no-start` (it left no word on the boot partition: it never got to its bring-up) or
+`unknown` (its bring-up ran, nobody saw the end). The failed one is not tried again unless it is installed
+again. With no good system to go back to, and in a good system, nothing restarts the board: PID 1's give-up as before.
 
 **A disk of 0.1.0** (`BOOTX64.EFI` is the system itself), also after 0.1.0's own `ariel-update` put this
-version there, is moved once this system is good (`ss_move`): the copy of the system, the loader's
+version there, is moved once this system is good (`ss_move`; never in a shutdown): the copy of the system, the loader's
 files, the entry and `BOOTX64.NEW` are written, synced and read back; then `BOOTX64.NEW` is renamed
 onto `BOOTX64.EFI`. A cut before the rename leaves the system in `BOOTX64.EFI`, which starts and begins
 again. The rename rewrites one 32-byte directory entry in place (`vfat_rename()`,
@@ -443,24 +452,29 @@ again. The rename rewrites one 32-byte directory entry in place (`vfat_rename()`
 old file's clusters taken by no file (space only).
 
 What it does not cover:
-- **A launcher that hangs without ending** (a black screen) counts as up, and a bring-up that hangs
-  needs a power cycle by the user: each one uses a start.
-- **Three starts cut by the user within their first minute** also use up the three.
+- **A bring-up that hangs** needs a power cycle by the user, which uses the try. Three power cuts
+  in the first minute use up the three.
+- **A new system that wrongly sees no monitor**, or whose black screen the user always powers off cleanly
+  within the 60 s, stays on trial for ever: neither is told apart from a TV that is off.
+- **The first update from 0.1.0 has no way back until the move**: `BOOTX64.EFI` is the new system alone.
+  **A 0.1.0 system file installed on the new layout always reverts**: 0.1.0 cannot mark itself good, so its
+  fourth start is the previous system's.
 - **The firmware must let the loader rename a file.** If its FAT driver does not, the counter
   never goes down. Not proven on the board yet.
 - **The hash proves the transfer, not the origin** (no signature: the proposal's 2B).
 
 Tests: selftest check 17 (`image/update-test.sh`: a folder as the boot partition, a cut before,
-inside and after every write, the refusals, four mutants that must be caught) and
+inside and after every write, the refusals, each rule taken out and seen), 28 (`init/trial_test.c`) and
 `os/build.sh test-update OLD.img.xz` (`image/update-boot-test.sh`: QEMU, from the published 0.1.0).
 
-Result 2026-12-26, in QEMU (no KVM), not on the board: the system file is 41,473,024 bytes, the
-loader 104,448. Check 17: 47 checks, 15 of them controls, under busybox; 276 cuts, none without a
-system to start. `test-update`: 0 failures: the published 0.1.0 updated by its own `ariel-update`, QEMU
-killed inside the move, the move done at the next start; a good update marked good 61 s after `ready`;
-three panics, and three launcher give-ups, each back to the previous system; the planted save,
-user file and game the same in every system; no record of the loader's in the variable store. `selftest` 0
-failures, 0 skipped; `test` 0 failures, 259 checks. The kernel's own "Rebooting in 10 seconds" line does not reach
+Result 2026-12-27, in QEMU (no KVM), not on the board: the system file is 41,477,120 bytes. Check 17: 81
+checks, 35 of them controls, under busybox; check 28: 24. `test-update`: 0 failures: the published 0.1.0
+updated by its own `ariel-update` (512 MiB boot partition too), QEMU killed inside the move, the move done at
+the next start; a good update marked good 61 s after `ready`; three panics, three launcher give-ups and three
+launchers with no frame, each back to the previous system with its `why`; four starts with no monitor, none
+counted; the planted files the same in every system; no record of the loader's in the variable store.
+`selftest` 0 failures, 0 skipped. In QEMU the stand-in plays the launcher: the real one's status 20 and its
+first flip are not seen there. `test` last ran before these rules (2026-12-26, 259 checks). The kernel's own "Rebooting in 10 seconds" line does not reach
 the serial port of this PREEMPT_RT kernel, so the restarts were seen and the 10 s were not measured.
 
 ### On the board, the update of before 2026-12-26 (one file swapped)

@@ -155,6 +155,7 @@ desktop.ini
 /shell/reg_sched_test_m[0-9]
 /shell/reg_usb_test
 /shell/run_end_test
+/shell/on_screen_test
 /shell/hold_test
 /shell/power_test
 /shell/home_open_test

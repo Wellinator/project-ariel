@@ -2918,6 +2918,11 @@ add on no end gives a past end at the next frame after a 120 s title; the satura
 argument check: the launcher before the change refused `--seconds 0 --dump` (exit 1), seen
 2026-11-19. Not run on the board (the board sees it with the proposal's step 6).
 
+What the launcher tells PID 1 of its start (`launcher/on_screen.h`, 2026-12-27; what PID 1 does with it:
+`os/README/boot-system.md`, "A start on trial"): its pid in `/run/ariel/launcher-shown` once its first flip
+was delivered, and exit status 20 when every connector says disconnected. `on_screen_test` 12 checks, on a
+made-up card; not run on the board.
+
 ### `ariel_copy`: a title copied, moved or deleted (2026-11-22, `sdk/PROPOSAL-title-copy.md` step 1a)
 
 The system's helper behind the title page's Options and Settings > Storage (proposal 2A): a
