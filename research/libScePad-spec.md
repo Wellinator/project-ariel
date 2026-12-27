@@ -382,6 +382,7 @@ off by default (`docs/PS5-ALIGNMENT.md`). What the title reads stays the 120-byt
   | `stick L\|R <x> <y> [ms]` | 0..255, 128 rest (`pad.h`); for `ms`, else until the next `stick` | `ok` |
   | `frame` | the shown buffer written into the channel's directory (below, "The frame") | `ok <path> <w> <h> <tiled\|linear> <pitch> <pixel format> <bytes> <ms since the start> copy_ms=<ms>`; `error frame-<n> still pending (...)` while a request is pending; `error frame-<n> not written within 5000 ms (...)` when no flip was sampled in 5 s (the request stays pending) |
   | `status` | the run's state | `ok t=<run s> flips=<n> buffers=<n> opens=<n> lit=<n\|-> sig=<16 hex\|-> reads=<n> buttons=<hex> left=<x>,<y> right=<x>,<y> last=<file>`; `lit` is the non-black samples (of 4096) of the last sampled flip; `sig` the same samples' 64-bit FNV-1a over their colour bytes (alpha left out; step 3): a screen changing in one sampled pixel changes it, `-` before the first sample (once a second) |
+  | `real` | the injection off: the real controller's input reaches the title again from the next read (the channel stays open; a run started without a real pad keeps the SDK pad's own state) | `ok real` |
   | `end` | the summary and exit 0, as `--run-for` | `ok end`, then the run ends |
 
   Buttons are `pad.h`'s names in lower case, joined by `+`: `l3 r3 options up right down left l2 r2 l1

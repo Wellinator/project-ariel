@@ -382,7 +382,11 @@ enum ariel_pad_device_class ariel_pad_classify(const unsigned long *evbits,
 		if (!key)
 			return ARIEL_PAD_DEVICE_NOT_A_PAD;
 	}
-	if (strstr(sysfs, "/devices/virtual/"))
+	/* Virtual nodes are refused (uinput test pads), except a real HID device created by a kernel
+	 * driver over Bluetooth's uhid (BlueZ HID host, e.g. the DualSense: sysfs /devices/virtual/
+	 * misc/uhid/... with driver playstation), which is the board's Bluetooth controller. */
+	if (strstr(sysfs, "/devices/virtual/") &&
+	    !(table >= 0 && strstr(sysfs, "/misc/uhid/")))
 		return ARIEL_PAD_DEVICE_VIRTUAL;
 	if (table < 0)
 		return ARIEL_PAD_DEVICE_NO_TABLE;

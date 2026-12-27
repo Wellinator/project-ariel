@@ -29,6 +29,7 @@
 /* the channel opened: from now on the title's standard pad reads give the injected state (at rest,
  * connected); the real controller's input is read and dropped (its PS button still ends the run) */
 void ariel_pad_inject_begin(void);
+void ariel_pad_inject_end(void);
 bool ariel_pad_inject_active(void);
 /* a new state: buttons (ARIEL_PAD_BUTTON_*) and the sticks left x, y, right x, y (0..255). A change
  * is queued as one record (CLOCK_MONOTONIC stamp), as the SDK queue does; returns its sequence

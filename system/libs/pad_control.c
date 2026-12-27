@@ -341,7 +341,7 @@ static void wait_tick(void)
 }
 
 /* one parsed command line */
-enum { C_PRESS, C_HOLD, C_RELEASE, C_STICK, C_FRAME, C_STATUS, C_END, C_WAIT };
+enum { C_PRESS, C_HOLD, C_RELEASE, C_STICK, C_FRAME, C_STATUS, C_END, C_WAIT, C_REAL };
 struct cmd {
 	int kind;
 	uint32_t bits;
@@ -424,6 +424,12 @@ static int parse(char *line, bool script, struct cmd *c, char *why, size_t wn)
 		}
 	} else if (!strcmp(args[0], "status")) {
 		c->kind = C_STATUS;
+	} else if (!strcmp(args[0], "real")) {
+		c->kind = C_REAL;
+		if (n != 1) {
+			snprintf(why, wn, "usage: real");
+			return -1;
+		}
 	} else if (!strcmp(args[0], "end")) {
 		c->kind = C_END;
 	} else if (!strcmp(args[0], "wait")) {
@@ -501,6 +507,10 @@ static void execute(const struct cmd *c)
 	}
 	case C_STATUS:
 		status_reply();
+		break;
+	case C_REAL:
+		ariel_pad_inject_end();
+		reply("ok real");
 		break;
 	case C_END:
 		g_s.ended = g_s.on;

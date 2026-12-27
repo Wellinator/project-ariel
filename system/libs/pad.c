@@ -453,6 +453,18 @@ bool ariel_pad_inject_active(void)
 	return a;
 }
 
+/* the channel releases the real pad: from now on the SDK pad's own reads reach the title again
+ * (the physical controller stays usable through the rest of the run) */
+void ariel_pad_inject_end(void)
+{
+	pthread_mutex_lock(&g_lock);
+	bool was = g_inj.active;
+	g_inj.active = false;
+	pthread_mutex_unlock(&g_lock);
+	if (was)
+		printf("[pad-control] injection off: the real controller's input is used again\n");
+}
+
 uint64_t ariel_pad_inject_set(uint32_t buttons, const uint8_t sticks[4], bool watch)
 {
 	pthread_mutex_lock(&g_lock);

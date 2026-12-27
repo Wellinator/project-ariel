@@ -201,6 +201,13 @@ void ariel_pad_inject_begin(void)
 	pthread_mutex_unlock(&g_pc.mu);
 }
 
+void ariel_pad_inject_end(void)
+{
+	pthread_mutex_lock(&g_pc.mu);
+	g_pc.active = false;
+	pthread_mutex_unlock(&g_pc.mu);
+}
+
 bool ariel_pad_inject_active(void)
 {
 	pthread_mutex_lock(&g_pc.mu);
