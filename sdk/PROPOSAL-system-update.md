@@ -166,3 +166,14 @@ Each with a test, a control and the review gate. All but the board parts of 1 an
    (`docs/DECISIONS.md`, 2026-12-20) gives 0.2.0 to a release with new features; this is an
    exception to it, taken because the public API that rule versions (the SDK, the image's
    interfaces) keeps working unchanged. The rule stays for the releases after it.
+
+## After 0.1.1 (left by the reviews of step 2, none blocks the release)
+
+- One launcher failure followed by three "no usable screen" ends gives the try back and drops the failure.
+- A boot partition with no free cluster: neither "good" nor "again" can be written, so a working system could use up its tries.
+- A cut inside the rename that puts a new system's first entry in place could leave two names on one cluster; a later clean-up may
+  then refuse one update (by reasoning, not seen). Nothing checks or repairs the boot partition's FAT after a power cut.
+- If the `.why` file cannot be written, a second entry of the same system is not removed: a few more starts are possible.
+- A screen the launcher cannot use (a grid that is not 1080 lines) keeps a new system on trial, and further updates are refused.
+- The release notes must say: the first update from 0.1.0 has no way back, and a power cut between the two renames of 0.1.0's own
+  updater leaves nothing to start (repaired on a PC by renaming `BOOTX64.OLD`).
