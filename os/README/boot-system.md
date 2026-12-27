@@ -487,13 +487,12 @@ What it does not cover:
 - **The hash proves the transfer, not the origin** (no signature: the proposal's 2B).
 
 Tests: selftest check 17 (`image/update-test.sh`: a folder as the boot partition, a cut before, inside and after every
-write, the refusals, each rule taken out and seen), 28 (`init/trial_test.c`) and `os/build.sh test-update OLD.img.xz`
+write but those of a `failed` after an `again` (reasoned through in the review only), the refusals, each rule taken out and seen), 28 (`init/trial_test.c`) and `os/build.sh test-update OLD.img.xz`
 (`image/update-boot-test.sh`: QEMU, from the published 0.1.0).
 
-Result 2026-12-27, not on the board. Check 28: 53 checks, 11 of them controls. **Before the wait for a late monitor
-(`system-boot again` then `failed`, case 10), so to be run again:** check 17, 105 and 43; in QEMU (no KVM)
-`test-update`, in parts on one image, 0 failures in the last run of each (one of 1 to 8 failed at 6: a loaded PC, 374 s to
-`ready`, the limit 300 s): every case back to the system it names, with its `why`; a panicking system with two entries gave
+Result 2026-12-27, not on the board. At 04d868b: check 17, 108 passed; 28, 53; in QEMU (no KVM)
+`test-update` cases 1 to 8 and 10 to 14 in one run, 48 passed, 0 failed, 64 min (limit 900 s a start: a loaded PC took 374 s
+to `ready` before); case 9 last ran before the wait for a late monitor, 0 failed: every case back to the system it names, with its `why`; a panicking system with two entries gave
 way after 5 starts, and with a start's number used twice never (the control). The stand-in plays the launcher: the real
 one's statuses and first flip are not seen there. The panic's 10 s were not measured.
 
