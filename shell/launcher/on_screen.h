@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Project Ariel - the launcher's two words to PID 1 (system/libs/launcher_start.h): "no monitor" as an exit status of its
- * own, and "my first frame reached the screen". No drawing.
+ * Project Ariel - the launcher's words to PID 1 (system/libs/launcher_start.h): "no monitor" and "a screen I cannot use"
+ * as exit statuses of their own, and "my first frame reached the screen". No drawing.
  */
 #ifndef ARIEL_LAUNCHER_ON_SCREEN_H
 #define ARIEL_LAUNCHER_ON_SCREEN_H
@@ -29,6 +29,13 @@ static inline bool on_screen_no_monitor(int fd)
 	}
 	drmModeFreeResources(res);
 	return none;
+}
+
+/* The covers are made before the screen is known. made: their side; needed: the side the screen's grid takes (library.h
+ * lib_geom_for). 0, or the exit status. */
+static inline int on_screen_unusable(unsigned made, unsigned needed)
+{
+	return made == needed ? 0 : LAUNCHER_SCREEN_UNUSABLE;
 }
 
 /* Each turn of the loop: once `flips` (the flips delivered) is not 0, the file, whole under its name, once. *said: done, or

@@ -36,11 +36,13 @@
  *      a system-boot child (the rules: trial.h). "good" takes the try counter off the system's boot entry,
  *      or moves a disk of the old layout: the launcher's first frame reached the screen (it writes
  *      LAUNCHER_SHOWN, system/libs/launcher_start.h) and that start has run for 60 s; or, on a counted
- *      start, a shutdown was asked with that frame shown; or ARIEL/no-launcher, at the bring-up's end.
- *      "again" gives back the try a counted start used: no monitor connected (LAUNCHER_NO_MONITOR, three
- *      times in a row: the launcher stays off, no restart), or a shutdown asked before any frame. "failed"
- *      records why and the board restarts, so that the loader uses the next try or goes back to the
- *      previous system: three other ends of the launcher, or no first frame 60 s after its start. Without a
+ *      start whose launcher never failed, a shutdown was asked with that frame shown; or ARIEL/no-launcher,
+ *      at the bring-up's end. "again" gives back the try a counted start used: no monitor, or a screen the
+ *      launcher cannot use (its own two exit statuses, three times in a row: the launcher stays off, no
+ *      restart), or a shutdown asked before any frame and any failure. "failed" records why and the board
+ *      restarts, so that the loader uses the next try or goes back to the previous system: three other ends
+ *      of the launcher, or no first frame 60 s after its start. It also records, and the shutdown goes on,
+ *      when one is asked after a failure of the launcher, or a restart before it was ever started. Without a
  *      counter a give-up is what it always was. A shutdown waits for that child, TRIAL_HOLD_MS at most;
  *   5. reap orphans, and shut down cleanly on SIGTERM (busybox reboot) and SIGUSR2 (busybox
  *      poweroff): the launcher first (SIGTERM, it ends its title; SIGKILL after 5 s), then SSH, the
@@ -605,7 +607,7 @@ static void start_launcher(const sigset_t *old)
 	const int piped = log_piped();
 	if (!piped)
 		rename(L_LOG, L_LOG1);  /* the fallback: one file per start (ariel-logd rotates by size) */
-	unlink(LAUNCHER_SHOWN);         /* an earlier start's */
+	trial_starts(LAUNCHER_SHOWN);
 	L.starts++;
 	pid_t pid = fork();
 	if (pid == 0) {
@@ -657,8 +659,7 @@ static void start_launcher(const sigset_t *old)
 /* the launcher that runs has had a frame on the screen */
 static int launcher_shown(void)
 {
-	char w[32];
-	return L.pid > 0 && atoi(word(LAUNCHER_SHOWN, w, sizeof(w))) == L.pid;
+	return trial_shown(LAUNCHER_SHOWN, L.pid);
 }
 
 /* step 4c: what the bring-up left to settle */
@@ -689,7 +690,8 @@ static void settle_system(enum trial_act a, const sigset_t *old)
 			dup2(n, 2);
 		}
 		execl("/bin/sh", "sh", S_PROG, a == TRIAL_GOOD ? "good" : a == TRIAL_AGAIN ? "again" : "failed",
-		      a == TRIAL_ENDED ? "launcher-ended" : a == TRIAL_HUNG ? "launcher-hung" : (char *)NULL, (char *)NULL);
+		      a == TRIAL_ENDED ? "launcher-ended" : a == TRIAL_HUNG ? "launcher-hung" :
+		      a == TRIAL_SPENT ? "unknown" : (char *)NULL, (char *)NULL);
 		_exit(127);
 	}
 	if (pid < 0) {
@@ -709,6 +711,8 @@ static void settled(int st)
 		mark("system ok settled: this start is a good one");
 	else if (S.act == TRIAL_AGAIN)
 		mark("system ok no evidence: the try this start used is given back");
+	else if (S.act == TRIAL_SPENT)
+		mark("system ok recorded: a restart before the launcher was started, the try is used");
 	else
 		mark("system ok recorded: this start failed (%s)", S.act == TRIAL_HUNG ? "the launcher hung" : "the launcher ended");
 }
@@ -728,19 +732,20 @@ static void launcher_ended(int st, const sigset_t *old)
 	L.ends[L.nends++] = t;
 	const long ran = (long)(t - L.started);
 	const int trial = S.t.kind == TRIAL_COUNTED;    /* its rules are trial.h's, with no window */
-	const int no_monitor = WIFEXITED(st) && WEXITSTATUS(st) == LAUNCHER_NO_MONITOR;
-	const enum trial_act a = trial_end(&S.t, no_monitor);
+	const char *const blind = trial_blind(WIFEXITED(st) ? WEXITSTATUS(st) : -1);
+	const enum trial_act a = trial_end(&S.t, blind != NULL);
 	if (a != TRIAL_WAIT) {
 		L.off = 1;
 		if (a == TRIAL_AGAIN) {
-			mark("launcher skipped: no monitor connected, %d times (%s)", TRIAL_ENDS, how);
-			say("ArielOS: no monitor: this new system stays on trial and this start does not count; connect one and restart. SSH stays on");
+			mark("launcher skipped: %s, %d times (%s)", blind, TRIAL_ENDS, how);
+			say("ArielOS: %s: this new system stays on trial and this start does not count; connect %s and restart. SSH stays on",
+			    blind, WEXITSTATUS(st) == LAUNCHER_NO_MONITOR ? "one" : "another one");
 		} else {
 			mark("launcher FAIL gave up: %d ends in %d s (last: %s after %ld.%01ld s)", GIVE_UP_N,
 			     (int)((t - L.ends[0]) / 1000), how, ran / 1000, ran % 1000 / 100);
 			say("ArielOS: this new system never brought its launcher up: restarting, the boot loader tries it again or goes back");
 		}
-		save_launcher_log(a == TRIAL_AGAIN ? "no monitor" : "give-up on trial");
+		save_launcher_log(a == TRIAL_AGAIN ? blind : "give-up on trial");
 		settle_system(a, old);
 		return;
 	}
@@ -1058,7 +1063,8 @@ int main(void)
 		} else {
 			if (!asked)
 				asked = now_ms();
-			settle_system(trial_closing(&S.t, launcher_shown()), &old);
+			settle_system(trial_closing(&S.t, pending == SIGTERM, L.started > 0, launcher_shown()), &old);
+			S.restart = 0;          /* what was asked goes on, no restart of its own after it */
 			if (S.pid > 0 && trial_held_enough(asked, now_ms())) {
 				mark("system FAIL not settled: still running %d s after the shutdown was asked", TRIAL_HOLD_MS / 1000);
 				S.pid = 0;

@@ -359,3 +359,21 @@ IRQ 4) `tx:225`, and `/proc/interrupts` 17 interrupts on IRQ 4, while the init w
 close's 30 s and was dropped. That confirms the second boot's reading (output that does not
 drain); why the UART stops raising its transmit interrupt is not known. The background writers
 had all exited by then (`ps`: none left).
+
+## On the board, the update of before 2026-12-26 (one file swapped)
+
+**On the board, 2026-11-22**, by hand on the running image of that morning (which had no
+`ariel-update`: the script and the `.efi` sent to `/tmp`, 30,544,896 bytes over SFTP in 1.2 s,
+by the default login): `ariel-update` took 21 s on the pendrive's FAT32 partition (`/dev/sdb1`)
+and ended `done`, exit 0, the partition unmounted. A fresh read-only mount then gave one file
+in `EFI/BOOT`, `BOOTX64.EFI` with the build's SHA-256 (29905c57...) and the new command line in
+it; `ARIEL/` unchanged, no FAT or I/O error in the kernel log, the launcher running throughout.
+**The updated pendrive booted** the same day (power off and on by the author): the new command
+line in `/proc/cmdline`, `ariel-update` on the PATH, `ready` at 16.1 s, the launcher started,
+the data partition's titles there. A reboot over SSH before that had gone to Bazzite: the
+firmware's order had the NVMe first (the pendrive is its entry `Boot000A`), so after an update
+the pendrive was picked as at any boot. **Since 2026-11-25 the board boots ArielOS by itself**
+(the author: Bazzite is out of the workflow): a power-on, a `reboot` over SSH and
+`ariel update --reboot` all come back to ArielOS; nothing is done on Bazzite any more. Since
+2026-11-28 the pendrive is the first entry of the firmware's boot order (set in the BIOS by the
+author): no boot menu after an update, a reset or a power cycle.

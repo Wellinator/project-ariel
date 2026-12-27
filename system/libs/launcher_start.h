@@ -2,7 +2,7 @@
 /*
  * ArielOS - what the launcher tells PID 1 about its own start (sdk/PROPOSAL-system-update.md, point 3).
  * Read by os/init/init.c, written by shell/launcher/on_screen.h; the test stand-in
- * (usr/lib/arielos/launcher-stand-in) repeats both values.
+ * (usr/lib/arielos/launcher-stand-in) repeats the values.
  */
 #ifndef ARIEL_LAUNCHER_START_H
 #define ARIEL_LAUNCHER_START_H
@@ -14,5 +14,9 @@
 /* The exit status "every connector says disconnected": nothing to draw on, no evidence about this system. No other end
  * of the launcher uses it (Ariel's own number, away from the launcher's 1 to 9 and the shell's 126 and up). */
 #define LAUNCHER_NO_MONITOR 20
+
+/* The exit status "this screen is not one I can draw on" (the design grid's lines on it are not the ones the covers were
+ * made for): as little evidence about this system as no monitor, and another thing to tell the user. */
+#define LAUNCHER_SCREEN_UNUSABLE 21
 
 #endif

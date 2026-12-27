@@ -101,26 +101,35 @@ ss_entry() { bl_list | while read -r ss_a ss_b; do [ "$ss_a" = "$1" ] && { echo 
 ss_next() { bl_list | { ss_m=0; while read -r _ ss_i _; do [ "$ss_i" -gt "$ss_m" ] && ss_m="$ss_i"; done; echo $((ss_m + 1)); }; }
 
 # The last start of a system on trial: "<which of its starts> <word>", replaced at each. began: its bring-up ran;
-# launcher-ended, launcher-hung: PID 1's verdict (os/init/trial.h). ss_why_get NAME, for a system that used all its
-# starts, says what is known of the last one:
+# launcher-ended, launcher-hung, unknown: PID 1's verdict (os/init/trial.h). ss_why_get NAME, for a system that used
+# all its starts, says what is known of the last one:
 #   launcher-ended | launcher-hung
 #   no-start   it left no word: it never got to its bring-up (a panic before it, a file that does not start, a power cut)
-#   unknown    its bring-up ran and nobody saw the end (a later panic, a hang, a power cut)
-ss_why_put() { echo "$(bl_done "$1") $2" > "$esp/ARIEL/SYSTEM/$1.why" && ss_sync; }   # NAME WORD
+#   unknown    its bring-up ran and nobody saw the end (a later panic, a hang, a power cut), or its word had no room
+# A word that cannot be written leaves the file empty, which takes no room and is "unknown"; the word of an earlier start
+# left there would be "no-start".
+ss_why_put() {   # NAME WORD
+    ss_w="$(bl_done "$1") $2"
+    { echo "$ss_w" > "$esp/ARIEL/SYSTEM/$1.why"; } 2>/dev/null && ss_sync && return 0
+    { : > "$esp/ARIEL/SYSTEM/$1.why"; } 2>/dev/null && ss_sync
+    return 1
+}
 ss_why_get() {
     [ -f "$esp/ARIEL/SYSTEM/$1.why" ] || { echo no-start; return 0; }
     read -r ss_a ss_b < "$esp/ARIEL/SYSTEM/$1.why"
-    case "$ss_a" in ''|*[!0-9]*) echo unknown; return 0 ;; esac    # cut while it was written: its bring-up ran
+    case "$ss_a" in ''|*[!0-9]*) echo unknown; return 0 ;; esac    # empty, or cut while it was written: its bring-up ran
     [ "$ss_a" = "$(bl_done "$1")" ] || { echo no-start; return 0; }
     case "$ss_b" in launcher-ended|launcher-hung) echo "$ss_b" ;; *) echo unknown ;; esac
 }
 
-# ss_clear KEEP: every system but KEEP removed, its entry first: an entry never names a file that is gone.
+# ss_clear KEEP: every system but KEEP removed, its entry first: an entry never names a file that is gone. Of KEEP,
+# only a second entry that a cut left goes.
 ss_clear() {
     bl_sweep
-    for ss_o in $(bl_list | cut -d' ' -f1); do
+    for ss_o in $(bl_names); do
         [ "$ss_o" = "$1" ] || bl_remove "$ss_o" || return 1
     done
+    [ -z "$1" ] || bl_tidy "$1" || return 1
     ss_sync || return 1
     for ss_f in "$esp"/ARIEL/SYSTEM/*; do
         [ ! -f "$ss_f" ] || [ "$ss_f" = "$esp/ARIEL/SYSTEM/$1.efi" ] || rm -f "$ss_f" || return 1

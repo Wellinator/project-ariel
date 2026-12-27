@@ -85,7 +85,7 @@ the updates after it.
   touched, and gets 3 tries (a choice). It is marked good once the launcher is up. One that does
   not get there gives way to the previous system, and the launcher says so. No later update has
   the power cut window of today's swap. Up = its first frame reached the screen; a start without a
-  monitor is no evidence and costs no try (`os/README/boot-system.md`, "A start on trial").
+  monitor, or with a screen the launcher cannot use, is no evidence and costs no try (`os/README/boot-system.md`, "A start on trial").
 - 3B: today's swap, keeping the old file for a repair on a PC. Less work, but a bad release leaves
   users with a drive that does not boot.
 

@@ -414,7 +414,7 @@ From the PC in one command: `ariel sync`, `ariel update` (`tools/README.md`).
 | `EFI/BOOT/BOOTX64.EFI` | the boot loader: systemd-boot 256.17 alone (package `ariel-systemd-boot`), patched to refuse every non-volatile EFI variable write and to ignore its own settings in the flash. No update changes it |
 | `ARIEL/SYSTEM/<name>.efi` | a system; `<name>` is `<version>-<12 digits of its SHA-256>`. At most two |
 | `loader/entries/arielos-<name>.conf` | its entry: `version` is an install number (the last installed starts first, whatever its release), `options ariel.system=<name>` tells the system which one it is |
-| `...+<left>-<done>.conf` | the same, on trial: the loader renames it before each start; with 0 left it comes after the others |
+| `...+<left>-<done>.conf` | the same, on trial: the loader renames it before each start; with 0 left it comes after the others. `<done>` counts every start, given back or not |
 | `ARIEL/SYSTEM/<name>.why` | while on trial: how far its last start got, for the previous system to say |
 | `loader/loader.conf` | no menu, no keys, no `default` line |
 
@@ -430,18 +430,31 @@ power cut anywhere before that last write leaves the running system as the only 
 
 | What happens | What it does |
 |---|---|
-| the launcher's first flip was delivered (its pid in `/run/ariel/launcher-shown`) and that start has run 60 s; or `ARIEL/no-launcher`, at the bring-up's end | good: the counter goes |
-| a clean power-off or restart is asked for: the running launcher has shown a frame / has not | good / the try is given back |
-| the launcher ends with status 20, "no monitor" (every connector disconnected), 3 times in a row | the try is given back, no restart, the launcher off until the next start, SSH on |
-| the launcher ends otherwise 3 times (no GPU, no mode, no CRTC, not DRM master, a crash) | recorded, the board restarted, the try used |
-| no first frame 60 s after the launcher's start | the same, as "hung" |
+| the first flip of the launcher that runs was delivered (its own pid in `/run/ariel/launcher-shown`, a file removed before each start) and it has run 60 s; or `ARIEL/no-launcher`, at the bring-up's end | good: the counter goes |
+| the launcher ends with status 20, "no monitor" (every connector disconnected), or 21, "a screen the launcher cannot use" (its grid is not 1080 lines), 3 times in a row | the try is given back, no restart, the launcher off until the next start, SSH on |
+| the launcher ends otherwise 3 times (no GPU, no mode, no CRTC, not DRM master, a crash) | `launcher-ended` recorded, the board restarted, the try used |
+| no first frame 60 s after the launcher's start | the same, `launcher-hung` |
+| a clean power-off or restart is asked for, and the launcher failed before in this start | `launcher-ended` recorded, the try used, whatever the next launcher has shown |
+| a restart (not a power-off) is asked for before the launcher was ever started | `unknown` recorded, the try used: a bring-up that restarts by itself ends after 3 |
+| any other clean power-off or restart: the running launcher has shown a frame / has not | good / the try is given back |
 | a kernel panic (restart after 10 s, `CONFIG_PANIC_TIMEOUT`), a power cut | the try used |
 
 After the third used try the previous system starts, and writes `/run/ariel/system-returned` at each start:
 `version=`, `system=` and `why=` of the one that failed. `why` is its last start's: `launcher-ended`,
-`launcher-hung`, `no-start` (it left no word on the boot partition: it never got to its bring-up) or
-`unknown` (its bring-up ran, nobody saw the end). The failed one is not tried again unless it is installed
-again. With no good system to go back to, and in a good system, nothing restarts the board: PID 1's give-up as before.
+`launcher-hung`, `no-start` (it left no word on the boot partition: it never got to its bring-up) or `unknown` (its
+bring-up ran and nobody saw the end, or its word had no room). The failed one is not tried again unless it is
+installed again. With no good system to go back to, and in a good system, nothing restarts the board: PID 1's
+give-up as before.
+
+**A power cut while a try is given back or a system is marked good.** The entry is copied to its new name and
+synced, then the old one is removed and synced: a FAT rename writes two places in no promised order and could lose
+both. A cut leaves the old entry (with nothing, or a text that is not whole and is skipped, under the new name), the new
+one, or both:
+- a try given back, `+3-1` beside `+2-1`: the loader takes the first and counts it (`+2-2`), its bring-up removes the
+  other. If no bring-up is reached again: 5 starts at most, then the previous system;
+- marked good, `.conf` beside `+2-1.conf`: the loader takes the counted one first, later the other, the same system. To
+  Ariel it is a good one, and the next update removes the second entry.
+The loader's own rename at each start is the firmware's and keeps that exposure (`research/system-update-loader.md`, 3).
 
 **A disk of 0.1.0** (`BOOTX64.EFI` is the system itself), also after 0.1.0's own `ariel-update` put this
 version there, is moved once this system is good (`ss_move`; never in a shutdown): the copy of the system, the loader's
@@ -451,46 +464,37 @@ again. The rename rewrites one 32-byte directory entry in place (`vfat_rename()`
 `fs/fat/namei_vfat.c:961-980`), so the name is never absent; a cut right after it can leave the
 old file's clusters taken by no file (space only).
 
+**Marked good although broken.** The test is one frame, then 60 s or a clean shutdown. So a system passes with:
+- anything but the launcher's start broken: pads, sound, network, drives, titles, the next update;
+- a wrong or black picture (a flip was delivered, nobody looks at it), or a launcher that froze after its first frame;
+- a launcher that fails once or twice in a start and then runs 60 s, or that fails later than that;
+- a shutdown asked seconds after the first frame; with `ARIEL/no-launcher`, any launcher at all.
+
+**What needs the user:**
+- **A bring-up that hangs** (PID 1 feeds the watchdog meanwhile), a kernel that hangs before it, a system file the
+  firmware does not load: three power cycles, one for each try. Three power cuts in the first minute use up the
+  tries of a system that works, too.
+- **No monitor, or a screen the launcher cannot use**: another screen and a restart. A new system that is wrong about
+  either, whose black screen is always powered off cleanly within the 60 s, or that powers itself off in its bring-up,
+  stays on trial for ever: nothing tells it apart from a TV that is off. Three power cuts bring back the previous one.
+
 What it does not cover:
-- **A bring-up that hangs** needs a power cycle by the user, which uses the try. Three power cuts
-  in the first minute use up the three.
-- **A new system that wrongly sees no monitor**, or whose black screen the user always powers off cleanly
-  within the 60 s, stays on trial for ever: neither is told apart from a TV that is off.
+- **A boot partition the new system cannot write at all** (not only full): nothing is recorded or marked, so the
+  three tries end and the reason said is `no-start`.
 - **The first update from 0.1.0 has no way back until the move**: `BOOTX64.EFI` is the new system alone.
-  **A 0.1.0 system file installed on the new layout always reverts**: 0.1.0 cannot mark itself good, so its
-  fourth start is the previous system's.
-- **The firmware must let the loader rename a file.** If its FAT driver does not, the counter
-  never goes down. Not proven on the board yet.
+  **A 0.1.0 system file installed on the new layout always reverts** at the fourth start: it cannot mark itself good.
+- **The firmware must let the loader rename a file**, or the counter never goes down. Not proven on the board yet.
 - **The hash proves the transfer, not the origin** (no signature: the proposal's 2B).
 
 Tests: selftest check 17 (`image/update-test.sh`: a folder as the boot partition, a cut before,
 inside and after every write, the refusals, each rule taken out and seen), 28 (`init/trial_test.c`) and
 `os/build.sh test-update OLD.img.xz` (`image/update-boot-test.sh`: QEMU, from the published 0.1.0).
 
-Result 2026-12-27, in QEMU (no KVM), not on the board: the system file is 41,477,120 bytes. Check 17: 81
-checks, 35 of them controls, under busybox; check 28: 24. `test-update`: 0 failures: the published 0.1.0
-updated by its own `ariel-update` (512 MiB boot partition too), QEMU killed inside the move, the move done at
-the next start; a good update marked good 61 s after `ready`; three panics, three launcher give-ups and three
-launchers with no frame, each back to the previous system with its `why`; four starts with no monitor, none
-counted; the planted files the same in every system; no record of the loader's in the variable store.
-`selftest` 0 failures, 0 skipped. In QEMU the stand-in plays the launcher: the real one's status 20 and its
-first flip are not seen there. `test` last ran before these rules (2026-12-26, 259 checks). The kernel's own "Rebooting in 10 seconds" line does not reach
-the serial port of this PREEMPT_RT kernel, so the restarts were seen and the 10 s were not measured.
+Result 2026-12-27, in QEMU (no KVM), not on the board. Check 17: 105 checks, 43 of them controls; 28: 39 and 9.
+`test-update`, in parts on one image, 0 failures in the last run of each (one run of 1 to 8 failed at 6: the PC was loaded
+and the guest took 374 s to `ready`, the limit was 300 s): every case back to the system it names, with its `why`; a
+panicking system with two entries gave way after 5 starts, and with a start's number used twice never (the control). The
+stand-in plays the launcher: the real one's statuses and first flip are not seen there. The kernel's "Rebooting in
+10 seconds" does not reach the serial port: the 10 s were not measured. `test` last passed earlier that day, before the last of these rules.
 
-### On the board, the update of before 2026-12-26 (one file swapped)
-
-**On the board, 2026-11-22**, by hand on the running image of that morning (which had no
-`ariel-update`: the script and the `.efi` sent to `/tmp`, 30,544,896 bytes over SFTP in 1.2 s,
-by the default login): `ariel-update` took 21 s on the pendrive's FAT32 partition (`/dev/sdb1`)
-and ended `done`, exit 0, the partition unmounted. A fresh read-only mount then gave one file
-in `EFI/BOOT`, `BOOTX64.EFI` with the build's SHA-256 (29905c57...) and the new command line in
-it; `ARIEL/` unchanged, no FAT or I/O error in the kernel log, the launcher running throughout.
-**The updated pendrive booted** the same day (power off and on by the author): the new command
-line in `/proc/cmdline`, `ariel-update` on the PATH, `ready` at 16.1 s, the launcher started,
-the data partition's titles there. A reboot over SSH before that had gone to Bazzite: the
-firmware's order had the NVMe first (the pendrive is its entry `Boot000A`), so after an update
-the pendrive was picked as at any boot. **Since 2026-11-25 the board boots ArielOS by itself**
-(the author: Bazzite is out of the workflow): a power-on, a `reboot` over SSH and
-`ariel update --reboot` all come back to ArielOS; nothing is done on Bazzite any more. Since
-2026-11-28 the pendrive is the first entry of the firmware's boot order (set in the BIOS by the
-author): no boot menu after an update, a reset or a power cycle.
+The swap of one file that this replaced, on the board: [board.md](board.md), its last section.

@@ -31,7 +31,7 @@
 #   title_opts_test CPU: launcher/title_options.h, the per-title options the user chose (the frame-rate cap,
 #                 sdk/PROPOSAL-frame-rate-cap.md 2A, 3A): the file under /tmp, its safe write, the status page's
 #                 word and a library title's command line, with controls (mutations by hand)
-#   on_screen_test CPU: launcher/on_screen.h, what PID 1 is told (no monitor, the first frame), with controls
+#   on_screen_test CPU: launcher/on_screen.h, what PID 1 is told (no usable screen, the first frame), with controls
 #   appdb_test    CPU: launcher/appdb.h, the launcher's reader and writer of the PS5's app.db and appinfo.db
 #                 (SQLite, sdk/PROPOSAL-appdb.md), on files under /tmp, with controls
 #   ui_img_fs.asb the covers' pixel shader (shell/ui_img.frag, aco/ui_img_fs.*)
@@ -345,7 +345,7 @@ param_test: param_test.c launcher/param.h ../system/libs/title_id_rule.h
 run_end_test: run_end_test.c launcher/run_end.h
 	$(CC) $(CFLAGS) -o $@ $<
 
-on_screen_test: on_screen_test.c launcher/on_screen.h ../system/libs/launcher_start.h
+on_screen_test: on_screen_test.c launcher/on_screen.h launcher/layout.h launcher/library.h ../system/libs/launcher_start.h
 	$(CC) $(CFLAGS) $(shell pkg-config --cflags libdrm) -o $@ $<
 
 reg_usb_test: reg_usb_test.c launcher/register.h launcher/slow_at.h launcher/place.h launcher/param.h

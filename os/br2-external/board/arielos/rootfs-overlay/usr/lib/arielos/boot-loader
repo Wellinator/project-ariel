@@ -12,6 +12,18 @@
 #   loader/entries/arielos-NAME+LEFT-DONE.conf   one still on trial; the loader renames it before each
 #                                             start (LEFT down, DONE up), and at LEFT 0 it sorts after the
 #                                             others (systemd v256.17, src/boot/efi/boot.c:1674-1726)
+# DONE counts every start of the trial, one whose try was given back too, so no two starts have one number.
+#
+# A system's entry changes its name (a try given back, marked good) by a copy: the new name written and synced, then
+# the old one removed and synced (bl_become). A rename would not do: FAT makes the new directory entry and removes the
+# old one in two places, in no promised order (fs/fat/namei_vfat.c, vfat_rename), and a power cut between them can
+# lose both. So a cut can leave two entries of one system. What they do:
+#   - the loader takes (boot.c:1674-1726: tries left, then the number, then the file's name, the highest first) the one
+#     with more tries before the other, and one with a counter before one without;
+#   - it never finds its own next name taken: with DONE kept, LEFT-1 and DONE+1 of the new one is neither of the two
+#     (+3-1 beside +2-1 becomes +2-2). A name already there would refuse its rename, and it starts such an entry
+#     uncounted (boot.c:1387-1393), for ever: the system would never give way;
+#   - the scripts take one of them (bl_file) and the next write on the partition removes the other (bl_tidy).
 # NAME names the system file, ARIEL/SYSTEM/NAME.efi.
 BL_TRIES=3   # the starts a new system gets (a choice: sdk/PROPOSAL-system-update.md, point 3)
 
@@ -29,13 +41,45 @@ bl_entry() {
     printf '%s\n' "title ArielOS $2" "sort-key arielos" "version $3" "efi /ARIEL/SYSTEM/$1.efi" "options ariel.system=$1"
 }
 
-# bl_list: one line per entry, "NAME NUMBER TRIES VERSION"; TRIES is "good" or the starts left. An entry
-# that is not Ariel's (another name) is never listed, so never touched.
-bl_list() {
+# bl_whole FILE NAME: the entry's text is all there. A cut inside a copy can leave a name with no text or with
+# something else in it: the loader drops it (no "efi" of a file that is there, boot.c:1503-1513), and so do these.
+bl_whole() {
+    grep -qxF "efi /ARIEL/SYSTEM/$2.efi" "$1" 2>/dev/null && grep -q '^version [0-9]' "$1" &&
+        grep -qE "^options ariel\.system=$2( |\$)" "$1"
+}
+
+# bl_file NAME: the file of its entry. Of two (above) the good one, since only a good system gets it; else the one with
+# more starts done, then with more left. Empty, 1: no whole entry.
+bl_file() {
+    if bl_whole "$esp/loader/entries/arielos-$1.conf" "$1"; then echo "$esp/loader/entries/arielos-$1.conf"; return 0; fi
+    bl_best=; bl_bd=-1; bl_bl=-1
+    for bl_g in "$esp/loader/entries/arielos-$1"+*.conf; do
+        [ -f "$bl_g" ] && bl_whole "$bl_g" "$1" || continue
+        bl_l="${bl_g##*+}"; bl_l="${bl_l%.conf}"; bl_d=0
+        case "$bl_l" in *-*) bl_d="${bl_l#*-}"; bl_l="${bl_l%%-*}" ;; esac
+        case "$bl_l$bl_d" in *[!0-9]*) continue ;; esac
+        if [ "$bl_d" -gt "$bl_bd" ] || { [ "$bl_d" = "$bl_bd" ] && [ "${bl_l:-0}" -gt "$bl_bl" ]; }; then
+            bl_best="$bl_g"; bl_bd="$bl_d"; bl_bl="${bl_l:-0}"
+        fi
+    done
+    [ -n "$bl_best" ] && echo "$bl_best"
+}
+
+# bl_names: every system an entry file names, whole or not, each once.
+bl_names() {
     for bl_f in "$esp"/loader/entries/arielos-*.conf; do
         [ -f "$bl_f" ] || continue
-        bl_n="${bl_f##*/arielos-}"; bl_n="${bl_n%.conf}"; bl_t=good
-        case "$bl_n" in *+*) bl_t="${bl_n##*+}"; bl_t="${bl_t%%-*}"; bl_n="${bl_n%+*}" ;; esac
+        bl_n="${bl_f##*/arielos-}"; bl_n="${bl_n%.conf}"; echo "${bl_n%+*}"
+    done | sort -u
+}
+
+# bl_list: one line per system with an entry, "NAME NUMBER TRIES VERSION"; TRIES is "good" or the starts left. An
+# entry that is not Ariel's (another name) is never listed, so never touched.
+bl_list() {
+    for bl_n in $(bl_names); do
+        bl_f="$(bl_file "$bl_n")" || continue
+        bl_t=good
+        case "${bl_f##*/}" in *+*) bl_t="${bl_f##*+}"; bl_t="${bl_t%.conf}"; bl_t="${bl_t%%-*}" ;; esac
         bl_v="$(sed -n 's/^version \([0-9][0-9]*\).*/\1/p' "$bl_f" | head -n 1)"
         bl_r="$(sed -n 's/^title ArielOS \([^ ]*\).*/\1/p' "$bl_f" | head -n 1)"
         echo "$bl_n ${bl_v:-0} ${bl_t:-0} ${bl_r:-unknown}"
@@ -57,39 +101,46 @@ bl_remove() {
     done
 }
 
-# bl_good NAME: the counter taken off the entry's name. The other system's entry never has one then
-# (ariel-update asks for it), so a power cut inside this rename still leaves a system to start.
+# bl_tidy NAME: its entry alone, what a cut bl_become left removed.
+bl_tidy() {
+    bl_e="$(bl_file "$1")" || return 1
+    bl_x=0
+    for bl_f in "$esp/loader/entries/arielos-$1.conf" "$esp/loader/entries/arielos-$1"+*.conf; do
+        [ ! -f "$bl_f" ] || [ "$bl_f" = "$bl_e" ] || { rm -f "$bl_f" && bl_x=1; } || return 1
+    done
+    [ "$bl_x" = 0 ] || ss_sync
+}
+
+# bl_become NAME FILE NEW: the entry FILE is NEW from now on. A cut before the first sync ends leaves FILE, and NEW
+# absent, not whole or whole; one after it leaves NEW, and FILE or not. It needs one free cluster (ariel-update leaves
+# 1 MiB): with none, FILE stays as it is.
+bl_become() {
+    cp "$2" "$3" && ss_sync || { rm -f "$3"; return 1; }
+    bl_tidy "$1"
+}
+
+# bl_good NAME: the counter taken off the entry's name.
 bl_good() {
-    for bl_f in "$esp/loader/entries/arielos-$1"+*.conf; do
-        [ ! -f "$bl_f" ] || mv -f "$bl_f" "$esp/loader/entries/arielos-$1.conf" || return 1
-    done
-    [ -f "$esp/loader/entries/arielos-$1.conf" ] && ss_sync
+    bl_e="$(bl_file "$1")" || return 1
+    case "${bl_e##*/}" in *+*) bl_become "$1" "$bl_e" "$esp/loader/entries/arielos-$1.conf" ;; *) bl_tidy "$1" ;; esac
 }
 
-# bl_done NAME: the starts of its trial already used, this one too, as the loader counts them; empty without a
-# counter.
+# bl_done NAME: the starts of its trial so far, this one too, as the loader counts them; empty without a counter.
 bl_done() {
-    for bl_f in "$esp/loader/entries/arielos-$1"+*.conf; do
-        [ -f "$bl_f" ] || continue
-        bl_c="${bl_f##*+}"; bl_c="${bl_c%.conf}"
-        case "$bl_c" in *-*) echo "${bl_c#*-}" ;; *) echo 0 ;; esac
-        return 0
-    done
+    bl_c="$(bl_file "$1")" || return 0
+    case "${bl_c##*/}" in *+*) bl_c="${bl_c##*+}"; bl_c="${bl_c%.conf}" ;; *) return 0 ;; esac
+    case "$bl_c" in *-*) echo "${bl_c#*-}" ;; *) echo 0 ;; esac
 }
 
-# bl_again NAME: the start the loader counted last given back: LEFT up, DONE down. Nothing to give back (no
-# counter, no start used): 1. A cut inside this rename loses the entry at worst, as in bl_good: the other
-# system starts.
+# bl_again NAME: the start the loader counted last given back: LEFT up, DONE as it is (the head of this file). Nothing
+# to give back (no counter, no start used, every try there): 1.
 bl_again() {
     bl_c="$(bl_done "$1")"
     [ "${bl_c:-0}" -gt 0 ] 2>/dev/null || return 1
-    for bl_f in "$esp/loader/entries/arielos-$1"+*-"$bl_c.conf"; do
-        [ -f "$bl_f" ] || return 1
-        bl_t="${bl_f##*+}"; bl_t=$(( ${bl_t%%-*} + 1 )); bl_c=$((bl_c - 1))
-        [ "$bl_c" = 0 ] || bl_t="$bl_t-$bl_c"
-        mv -f "$bl_f" "$esp/loader/entries/arielos-$1+$bl_t.conf" && ss_sync
-        return
-    done
+    bl_e="$(bl_file "$1")"
+    bl_t="${bl_e##*+}"; bl_t="${bl_t%%-*}"
+    [ "$bl_t" -lt "$BL_TRIES" ] || return 1
+    bl_become "$1" "$bl_e" "$esp/loader/entries/arielos-$1+$((bl_t + 1))-$bl_c.conf"
 }
 
 # bl_sweep: what a cut bl_add left.

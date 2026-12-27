@@ -3,12 +3,14 @@
  * ArielOS - os/init/trial.h on the PC: what a start proves about a new system, and PID 1's wait in a shutdown, on a
  * made-up clock.
  *
- *   cc -o trial_test os/init/trial_test.c && ./trial_test
+ *   cc -Isystem/libs -o trial_test os/init/trial_test.c && ./trial_test
  *
  * Controls: the rules of before (any end is a failure; up for 60 s is good; the starts due wake the loop in a shutdown
- * too) judged by the same facts, each seen to differ. Exit 0: every check as expected.
+ * too; a shutdown asks only whether a frame was shown; a first frame's file is any file) judged by the same facts, each
+ * seen to differ. Exit 0: every check as expected.
  */
 #include <stdio.h>
+#include <string.h>
 #include "trial.h"
 
 static int bad;
@@ -25,7 +27,7 @@ static enum trial_act ends(enum trial_kind k, const char *s, int *at)
 	for (*at = 1; *s; s++, ++*at) {
 		const enum trial_act a = trial_end(&t, *s == 'm');
 		if (a != TRIAL_WAIT)
-			return t.kind == TRIAL_NONE && trial_closing(&t, 1) == TRIAL_WAIT ? a : TRIAL_WAIT;  /* once a boot */
+			return t.kind == TRIAL_NONE && trial_closing(&t, 1, 1, 1) == TRIAL_WAIT ? a : TRIAL_WAIT;  /* once a boot */
 	}
 	return TRIAL_WAIT;
 }
@@ -43,6 +45,25 @@ static int wakes(int ms, int old)
 	}
 	return n;
 }
+
+/* the file a launcher of this pid leaves with its first frame */
+static void says(const char *path, int pid)
+{
+	FILE *f = fopen(path, "w");
+	if (f) {
+		fprintf(f, "%d\n", pid);
+		fclose(f);
+	}
+}
+/* a shutdown's answer after this many failures of the launcher */
+static enum trial_act closing(enum trial_kind k, int fails, int restart, int started, int shown)
+{
+	struct trial t = { .kind = k };
+	while (fails--)
+		(void)trial_end(&t, 0);
+	return trial_closing(&t, restart, started, shown);
+}
+static enum trial_act closing_before(int shown) { return shown ? TRIAL_GOOD : TRIAL_AGAIN; }
 
 int main(void)
 {
@@ -62,6 +83,12 @@ int main(void)
 	ck(ends(TRIAL_COUNTED, "mmm", &at) != ends(TRIAL_COUNTED, "fff", &at),
 	   "control: with every end a failure, three starts without a monitor would discard the system");
 
+	ck(trial_blind(LAUNCHER_NO_MONITOR) && trial_blind(LAUNCHER_SCREEN_UNUSABLE) &&
+	   strcmp(trial_blind(LAUNCHER_NO_MONITOR), trial_blind(LAUNCHER_SCREEN_UNUSABLE)),
+	   "no monitor and a screen the launcher cannot use: no evidence, each with its own words");
+	ck(!trial_blind(0) && !trial_blind(1) && !trial_blind(126) && !trial_blind(127) && !trial_blind(-1),
+	   "control: any other end, a signal too, is a failure");
+
 	/* the launcher runs */
 	t = (struct trial){ .kind = TRIAL_COUNTED };
 	ck(trial_look(&t, TRIAL_UP_MS - 1, 1) == TRIAL_WAIT && trial_look(&t, TRIAL_UP_MS, 1) == TRIAL_GOOD && t.kind == TRIAL_NONE,
@@ -78,14 +105,53 @@ int main(void)
 
 	/* a clean power-off or restart */
 	t = (struct trial){ .kind = TRIAL_COUNTED };
-	ck(trial_closing(&t, 1) == TRIAL_GOOD, "asked with the first frame shown: good");
-	t = (struct trial){ .kind = TRIAL_COUNTED, .fails = 2 };
-	ck(trial_closing(&t, 0) == TRIAL_AGAIN && trial_closing(&t, 0) == TRIAL_WAIT, "without it: the try given back, once");
+	ck(trial_closing(&t, 1, 1, 1) == TRIAL_GOOD, "asked with the first frame shown: good");
+	t = (struct trial){ .kind = TRIAL_COUNTED };
+	ck(trial_closing(&t, 1, 1, 0) == TRIAL_AGAIN && trial_closing(&t, 1, 1, 0) == TRIAL_WAIT, "without it: the try given back, once");
 	t = (struct trial){ .kind = TRIAL_MOVE };
-	ck(trial_closing(&t, 1) == TRIAL_WAIT, "the old layout: not moved in a shutdown");
+	ck(trial_closing(&t, 1, 1, 1) == TRIAL_WAIT, "the old layout: not moved in a shutdown");
+	ck(closing(TRIAL_COUNTED, 1, 0, 1, 1) == TRIAL_ENDED && closing(TRIAL_COUNTED, 1, 1, 1, 1) == TRIAL_ENDED &&
+	   closing(TRIAL_COUNTED, 2, 0, 1, 0) == TRIAL_ENDED && closing(TRIAL_ALONE, 1, 1, 1, 1) == TRIAL_ENDED,
+	   "asked after a failure of the launcher: not good, nothing given back, whatever the next one has shown");
+	ck(closing_before(1) != closing(TRIAL_COUNTED, 1, 0, 1, 1) && closing_before(0) != closing(TRIAL_COUNTED, 1, 0, 1, 0),
+	   "control: by the frame alone it was good, or the try given back");
+	t = (struct trial){ .kind = TRIAL_COUNTED };
+	ck(trial_end(&t, 1) == TRIAL_WAIT && trial_closing(&t, 1, 1, 0) == TRIAL_AGAIN, "asked after a start with no monitor: given back");
+	ck(closing(TRIAL_COUNTED, 0, 1, 0, 0) == TRIAL_SPENT && closing(TRIAL_ALONE, 0, 1, 0, 0) == TRIAL_SPENT,
+	   "a restart before the launcher was started: the try is used");
+	ck(closing(TRIAL_COUNTED, 0, 0, 0, 0) == TRIAL_AGAIN && closing(TRIAL_COUNTED, 0, 1, 1, 0) == TRIAL_AGAIN,
+	   "a power-off then, or a restart once it was started: given back");
+	int before = 0, now_ = 0;       /* a bring-up that restarts by itself, 3 tries, at most 20 starts looked at */
+	for (int left = 3; left > 0 && before < 20; before++)
+		left -= closing_before(0) != TRIAL_AGAIN;
+	for (int left = 3; left > 0 && now_ < 20; now_++)
+		left -= closing(TRIAL_COUNTED, 0, 1, 0, 0) != TRIAL_AGAIN;
+	ck(now_ == 3 && before == 20, "a bring-up that restarts by itself: 3 starts (control: with the try given back it never ends)");
 	t = (struct trial){ .kind = TRIAL_COUNTED };
 	(void)(trial_end(&t, 0) + trial_end(&t, 0) + trial_end(&t, 0));
-	ck(trial_closing(&t, 0) == TRIAL_WAIT, "PID 1's own restart after a failure gives nothing back");
+	ck(trial_closing(&t, 1, 1, 0) == TRIAL_WAIT, "PID 1's own restart after a failure gives nothing back");
+
+	/* whose first frame: one launcher showed it and ended, the next, with this pid or the same one again, did not */
+	char path[] = "/tmp/trial_shown_XXXXXX";
+	const int fd = mkstemp(path);
+	if (fd < 0)
+		return 2;
+	close(fd);
+	trial_starts(path);
+	ck(!trial_shown(path, 100), "a launcher that said nothing: no first frame");
+	says(path, 100);
+	ck(trial_shown(path, 100) && !trial_shown(path, 0), "its own word: shown, and only while it runs");
+	const int stale = !access(path, F_OK), other = trial_shown(path, 101), same = trial_shown(path, 100);
+	trial_starts(path);
+	ck(!other && !trial_shown(path, 101) && !trial_shown(path, 100), "the next launcher showed nothing: the earlier one's frame is not its own");
+	ck(stale, "control: any file there would make it so");
+	ck(same, "control: without the file removed before each start, a pid used again would too");
+	says(path, 100);                /* written late, by the launcher that ended */
+	ck(!trial_shown(path, 101), "control of the pid: a file written after the start by another one is not believed");
+	trial_starts(path);
+	struct trial st = { .kind = TRIAL_COUNTED };
+	(void)trial_end(&st, 0);
+	ck(trial_look(&st, TRIAL_UP_MS, trial_shown(path, 101)) == TRIAL_HUNG, "and after its 60 s it is hung, not good");
 
 	/* the wait */
 	struct trial_times w = { .next = 1000000, .closing = 1, .asked = 5000, .launcher = 1, .logd = 1 };

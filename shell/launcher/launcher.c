@@ -245,7 +245,7 @@
 #include "place_look.h"
 #include "title_follow.h"
 #include "../../system/libs/root_rule.h"
-#include "on_screen.h"           /* PID 1 told of the first frame, and of no monitor */
+#include "on_screen.h"           /* PID 1 told of the first frame, and of no usable screen */
 #include "sound.h"
 #include "title.h"
 #include "ui_gpu.h"
@@ -3795,7 +3795,9 @@ int main(int argc, char **argv)
 		goto out;
 	}
 	const unsigned w = ds.width, h = ds.height;
-	if (lib_geom_for(ui_grid_h(w, h)).cover != geom.cover) {      /* the covers were made for the grid's lines */
+	const int unusable = on_screen_unusable(geom.cover, lib_geom_for(ui_grid_h(w, h)).cover);
+	if (unusable) {                 /* the covers were made for the grid's lines */
+		rc = unusable;
 		fprintf(stderr, "[error] a %u-line display (a %u-line grid): the covers are %u px for %u lines (run with --size)\n",
 		        h, ui_grid_h(w, h), geom.cover, ui_grid_h(dw, dh));
 		goto out;

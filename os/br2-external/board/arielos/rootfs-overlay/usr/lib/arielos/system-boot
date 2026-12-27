@@ -18,9 +18,10 @@
 # and by PID 1 (os/init/init.c, step 4c), at most one of them a start:
 #   system-boot good   this system is good. trial and alone: the counter leaves the entry's name; move: the
 #                      disk gets the two systems' layout (ss_move says what a power cut leaves)
-#   system-boot again  this start proved nothing (no monitor; a shutdown before the first frame): the try it
-#                      used is given back
-#   system-boot failed launcher-ended|launcher-hung   why this start failed, before PID 1 restarts the board
+#   system-boot again  this start proved nothing (no screen the launcher can use; a shutdown before the first
+#                      frame): the try it used is given back (boot-loader says what a power cut leaves)
+#   system-boot failed launcher-ended|launcher-hung|unknown   why this start failed, or that nobody can say,
+#                      before PID 1 restarts the board or lets a shutdown go on
 #
 # Lines "ARIEL-SYSTEM: ...": boot's and began's on stdout (the bring-up reports them), the others' to init.log
 # and the serial line. Exit 0, or 1 with the reason; a failed "good" changes nothing the next start needs.
@@ -79,20 +80,25 @@ began|again|failed)
     case "$(cat "$SS_PENDING" 2>/dev/null)" in trial|alone) ;; *) exit 0 ;; esac
     word=began
     if [ "$mode" = failed ]; then
-        case "$2" in launcher-ended|launcher-hung) word="$2" ;; *) fail "'$2' is no reason" ;; esac
+        case "$2" in launcher-ended|launcher-hung|unknown) word="$2" ;; *) fail "'$2' is no reason" ;; esac
     fi
     ss_lock 120 || fail "an ariel-update has held the boot partition for 120 s ($SS_LOCK)"
     ss_mount rw || fail "$ss_why"
     name="$(ss_running)"
     if [ "$mode" = again ]; then
-        # The mark first: with the try given back, the next start has this one's number.
-        rm -f "$esp/ARIEL/SYSTEM/$name.why"
         bl_again "$name" || fail "the try of $name could not be given back"
-        rm -f "$SS_PENDING"
+        # The mark after it: one that a cut here leaves has this start's number, which no other start gets.
+        rm -f "$esp/ARIEL/SYSTEM/$name.why" "$SS_PENDING"
         say "$name stays on trial: this start does not count"
     else
         ss_why_put "$name" "$word" || fail "how far $name got could not be written"
-        [ "$mode" = began ] || say "$name failed this start: $word"
+        # A second entry that a cut left would give more starts than there are.
+        bl_tidy "$name" || fail "the second entry of $name could not be removed"
+        case "$mode $word" in
+        began*) ;;
+        *unknown) say "$name stays on trial, and this start counts" ;;
+        *) say "$name failed this start: $word" ;;
+        esac
     fi
     ;;
 good)

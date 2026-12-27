@@ -27,14 +27,20 @@
 #   9. a disk of 2026-12-16 or before (boot partition of 512 MiB, no ARIEL-GAMES) with the published 0.1.0 in
 #      it, updated by that 0.1.0's own ariel-update, moves too; a save, a user's file and a title in
 #      /user/app kept;
-#  10. no monitor: four starts on trial, none restarted by PID 1, the entry back at 3 starts after each; then
-#      a start with a screen, marked good;
+#  10. no monitor (three starts) and a screen the launcher cannot use (one): none restarted by PID 1, the entry back at
+#      3 starts after each; then a start with a screen, marked good;
 #  11. a launcher that never has a first frame: a restart asked before its 60 s gives the try back; then three
 #      starts restarted by PID 1 at 60 s, and the previous system, which says "launcher-hung";
-#  12. a restart asked in the first minute with the first frame shown: marked good.
-# ARIEL_UPDATE_CASES="9 10": those only; 1 to 8 are one ("1"), 10 to 12 share a disk ("10" runs the three).
+#  12. a restart asked in the first minute with the first frame shown: marked good;
+#  13. two entries of one system, as a power cut in "good" or "again" leaves them, for the real loader: a good system
+#      starts and the next update removes the second; one on trial that panics gives way after 5 starts at most.
+#      Control: with a number used twice (+3 beside +2-1) the loader cannot rename, and it never gives way;
+#  14. a launcher that fails, then shows a frame, and a restart asked: not good, the try used; one that shows a frame,
+#      ends, and is followed by one that shows none: hung after its 60 s, the earlier frame not counted; a restart
+#      asked before the launcher is started: the try used; the previous system then says "unknown".
+# ARIEL_UPDATE_CASES="9 10": those only; 1 to 8 are one ("1"), 10 to 13 share a disk ("10" runs the four).
 # Not judged here: the board's firmware, a power cut at every single write (update-test.sh does that on
-# a folder), the launcher's real drawing. In 10 to 12 the stand-in plays the launcher, with its exit status and
+# a folder), the launcher's real drawing. In 10 to 14 the stand-in plays the launcher, with its exit status and
 # its file: that the real one gives them (no connector connected; the first flip) is shell/on_screen_test.c's,
 # on a made-up card, and the board's.
 set -uo pipefail
@@ -98,7 +104,7 @@ gaveup='^ARIEL-INIT: launcher FAIL gave up'
 ssh-keygen -q -t ed25519 -N '' -C ariel-test -f key
 g() {
     ssh -i key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes \
-        -o ConnectTimeout=30 -o LogLevel=ERROR -p "$port" root@127.0.0.1 "$@"
+        -o ConnectTimeout=${patience:-30} -o LogLevel=ERROR -p "$port" root@127.0.0.1 "$@"
 }
 onesp() { g "mkdir -p /run/t && mount -t vfat \$(cat /run/ariel/esp-dev) /run/t && { cd /run/t; $1; }; r=\$?; cd /; sync -f /run/t; umount /run/t; exit \$r"; }
 send() { g "cat > /tmp/$2" < "$1"; }      # a file into the guest's RAM
@@ -316,22 +322,26 @@ stop; rm -f w.img
 fi
 
 # --- 10. to 12. a trial with no monitor, with no first frame, and cut short by the user -----------------
+play() { onesp "echo $1 > ARIEL/launcher-test" || { fail "$1: ARIEL/launcher-test"; return 1; }; }    # what the stand-in does from the next start on
+played() {   # $1 what the stand-in does: t.img, a new disk of this build, and its variable store
+    cp "$img" t.img && truncate -s +1G t.img && cp "$vars" t.vars && echo "$1" > play.txt &&
+        mcopy -i t.img@@1M key.pub ::ARIEL/authorized_keys && mcopy -i t.img@@1M play.txt ::ARIEL/launcher-test
+}
 if want 10; then
-play() { onesp "echo $1 > ARIEL/launcher-test" || fail "$1: ARIEL/launcher-test"; }    # what the stand-in does from the next start on
-cp "$img" t.img && truncate -s +1G t.img && cp "$vars" t.vars
-echo no-monitor > play.txt
-mcopy -i t.img@@1M key.pub ::ARIEL/authorized_keys && mcopy -i t.img@@1M play.txt ::ARIEL/launcher-test || { fail "10: the ESP files"; end; }
+played no-monitor || { fail "10: the disk"; end; }
 boot t1 t.img t.vars
 seen "$ready" 1 "$limit" && seen "$gaveup" 1 60 && [ "$(started)" = "$A" ] && [ "$(names t.img loader/entries)" = "arielos-$A.conf" ] &&
     pass "10: control: $A, a good system, with no monitor: the give-up of before, nothing counted" || fail "10: $A: started '$(started)', $(names t.img loader/entries)"
 update b.efi 9.0.1 --reboot || { fail "10: ariel-update"; end; }
+said='no monitor connected'
 for n in 1 2 3 4; do
     # 20 s more than the verdict: a restart by PID 1 would follow it at once
     seen "^ARIEL-SYSTEM: $B stays on trial" 1 "$limit" && seen '^ARIEL-INIT: system ok no evidence' 1 30; r=$?; sleep 20
-    [ $r = 0 ] && [ "$(started)" = "$B" ] && [ "$(count 'launcher skipped: no monitor connected')" = 1 ] && g true &&
-        [ "$(names t.img loader/entries)" = "arielos-$A.conf arielos-$B+3.conf" ] && [ "$(names t.img ARIEL/SYSTEM)" = "$A.efi $B.efi" ] &&
-        pass "10: start $n with no monitor: no restart in 20 s, SSH answers, the try given back: arielos-$B+3.conf" ||
+    [ $r = 0 ] && [ "$(started)" = "$B" ] && [ "$(count "launcher skipped: $said")" = 1 ] && g true &&
+        [ "$(names t.img loader/entries)" = "arielos-$A.conf arielos-$B+3-$n.conf" ] && [ "$(names t.img ARIEL/SYSTEM)" = "$A.efi $B.efi" ] &&
+        pass "10: start $n, $said: no restart in 20 s, SSH answers, the try given back: arielos-$B+3-$n.conf" ||
         fail "10: start $n: rc $r, started '$(started)', $(names t.img loader/entries), $(names t.img ARIEL/SYSTEM)"
+    [ $n = 3 ] && play bad-screen && said='a screen the launcher cannot use'
     [ $n = 4 ] && play screen
     restart
 done
@@ -343,12 +353,12 @@ play no-frame
 update c.efi 9.0.2 --reboot || { fail "11: ariel-update"; end; }
 seen '^ARIEL-INIT: launcher started' 1 "$limit" && [ "$(started)" = "$C" ] && [ "$(names t.img loader/entries)" = "arielos-$B.conf arielos-$C+2-1.conf" ] || fail "11: started '$(started)', $(names t.img loader/entries)"
 g reboot > /dev/null 2>&1       # no mark: the same start's lines are read
-seen "^ARIEL-SYSTEM: $C stays on trial" 1 60 && seen '^ARIEL-INIT: launcher started' 2 "$limit" && [ "$(names t.img loader/entries)" = "arielos-$B.conf arielos-$C+2-1.conf" ] &&
-    [ "$(count 'launcher FAIL hung')" = 0 ] && pass "11: a restart asked before any frame and before 60 s: the try given back, the next start is the first again" ||
+seen "^ARIEL-SYSTEM: $C stays on trial" 1 60 && seen '^ARIEL-INIT: launcher started' 2 "$limit" && [ "$(names t.img loader/entries)" = "arielos-$B.conf arielos-$C+2-2.conf" ] &&
+    [ "$(count 'launcher FAIL hung')" = 0 ] && pass "11: a restart asked before any frame and before 60 s: the try given back, the next start leaves 2 again" ||
     fail "11: the restart: started '$(started)', $(names t.img loader/entries), $(count 'launcher FAIL hung') hung"
 seen "$ready" 5 $((limit * 4)); r=$?
 [ $r = 0 ] && [ "$(started)" = "$C $C $C $C $B" ] && [ "$(count '^ARIEL-INIT: launcher FAIL hung: no first frame 60 s after its start')" = 3 ] && [ "$(count "$panic")" = 0 ] &&
-    [ "$(names t.img loader/entries)" = "arielos-$B.conf arielos-$C+0-3.conf" ] &&
+    [ "$(names t.img loader/entries)" = "arielos-$B.conf arielos-$C+0-4.conf" ] &&
     pass "11: no first frame in 60 s: PID 1 restarted the board, three times; then $B" || fail "11: rc $r, started '$(started)', $(names t.img loader/entries)"
 returned 11 9.0.2 "$C" launcher-hung
 
@@ -359,5 +369,60 @@ sleep 3; t=$(date +%s); g reboot > /dev/null 2>&1
 seen "^ARIEL-SYSTEM: $D is marked good" 1 45 && [ "$(names t.img loader/entries)" = "arielos-$B.conf arielos-$D.conf" ] &&
     pass "12: a restart asked with the first frame shown: marked good $(( $(date +%s) - t )) s later" || fail "12: $(names t.img loader/entries)"
 seen "$ready" 2 "$limit" && [ "$(started)" = "$D $D" ] && [ "$(count "ARIEL-SYSTEM: $D runs\$")" -ge 1 ] && pass "12: and it starts again, a good system" || fail "12: then started '$(started)'"
+
+# --- 13. two entries of one system -----------------------------------------------------------------------
+dup() { onesp "cp 'loader/entries/arielos-$1.conf' 'loader/entries/arielos-$2.conf'" || fail "13: the second entry $2"; }
+dup "$D" "$D+2-1"
+restart
+seen "$ready" 1 "$limit" && [ "$(started)" = "$D" ] && [ "$(count "ARIEL-SYSTEM: $D runs\$")" -ge 1 ] && g '[ ! -e /run/ariel/system-pending ]' &&
+    pass "13: a good system's two entries: it starts and is a good one: $(names t.img loader/entries)" || fail "13: started '$(started)', $(names t.img loader/entries), $(text | grep -a 'ARIEL-SYSTEM' | paste -sd'|' -)"
+update b.efi 9.0.1 "" || { fail "13: ariel-update"; end; }
+[ "$(names t.img loader/entries)" = "arielos-$B+3.conf arielos-$D.conf" ] && pass "13: the next update removed the second one: $(names t.img loader/entries)" || fail "13: $(names t.img loader/entries)"
+onesp "cd loader/entries && sed -i 's,^options .*,& rdinit=/broken,' 'arielos-$B+3.conf' && cp 'arielos-$B+3.conf' 'arielos-$B+3-1.conf' && mv 'arielos-$B+3.conf' 'arielos-$B+2-1.conf'" || fail "13: the entries"
+echo "INFO 13: a try given back and cut: $(names t.img loader/entries)"
+restart
+seen "$ready" 1 $((limit * 3)); r=$?
+[ $r = 0 ] && [ "$(count "$panic")" = 5 ] && [ "$(started)" = "$B $B $B $B $B $D" ] &&
+    pass "13: a panicking system with two entries: five starts, then $D: $(names t.img loader/entries)" || fail "13: rc $r, $(count "$panic") panics, started '$(started)', $(names t.img loader/entries)"
+returned 13 9.0.1 "$B" no-start
+onesp "cd loader/entries && cp 'arielos-$B+0-4.conf' 'arielos-$B+3.conf' && cp 'arielos-$B+0-4.conf' 'arielos-$B+2-1.conf' && rm 'arielos-$B+0-3.conf' 'arielos-$B+0-4.conf'" || fail "13: control: the entries"
+restart
+seen "$panic" 7 $((limit * 3)); r=$?; stop
+[ $r = 0 ] && [[ "$(started)" != *"$D"* ]] && [ "$(names t.img loader/entries)" = "arielos-$B+2-1.conf arielos-$B+3.conf arielos-$D.conf" ] &&
+    pass "13: control: +3 beside +2-1: 7 panics, nothing counted, $D never" || fail "13: control: rc $r, started '$(started)', $(names t.img loader/entries)"
+rm -f t.img
+fi
+
+if want 14; then
+# --- 14. a failure before a frame, a frame before a failure, a restart before the launcher -----------------
+played screen || { fail "14: the disk"; end; }
+boot t2 t.img t.vars
+seen "$ready" 1 "$limit" && [ "$(started)" = "$A" ] || { fail "14: started '$(started)'"; end; }
+play end-frame
+update c.efi 9.0.2 --reboot || { fail "14: ariel-update"; end; }
+seen '^ARIEL-INIT: launcher started pid [0-9]* .start 2' 1 $((limit * 2)) || fail "14: no second launcher"
+sleep 3
+shown="$(g 'p="$(cat /run/ariel/launcher.pid)" && [ -n "$p" ] && [ "$(cat /run/ariel/launcher-shown)" = "$p" ] && echo shown')"
+play frame-end
+g reboot > /dev/null 2>&1
+seen "^ARIEL-SYSTEM: $C failed this start: launcher-ended" 1 60 && [ "$shown" = shown ] && [ "$(count "ARIEL-SYSTEM: $C is marked good")" = 0 ] &&
+    pass "14: the launcher failed once, the next one showed a frame, a restart asked: the try used, launcher-ended" || fail "14: '$shown', $(text | grep -a 'ARIEL-SYSTEM\|ARIEL-INIT: system' | paste -sd'|' -)"
+seen '^ARIEL-INIT: launcher started pid [0-9]* .start 2' 2 $((limit * 2)) && play no-frame || fail "14: no second launcher"      # for the start after this one
+seen '^ARIEL-INIT: launcher FAIL hung: no first frame 60 s' 1 120 && [ "$(started)" = "$C $C" ] && seen "^ARIEL-SYSTEM: $C failed this start: launcher-hung" 1 60 &&
+    pass "14: a launcher that showed a frame and ended, then one that showed none: hung, the earlier frame not counted" || fail "14: started '$(started)', $(text | grep -a 'ARIEL-SYSTEM' | paste -sd'|' -)"
+# The last try. SSH answers some 3 s before the launcher starts; a restart that comes later gives the try back
+# and is asked again at the next start.
+early=0
+for n in 1 2 3 4; do
+    seen 'Command line:' $((n + 2)) "$limit" && seen '^ARIEL-INIT: network ok' $((n + 2)) "$limit" || break
+    t=$(date +%s)
+    until patience=3 g reboot > /dev/null 2>&1 || [ $(( $(date +%s) - t )) -gt "$limit" ]; do sleep 0.1; done
+    seen '^ARIEL-INIT: system ok ' $((n + 2)) 120
+    [ "$(count '^ARIEL-INIT: system ok recorded: a restart before the launcher')" = 1 ] && { early=1; break; }
+done
+[ $early = 1 ] && [ "$(count "^ARIEL-SYSTEM: $C stays on trial, and this start counts")" = 1 ] &&
+    pass "14: a restart asked before the launcher was started: the try used" || fail "14: no restart came before the launcher: started '$(started)', $(text | grep -a 'ARIEL-INIT: system' | paste -sd'|' -)"
+seen "$ready" $(( $(count "$ready") + 1 )) "$limit"
+[ "$(started | grep -o '[^ ]*$')" = "$A" ] && returned 14 9.0.2 "$C" unknown || fail "14: then started '$(started)', $(names t.img loader/entries)"
 fi
 end

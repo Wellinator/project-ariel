@@ -5,15 +5,24 @@
 # ESP. QEMU has no GPU, so the real launcher exits at once; this one stays up until it is stopped,
 # which lets the test kill it (the restart) and power off (the shutdown's SIGTERM, seen in the log).
 # Never on an ordinary boot: only the ESP file selects it. That file's text chooses what it plays
-# (os/image/update-boot-test.sh; both values are system/libs/launcher_start.h's):
+# (os/image/update-boot-test.sh; the values are system/libs/launcher_start.h's):
 #   no-monitor   ends with the launcher's "no monitor" status
+#   bad-screen   ends with its "a screen I cannot use" status
 #   no-frame     runs, and never says that a frame reached the screen
+#   end-frame    ends at once the first time in a boot; the next says it and runs
+#   frame-end    says it and ends the first time in a boot; the next runs and never says it
 #   else         says it at once (PID 1 started this shell, so $$ is the pid it knows)
 echo "launcher-stand-in: started, pid $$, in $(pwd), args: $*"
 trap 'echo "launcher-stand-in: TERM, exiting 0"; exit 0' TERM
-case "$(cat /run/ariel/launcher-test 2>/dev/null)" in
-no-monitor) echo "launcher-stand-in: no monitor"; exit 20 ;;
-no-frame) ;;
+what="$(cat /run/ariel/launcher-test 2>/dev/null)"
+first=first; [ ! -e /run/ariel/stand-in-ran ] || first=
+: > /run/ariel/stand-in-ran
+case "$what-$first" in
+no-monitor-*) echo "launcher-stand-in: no monitor"; exit 20 ;;
+bad-screen-*) echo "launcher-stand-in: a screen it cannot use"; exit 21 ;;
+no-frame-*|frame-end-) ;;
+end-frame-first) echo "launcher-stand-in: ends"; exit 1 ;;
+frame-end-first) echo $$ > /run/ariel/launcher-shown; sleep 1; echo "launcher-stand-in: a frame, then ends"; exit 1 ;;
 *) echo $$ > /run/ariel/launcher-shown ;;
 esac
 while :; do

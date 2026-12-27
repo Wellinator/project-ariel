@@ -9,8 +9,10 @@
 #
 #   update-test.sh [OVERLAY]   (default: the rootfs overlay)
 #
-# Which system starts is judged by a model of the boot loader's rule (choose() below; systemd v256.17,
-# src/boot/efi/boot.c:1674-1726, as research/system-update-loader.md, section 3, read it).
+# Which system starts is judged by a model of the boot loader's rule (pick() below; systemd v256.17,
+# src/boot/efi/boot.c:1674-1726, as research/system-update-loader.md, section 3, read it), and a start that never gets to
+# its bring-up by one of its counting (load(): :1318-1393; a next name already taken refuses the rename, and it starts
+# uncounted). update-boot-test.sh, 13, has the real loader do both.
 #
 # Judged, on a disk with the running system A and another one O:
 #   1  a new system with its hash as the argument: exit 0, "done", it starts next with 3 starts, O is
@@ -99,20 +101,40 @@ old_layout() {   # 0.1.0's: BOOTX64.EFI is A
 # nothing whole would.
 letter() { local s h; h="$(sha "$1")"; for s in A O B C; do [ "$h" = "${S[$s]}" ] && { echo "$s"; return; }; done; echo "?"; }
 choose() {
-    local f="$e/EFI/BOOT/BOOTX64.EFI" c base left num file best=""
+    local f="$e/EFI/BOOT/BOOTX64.EFI" p
     [ -f "$f" ] || { echo "nothing: no BOOTX64.EFI"; return; }
     if [ "$(sha "$f")" != "$loader_sha" ]; then echo "$(letter "$f") good"; return; fi
+    p="$(pick)"; [ -n "$p" ] || { echo "nothing: no entry"; return; }
+    cut -d' ' -f1,2 <<<"$p"
+}
+pick() {   # the loader's own choice: "<letter> <starts left, or good> <starts done> <the entry's file name>"
+    local c base left done_ num file best=""
     for c in "$e"/loader/entries/arielos-*.conf; do
         [ -f "$c" ] || continue
         file="$e$(sed -n 's/^efi //p' "$c")"
         [ -f "$file" ] && [ "$file" != "$e" ] || continue        # boot.c:1509-1513: dropped
-        base="${c##*/}"; base="${base%.conf}"; left=good
-        case "$base" in *+*) left="${base##*+}"; left="${left%%-*}" ;; esac
+        base="${c##*/}"; base="${base%.conf}"; left=good; done_=0
+        case "$base" in *+*) left="${base##*+}"; case "$left" in *-*) done_="${left#*-}" ;; esac; left="${left%%-*}" ;; esac
         num="$(sed -n 's/^version //p' "$c")"
-        best+="$([ "$left" = 0 ] && echo 0 || echo 1) $num $(letter "$file") $left"$'\n'
+        # Of one system's two, by the file's name (strverscmp_improved): "+2-1.conf" is newer than ".conf", then the
+        # higher LEFT, then the higher DONE.
+        best+="$([ "$left" = 0 ] && echo 0 || echo 1) $num $([ "$left" = good ] && echo -1 || echo "$left") $done_ $(letter "$file") $left $done_ ${c##*/}"$'\n'
     done
-    [ -n "$best" ] || { echo "nothing: no entry"; return; }
-    sort -k1,1nr -k2,2nr <<<"$best" | grep . | head -1 | cut -d' ' -f3-
+    [ -n "$best" ] || return 0
+    sort -k1,1nr -k2,2nr -k3,3nr -k4,4nr <<<"$best" | grep . | head -1 | cut -d' ' -f5-
+}
+load() {   # one start: prints its letter and what it did to the entry
+    local p l t d n to; p="$(pick)"; read -r l t d n <<<"$p"
+    if [ "$t" != good ]; then
+        to="${n%+*}+$(( t > 0 ? t - 1 : 0 ))-$((d + 1)).conf"
+        if [ -e "$e/loader/entries/$to" ]; then echo "$l uncounted"; return; fi
+        mv "$e/loader/entries/$n" "$e/loader/entries/$to"
+    fi
+    echo "$l"
+}
+gives_way() {   # A never gets to its bring-up: how many starts until O's ("" after 12: never)
+    local k
+    for k in 0 1 2 3 4 5 6 7 8 9 10 11 12; do [ "$(load)" = O ] && { echo "$k"; return; }; done
 }
 up() {   # ariel-update's arguments; sets out, rc
     out="$(ARIEL_SYSTEM_ROOT="$root" ARIEL_UPDATE_ESP="$e" $shell "$root/usr/bin/ariel-update" "$@" 2>&1)"; rc=$?
@@ -174,7 +196,7 @@ slots; cp "$work/B.efi" "$work/arielos-0.1.1.efi"; up "$work/arielos-0.1.1.efi" 
 
 # --- 3. and 4. A power cut at every write --------------------------------------------------------------
 # The commands that write, each counted; at number CUT_AT the script is killed (-9) before it runs, in its
-# middle (cp: half the bytes) or after it. FAULT_ON (a regular expression) and FAULT_FILE: after that command
+# middle (cp: half the bytes; mv to a new name: FAT's worst, neither name) or after it. FAULT_ON (a regular expression) and FAULT_FILE: after that command
 # the file's first 4 bytes are others, as a drive that keeps something else than it was given.
 shim="$(mktemp -d)"   # not in $work: /dev/shm is noexec in a container
 for c in cp mv rm mkdir sync; do
@@ -185,6 +207,8 @@ echo "$c \$*" >> "\$CUT_DIR/trace"
 n=\$(wc -l < "\$CUT_DIR/trace")
 if [ "\$n" = "\$CUT_AT" ] && [ "\$CUT_HOW" != after ]; then
     [ "\$CUT_HOW" = inside ] && [ $c = cp ] && head -c \$(( \$(stat -c %s "\$1") / 2 )) "\$1" > "\$2"
+    # a rename to a new name on FAT: the old name can be gone and the new one not there yet
+    [ "\$CUT_HOW" = inside ] && [ $c = mv ] && a=("\$@") && [ ! -e "\${a[-1]}" ] && command -p rm -f "\${a[-2]}"
     kill -9 "\$(cat "\$CUT_DIR/pid")"; exit 1
 fi
 $real "\$@"; r=\$?
@@ -201,10 +225,11 @@ cut_run() {   # $1 at, $2 how, then the script and its arguments: 137 when it wa
         bash -c 'echo $$ > "$0/pid"; exec "$@"' "$work" $shell "$@" > "$work/cut.out" 2>&1
 }
 # $1 the disk (a function), $2 the letters allowed to start before the end, $3 what starts at the end, $4 A
-# must keep its entry (1), then the script and its arguments, from $root. Prints what was wrong; the last
+# must keep its entry (1), then (AT_CUT: one more judge of what a cut leaves; END_OK:
+# another end that is right after one) the script and its arguments, from $root. Prints what was wrong; the last
 # line counts.
 cuts() {
-    local disk="$1" may="$2" end="$3" keep="$4" at how r c k=0 wrong=0 last=0; shift 4
+    local disk="$1" may="$2" end="$3" keep="$4" at how r c x k=0 wrong=0 last=0; shift 4
     for how in before inside after; do
         at=1
         while :; do
@@ -213,13 +238,14 @@ cuts() {
             k=$((k + 1)); c="$(choose)"
             if [ "$c" != "$end" ] && ! grep -qw "${c%% *}" <<<"$may"; then echo "cut $how write $at ($(tail -1 "$work/trace" | sed "s,$work,,g")): starts '$c'"; wrong=$((wrong + 1)); fi
             if [ "$keep" = 1 ] && ! keeps_a; then echo "cut $how write $at: A changed"; wrong=$((wrong + 1)); fi
+            if [ -n "${AT_CUT:-}" ] && ! x="$("$AT_CUT")"; then echo "cut $how write $at ($(tail -1 "$work/trace" | sed "s,$work,,g")): $x"; wrong=$((wrong + 1)); fi
             # the next start: what the loader chose, then the same command
             case "$c" in
                 "$end") ;;
                 *)  [ "$keep" = 1 ] && started "${N[A]}" || { [ "$(sha "$e/EFI/BOOT/BOOTX64.EFI")" = "$loader_sha" ] && started "${N[A]}" || started ""; }
                     [ -s "$root/run/ariel/system-pending" ] || [ "$1" != "$root/usr/lib/arielos/system-boot" ] || sb boot >/dev/null
                     ARIEL_SYSTEM_ROOT="$root" ARIEL_UPDATE_ESP="$e" $shell "$@" > "$work/again.out" 2>&1
-                    if [ "$(choose)" != "$end" ] || ! clean; then echo "cut $how write $at, then again: '$(choose)', $(tr '\n' ' ' < "$work/again.out")"; wrong=$((wrong + 1)); fi ;;
+                    if { [ "$(choose)" != "$end" ] && ! { [ -n "${END_OK:-}" ] && "$END_OK"; }; } || ! clean; then echo "cut $how write $at, then again: '$(choose)', $(tr '\n' ' ' < "$work/again.out")"; wrong=$((wrong + 1)); fi ;;
             esac
             at=$((at + 1)); [ "$at" -lt 80 ] || { echo "no end"; wrong=$((wrong + 1)); break; }
         done
@@ -284,20 +310,77 @@ old_layout; t="$(tree)"; sb boot; st "0.1.0's layout" move ""
 slots; started ""; t="$(tree)"; sb boot; st "not started by the loader (QEMU's -kernel)" "" ""
 
 # A try given back.
-again() {   # $1 the counter, $2 what it becomes
+again() {   # $1 the counter, $2 what it becomes: one more start left, those done still counted
     counted "$1"; sb boot; sb began; sb again
     [ "$rc" = 0 ] && [ "$(ls "$bl" | grep -c "^arielos-${N[A]}[+.]")" = 1 ] && [ -f "$bl/arielos-${N[A]}+$2.conf" ] && [ ! -e "$R/system-pending" ] &&
         [ ! -e "$e/ARIEL/SYSTEM/${N[A]}.why" ] && [ "$(choose)" = "A ${2%%-*}" ] && pass "a try given back: +$1 is +$2" || fail "again from $1: rc $rc, '$out', $(ls "$bl")"
 }
-again 2-1 3; again 1-2 2-1; again 0-3 1-2
+again 2-1 3-1; again 1-2 2-2; again 0-3 1-3; again 2-5 3-5
 t="$(tree)"; sb again; [ "$rc" = 0 ] && [ "$t" = "$(tree)" ] && pass "control: given back twice in one start: nothing written" || fail "again twice: rc $rc, '$out'"
-echo trial > "$R/system-pending"; mv "$bl/arielos-${N[A]}+1-2.conf" "$bl/arielos-${N[A]}+3.conf"; t="$(tree)"; sb again
+echo trial > "$R/system-pending"; mv "$bl/arielos-${N[A]}+3-5.conf" "$bl/arielos-${N[A]}+3.conf"; t="$(tree)"; sb again
 [ "$rc" = 1 ] && [ "$t" = "$(tree)" ] && pass "control: with no start used nothing can be given back" || fail "again at +3: rc $rc, '$out'"
+counted 3-1; echo trial > "$R/system-pending"; sb again
+[ "$rc" = 1 ] && [ "$t" != "" ] && [ "$t" = "$(tree)" ] && pass "control: a start the loader could not count (3 left): no fourth try" || fail "again at +3-1: rc $rc, '$out'"
 slots; t="$(tree)"; sb boot; sb began; sb again; sb failed launcher-ended
 [ "$rc" = 0 ] && [ "$t" = "$(tree)" ] && pass "a good system: began, again and failed write nothing" || fail "a good system's marks: rc $rc, '$out'"
 on_trial() { counted 0-3; echo trial > "$R/system-pending"; }
 if r="$(MIN=3 cuts on_trial "A O" "A 1" 0 "$root/usr/lib/arielos/system-boot" again)"; then pass "a cut at every write of a try given back: a system starts, and the try is back after ($r)"
 else fail "a cut in a try given back: $r"; fi
+
+# What a cut leaves of the entry: at every moment one whole entry of A at least; the scripts see one; the loader takes A
+# (there are tries left) and counts it, so that a system that never gets to its bring-up again gives way.
+on_trial2() { counted 2-1; echo "1 began" > "$e/ARIEL/SYSTEM/${N[A]}.why"; echo trial > "$R/system-pending"; }
+lib_run() { ARIEL_SYSTEM_ROOT="$root" ARIEL_UPDATE_ESP="$e" $shell -c '. "$ARIEL_SYSTEM_ROOT/usr/lib/arielos/system-slots"; '"$1" x "${N[A]}" 2>/dev/null; }
+one_entry() {   # AT_CUT. GOOD=1: a good system never gives way, so it is its starts that are judged
+    local n l w s
+    n="$(ls "$bl" | grep -c "^arielos-${N[A]}[+.]")"
+    l="$(lib_run 'bl_list' | grep -c "^${N[A]} ")"
+    [ "$l" = 1 ] || { echo "$n entry file(s) of A, bl_list sees $l"; return 1; }
+    [ "$n" -lt 2 ] || echo "$(ls "$bl" | grep "^arielos-${N[A]}[+.]" | sed "s/^arielos-${N[A]}//" | tr '\n' ' ')" >> "$work/twos"
+    cp -r "$bl" "$work/bl.kept"
+    if [ "${GOOD:-0}" = 1 ]; then
+        w=1; for s in 1 2 3 4 5 6; do [ "$(load)" = A ] || w=0; done
+        [ "$w" = 1 ] || echo "a good system gave way, or was not counted"
+    else
+        w="$(gives_way)"; [ -n "$w" ] && [ "$w" -le 5 ] && w=1 || { echo "it never gives way, or after more than 5 starts ('$w')"; w=0; }
+    fi
+    rm -rf "$bl"; mv "$work/bl.kept" "$bl"
+    [ "$w" = 1 ]
+}
+give() { rm -f "$work/twos"; AT_CUT=one_entry MIN=3 cuts on_trial2 "A" "A 3" 0 "$root/usr/lib/arielos/system-boot" again; }
+# After a cut the system can be good already, with its counted entry still there until the next update: the loader takes
+# that one first, and it is A all the same.
+is_good() { [ "$(lib_run 'ss_entry "$1"' | cut -d' ' -f3)" = good ] && [ "$(choose | cut -d' ' -f1)" = A ]; }
+mark_good() { rm -f "$work/twos"; AT_CUT=good_entry END_OK=is_good MIN=3 cuts on_trial2 "A" "A good" 0 "${good[@]}"; }
+good_entry() {   # a cut before the good entry is whole: still on trial, as one_entry; after: good for good
+    [ -f "$bl/arielos-${N[A]}.conf" ] && [ "$(lib_run 'ss_entry "$1"' | cut -d' ' -f3)" = good ] && { GOOD=1 one_entry; return; }
+    one_entry
+}
+if r="$(give)"; then pass "a cut at every write of a try given back, with tries left: A never loses its entry, starts, is counted ($r); two entries left at some: $(sort -u "$work/twos" | paste -sd'|' -)"
+else fail "a cut in a try given back, the entry: $r"; fi
+if r="$(mark_good)"; then pass "a cut at every write of marking good: the same ($r); two entries left at some: $(sort -u "$work/twos" | paste -sd'|' -)"
+else fail "a cut in marking good: $r"; fi
+
+# Two entries of one system, whole, as such a cut leaves them.
+two() {   # $1, $2 the two counters ("" none)
+    slots; bl="$e/loader/entries"; rm "$bl/arielos-${N[A]}.conf"
+    entry A 0.1.1 5 "${1:++$1}"; entry A 0.1.1 5 "${2:++$2}"; started "${N[A]}"
+}
+two 3-1 2-1; r1="$(load)"; r2="$(ls "$bl" | grep "^arielos-${N[A]}+" | sed 's/.*+//' | tr '\n' ' ')"; sb boot; r3="$(cat "$R/system-pending"),$rc"; sb began
+[ "$r1" = A ] && [ "$r2" = "2-1.conf 2-2.conf " ] && [ "$r3" = trial,0 ] && [ "$rc" = 0 ] && [ "$(cat "$e/ARIEL/SYSTEM/${N[A]}.why")" = "2 began" ] &&
+    [ "$(ls "$bl" | grep "^arielos-${N[A]}[+.]")" = "arielos-${N[A]}+2-2.conf" ] && [ "$(choose)" = "A 2" ] &&
+    pass "two entries, a try given back and cut: the start is counted (+2-2), its bring-up removes the other" || fail "two entries: '$r1', '$r2', '$r3', $(ls "$bl")"
+two 3-1 2-1; r="$(gives_way)"
+[ "$r" = 5 ] && [ "$(lib_run 'bl_list' | grep "^${N[A]} ")" = "${N[A]} 5 0 0.1.1" ] && pass "and one that never gets to its bring-up: 5 starts at most, then the previous system" || fail "two entries, no bring-up: '$r', $(ls "$bl")"
+two 3 2-1; r="$(gives_way)"
+[ -z "$r" ] && [ -f "$bl/arielos-${N[A]}+3.conf" ] && pass "control: with the start's number given back too (+3 beside +2-1) the loader's rename is refused and it never gives way" || fail "control: +3 beside +2-1: '$r'"
+two "" 2-1; t="$(tree)"; sb boot; st "two entries, marked good and cut: a good system" "" ""
+[ "$(load)$(load)$(load)$(load)" = AAAA ] && [ "$(lib_run 'ss_entry "$1"')" = "${N[A]} 5 good 0.1.1" ] && pass "and the loader starts it, by its counter first, then without" || fail "good and counted: $(ls "$bl")"
+two "" 1-2; up "$B" "${S[B]}"; judge_new "the next update removes the second entry of the running system"
+[ ! -e "$bl/arielos-${N[A]}+1-2.conf" ] && pass "it is gone" || fail "the second entry stays: $(ls "$bl")"
+slots; mv "$bl/arielos-${N[O]}.conf" "$bl/arielos-${N[O]}+0-3.conf"; entry O 0.1.0 4 "+0-4"; up "$B" "${S[B]}"; judge_new "the next update removes both entries of the other system"
+two "" 2-1; : > "$bl/arielos-${N[A]}.conf"; t="$(tree)"; sb boot; st "an empty entry beside the counted one, as a cut copy leaves it: on trial" trial ""
+[ "$(choose)" = "A 2" ] && sb good && keeps_a && [ "$(ls "$bl" | grep -c "^arielos-${N[A]}")" = 1 ] && pass "and it is marked good over it" || fail "an empty entry: '$(choose)', $(ls "$bl")"
 
 # Why the system that came back's predecessor failed: O was put after A and used its starts; $1 what its last start left.
 why() {   # $1 the .why file's text ("none"), $2 the reason expected
@@ -307,6 +390,9 @@ why() {   # $1 the .why file's text ("none"), $2 the reason expected
     sb boot; r="$(sed -n 's/^why=//p' "$R/system-returned")"
     [ "$r" = "$2" ] || { echo "'$1' is said to be '$r', not '$2'"; return 1; }
 }
+# O was the one that failed twice over: two entries, the last start's number counts.
+why "3 began" unknown > /dev/null; entry O 0.1.0 6 "+0-4"; sb boot; r="$(sed -n 's/^why=//p' "$R/system-returned")"
+[ "$r" = no-start ] && pass "why it failed, two entries left: by the highest number (4), which left no word: $r" || fail "why, two entries: '$r'"
 for x in "3 launcher-ended|launcher-ended" "3 launcher-hung|launcher-hung" "3 began|unknown" "2 launcher-ended|no-start" "none|no-start" "|unknown" "3 nonsense|unknown"; do
     if why "${x%|*}" "${x##*|}"; then pass "why it failed: its last start left '${x%|*}': $r"; else fail "why: '${x%|*}' gives '$r', not '${x##*|}'"; fi
 done
@@ -315,6 +401,20 @@ words() {   # what the failing system itself writes, start 2 of 3
     [ "$rc" = 0 ] && [ "$a" = "2 began" ] && [ "$(cat "$e/ARIEL/SYSTEM/${N[A]}.why")" = "2 launcher-hung" ] && [ "$(choose)" = "A 1" ]
 }
 words && pass "a counted start leaves its number and how far it got" || fail "the words: '$(cat "$e/ARIEL/SYSTEM/${N[A]}.why")', '$out'"
+spent() {   # a restart before the launcher was started, on the last start; then the previous system's word
+    counted 0-3; sed -i 's/^version 4/version 3/' "$bl/arielos-${N[O]}.conf"; sb boot; [ "$1" = began ] && sb began; sb failed unknown
+    [ "$rc" = 0 ] && [ "$(choose)" = "O good" ] || { echo "rc $rc, '$out', '$(choose)'"; return 1; }
+    started "${N[O]}"; sb boot; r="$(sed -n 's/^why=//p' "$R/system-returned")"; [ "$r" = unknown ] || { echo "why=$r"; return 1; }
+}
+if r="$(spent began && spent none)"; then pass "a restart before the launcher: the try used, the reason unknown, with its bring-up's mark or without"; else fail "a restart before the launcher: $r"; fi
+no_mark() {   # the mark of the last start has no room (a file of no size is all that can be written)
+    counted 0-3; sb boot; echo "2 launcher-ended" > "$e/ARIEL/SYSTEM/${N[A]}.why"
+    out="$( (trap '' XFSZ; ulimit -f 0; ARIEL_SYSTEM_ROOT="$root" ARIEL_UPDATE_ESP="$e" $shell "$root/usr/lib/arielos/system-boot" began) 2>&1 | cat)"
+    grep -q "FAIL began: how far" <<<"$out" || { echo "it does not say so: '$out'"; return 1; }
+    started "${N[O]}"; sb boot; r="$(sed -n 's/^why=//p' "$R/system-returned")"; [ "$r" = unknown ] || { echo "the reason is $r"; return 1; }
+}
+if r="$(no_mark)"; then pass "the mark of the last start could not be written: unknown, not no-start"; else fail "a mark not written: $r"; fi
+counted 1-2; sb boot; sb began
 t="$(tree)"; sb failed because; [ "$rc" = 1 ] && [ "$t" = "$(tree)" ] && pass "control: a reason nobody knows is refused" || fail "an unknown reason: rc $rc"
 sb good; [ "$rc" = 0 ] && [ ! -e "$e/ARIEL/SYSTEM/${N[A]}.why" ] && pass "marked good: its word is gone" || fail "good after a word: rc $rc, '$out'"
 
@@ -381,6 +481,19 @@ mutant "an entry written before its file is on the drive" "$root/usr/bin/ariel-u
     eval 'sed -i "s/ && ss_sync &&$/ \&\&/" "$lib/boot-loader"; order; r=$?; cp "$overlay/usr/lib/arielos/boot-loader" "$lib/boot-loader"; [ $r = 0 ]'
 
 mutant "a reason of an earlier start said of the last" "$lib/system-slots" 's,^    \[ "$ss_a" = "$(bl_done "$1")" \] ||.*,,' why "2 launcher-ended" no-start
+
+L="$lib/boot-loader"
+was='s,^    cp "$2" "$3" .*,    mv -f "$2" "$3",'
+mutant "a try given back by a rename" "$L" "$was" give
+mutant "marked good by a rename" "$L" "$was" mark_good
+mutant "the old entry removed before the new one is written" "$L" 's,^    cp "$2" "$3" .*,    cp "$2" "$work_t"; rm "$2"; cp "$work_t" "$3" \&\& ss_sync,; 1i work_t=/tmp/entry.$$' give
+mutant "an entry taken for whole by its name" "$L" 's,^    grep -qxF "efi .*,    return 0,' mark_good
+order_give() {   # the new entry is on the drive before the old one goes, and that before the end
+    on_trial2; cut_run 0 none "$root/usr/lib/arielos/system-boot" again; synced "$work/trace" "^cp .*entries/" "^rm .*entries/" || { sed "s,$work,,g" "$work/trace" | paste -sd'|' -; return 1; }
+}
+if r="$(order_give)"; then pass "a try given back: the new entry is on the drive before the old one is removed"; else fail "the order of a try given back: $r"; fi
+mutant "the old entry removed before the new one is on the drive" "$L" 's,^    cp "$2" "$3" && ss_sync,    cp "$2" "$3",' order_give
+mutant "a mark that could not be written, the earlier one left" "$lib/system-slots" 's,^    { echo "$ss_w" > .*,    { echo "$ss_w" > "$esp/w.tmp" \&\& mv "$esp/w.tmp" "$esp/ARIEL/SYSTEM/$1.why"; } 2>/dev/null \&\& ss_sync \&\& return 0; return 1,' no_mark
 
 # --- 7. The rules of the copies and of the lock, each with it taken out -------------------------------------
 faulty() { FAULT_ON="$1" FAULT_FILE="$2" CUT_DIR="$work" CUT_AT=0 CUT_HOW=none PATH="$shim:$PATH" "${@:3}"; }

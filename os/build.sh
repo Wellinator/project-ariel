@@ -472,7 +472,7 @@ cmd_selftest() {
 
     # 28. What a start proves about a new system, and PID 1's wait in a shutdown (os/init/trial_test.c), with
     #     the rules of before as controls.
-    if out="$(run_in "gcc -std=gnu11 -Wall -Wextra -Werror -o /tmp/trial_test /work/os/init/trial_test.c && /tmp/trial_test")"; then
+    if out="$(run_in "gcc -std=gnu11 -Wall -Wextra -Werror -I/work/tree/system/libs -o /tmp/trial_test /work/os/init/trial_test.c && /tmp/trial_test")"; then
         echo "PASS a new system's trial: $(grep -c '^\[ok\]' <<<"$out") checks, $(grep -c '^\[ok\].*control' <<<"$out") of them controls"
     else echo "FAIL a new system's trial"; grep -v '^\[ok\]' <<<"$out"; bad=$((bad+1)); fi
 

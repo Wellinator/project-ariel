@@ -63,6 +63,12 @@ not done).
   (1387-1397); the system file is not touched.
 - **A failed rename is ignored** (2787 drops the result): the system starts uncounted, every time. On
   media the firmware cannot write there is **no way back**.
+- **A next name that is already on the disk refuses the rename**, so that entry starts uncounted, every time: seen with
+  OVMF 2026-12-27 (`+3` beside `+2-1` of one system: 7 panics, both names unchanged, the previous system never
+  started; `os/image/update-boot-test.sh`, 13). So Ariel never gives a start's number (`DONE`) back.
+- **Two entries of one system**, equal but for the counter: the file's name decides (`strverscmp_improved`, 1711), the
+  higher left first, and one with a counter before one without. Seen the same day: `+3-1` beside `+2-1`, 5 starts, then the
+  previous system.
 - EDK2's FAT driver removes the old directory entry, then makes the new one (`FatPkg/EnhancedFatDxe/Info.c`,
   `FatRemoveDirEnt` then `FatCreateDirEnt`). A power cut in between can lose that entry; the other one is
   not touched. The previous system must therefore always have an entry with no counter.
