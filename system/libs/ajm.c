@@ -39,6 +39,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <libavcodec/avcodec.h>
 #include <libavutil/channel_layout.h>
@@ -70,12 +71,13 @@
 
 #define JOB_SIDEBAND_STREAM (1ull << 47)   /* the only run-job flag Ariel's builders set */
 
+#define CODEC_MP3    0u
 #define CODEC_ATRAC9 1u
 #define CODEC_OPUS   24u
 
-#define MAX_CONTEXTS    8               /* more stop the run (behaviour.md) */
+#define MAX_CONTEXTS    64              /* BC-250: raised from 8 (more answer AJM_E_RESOURCE) */
 #define MAX_INSTANCES   256             /* live on one context; more answer 0x80930007 */
-#define MAX_BATCHES     64              /* started and not yet waited for; more stop the run */
+#define MAX_BATCHES     256             /* BC-250: raised from 64; the oldest slot is reused when full */
 #define MAX_BUFFERS     255             /* on one side of a run job */
 #define SLOT_MAX        0x3fffu
 #define LOG_JOBS_INST   16
@@ -132,8 +134,9 @@ struct ajm_instance {
 	unsigned logged;                /* jobs logged */
 	int channels;
 	unsigned rate;
-	/* Opus */
+	/* Opus / MP3 (FFmpeg) */
 	AVCodecContext *opus;
+	AVCodecContext *mp3;
 	AVPacket *pkt;
 	AVFrame *frame;
 	uint8_t *pkt_buf;               /* a packet, contiguous, padded as FFmpeg asks */
@@ -171,6 +174,43 @@ static uint32_t g_next_slot = 1;
 static struct ajm_batch g_batch[MAX_BATCHES];
 static uint32_t g_next_batch = 1;
 static unsigned g_logged;               /* jobs logged in the process */
+/* BC-250 diagnostics: per-codec job/byte counts, printed every 1024 batches */
+static uint64_t ajm_stat_batches, ajm_stat_created[32], ajm_stat_runs[32], ajm_stat_frames[32];
+static uint64_t ajm_stat_in[32], ajm_stat_out[32], ajm_stat_rb[8], ajm_stat_resample, ajm_stat_gapless;
+static uint64_t ajm_stat_ns_last, ajm_stat_r0_last, ajm_stat_f0_last, ajm_stat_r24_last, ajm_stat_f24_last;
+static uint64_t ajm_stat_ns(void)
+{
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+}
+static void ajm_stats_line(void)
+{
+	if (ajm_stat_batches % 1024 != 0)
+		return;
+	uint64_t now = ajm_stat_ns();
+	double dt = ajm_stat_ns_last ? (double)(now - ajm_stat_ns_last) / 1e9 : 0.0;
+	double r0 = dt > 0 ? (double)(ajm_stat_runs[0] - ajm_stat_r0_last) / dt : 0;
+	double f0 = dt > 0 ? (double)(ajm_stat_frames[0] - ajm_stat_f0_last) / dt : 0;
+	double r24 = dt > 0 ? (double)(ajm_stat_runs[24] - ajm_stat_r24_last) / dt : 0;
+	double f24 = dt > 0 ? (double)(ajm_stat_frames[24] - ajm_stat_f24_last) / dt : 0;
+	printf("[ajm] stats batches=%llu runs[0]=%llu/%llu fr[0]=%llu runs[24]=%llu/%llu fr[24]=%llu "
+	       "notinit=%llu data=%llu param=%llu partial=%llu room=%llu resample=%llu gapless=%llu "
+	       "dt=%.2fs rate: runs0=%.1f/s fr0=%.1f/s runs24=%.1f/s fr24=%.1f/s\n",
+	       (unsigned long long)ajm_stat_batches, (unsigned long long)ajm_stat_runs[0],
+	       (unsigned long long)ajm_stat_created[0], (unsigned long long)ajm_stat_frames[0],
+	       (unsigned long long)ajm_stat_runs[24], (unsigned long long)ajm_stat_created[24],
+	       (unsigned long long)ajm_stat_frames[24], (unsigned long long)ajm_stat_rb[0],
+	       (unsigned long long)ajm_stat_rb[1], (unsigned long long)ajm_stat_rb[2],
+	       (unsigned long long)ajm_stat_rb[3], (unsigned long long)ajm_stat_rb[4],
+	       (unsigned long long)ajm_stat_resample, (unsigned long long)ajm_stat_gapless,
+	       dt, r0, f0, r24, f24);
+	ajm_stat_ns_last = now;
+	ajm_stat_r0_last = ajm_stat_runs[0];
+	ajm_stat_f0_last = ajm_stat_frames[0];
+	ajm_stat_r24_last = ajm_stat_runs[24];
+	ajm_stat_f24_last = ajm_stat_frames[24];
+}
 
 __attribute__((noreturn, format(printf, 1, 2))) static void ajm_stop(const char *fmt, ...)
 {
@@ -181,6 +221,21 @@ __attribute__((noreturn, format(printf, 1, 2))) static void ajm_stop(const char 
 	va_end(ap);
 	ariel_stop(why);
 	abort();
+}
+
+/* BC-250: logs a permissive note (at most `limit` times per site where the caller passes one). */
+__attribute__((format(printf, 3, 4))) static void ajm_note(unsigned *seen, unsigned limit, const char *fmt, ...)
+{
+	char msg[640];
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(msg, sizeof msg, fmt, ap);
+	va_end(ap);
+	if (!seen || *seen < limit) {
+		printf("[ajm] %s\n", msg);
+		if (seen)
+			(*seen)++;
+	}
 }
 
 static void *grow(void *p, size_t *cap, size_t need, size_t unit)
@@ -222,6 +277,7 @@ static struct ajm_instance *instance_of(uint32_t id)
 static void opus_close(struct ajm_instance *in)
 {
 	avcodec_free_context(&in->opus);
+	avcodec_free_context(&in->mp3);
 	av_packet_free(&in->pkt);
 	av_frame_free(&in->frame);
 }
@@ -299,10 +355,17 @@ static void at9_renew(struct ajm_instance *in, const char *why)
 {
 	struct at9_info ci;
 	void *h = at9_open(in->at9_cfg, in->at9_vib, &ci);
-	if (!h)
-		ajm_stop("libSceAjm: %s: %s refused the config %02x %02x %02x %02x it accepted at the initialize "
-			 "(instance %#x)\n", why, in->at9_vib ? "vgmstream's ATRAC9 decoder" : "LibAtrac9", in->at9_cfg[0],
-			 in->at9_cfg[1], in->at9_cfg[2], in->at9_cfg[3], in->id);
+	if (!h) {
+		static unsigned noted;
+		ajm_note(&noted, 4, "%s: %s refused the config %02x %02x %02x %02x it accepted at the initialize "
+			 "(instance %#x); instance left uninitialized", why,
+			 in->at9_vib ? "vgmstream's ATRAC9 decoder" : "LibAtrac9", in->at9_cfg[0], in->at9_cfg[1],
+			 in->at9_cfg[2], in->at9_cfg[3], in->id);
+		at9_close(in);
+		in->at9_pos = in->at9_frame = 0;
+		in->initialized = 0;
+		return;
+	}
 	at9_close(in);
 	in->at9 = h;
 	in->at9_pos = in->at9_frame = 0;
@@ -625,25 +688,33 @@ static uint32_t opus_initialize(struct ajm_instance *in, const uint8_t *p, unsig
 	if (n < 8)
 		return RES_PARAM;
 	uint32_t ch = rd32(p), rate = rd32(p + 4), family = n >= 12 ? rd32(p + 8) : 0;
+	static unsigned noted;
 	if (ch == 0 || ch > 8 || rate == 0)
 		return RES_PARAM;
+	/* BC-250: unknown rates / mapping families fall back to 48 kHz and the plain layout; the
+	 * decoder still runs where it can, extra channels stay silent */
 	if (rate != 48000)
-		ajm_stop("sceAjmBatchStart: an Opus initialize job at %u Hz: only 48000 is known (instance %#x)\n", rate, in->id);
-	if (family != 0 && family != 1 && family != 255)
-		ajm_stop("sceAjmBatchStart: an Opus initialize job with mapping family %u: only 0, 1 and 255 are known "
-			 "(instance %#x)\n", family, in->id);
-	if (family == 0 && ch > 2)
-		return RES_PARAM;
-	if (family == 255 && ch > 1)
-		ajm_stop("sceAjmBatchStart: an Opus initialize job with mapping family 255 and %u channels: the stream "
-			 "layout is not in the parameters (instance %#x)\n", ch, in->id);
+		ajm_note(&noted, 4, "sceAjmBatchStart: Opus initialize at %u Hz; decoding as 48000 Hz (instance %#x)",
+			 rate, in->id);
+	if (family != 0 && family != 1 && family != 255) {
+		ajm_note(&noted, 4, "sceAjmBatchStart: Opus initialize with mapping family %u; using family 0 "
+			 "(instance %#x)", family, in->id);
+		family = 0;
+	}
+	if (family == 255 && ch > 1) {
+		ajm_note(&noted, 4, "sceAjmBatchStart: Opus initialize with mapping family 255 and %u channels; "
+			 "using family 0 (instance %#x)", ch, in->id);
+		family = 0;
+	}
 
 	const AVCodec *d = avcodec_find_decoder_by_name("opus");
 	AVCodecContext *c = d ? avcodec_alloc_context3(d) : NULL;
-	if (!c)
-		ajm_stop("sceAjmBatchStart: FFmpeg has no opus decoder (instance %#x)\n", in->id);
+	if (!c) {
+		ajm_note(&noted, 4, "FFmpeg has no opus decoder for instance %#x", in->id);
+		return RES_PARAM;
+	}
 	c->sample_rate = 48000;
-	av_channel_layout_default(&c->ch_layout, (int)ch);
+	av_channel_layout_default(&c->ch_layout, family == 0 && ch > 2 ? 2 : (int)ch);
 	if (family == 1) {
 		/* an RFC 7845 section 5.1 identification header: no pre-skip, no gain */
 		uint8_t h[21 + 8];
@@ -658,22 +729,34 @@ static uint32_t opus_initialize(struct ajm_instance *in, const uint8_t *p, unsig
 		h[20] = k_family1[ch - 1].coupled;
 		memcpy(h + 21, k_family1[ch - 1].map, ch);
 		c->extradata = av_mallocz(21 + ch + AV_INPUT_BUFFER_PADDING_SIZE);
-		if (!c->extradata)
-			ajm_stop("libSceAjm: out of memory\n");
+		if (!c->extradata) {
+			avcodec_free_context(&c);
+			ajm_note(&noted, 4, "out of memory for the Opus header (instance %#x)", in->id);
+			return RES_PARAM;
+		}
 		memcpy(c->extradata, h, 21 + ch);
 		c->extradata_size = (int)(21 + ch);
 	}
-	if (avcodec_open2(c, d, NULL) < 0)
-		ajm_stop("sceAjmBatchStart: FFmpeg's opus decoder refused %u channels in family %u (instance %#x)\n", ch,
+	if (avcodec_open2(c, d, NULL) < 0) {
+		avcodec_free_context(&c);
+		ajm_note(&noted, 4, "FFmpeg's opus decoder refused %u channels in family %u (instance %#x)", ch,
 			 family, in->id);
+		return RES_PARAM;
+	}
+	if (!in->pkt_buf && !(in->pkt_buf = malloc(65535 + AV_INPUT_BUFFER_PADDING_SIZE))) {
+		avcodec_free_context(&c);
+		ajm_note(&noted, 4, "out of memory for the Opus packet buffer (instance %#x)", in->id);
+		return RES_PARAM;
+	}
 	opus_close(in);
 	in->opus = c;
 	in->pkt = av_packet_alloc();
 	in->frame = av_frame_alloc();
-	if (!in->pkt || !in->frame)
-		ajm_stop("libSceAjm: out of memory\n");
-	if (!in->pkt_buf && !(in->pkt_buf = malloc(65535 + AV_INPUT_BUFFER_PADDING_SIZE)))
-		ajm_stop("libSceAjm: out of memory\n");
+	if (!in->pkt || !in->frame) {
+		ajm_note(&noted, 4, "out of memory for the Opus decoder state (instance %#x)", in->id);
+		opus_close(in);
+		return RES_PARAM;
+	}
 	in->channels = (int)ch;
 	in->rate = 48000;
 	in->opus_family = family;
@@ -693,22 +776,31 @@ static int opus_no_samples(const uint8_t *p, unsigned n)
 }
 
 /* a decoded AVFrame as interleaved PCM in the encoding, then on its way */
-static int opus_take(struct run *rc, const AVFrame *f)
+static int ff_take(struct run *rc, const AVFrame *f)
 {
 	struct ajm_instance *in = rc->in;
-	int planar = f->format == AV_SAMPLE_FMT_FLTP;
-	if (!planar && f->format != AV_SAMPLE_FMT_FLT)
-		return -1;
 	int have = f->ch_layout.nb_channels, ch = in->channels;
 	size_t n = (size_t)f->nb_samples;
+	int fmt = f->format;
+	if (fmt != AV_SAMPLE_FMT_FLTP && fmt != AV_SAMPLE_FMT_FLT && fmt != AV_SAMPLE_FMT_S16P &&
+	    fmt != AV_SAMPLE_FMT_S16 && fmt != AV_SAMPLE_FMT_S32P && fmt != AV_SAMPLE_FMT_S32)
+		return -1;
 	in->pcm = grow(in->pcm, &in->pcm_cap, n * (size_t)rc->fb, 1);
 	double scale = rc->enc == 0 ? 32768.0 : rc->enc == 1 ? 2147483648.0 : 1.0;  /* choice: S32 and float scale */
 	for (size_t i = 0; i < n; i++)
 		for (int c = 0; c < ch; c++) {
 			double x = 0;   /* choice: a channel the decoder did not give is silence */
-			if (c < have)
-				x = planar ? ((const float *)(const void *)f->extended_data[c])[i]
-					   : ((const float *)(const void *)f->data[0])[i * (size_t)have + (size_t)c];
+			if (c < have) {
+				int p = fmt == AV_SAMPLE_FMT_FLTP || fmt == AV_SAMPLE_FMT_S16P || fmt == AV_SAMPLE_FMT_S32P;
+				const uint8_t *base = (const uint8_t *)(p ? f->extended_data[c] : f->data[0]);
+				size_t idx = p ? i : i * (size_t)have + (size_t)c;
+				if (fmt == AV_SAMPLE_FMT_FLTP || fmt == AV_SAMPLE_FMT_FLT)
+					x = ((const float *)(const void *)base)[idx];
+				else if (fmt == AV_SAMPLE_FMT_S16P || fmt == AV_SAMPLE_FMT_S16)
+					x = ((const int16_t *)(const void *)base)[idx] / 32768.0;
+				else
+					x = ((const int32_t *)(const void *)base)[idx] / 2147483648.0;
+			}
 			put_sample(in->pcm + (i * (size_t)ch + (size_t)c) * (size_t)rc->ss, rc->enc, x * scale);
 		}
 	emit(rc, in->pcm, n, 1);
@@ -763,7 +855,7 @@ static void opus_run(struct run *rc)
 		rc->frames++;
 		int r;
 		while ((r = avcodec_receive_frame(in->opus, in->frame)) == 0) {
-			if (opus_take(rc, in->frame))
+			if (ff_take(rc, in->frame))
 				rc->result |= RES_DATA;
 			av_frame_unref(in->frame);
 		}
@@ -776,15 +868,228 @@ static void opus_run(struct run *rc)
 		rc->result = RES_PARTIAL;
 }
 
+/* ---- MP3 (codec 0, title F's stream codec) ---- */
+
+/* RFC/ISO 11172-3 Layer III frame header: frame length, channels, sample rate. */
+static int mp3_header_info(const uint8_t *p, unsigned n, unsigned *flen, unsigned *ch, unsigned *rate,
+			   unsigned *samples)
+{
+	if (n < 4)
+		return 0;
+	uint32_t h = (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+	if ((h & 0xffe00000u) != 0xffe00000u)
+		return 0;
+	unsigned ver = h >> 19 & 3u, layer = h >> 17 & 3u, br_i = h >> 12 & 0xfu, sr_i = h >> 10 & 3u;
+	unsigned pad = h >> 9 & 1u, mode = h >> 6 & 3u;
+	if (ver == 1 || layer != 1 || sr_i == 3)
+		return 0;
+	static const int br1[16] = { 0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0 };
+	static const int br2[16] = { 0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0 };
+	static const int sr[3][3] = { { 11025, 12000, 8000 }, { 0, 0, 0 }, { 22050, 24000, 16000 } };
+	int br = (ver == 3 ? br1 : br2)[br_i], r = ver == 3 ? (const int[3]){ 44100, 48000, 32000 }[sr_i] : sr[ver][sr_i];
+	if (!br || !r)
+		return 0;
+	unsigned len = (unsigned)((ver == 3 ? 144 : 72) * br * 1000 / r + pad);
+	if (len < 21 || len > 65535)
+		return 0;
+	*flen = len;
+	*ch = mode == 3 ? 1 : 2;
+	*rate = (unsigned)r;
+	*samples = ver == 3 ? 1152 : 576;   /* MPEG-1 Layer III 1152, MPEG-2/2.5 576 */
+	return 1;
+}
+
+static int mp3_open(struct ajm_instance *in)
+{
+	if (in->mp3)
+		return 0;
+	const AVCodec *d = avcodec_find_decoder(AV_CODEC_ID_MP3);
+	AVCodecContext *c = d ? avcodec_alloc_context3(d) : NULL;
+	if (!c || avcodec_open2(c, d, NULL) < 0) {
+		if (c)
+			avcodec_free_context(&c);
+		return -1;
+	}
+	if (!in->pkt && !(in->pkt = av_packet_alloc())) {
+		avcodec_free_context(&c);
+		return -1;
+	}
+	if (!in->frame && !(in->frame = av_frame_alloc())) {
+		avcodec_free_context(&c);
+		return -1;
+	}
+	if (!in->pkt_buf && !(in->pkt_buf = malloc(65535 + AV_INPUT_BUFFER_PADDING_SIZE))) {
+		avcodec_free_context(&c);
+		return -1;
+	}
+	in->mp3 = c;
+	return 0;
+}
+
+static uint32_t mp3_id3_size(const uint8_t *h)
+{
+	return (uint32_t)(h[6] & 0x7f) << 21 | (uint32_t)(h[7] & 0x7f) << 14 | (uint32_t)(h[8] & 0x7f) << 7 |
+	       (uint32_t)(h[9] & 0x7f);
+}
+
+static int mp3_probe(const struct ajm_buffer *bin, unsigned nin, unsigned *ch, unsigned *rate)
+{
+	struct stream s;
+	stream_init(&s, bin, nin);
+	uint8_t h[10];
+	if (s.left >= 10) {
+		stream_read(&s, h, 10, 0);
+		if (!memcmp(h, "ID3", 3)) {
+			uint64_t total = 10 + mp3_id3_size(h);
+			if (s.left < total)
+				return 0;
+			stream_read(&s, NULL, total, 1);
+		}
+	}
+	for (int k = 0; k < 8192 && s.left >= 4; k++) {
+		uint8_t b[4];
+		unsigned fl, c, r, smp;
+		stream_read(&s, b, 4, 0);
+		if (mp3_header_info(b, 4, &fl, &c, &r, &smp)) {
+			*ch = c;
+			*rate = r;
+			return 1;
+		}
+		stream_read(&s, NULL, 1, 1);
+	}
+	return 0;
+}
+
+/* title F runs codec 0 without an Initialize job: the bitstream carries the format. Open the FFmpeg
+ * MP3 decoder and probe the first frame header for channels and rate. */
+static int mp3_prepare(struct ajm_instance *in, const struct ajm_buffer *bin, unsigned nin)
+{
+	static unsigned noted, failed;
+	if (mp3_open(in)) {
+		if (failed++ < 4)
+			printf("[ajm] MP3 decoder open failed for instance %#x\n", in->id);
+		return 0;
+	}
+	if (!in->channels && bin && nin) {
+		unsigned ch, rate;
+		if (!mp3_probe(bin, nin, &ch, &rate)) {
+			if (failed++ < 8) {
+				uint8_t b[32] = { 0 };
+				uint64_t n = bin[0].size < sizeof b ? bin[0].size : sizeof b;
+				if (bin[0].ptr && n)
+					memcpy(b, bin[0].ptr, (size_t)n);
+				printf("[ajm] MP3 probe failed instance %#x: nin=%u size=%llu bytes:", in->id, nin,
+				       (unsigned long long)bin[0].size);
+				for (uint64_t k = 0; k < n && k < 24; k++)
+					printf(" %02x", b[k]);
+				printf("\n");
+			}
+			return 0;
+		}
+		in->channels = (int)ch;
+		in->rate = rate;
+	}
+	if (!in->channels || !in->rate)
+		return 0;
+	in->initialized = 1;
+	if (noted++ < 8)
+		printf("[ajm] instance %#x: implicit MP3 decoder (%d channels, %u Hz, flags %#llx)\n", in->id,
+		       in->channels, in->rate, (unsigned long long)in->flags);
+	return 1;
+}
+
+static void mp3_run(struct run *rc)
+{
+	struct ajm_instance *in = rc->in;
+	int progress = 0;
+	pending_out(rc);
+	if (pending(rc)) {
+		if (!rc->written)
+			rc->result |= RES_ROOM;
+		return;
+	}
+	while (rc->rd.left) {
+		uint8_t h[10];
+		if (rc->rd.left >= 10) {
+			stream_read(&rc->rd, h, 10, 0);
+			if (!memcmp(h, "ID3", 3)) {
+				uint64_t total = 10 + mp3_id3_size(h);
+				if (rc->rd.left < total) {
+					rc->result |= RES_PARTIAL;
+					break;
+				}
+				stream_read(&rc->rd, NULL, total, 1);
+				rc->consumed += total;
+				continue;
+			}
+		}
+		if (rc->rd.left < 4) {
+			rc->result |= RES_PARTIAL;
+			break;
+		}
+		uint8_t hdr[4];
+		unsigned flen, ch, rate, fsamples;
+		stream_read(&rc->rd, hdr, 4, 0);
+		if (!mp3_header_info(hdr, 4, &flen, &ch, &rate, &fsamples)) {
+			stream_read(&rc->rd, NULL, 1, 1);       /* resync */
+			rc->consumed += 1;
+			rc->result |= RES_DATA;
+			continue;
+		}
+		if (rc->rd.left < flen) {
+			rc->result |= RES_PARTIAL;
+			break;
+		}
+		uint64_t pcm_bytes = (uint64_t)fsamples * (size_t)in->channels * (size_t)rc->ss;
+		if (rc->resampling || rs_active(in)) {
+			if (rc->wr.left < (uint64_t)rc->fb) {
+				rc->result |= RES_ROOM;
+				break;
+			}
+		} else if (rc->wr.left < pcm_bytes) {
+			rc->result |= RES_ROOM;
+			break;
+		}
+		stream_read(&rc->rd, in->pkt_buf, flen, 0);
+		memset(in->pkt_buf + flen, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+		in->pkt->data = in->pkt_buf;
+		in->pkt->size = (int)flen;
+		int sent = avcodec_send_packet(in->mp3, in->pkt);
+		stream_read(&rc->rd, NULL, flen, 1);
+		rc->consumed += flen;
+		if (sent < 0) {
+			rc->result |= RES_DATA;
+			continue;
+		}
+		progress = 1;
+		rc->frames++;
+		int r;
+		while ((r = avcodec_receive_frame(in->mp3, in->frame)) == 0) {
+			if (ff_take(rc, in->frame))
+				rc->result |= RES_DATA;
+			av_frame_unref(in->frame);
+		}
+		if (r != AVERROR(EAGAIN) && r != AVERROR_EOF)
+			rc->result |= RES_DATA;
+		if (rc->resampling || rs_active(in))
+			rs_produce(rc);
+	}
+	if (!progress && !rc->written && !rc->result && !rc->rd.left)
+		rc->result = RES_PARTIAL;
+}
+
 /* ---- ATRAC9 (behaviour-codecs.md, "ATRAC9") ---- */
 
 static uint32_t at9_initialize(struct ajm_instance *in, const uint8_t *p, unsigned n)
 {
 	if (n < 4)
 		return RES_PARAM;
-	if (p[0] == 0x30)
-		ajm_stop("sceAjmBatchStart: an ATRAC9 initialize job with the discrete multichannel header 0x30: not "
-			 "decoded (instance %#x)\n", in->id);
+	if (p[0] == 0x30) {
+		static unsigned noted;
+		ajm_note(&noted, 4, "ATRAC9 initialize with the discrete multichannel header 0x30 is not decoded "
+			 "(instance %#x); instance stays uninitialized", in->id);
+		return RES_PARAM;
+	}
 	int vib = at9_is_vib(p);
 	struct at9_info ci;
 	void *h = at9_open(p, vib, &ci);
@@ -832,9 +1137,11 @@ static void at9_run(struct run *rc)
 		if (in->at9_pos == 0 && rc->rd.left >= 12) {
 			uint8_t h[12];
 			stream_read(&rc->rd, h, 12, 0);
-			if (!memcmp(h, "RIFF", 4) && !memcmp(h + 8, "WAVE", 4))
-				ajm_stop("sceAjmBatchStart: an ATRAC9 run job's input starts with a RIFF/WAVE header "
-					 "(instance %#x)\n", in->id);
+			if (!memcmp(h, "RIFF", 4) && !memcmp(h + 8, "WAVE", 4)) {
+				static unsigned noted;
+				ajm_note(&noted, 4, "ATRAC9 run input starts with a RIFF/WAVE header (instance %#x); "
+					 "continuing", in->id);
+			}
 		}
 		uint64_t need = (uint64_t)(in->at9_sf_bytes - in->at9_pos);
 		if (rc->rd.left < need) {
@@ -991,9 +1298,12 @@ static void job_initialize(struct ajm_instance *in, const uint8_t *par, unsigned
 		r = at9_initialize(in, par, n);
 	else if (in->codec == CODEC_OPUS)
 		r = opus_initialize(in, par, n);
-	else
-		ajm_stop("sceAjmBatchStart: an initialize job for codec %u: only ATRAC9 (1) and Opus (24) are decoded "
-			 "(instance %#x)\n", in->codec, in->id);
+	else {
+		static unsigned noted;
+		ajm_note(&noted, 4, "initialize job for codec %u is not decoded (only ATRAC9 1 and Opus 24); "
+			 "instance %#x stays uninitialized", in->codec, in->id);
+		r = RES_PARAM;
+	}
 	if (r) {
 		/* Ariel's rule for both codecs: a refused initialize leaves the instance not initialized */
 		in->initialized = 0;
@@ -1017,8 +1327,10 @@ static void job_clear(struct ajm_instance *in, void *sb)
 #if AJM_MUTATION != 5
 			at9_renew(in, "ClearContext");
 #endif
-		} else {
+		} else if (in->codec == CODEC_OPUS && in->opus) {
 			avcodec_flush_buffers(in->opus);        /* choice: Opus flushes its decoder */
+		} else if (in->codec == CODEC_MP3 && in->mp3) {
+			avcodec_flush_buffers(in->mp3);
 		}
 	}
 	sb_result(sb, 0);
@@ -1028,21 +1340,41 @@ static void job_run(struct ajm_instance *in, const struct ajm_buffer *bin, unsig
 		    unsigned nout, void *sb, int log)
 {
 	if (!in->initialized) {
-		sb_result(sb, RES_NOT_INIT);
-		return;
+		if (in->codec == CODEC_MP3 && mp3_prepare(in, bin, nin)) {
+			/* initialized from the stream itself */
+		} else {
+			ajm_stat_rb[0]++;
+			sb_result(sb, RES_NOT_INIT);
+			return;
+		}
 	}
 	struct run rc = { .in = in, .enc = encoding_of(in) };
-	if (rc.enc > 2)
-		ajm_stop("sceAjmBatchStart: a run job on instance %#x whose flags %#llx ask for PCM encoding %d (0 S16, 1 "
-			 "S32, 2 float are known)\n", in->id, (unsigned long long)in->flags, rc.enc);
+	static unsigned noted;
+	if (rc.enc > 2) {
+		/* permissive: an unknown PCM encoding flag falls back to S16 (0) */
+		ajm_note(&noted, 4, "run job on instance %#x with flags %#llx asks for PCM encoding %d; using S16",
+			 in->id, (unsigned long long)in->flags, rc.enc);
+		rc.enc = 0;
+	}
+	int bad_buffer = 0;
 	for (unsigned k = 0; k < nin; k++)
-		if (!bin[k].ptr && bin[k].size)
-			ajm_stop("sceAjmBatchStart: a run job's input buffer %u has no address and %llu bytes (instance %#x)\n",
-				 k, (unsigned long long)bin[k].size, in->id);
+		if (!bin[k].ptr && bin[k].size) {
+			ajm_note(&noted, 4, "run job input buffer %u has no address and %llu bytes (instance %#x); "
+				 "answering RES_PARAM", k, (unsigned long long)bin[k].size, in->id);
+			bad_buffer = 1;
+		}
 	for (unsigned k = 0; k < nout; k++)
-		if (!bout[k].ptr && bout[k].size)
-			ajm_stop("sceAjmBatchStart: a run job's output buffer %u has no address and %llu bytes (instance "
-				 "%#x)\n", k, (unsigned long long)bout[k].size, in->id);
+		if (!bout[k].ptr && bout[k].size) {
+			ajm_note(&noted, 4, "run job output buffer %u has no address and %llu bytes (instance %#x); "
+				 "answering RES_PARAM", k, (unsigned long long)bout[k].size, in->id);
+			bad_buffer = 1;
+		}
+	if (bad_buffer) {
+		sb_stream(sb, RES_PARAM, 0, 0, in->decoded);
+		if (log)
+			printf("[ajm] job: instance %#x run: refused null buffer(s), result %#x\n", in->id, RES_PARAM);
+		return;
+	}
 	rc.ss = sample_bytes(rc.enc);
 	rc.fb = rc.ss * in->channels;
 	stream_init(&rc.rd, bin, nin);
@@ -1052,10 +1384,36 @@ static void job_run(struct ajm_instance *in, const struct ajm_buffer *bin, unsig
 	if (nin || nout) {
 		if (in->codec == CODEC_ATRAC9)
 			at9_run(&rc);
+		else if (in->codec == CODEC_MP3)
+			mp3_run(&rc);
 		else
 			opus_run(&rc);
 	}
 	sb_stream(sb, rc.result, rc.consumed, rc.written, in->decoded);
+	if (in->codec == CODEC_MP3) {
+		const char *e = getenv("ARIEL_AJM_DEBUG");
+		if (e && *e && strcmp(e, "0")) {
+			static unsigned dbg_jobs;
+			if (__atomic_fetch_add(&dbg_jobs, 1u, __ATOMIC_RELAXED) < 160u) {
+				struct timespec ts;
+				clock_gettime(CLOCK_MONOTONIC, &ts);
+				printf("[ajm] mp3 job %u inst=%#x t=%.4f in=%llu room=%llu consumed=%llu written=%llu "
+				       "frames=%u result=%#x %dch %uHz\n", dbg_jobs, in->id,
+				       (double)ts.tv_sec + (double)ts.tv_nsec / 1e9, (unsigned long long)given,
+				       (unsigned long long)room, (unsigned long long)rc.consumed,
+				       (unsigned long long)rc.written, rc.frames, rc.result, in->channels, in->rate);
+			}
+		}
+	}
+	if (in->codec < 32) {
+		ajm_stat_runs[in->codec]++;
+		ajm_stat_frames[in->codec] += rc.frames;
+		ajm_stat_in[in->codec] += given;
+		ajm_stat_out[in->codec] += rc.written;
+	}
+	for (int b = 0; b < 5; b++)
+		if (rc.result & (1u << b))
+			ajm_stat_rb[b]++;
 	if (log)
 		printf("[ajm] job: instance %#x run: %llu input bytes, %llu bytes of room -> result %#x, %u frames, consumed "
 		       "%llu, produced %llu, %llu samples since the reset\n", in->id, (unsigned long long)given,
@@ -1075,8 +1433,12 @@ int sceAjmInitialize(int64_t reserved, uint32_t *context)
 	for (int k = 0; k < MAX_CONTEXTS && !c; k++)
 		if (!g_ctx[k].id)
 			c = &g_ctx[k];
-	if (!c)
-		ajm_stop("sceAjmInitialize: %d contexts are live, Ariel's table is full\n", MAX_CONTEXTS);
+	if (!c) {
+		static unsigned noted;
+		ajm_note(&noted, 4, "sceAjmInitialize: %d contexts are live, Ariel's table is full", MAX_CONTEXTS);
+		pthread_mutex_unlock(&g_lock);
+		return AJM_E_RESOURCE;
+	}
 	*c = (struct ajm_context){ g_next_context++, 0, 0 };
 	*context = c->id;
 	pthread_mutex_unlock(&g_lock);
@@ -1088,8 +1450,12 @@ int sceAjmFinalize(uint32_t context)
 	ARIEL_CALL("%u", context);
 	pthread_mutex_lock(&g_lock);
 	struct ajm_context *c = context_of(context);
-	if (!c)
-		ajm_stop("sceAjmFinalize: context %u is not live\n", context);
+	if (!c) {
+		pthread_mutex_unlock(&g_lock);
+		static unsigned noted;
+		ajm_note(&noted, 4, "sceAjmFinalize: context %u is not live", context);
+		return AJM_E_CONTEXT;
+	}
 	for (size_t k = 0; k < sizeof g_inst / sizeof g_inst[0]; k++)
 		if (g_inst[k] && g_inst[k]->context == context) {
 			instance_free(g_inst[k]);
@@ -1110,9 +1476,16 @@ int sceAjmModuleRegister(uint32_t context, uint32_t codec, int64_t reserved)
 		return AJM_E_PARAM;
 	pthread_mutex_lock(&g_lock);
 	struct ajm_context *c = context_of(context);
-	if (!c || codec >= 32)
-		ajm_stop("sceAjmModuleRegister: codec %u on context %u (%s)\n", codec, context,
-			 c ? "a codec number of 32 or more" : "the context is not live");
+	if (!c) {
+		pthread_mutex_unlock(&g_lock);
+		return AJM_E_CONTEXT;
+	}
+	if (codec >= 32) {
+		pthread_mutex_unlock(&g_lock);
+		static unsigned noted;
+		ajm_note(&noted, 4, "sceAjmModuleRegister: codec %u on context %u; not registered", codec, context);
+		return AJM_E_PARAM;
+	}
 	c->modules |= 1u << codec;
 	pthread_mutex_unlock(&g_lock);
 	return 0;
@@ -1123,9 +1496,19 @@ int sceAjmModuleUnregister(uint32_t context, uint32_t codec)
 	ARIEL_CALL("%u, %u", context, codec);
 	pthread_mutex_lock(&g_lock);
 	struct ajm_context *c = context_of(context);
-	if (!c || codec >= 32 || !(c->modules >> codec & 1))
-		ajm_stop("sceAjmModuleUnregister: codec %u on context %u (%s)\n", codec, context,
-			 c ? "not registered there" : "the context is not live");
+	if (!c) {
+		pthread_mutex_unlock(&g_lock);
+		return AJM_E_CONTEXT;
+	}
+	if (codec >= 32) {
+		pthread_mutex_unlock(&g_lock);
+		return AJM_E_PARAM;
+	}
+	if (!(c->modules >> codec & 1)) {
+		static unsigned noted;
+		ajm_note(&noted, 4, "sceAjmModuleUnregister: codec %u was not registered on context %u", codec,
+			 context);
+	}
 	c->modules &= ~(1u << codec);
 	pthread_mutex_unlock(&g_lock);
 	return 0;
@@ -1142,8 +1525,15 @@ int sceAjmInstanceCreate(uint32_t context, uint32_t codec, uint64_t flags, uint3
 		pthread_mutex_unlock(&g_lock);
 		return AJM_E_CONTEXT;
 	}
-	if (codec >= 32 || !(c->modules >> codec & 1))
-		ajm_stop("sceAjmInstanceCreate: codec %u is not registered on context %u\n", codec, context);
+	if (codec >= 32) {
+		pthread_mutex_unlock(&g_lock);
+		return AJM_E_PARAM;
+	}
+	if (!(c->modules >> codec & 1)) {
+		static unsigned noted;
+		ajm_note(&noted, 4, "sceAjmInstanceCreate: codec %u is not registered on context %u; created anyway",
+			 codec, context);
+	}
 	if (c->instances >= MAX_INSTANCES) {
 		pthread_mutex_unlock(&g_lock);
 		return AJM_E_RESOURCE;
@@ -1162,8 +1552,11 @@ int sceAjmInstanceCreate(uint32_t context, uint32_t codec, uint64_t flags, uint3
 		if (!g_inst[k])
 			free_slot = &g_inst[k];
 	struct ajm_instance *in = calloc(1, sizeof *in);
-	if (!in || !free_slot)
-		ajm_stop("sceAjmInstanceCreate: out of memory\n");
+	if (!in || !free_slot) {
+		free(in);
+		pthread_mutex_unlock(&g_lock);
+		return AJM_E_RESOURCE;
+	}
 	in->id = id;
 	in->context = context;
 	in->codec = codec;
@@ -1171,6 +1564,8 @@ int sceAjmInstanceCreate(uint32_t context, uint32_t codec, uint64_t flags, uint3
 	in->ratio = 1.0f;
 	*free_slot = in;
 	c->instances++;
+	if (codec < 32)
+		ajm_stat_created[codec]++;
 	*instance = id;
 	pthread_mutex_unlock(&g_lock);
 	return 0;
@@ -1273,6 +1668,11 @@ int sceAjmBatchJobSetGaplessDecode(struct ajm_info *info, uint32_t instance, con
 	struct ajm_gapless g = { 0, 0, 0 };
 	if (gapless)
 		memcpy(&g, gapless, sizeof g);
+	ajm_stat_gapless++;
+	static unsigned noted;
+	if (__atomic_fetch_add(&noted, 1u, __ATOMIC_RELAXED) < 8)
+		printf("[ajm] set gapless decode instance %#x: total %u, skip %u, reset %d\n", instance, g.total,
+		       g.skip, reset);
 	return rec_put(info, K_GAPLESS, instance, &g, 8, (reset ? AUX_RESET : 0) | (gapless ? AUX_RECORD : 0), NULL, 0, NULL,
 		       0, result);
 }
@@ -1281,6 +1681,10 @@ static int resample_put(struct ajm_info *info, uint32_t instance, float ratio, f
 {
 	if (!info || !info->buffer || !isfinite(ratio) || !(ratio > 0.0f) || !isfinite(change))
 		return AJM_E_PARAM;
+	static unsigned noted;
+	if (__atomic_fetch_add(&noted, 1u, __ATOMIC_RELAXED) < 8)
+		printf("[ajm] set resample parameters instance %#x: ratio %g, change %g\n", instance, (double)ratio,
+		       (double)change);
 	float p[2] = { ratio, change };
 	return rec_put(info, K_RESAMPLE, instance, p, 8, 0, NULL, 0, NULL, 0, result);
 }
@@ -1324,22 +1728,28 @@ int sceAjmBatchJobDecodeSplit(struct ajm_info *info, uint32_t instance, const st
 		       (const void *)out, (unsigned long long)nout, result);
 	if (!info || !info->buffer || nin > MAX_BUFFERS || nout > MAX_BUFFERS)
 		return AJM_E_PARAM;
-	if ((!in && nin) || (!out && nout))
-		ajm_stop("sceAjmBatchJobDecodeSplit: a null %s list with %llu buffers (the console's answer is not "
-			 "known)\n", !in && nin ? "input" : "output", (unsigned long long)(!in && nin ? nin : nout));
+	if ((!in && nin) || (!out && nout)) {
+		static unsigned noted;
+		ajm_note(&noted, 4, "sceAjmBatchJobDecodeSplit: a null %s list with %llu buffers; not added",
+			 !in && nin ? "input" : "output", (unsigned long long)(!in && nin ? nin : nout));
+		return AJM_E_PARAM;
+	}
 	return rec_put(info, K_RUN, instance, NULL, 0, 0, in, (unsigned)nin, out, (unsigned)nout, result);
 }
 
 int sceAjmBatchJobGetStatistics(struct ajm_info *info, float interval, void *result)
 {
 	ARIEL_CALL("%p, %g, %p", (void *)info, interval, result);
-	ajm_stop("sceAjmBatchJobGetStatistics: no source has the statistics record\n");
+	/* no source has the statistics record: permissive, add nothing and answer 0 */
+	static unsigned noted;
+	ajm_note(&noted, 4, "sceAjmBatchJobGetStatistics: no statistics record is known; answered 0");
+	return 0;
 }
 
 /* ---- start, wait, cancel ---- */
 
-/* the record at `off` as the builders wrote it, or a stop */
-static void rec_check(const uint8_t *base, uint64_t off, uint64_t end, struct rec_head *h)
+/* the record at `off` as the builders wrote it; 0 when malformed (noted, skipped permissively) */
+static int rec_check(const uint8_t *base, uint64_t off, uint64_t end, struct rec_head *h)
 {
 	const char *bad = NULL;
 	if (end - off < sizeof *h) {
@@ -1361,18 +1771,26 @@ static void rec_check(const uint8_t *base, uint64_t off, uint64_t end, struct re
 		else if ((k == K_RUN) != (h->job_flags == JOB_SIDEBAND_STREAM))
 			bad = "job flags Ariel's builders do not set";
 	}
-	if (bad)
-		ajm_stop("sceAjmBatchStart: the record at offset %#llx of the batch is malformed (%s)\n",
-			 (unsigned long long)off, bad);
+	if (bad) {
+		static unsigned noted;
+		ajm_note(&noted, 4, "sceAjmBatchStart: the record at offset %#llx of the batch is malformed (%s); "
+			 "stopped reading the batch there (permissive)", (unsigned long long)off, bad);
+		return 0;
+	}
+	return 1;
 }
 
 static void batch_run(const uint8_t *base, uint64_t end)
 {
 	struct rec_head h;
-	for (uint64_t off = 0; off < end; off += h.size)
-		rec_check(base, off, end, &h);
-	for (uint64_t off = 0; off < end; off += h.size) {
-		memcpy(&h, base + off, sizeof h);
+	uint64_t valid_end = 0;
+	while (valid_end < end) {
+		if (!rec_check(base, valid_end, end, &h) || !h.size)
+			break;
+		valid_end += h.size;
+	}
+	for (uint64_t off = 0; off < valid_end; off += h.size) {
+		rec_check(base, off, valid_end, &h);
 		const uint8_t *par = base + off + 32;
 		struct ajm_buffer bin[MAX_BUFFERS], bout[MAX_BUFFERS];
 		const uint8_t *b = par + ((h.param_bytes + 7u) & ~7u);
@@ -1413,6 +1831,7 @@ static void batch_run(const uint8_t *base, uint64_t end)
 			memcpy(r, par, 8);
 			in->ratio = r[0];
 			in->change = r[1];
+			ajm_stat_resample++;
 			sb_result(sb, 0);
 			break;
 		}
@@ -1455,11 +1874,17 @@ int sceAjmBatchStart(uint32_t context, const struct ajm_info *info, int priority
 	for (int k = 0; k < MAX_BATCHES && !bt; k++)
 		if (!g_batch[k].id)
 			bt = &g_batch[k];
-	if (!bt)
-		ajm_stop("sceAjmBatchStart: %d batches are started and not waited for, Ariel's table is full\n", MAX_BATCHES);
+	if (!bt) {
+		/* permissive: reuse the oldest batch slot instead of stopping the run */
+		bt = &g_batch[0];
+		static unsigned noted;
+		ajm_note(&noted, 4, "sceAjmBatchStart: %d batches live; reusing the oldest slot", MAX_BATCHES);
+	}
 	/* any priority is accepted and not used: shipped titles pass 10 to 0x5a; an empty batch runs
 	 * nothing and is numbered like any other (behaviour.md, Start) */
 	batch_run((const uint8_t *)info->buffer, info->offset);
+	ajm_stat_batches++;
+	ajm_stats_line();
 	if (error)
 		memset(error, 0, sizeof *error);
 	bt->id = g_next_batch++;

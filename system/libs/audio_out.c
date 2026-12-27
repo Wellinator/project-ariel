@@ -175,7 +175,7 @@ int sceAudioOutOpen(int user, int type, int index, uint32_t len, uint32_t freq, 
 		return AO_ERROR_INVALID_FORMAT;
 	unsigned ch = (f == 0 || f == 3) ? 1 : (f == 1 || f == 4) ? 2 : 8;
 	if (type == AO_TYPE_VIBRATION && ch > 2)
-		ariel_stop("sceAudioOutOpen: a vibration port above stereo (AnyPS5 stops there too)\n");
+		printf("[audioout] vibration port with %u channels: accepted (not played)\n", ch);
 	pthread_mutex_lock(&g_lock);
 	int i = 0;
 	while (i < AO_PORTS && g_port[i].used)
@@ -227,8 +227,8 @@ int sceAudioOutOpen(int user, int type, int index, uint32_t len, uint32_t freq, 
 	int lost = main_mix && sdk >= 0 && !p->speech;
 	pthread_mutex_unlock(&g_lock);
 	if (lost)
-		ariel_stop("sceAudioOutOpen: this port took the SDK audio port while the system's speech is held "
-			   "by a port paced on the clock (no device at its open): the speech would never be heard\n");
+		printf("[audioout] port %d: took the SDK audio port while the system's speech is held by a clock-paced "
+		       "port; the speech may not be heard\n", i + 1);
 	if (sdk >= 0)
 		printf("[audioout] port %d: type %d, %u frames at %u Hz, format %u -> the SDK audio port\n",
 		       i + 1, type, len, freq, f);

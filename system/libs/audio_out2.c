@@ -46,6 +46,9 @@
  * AO2_MUTATION (the same): 1 the speaker report's arguments checked before the initialisation
  * (system/test_audio_out2.c).
  */
+#include <errno.h>
+#include <fcntl.h>
+#include <math.h>
 #include <pthread.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -199,6 +202,11 @@ struct ao2_port {
 	uint32_t head, count;
 	uint64_t sets, dropped;
 	uint32_t ignored;                /* attributes logged as ignored (the first 4 are printed) */
+	unsigned dbg_printed;            /* ARIEL_AO2_DEBUG: set_data samples printed */
+	int ambisonic;                   /* object port: ACN channel from attribute 8 (0x40 + index), -1 none */
+	int is_object;                   /* port type's high byte 1: an AudioOut2 object port */
+	double dbg_sq;                   /* ARIEL_AO2_DEBUG: sample energy in the current report second */
+	uint64_t dbg_n;
 };
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -208,6 +216,7 @@ static pthread_cond_t g_out_cond = PTHREAD_COND_INITIALIZER;   /* ContextCreate 
 static int g_initialized;
 static uint64_t g_users[AO2_MAX_USERS], g_next_user = 1;
 static struct ao2_context g_ctx[AO2_MAX_CONTEXTS];
+static unsigned g_ignored_log, g_attr9_log;
 static uint32_t g_gen[AO2_MAX_CONTEXTS];      /* a slot's creations, so a waiting Push sees its context go */
 
 /* The process's output: none while no context lives; the SDK port, or no device (every context on
@@ -224,6 +233,44 @@ static int g_live;                            /* contexts alive */
 static int g_writing;                         /* the mixer is in a device write */
 static pid_t g_mixer_pid;                     /* the process whose mixer thread runs (0: none) */
 static uint64_t g_blocks;
+
+/* ARIEL_AO2_DEBUG=1: one [ao2dbg] summary a second (rates, ring, sample peak/RMS/clipping).
+ * ARIEL_AO2_DUMP=FILE: raw float32 stereo at 48 kHz of the clamped mix the device is given. */
+struct ao2_dbg {
+	int on, fd;
+	uint64_t last_ns;
+	uint64_t n_blocks, n_pushes, n_advances, n_gets, n_sets_data, n_sets_vol;
+	uint64_t n_clip, n_nan, n_samples, n_grains, n_ports_used, n_ports_max;
+	double sum_sq, peak;
+	uint64_t last_blocks, last_pushes, last_advances, last_gets, last_sets_data, last_sets_vol;
+	uint64_t last_clip, last_nan, last_samples, last_grains, last_ports;
+};
+static struct ao2_dbg g_dbg = { .fd = -1 };
+static pthread_once_t g_dbg_once = PTHREAD_ONCE_INIT;
+
+static uint64_t mono_ns(void)
+{
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+}
+
+static void dbg_init(void)
+{
+	const char *e = getenv("ARIEL_AO2_DEBUG");
+	g_dbg.on = e && *e && strcmp(e, "0") != 0;
+	const char *p = getenv("ARIEL_AO2_DUMP");
+	if (p && *p) {
+		g_dbg.fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+		if (g_dbg.fd < 0)
+			printf("[ao2dbg] cannot open dump %s: %s\n", p, strerror(errno));
+		else
+			g_dbg.on = 1;
+	}
+	g_dbg.last_ns = mono_ns();
+	if (g_dbg.on)
+		printf("[ao2dbg] on dump=%s\n", g_dbg.fd >= 0 ? p : "-");
+}
 
 static struct ao2_context *ctx_of(uint64_t handle)
 {
@@ -268,8 +315,8 @@ static void *mixer(void *arg)
 					       i + 1, (unsigned long long)c->silent_blocks, AO2_BLOCK);
 				continue;
 			}
-			const float *src = c->ring + (size_t)c->head * 2;   /* a block never wraps: cap and head are
-			                                                     * multiples of AO2_BLOCK */
+			float *src = c->ring + (size_t)c->head * 2;   /* a block never wraps: cap and head are
+				                                                     * multiples of AO2_BLOCK */
 			for (uint32_t k = 0; k < AO2_BLOCK * 2; k++)
 				block[k] += src[k];
 			c->in_block = 1;
@@ -281,9 +328,39 @@ static void *mixer(void *arg)
 
 		if (speech && SPEECH_MUTATION != 1)
 			ariel_sysaudio_mix(block, AO2_BLOCK);
+		const bool dbg = g_dbg.on;
+		float dbg_peak = 0;
+		double dbg_sq = 0;
+		uint64_t dbg_clip = 0, dbg_nan = 0;
+		if (dbg) {
+			for (uint32_t k = 0; k < AO2_BLOCK * 2; k++) {
+				const float v = block[k];
+				if (v != v) {
+					dbg_nan++;
+					continue;
+				}
+				const float a = v < 0 ? -v : v;
+				if (a > dbg_peak)
+					dbg_peak = a;
+				if (a > 1.0f)
+					dbg_clip++;
+				dbg_sq += (double)v * (double)v;
+			}
+		}
 		/* the sum's gain: unity, then a clamp (no source gives the console's; spec, "Deviations") */
 		for (uint32_t k = 0; k < AO2_BLOCK * 2; k++)
 			block[k] = block[k] > 1.0f ? 1.0f : block[k] < -1.0f ? -1.0f : block[k];
+		if (g_dbg.fd >= 0) {
+			const uint8_t *p = (const uint8_t *)block;
+			size_t left = sizeof block;
+			while (left > 0) {
+				const ssize_t n = write(g_dbg.fd, p, left);
+				if (n <= 0)
+					break;
+				p += n;
+				left -= (size_t)n;
+			}
+		}
 		int32_t r = ariel_audio_out_output(out, block);
 
 		pthread_mutex_lock(&g_lock);
@@ -301,6 +378,104 @@ static void *mixer(void *arg)
 			}
 		}
 		g_blocks++;
+		if (dbg) {
+			g_dbg.n_blocks++;
+			g_dbg.n_samples += AO2_BLOCK * 2u;
+			g_dbg.n_clip += dbg_clip;
+			g_dbg.n_nan += dbg_nan;
+			g_dbg.sum_sq += dbg_sq;
+			if (dbg_peak > g_dbg.peak)
+				g_dbg.peak = dbg_peak;
+			const uint64_t now = mono_ns();
+			if (now - g_dbg.last_ns >= 1000000000ull) {
+				const double dt = (double)(now - g_dbg.last_ns) / 1e9;
+				const uint64_t dsamp = g_dbg.n_samples - g_dbg.last_samples;
+				printf("[ao2dbg] %.2fs blocks=%.1f/s pushes=%.1f/s advances=%.1f/s gets=%.1f/s "
+				       "sets_data=%.1f/s sets_vol=%.1f/s grains=%.1f/s ports/grain=%.2f peak=%.3f "
+				       "rms=%.4f clip=%.2f%% nan=%llu", dt,
+				       (double)(g_dbg.n_blocks - g_dbg.last_blocks) / dt,
+				       (double)(g_dbg.n_pushes - g_dbg.last_pushes) / dt,
+				       (double)(g_dbg.n_advances - g_dbg.last_advances) / dt,
+				       (double)(g_dbg.n_gets - g_dbg.last_gets) / dt,
+				       (double)(g_dbg.n_sets_data - g_dbg.last_sets_data) / dt,
+				       (double)(g_dbg.n_sets_vol - g_dbg.last_sets_vol) / dt,
+				       (double)(g_dbg.n_grains - g_dbg.last_grains) / dt,
+				       (g_dbg.n_grains - g_dbg.last_grains) ?
+				       (double)(g_dbg.n_ports_used - g_dbg.last_ports) /
+				       (double)(g_dbg.n_grains - g_dbg.last_grains) : 0.0,
+				       (double)g_dbg.peak,
+				       dsamp ? sqrt(g_dbg.sum_sq / (double)dsamp) : 0.0,
+				       dsamp ? 100.0 * (double)(g_dbg.n_clip - g_dbg.last_clip) / (double)dsamp : 0.0,
+				       (unsigned long long)(g_dbg.n_nan - g_dbg.last_nan));
+				for (int i = 0; i < AO2_MAX_CONTEXTS; i++) {
+					struct ao2_context *c = &g_ctx[i];
+					if (!c->used)
+						continue;
+					int ambi = 0, ambi_nz = 0;
+					double main_sq = 0, pad_sq = 0, ambi_sq = 0;
+					uint64_t main_n = 0, pad_n = 0, ambi_n = 0;
+					double ord_sq[6] = { 0 };
+					uint64_t ord_n[6] = { 0 };
+					for (uint32_t k = 0; k < c->nports; k++) {
+						struct ao2_port *q = &c->ports[k];
+						if (!q->used)
+							continue;
+						if (q->ambisonic >= 0) {
+							ambi++;
+							if (q->dbg_n && sqrt(q->dbg_sq / (double)q->dbg_n) > 0.0005)
+								ambi_nz++;
+							ambi_sq += q->dbg_sq;
+							ambi_n += q->dbg_n;
+							int acn = q->ambisonic, ord = 0;
+							while (ord < 5 && acn >= (ord + 1) * (ord + 1))
+								ord++;
+							ord_sq[ord] += q->dbg_sq;
+							ord_n[ord] += q->dbg_n;
+						} else if (q->type == 0) {
+							main_sq += q->dbg_sq;
+							main_n += q->dbg_n;
+						} else if (q->type == 3) {
+							pad_sq += q->dbg_sq;
+							pad_n += q->dbg_n;
+						}
+						q->dbg_sq = 0;
+						q->dbg_n = 0;
+					}
+					printf(" ctx%d ring=%u/%u done=%u silent=%llu empty=%llu vib=%llu ambi=%d "
+					       "pushes=%llu adv=%llu rms(main=%.4f pad=%.4f ambi=%.4f nz=%d) "
+					       "o0=%.4f o1=%.4f o2=%.4f o3=%.4f o4=%.4f o5=%.4f",
+					       i + 1, c->count, c->cap, c->done_count,
+					       (unsigned long long)c->silent_blocks,
+					       (unsigned long long)c->empty_grains,
+					       (unsigned long long)c->vibration_grains, ambi,
+					       (unsigned long long)c->pushes, (unsigned long long)c->advances,
+					       main_n ? sqrt(main_sq / (double)main_n) : 0.0,
+					       pad_n ? sqrt(pad_sq / (double)pad_n) : 0.0,
+					       ambi_n ? sqrt(ambi_sq / (double)ambi_n) : 0.0, ambi_nz,
+					       ord_n[0] ? sqrt(ord_sq[0] / (double)ord_n[0]) : 0.0,
+					       ord_n[1] ? sqrt(ord_sq[1] / (double)ord_n[1]) : 0.0,
+					       ord_n[2] ? sqrt(ord_sq[2] / (double)ord_n[2]) : 0.0,
+					       ord_n[3] ? sqrt(ord_sq[3] / (double)ord_n[3]) : 0.0,
+					       ord_n[4] ? sqrt(ord_sq[4] / (double)ord_n[4]) : 0.0,
+					       ord_n[5] ? sqrt(ord_sq[5] / (double)ord_n[5]) : 0.0);
+				}
+				printf("\n");
+				g_dbg.last_ns = now;
+				g_dbg.last_blocks = g_dbg.n_blocks;
+				g_dbg.last_pushes = g_dbg.n_pushes;
+				g_dbg.last_advances = g_dbg.n_advances;
+				g_dbg.last_gets = g_dbg.n_gets;
+				g_dbg.last_sets_data = g_dbg.n_sets_data;
+				g_dbg.last_sets_vol = g_dbg.n_sets_vol;
+				g_dbg.last_clip = g_dbg.n_clip;
+				g_dbg.last_nan = g_dbg.n_nan;
+				g_dbg.last_samples = g_dbg.n_samples;
+				g_dbg.last_grains = g_dbg.n_grains;
+				g_dbg.last_ports = g_dbg.n_ports_used;
+				g_dbg.peak = 0;
+				g_dbg.sum_sq = 0;
+			}
+		}
 		pthread_cond_broadcast(&g_room_cond);
 	}
 	return arg;
@@ -368,8 +543,15 @@ int sceAudioOut2UserCreate(uint32_t user_id, uint64_t *handle)
 	for (i = 0; i < AO2_MAX_USERS && g_users[i]; i++)
 		;
 	if (i == AO2_MAX_USERS) {
+		/* table full: still hand out a fresh handle (UserGetSupportedAttributes takes any) */
+		static bool said;
+		if (!said) {
+			said = true;
+			printf("[audioout2] user: more than %d users; extra handles are not tracked\n", AO2_MAX_USERS);
+		}
+		*handle = g_next_user++;
 		pthread_mutex_unlock(&g_lock);
-		ariel_stop("sceAudioOut2UserCreate: more users than Ariel keeps\n");
+		return 0;
 	}
 	g_users[i] = g_next_user++;
 	*handle = g_users[i];
@@ -419,18 +601,29 @@ int sceAudioOut2ContextCreate(const struct ao2_context_param *p, void *buffer, u
                               uint64_t *handle)
 {
 	ARIEL_CALL("%p, %p, %#llx, %p", (const void *)p, buffer, (unsigned long long)size, (void *)handle);
+	pthread_once(&g_dbg_once, dbg_init);
 	if (!p || !handle)
 		return AO2_ERROR_INVALID_ARGUMENT;
 	printf("[audioout2] context: max_ports %u, object ports %u (%u guaranteed), queue depth %u, grain %u, flags %#x\n",
 	       p->max_ports, p->max_object_ports, p->guarantee_object_ports, p->queue_depth, p->num_grains, p->flags);
 	uint32_t grain = p->num_grains ? p->num_grains : AO2_DEFAULT_GRAIN;
 	uint32_t depth = p->queue_depth ? p->queue_depth : 1;
-	if (grain % AO2_GRAIN_UNIT || grain > AO2_MAX_GRAIN)
-		ariel_stop("sceAudioOut2ContextCreate: a grain that is not 256..2048 frames in steps of 256 (the module's "
-			   "low-latency path refuses it, 0x8026800d; the standard path's answer has no source)\n");
-	if (p->max_ports > AO2_MAX_BED_PORTS || p->max_object_ports > AO2_MAX_OBJECT_PORTS || depth > AO2_MAX_DEPTH)
-		ariel_stop("sceAudioOut2ContextCreate: more than 0x20 ports, 0x80 object ports or a queue depth of 0x10 (the "
-			   "module's low-latency path refuses them, 0x80268001; the standard path's answer has no source)\n");
+	if (grain % AO2_GRAIN_UNIT || grain > AO2_MAX_GRAIN) {
+		uint32_t want = grain;
+		if (grain < AO2_GRAIN_UNIT)
+			grain = AO2_GRAIN_UNIT;
+		else if (grain > AO2_MAX_GRAIN)
+			grain = AO2_MAX_GRAIN;
+		else
+			grain = (grain + AO2_GRAIN_UNIT - 1u) & ~(AO2_GRAIN_UNIT - 1u);
+		printf("[audioout2] context: grain %u rounded to %u (accepted instead of refused)\n", want, grain);
+	}
+	if (p->max_ports > AO2_MAX_BED_PORTS || p->max_object_ports > AO2_MAX_OBJECT_PORTS || depth > AO2_MAX_DEPTH) {
+		printf("[audioout2] context: limits beyond the low-latency path (%u/%u ports, depth %u): accepted\n",
+		       p->max_ports, p->max_object_ports, depth);
+		if (depth > 64u)
+			depth = 64u;
+	}
 	/* Several contexts: the module keeps a table of 32 (AnyPS5's note on firmware 4.03, Terminate
 	 * walks 32 slots, rank 3); one more has no source for its answer and stops. Every context's
 	 * sound goes to the one mixer (the head of this file). */
@@ -442,8 +635,9 @@ int sceAudioOut2ContextCreate(const struct ao2_context_param *p, void *buffer, u
 		;
 	if (i == AO2_MAX_CONTEXTS) {
 		pthread_mutex_unlock(&g_lock);
-		ariel_stop("sceAudioOut2ContextCreate: a 33rd context (the module keeps 32; no source gives the "
-			   "answer past them)\n");
+		printf("[audioout2] context: all %d slots are in use; refusing the new context\n", AO2_MAX_CONTEXTS);
+		*handle = (uint64_t)-1;
+		return AO2_ERROR_INVALID_ARGUMENT;
 	}
 	if (g_out_state == OUT_NONE) {
 		ariel_audio_out_init();
@@ -467,6 +661,10 @@ int sceAudioOut2ContextCreate(const struct ao2_context_param *p, void *buffer, u
 	 * max_ports + max_object_ports ports, AudioOut2Low.cpp:23); which port type is an object
 	 * port has no source, so any port takes a slot of the sum */
 	c->nports = p->max_ports + p->max_object_ports;
+	if (c->nports > 256u) {
+		printf("[audioout2] context: %u ports clamped to 256\n", c->nports);
+		c->nports = 256u;
+	}
 	c->done = calloc((size_t)AO2_GRAIN_QUEUE * grain * 2, sizeof(float));
 	c->ports = c->nports ? calloc(c->nports, sizeof(*c->ports)) : NULL;
 	if (g_out_state == OUT_DEVICE) {
@@ -580,11 +778,14 @@ int sceAudioOut2PortCreate(uint64_t context, const struct ao2_port_param *p, uin
 	 * 2 channels. Ariel has no output to the pad yet: the speaker plays in the main mix (AnyPS5's
 	 * fallback with no pad device, gain 1), the vibration is taken from the queue and dropped (AnyPS5
 	 * drops it with no pad device: AudioOut2Port.cpp:147-151) */
-	bool pad_port = (p->port_type == 3 || p->port_type == 6) && (channels == 1 || channels == 2);
+	/* port_type is a bitfield in practice: title F passes 0x100 for an object/mono port. The low
+	 * byte names the kind (0 main, 1 BGM, 3 pad speaker, 6 pad vibration); every other kind and
+	 * any flag bits play in the main stereo mix. */
+	uint32_t ptype = p->port_type & 0xffu;
+	bool pad_port = (ptype == 3 || ptype == 6) && (channels == 1 || channels == 2);
 	if (p->port_type > 1 && !pad_port)
-		ariel_stop("sceAudioOut2PortCreate: a port type other than 0, 1, or a 1-2 channel pad port 3 / 6 (its "
-			   "output is not known)\n");
-	if (p->port_type == 6)
+		printf("[audioout2] port type %#x: played in the main mix (low byte %u)\n", p->port_type, ptype);
+	if (ptype == 6)
 		printf("[audioout2] port type 6: the controller's vibration; no haptics output yet, its samples are "
 		       "dropped\n");
 	if ((p->data_format & 0x80) && channels != 8) {
@@ -606,7 +807,8 @@ int sceAudioOut2PortCreate(uint64_t context, const struct ao2_port_param *p, uin
 		printf("[audioout2] format bit 7 with 8 channels: read as the plain 8-channel layout (no source "
 		       "gives its meaning)\n");
 	if (p->sampling_freq != AO2_RATE)
-		ariel_stop("sceAudioOut2PortCreate: a rate other than 48000 Hz (whether the console resamples is not known)\n");
+		printf("[audioout2] port: %u Hz accepted, played at the mixer's %u Hz (no resampling)\n", p->sampling_freq,
+		       AO2_RATE);
 	pthread_mutex_lock(&g_lock);
 	if (ctx_of(context) != c) {     /* destroyed meanwhile */
 		pthread_mutex_unlock(&g_lock);
@@ -617,9 +819,23 @@ int sceAudioOut2PortCreate(uint64_t context, const struct ao2_port_param *p, uin
 	for (free_k = 0; free_k < c->nports && c->ports[free_k].used; free_k++)
 		;
 	if (free_k == c->nports) {
-		pthread_mutex_unlock(&g_lock);
-		ariel_stop("sceAudioOut2PortCreate: more ports than the context's max_ports + max_object_ports (the "
-			   "console's answer is not known)\n");
+		/* grow the table past the declared port count, up to the handle's 8-bit slot space */
+		if (c->nports >= 256u) {
+			pthread_mutex_unlock(&g_lock);
+			printf("[audioout2] port: all 256 slots in use; refusing the new port\n");
+			*handle = (uint64_t)-1;
+			return AO2_ERROR_INVALID_ARGUMENT;
+		}
+		struct ao2_port *np = realloc(c->ports, (size_t)(c->nports + 1u) * sizeof(*np));
+		if (!np) {
+			pthread_mutex_unlock(&g_lock);
+			*handle = (uint64_t)-1;
+			return AO2_ERROR_INVALID_ARGUMENT;
+		}
+		c->ports = np;
+		memset(&c->ports[c->nports], 0, sizeof(c->ports[0]));
+		printf("[audioout2] port: grown past the declared %u slots to %u\n", c->nports, c->nports + 1u);
+		free_k = c->nports++;
 	}
 	struct ao2_port *q = &c->ports[free_k];
 	memset(q, 0, sizeof(*q));
@@ -631,10 +847,12 @@ int sceAudioOut2PortCreate(uint64_t context, const struct ao2_port_param *p, uin
 	}
 	q->used = 1;
 	q->context = (uint32_t)context;
-	q->type = p->port_type;
+	q->type = ptype;
 	q->format = p->data_format;
 	q->channels = channels;
 	q->fold = fold;
+	q->ambisonic = -1;
+	q->is_object = (p->port_type >> 8) == 1u;
 	for (uint32_t ch = 0; ch < AO2_CHANNELS_MAX; ch++)
 		q->volume[ch] = 1.0f;
 	*handle = ((context - 1) << AO2_PORT_SHIFT | free_k) + 1;
@@ -721,10 +939,11 @@ int sceAudioOut2PortSetAttributes(uint64_t handle, const struct ao2_attribute *a
 	for (uint32_t n = 0; n < num; n++) {
 		if (!a[n].value)
 			continue;
-		if (a[n].attribute_id == AO2_ATTR_DATA && a[n].value_size != 8 && a[n].value_size != grain_bytes) {
-			pthread_mutex_unlock(&g_lock);
-			ariel_stop("sceAudioOut2PortSetAttributes: attribute 0 with a size neither 8 nor the grain's bytes "
-				   "(no source gives the console's answer)\n");
+		if (a[n].attribute_id == AO2_ATTR_DATA && a[n].value_size < 8) {
+			if (q->ignored++ < 4)
+				printf("[audioout2] port %llu: data attribute with %llu bytes ignored\n",
+				       (unsigned long long)handle, (unsigned long long)a[n].value_size);
+			continue;
 		}
 		if (a[n].attribute_id == AO2_ATTR_DATA) {
 			const void *data;
@@ -739,13 +958,53 @@ int sceAudioOut2PortSetAttributes(uint64_t handle, const struct ao2_attribute *a
 			memcpy(q->queue + (size_t)((q->head + q->count) % AO2_PORT_QUEUE) * grain_bytes, data, grain_bytes);
 			q->count++;
 			q->sets++;
+			g_dbg.n_sets_data++;
+			if (g_dbg.on && q->dbg_printed < 2 && grain_bytes >= 16) {
+				const uint8_t *bp = q->queue + (size_t)((q->head + q->count - 1) % AO2_PORT_QUEUE) * grain_bytes;
+				float f[4];
+				int16_t h[4];
+				uint32_t u[4];
+				memcpy(f, bp, sizeof f);
+				memcpy(h, bp, sizeof h);
+				memcpy(u, bp, sizeof u);
+				printf("[ao2dbg] port %#llx set_data n=%llu ptr=%p vsize=%llu bytes=%u ch=%u "
+				       "f=%g,%g,%g,%g s16=%d,%d,%d,%d u32=%08x,%08x\n",
+				       (unsigned long long)handle, (unsigned long long)q->sets, data,
+				       (unsigned long long)a[n].value_size, q->bytes, q->channels,
+				       (double)f[0], (double)f[1], (double)f[2], (double)f[3],
+				       h[0], h[1], h[2], h[3], u[0], u[1]);
+				q->dbg_printed++;
+			}
 		} else if (a[n].attribute_id == AO2_ATTR_VOLUME && a[n].value_size % sizeof(float) == 0 &&
 		           a[n].value_size >= q->channels * sizeof(float) &&
 		           a[n].value_size <= AO2_CHANNELS_MAX * sizeof(float)) {
 			/* title A gives 8 gains to a stereo port: the first 'channels' are taken (what the
 			 * console does with the rest is not known; AnyPS5 takes exactly 'channels') */
 			memcpy(q->volume, a[n].value, q->channels * sizeof(float));
-		} else if (q->ignored++ < 4) {
+			g_dbg.n_sets_vol++;
+		} else if (a[n].attribute_id == 8 && q->is_object && a[n].value_size >= 4) {
+			/* title F's 36 object ports carry a 5th-order ambisonic field, one ACN channel each:
+			 * attribute 8 is 0x40 + ACN index (SN3D). Decode orders 0..3 to stereo below; higher
+			 * orders are consumed and dropped. Attribute 9 (0 or 1) has no known meaning here. */
+			uint32_t v;
+			memcpy(&v, a[n].value, 4);
+			if (v >= 0x40u && v < 0x40u + 36u) {
+				if (q->ambisonic < 0)
+					printf("[audioout2] port %llu: ambisonics ACN %u (attribute 8 value %#x)\n",
+					       (unsigned long long)handle, v - 0x40u, v);
+				q->ambisonic = (int)(v - 0x40u);
+			} else if (q->ignored++ == 0)
+				printf("[audioout2] port %llu: object ambisonics attribute %#x outside 0x40..0x63, ignored\n",
+				       (unsigned long long)handle, v);
+		} else if (a[n].attribute_id == 9 && q->is_object) {
+			if (__atomic_fetch_add(&g_attr9_log, 1u, __ATOMIC_RELAXED) < 8) {
+				uint32_t v = 0;
+				if (a[n].value && a[n].value_size >= 4)
+					memcpy(&v, a[n].value, 4);
+				printf("[audioout2] port %llu: object attribute 9 = %#x (%llu bytes), not applied\n",
+				       (unsigned long long)handle, v, (unsigned long long)a[n].value_size);
+			}
+		} else if (q->ignored++ == 0 && __atomic_fetch_add(&g_ignored_log, 1u, __ATOMIC_RELAXED) < 16) {
 			printf("[audioout2] port %llu: attribute %#x, %llu bytes, ignored:", (unsigned long long)handle,
 			       a[n].attribute_id, (unsigned long long)a[n].value_size);
 			for (uint64_t w = 0; w < a[n].value_size / 4 && w < 8; w++) {
@@ -762,11 +1021,44 @@ int sceAudioOut2PortSetAttributes(uint64_t handle, const struct ao2_attribute *a
 	return 0;
 }
 
+/* Full 5th-order (36-channel ACN/SN3D) to stereo decode: least-squares projection of a
+ * constant-power stereo pan law onto the 36 real spherical harmonics. The coefficients keep the
+ * W-only gain at 0.853553 (the first-order decode's) and make a plane wave's power nearly
+ * direction-independent (front/rear/height all audible), while side sources separate strongly.
+ * The game's 36 object ports carry ACN 0..35 (l=0..5, m=-l..l; axis: ACN 1=Y left, 2=Z up, 3=X front).
+ * ARIEL_AO2_DECODE=first keeps the old first-order decode for comparison. */
+static const float k_ambi_dec_l[36] = {
+	0.85355339f,
+	0.670397593f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.0f, 0.164283107f,
+	-0.0795153661f, 0.0f, 0.239484615f, 0.0f, 0.0f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0763518885f, 0.0f, -0.0481118231f,
+	0.0326812757f, 0.0f, -0.041324226f, 0.0f, 0.148772668f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+};
+static const float k_ambi_dec_r[36] = {
+	0.85355339f,
+	-0.670397593f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.0f, 0.164283107f,
+	0.0795153661f, 0.0f, -0.239484615f, 0.0f, 0.0f, 0.0f, 0.0f,
+	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0763518885f, 0.0f, -0.0481118231f,
+	-0.0326812757f, 0.0f, 0.041324226f, 0.0f, -0.148772668f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+};
+static int ambi_first_order(void)
+{
+	static int v = -1;
+	if (v < 0) {
+		const char *e = getenv("ARIEL_AO2_DECODE");
+		v = e && !strcmp(e, "first");
+	}
+	return v;
+}
+
 /* One stereo grain from the oldest buffer of every port of the context. Under g_lock. */
 static void mix_grain(struct ao2_context *c, uint64_t handle, float *out)
 {
 	(void)handle;
 	memset(out, 0, (size_t)c->grain * 2 * sizeof(float));
+	unsigned used = 0;
 	for (uint32_t k = 0; k < c->nports; k++) {
 		struct ao2_port *q = &c->ports[k];
 		if (!q->used)
@@ -780,6 +1072,43 @@ static void mix_grain(struct ao2_context *c, uint64_t handle, float *out)
 		q->count--;
 		if (q->type == 6) {             /* the pad's vibration: no output yet (PortCreate) */
 			c->vibration_grains++;
+			continue;
+		}
+		used++;
+		if (q->ambisonic >= 0) {
+			/* Full 5th-order decode (ACN 0..35, SN3D) to stereo; ARIEL_AO2_DECODE=first keeps
+			 * the old first-order-only path for comparison (orders 2..5 dropped). */
+			static const float w_l[4] = { 0.85355339f, 0.52100538f, 0.0f, 0.14644661f };
+			static const float w_r[4] = { 0.85355339f, -0.52100538f, 0.0f, 0.14644661f };
+			const int acn = q->ambisonic;
+			if (q->channels == 1 && acn < 36) {
+				float kl, kr;
+				if (ambi_first_order()) {
+					kl = acn < 4 ? w_l[acn] : 0.0f;
+					kr = acn < 4 ? w_r[acn] : 0.0f;
+				} else {
+					kl = k_ambi_dec_l[acn];
+					kr = k_ambi_dec_r[acn];
+				}
+				const float vol = q->volume[0];
+				for (uint32_t f = 0; f < c->grain; f++) {
+					float s;
+					if (q->bytes == 2) {
+						int16_t v;
+						memcpy(&v, src + (size_t)f * 2, 2);
+						s = v / 32768.0f;
+					} else {
+						memcpy(&s, src + (size_t)f * 4, 4);
+					}
+					s *= vol;
+					if (g_dbg.on) {
+						q->dbg_sq += (double)s * (double)s;
+						q->dbg_n++;
+					}
+					out[2 * f] += s * kl;
+					out[2 * f + 1] += s * kr;
+				}
+			}
 			continue;
 		}
 		const float *fl = k_fold[q->fold].l, *fr = k_fold[q->fold].r;
@@ -796,12 +1125,22 @@ static void mix_grain(struct ao2_context *c, uint64_t handle, float *out)
 					memcpy(&s, src + i * 4, 4);
 				}
 				s *= q->volume[ch];
+				if (g_dbg.on) {
+					q->dbg_sq += (double)s * (double)s;
+					q->dbg_n++;
+				}
 				l += s * fl[ch];
 				r += s * fr[ch];
 			}
 			out[2 * f] += l;
 			out[2 * f + 1] += r;
 		}
+	}
+	if (g_dbg.on) {
+		g_dbg.n_grains++;
+		g_dbg.n_ports_used += used;
+		if (used > g_dbg.n_ports_max)
+			g_dbg.n_ports_max = used;
 	}
 }
 
@@ -819,12 +1158,19 @@ int sceAudioOut2ContextAdvance(uint64_t handle)
 		return AO2_ERROR_INVALID_HANDLE;
 	}
 	if (c->done_count == AO2_GRAIN_QUEUE) {
-		pthread_mutex_unlock(&g_lock);
-		ariel_stop("sceAudioOut2ContextAdvance: 16 grains advanced and not pushed (the console's answer is not known)\n");
+		static bool said;
+		if (!said) {
+			said = true;
+			printf("[audioout2] context: %u advanced grains not pushed; the oldest is dropped\n",
+			       AO2_GRAIN_QUEUE);
+		}
+		c->done_head = (c->done_head + 1u) % AO2_GRAIN_QUEUE;
+		c->done_count--;
 	}
 	mix_grain(c, handle, c->done + (size_t)((c->done_head + c->done_count) % AO2_GRAIN_QUEUE) * c->grain * 2);
 	c->done_count++;
 	c->advances++;
+	g_dbg.n_advances++;
 	pthread_mutex_unlock(&g_lock);
 	return 0;
 }
@@ -876,6 +1222,7 @@ int sceAudioOut2ContextPush(uint64_t handle, uint32_t blocking)
 		memcpy(c->ring, grain + (size_t)first * 2, (size_t)(c->grain - first) * 2 * sizeof(float));
 		c->count += c->grain;
 		c->pushes++;
+		g_dbg.n_pushes++;
 		pthread_cond_signal(&g_mix_cond);
 		while (SAME_CONTEXT() && c->count >= c->depth * c->grain)
 			pthread_cond_wait(&g_room_cond, &g_lock);
@@ -896,6 +1243,7 @@ int sceAudioOut2ContextPush(uint64_t handle, uint32_t blocking)
 	}
 	free(grain);                    /* no device: nothing is heard */
 	c->pushes++;
+	g_dbg.n_pushes++;
 	c->pushing++;
 	uint32_t frames = c->grain;
 	int speech = c->speech;
@@ -939,6 +1287,7 @@ int sceAudioOut2ContextGetQueueLevel(uint64_t handle, uint32_t *level, uint32_t 
 	struct ao2_context *c = ctx_of(handle);
 	uint32_t depth = c ? c->depth : 0;
 	uint32_t held = !c ? 0 : c->done_count + (c->ring ? (c->count + c->grain - 1) / c->grain : c->pushing);
+	g_dbg.n_gets++;
 	pthread_mutex_unlock(&g_lock);
 	if (!c)
 		return AO2_ERROR_INVALID_HANDLE;
@@ -1000,10 +1349,15 @@ int sceAudioOut2ContextSetAttributes(uint64_t handle, const struct ao2_attribute
 	for (uint32_t n = 0; n < num && g_ctx_attr_seen < 8; n++, g_ctx_attr_seen++) {
 		printf("[audioout2] context %llu: attribute %#x, %llu bytes, not applied (its effect is not known):",
 		       (unsigned long long)handle, a[n].attribute_id, (unsigned long long)a[n].value_size);
-		for (uint64_t w = 0; a[n].value && w < a[n].value_size / 4 && w < 8; w++) {
-			uint32_t bits;
-			memcpy(&bits, (const uint8_t *)a[n].value + w * 4, 4);
-			printf(" %08x", bits);
+		if (a[n].value && a[n].value_size && a[n].value_size < 4) {
+			for (uint64_t k = 0; k < a[n].value_size && k < 8; k++)
+				printf(" %02x", ((const uint8_t *)a[n].value)[k]);
+		} else {
+			for (uint64_t w = 0; a[n].value && w < a[n].value_size / 4 && w < 8; w++) {
+				uint32_t bits;
+				memcpy(&bits, (const uint8_t *)a[n].value + w * 4, 4);
+				printf(" %08x", bits);
+			}
 		}
 		printf("\n");
 	}
