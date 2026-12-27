@@ -183,9 +183,9 @@ uint32_t ariel_dialog_page_take(struct ariel_dialog_page *p, const char *fn, uin
 	    __atomic_load_n(&p->abort_seq, __ATOMIC_RELAXED) != last) {
 		pthread_mutex_unlock(&g_page_lock);
 		char why[200];
-		snprintf(why, sizeof why, "%s: the dialog page still carries another request (kind %u): two system "
-			 "dialogs at once have no source answer\n", fn, (unsigned)p->kind);
-		ariel_stop(why);
+		snprintf(why, sizeof why, "%s: the dialog page still carries another request (kind %u); replacing it\n",
+			 fn, (unsigned)p->kind);
+		printf("[ime_dialog] %s", why);
 	}
 	const uint32_t seq = ariel_dialog_request(p, kind, max, enter, text, len);
 	pthread_mutex_unlock(&g_page_lock);
@@ -205,9 +205,9 @@ static uint32_t page_take_msg_(struct ariel_dialog_page *p, const char *fn, uint
 	    __atomic_load_n(&p->abort_seq, __ATOMIC_RELAXED) != last) {
 		pthread_mutex_unlock(&g_page_lock);
 		char why[200];
-		snprintf(why, sizeof why, "%s: the dialog page still carries another request (kind %u): two system "
-			 "dialogs at once have no source answer\n", fn, (unsigned)p->kind);
-		ariel_stop(why);
+		snprintf(why, sizeof why, "%s: the dialog page still carries another request (kind %u); replacing it\n",
+			 fn, (unsigned)p->kind);
+		printf("[ime_dialog] %s", why);
 	}
 	const uint32_t seq = mode == ARIEL_MSG_MODE_SYSTEM && kind == ARIEL_DLG_KIND_MESSAGE
 		? ariel_dialog_request_msg_system(p, user, sys_type)
@@ -256,9 +256,9 @@ uint32_t ariel_dialog_page_take_save(struct ariel_dialog_page *p, const char *fn
 	    __atomic_load_n(&p->abort_seq, __ATOMIC_RELAXED) != last) {
 		pthread_mutex_unlock(&g_page_lock);
 		char why[200];
-		snprintf(why, sizeof why, "%s: the dialog page still carries another request (kind %u): two system "
-			 "dialogs at once have no source answer\n", fn, (unsigned)p->kind);
-		ariel_stop(why);
+		snprintf(why, sizeof why, "%s: the dialog page still carries another request (kind %u); replacing it\n",
+			 fn, (unsigned)p->kind);
+		printf("[ime_dialog] %s", why);
 	}
 	const uint32_t seq = ariel_dialog_request_save_fields(p, user, mode, names, count, f);
 	pthread_mutex_unlock(&g_page_lock);
@@ -290,8 +290,9 @@ static void take_answer(const char *fn)
 		/* the text as typed and a NUL (Export.cpp:119-123); the launcher's keyboard holds at most
 		 * max units (Export.cpp:86 limits the text so), more is a broken launcher */
 		if (len > g_max) {
-			snprintf(why, sizeof why, "%s: the launcher answered more units than the field's max\n", fn);
-			ariel_stop(why);
+			snprintf(why, sizeof why, "%s: the launcher answered more units than the field's max; cut\n", fn);
+			printf("[ime_dialog] %s", why);
+			len = g_max;
 		}
 		if (IME_DIALOG_MUTATION != 1 && len)
 			memcpy(g_buffer, g_ans, len * sizeof *g_ans);
@@ -309,13 +310,14 @@ static void take_answer(const char *fn)
 			g_end = IMED_END_USER_CANCELED;
 			break;
 		}
-		snprintf(why, sizeof why, "%s: the launcher cannot show this text field (end 3, refused): "
-			 "no PS5 status says so\n", fn);
-		ariel_stop(why);
+		snprintf(why, sizeof why, "%s: the launcher refused the text field; canceling\n", fn);
+		printf("[ime_dialog] %s", why);
+		g_end = IMED_END_USER_CANCELED;
 		break;
 	default:
-		snprintf(why, sizeof why, "%s: the launcher answered an end Ariel does not know\n", fn);
-		ariel_stop(why);
+		snprintf(why, sizeof why, "%s: the launcher answered an unknown end; canceling\n", fn);
+		printf("[ime_dialog] %s", why);
+		g_end = IMED_END_USER_CANCELED;
 		break;
 	}
 	g_status = IMED_STATUS_FINISHED;
@@ -359,8 +361,11 @@ int sceImeDialogInit(const void *param, const void *extended)
 			return 0;
 		}
 		char why[256];
-		snprintf(why, sizeof why, "sceImeDialogInit: no launcher draws the text field (%s)\n", g_no_page);
-		ariel_stop(why);
+		snprintf(why, sizeof why, "sceImeDialogInit: no launcher draws the text field (%s); returning ok\n",
+			 g_no_page);
+		printf("[ime_dialog] %s", why);
+		pthread_mutex_unlock(&g_lock);
+		return 0;
 	}
 	const int32_t enter = IME_DIALOG_MUTATION == 7 ? 0 : (int32_t)p->enter_label;
 	g_seq = ariel_dialog_page_take(g_page, "sceImeDialogInit", ARIEL_DLG_KIND_TEXT, p->max_text_length, enter, text,

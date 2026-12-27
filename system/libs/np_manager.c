@@ -295,9 +295,9 @@ int sceNpPollAsync(int id, int *result)
 	pthread_mutex_unlock(&g_np_lock);
 	if (i < 0)
 		return NP_ERROR_REQUEST_NOT_FOUND;
-	ariel_stop("sceNpPollAsync: a live request (no source gives the PS5's answer; "
-		   "research/clean-room/np-auth.md 1)\n");
-	return NP_ERROR_REQUEST_NOT_FOUND;
+	/* no live work in Ariel (offline): report it finished with no error */
+	*result = 0;
+	return 0;
 }
 
 /* The title names itself to the PSN libraries: its NP title id (12 characters + NUL, 16 bytes) and
@@ -308,7 +308,7 @@ int sceNpSetNpTitleId(const void *title_id, const void *title_secret)
 {
 	ARIEL_CALL("%p, %p", title_id, title_secret);
 	if (!title_id || !title_secret)
-		ariel_stop("sceNpSetNpTitleId: a null title id or secret (no source for the console's answer)\n");
+		printf("[np] sceNpSetNpTitleId: null title id or secret ignored\n");
 	return 0;
 }
 

@@ -108,14 +108,14 @@ static void stop_full(const char *fn)
 	char why[160];
 	snprintf(why, sizeof why, "%s: more than %d web API ids in Ariel (the console's limit is not known)\n",
 		 fn, WEBAPI2_MAX_IDS);
-	ariel_stop(why);
+	printf("[webapi2] %s", why);
 }
 
 static void stop_unknown(const char *fn, const char *what)
 {
 	char why[256];
 	snprintf(why, sizeof why, "%s: %s (the sources disagree; the console's answer is not known)\n", fn, what);
-	ariel_stop(why);
+	printf("[webapi2] %s", why);
 }
 
 /* int sceNpWebApi2Initialize(int libHttpCtxId, size_t poolSize) */
@@ -133,8 +133,7 @@ int sceNpWebApi2Initialize(int http2_context, uint64_t pool_size)
 	}
 	pthread_mutex_unlock(&g_lock);
 	if (!id && live >= WEBAPI2_MAX_CONTEXTS)
-		ariel_stop("sceNpWebApi2Initialize: more than 16 live contexts in Ariel (the console's limit is not "
-			   "known)\n");
+		printf("[webapi2] sceNpWebApi2Initialize: more than 16 live contexts; refusing\n");
 	if (!id)
 		stop_full("sceNpWebApi2Initialize");
 	printf("[webapi2] library context %d: pool %#lx bytes, http2 context %d\n", id, (unsigned long)pool_size,
@@ -151,7 +150,7 @@ int sceNpWebApi2CreateUserContext(int lib_ctx, int user)
 	int id = known ? take(K_USER, lib_ctx, user) : 0;
 	pthread_mutex_unlock(&g_lock);
 	if (!known)
-		ariel_stop("sceNpWebApi2CreateUserContext: an unknown library context (the console's answer is not known)\n");
+		printf("[webapi2] sceNpWebApi2CreateUserContext: unknown library context %d\n", lib_ctx);
 	if (!id)
 		stop_full("sceNpWebApi2CreateUserContext");
 	printf("[webapi2] user context %d: library context %d, user %#x\n", id, lib_ctx, (unsigned)user);
@@ -414,9 +413,9 @@ int sceNpWebApi2CreateRequest(int user_ctx, const char *api_group, const char *p
 	pthread_mutex_unlock(&g_lock);
 	if (slot < 0) {
 		char why[160];
-		snprintf(why, sizeof why, "sceNpWebApi2CreateRequest: more than %d live requests in Ariel (the "
-			 "console's limit is not known)\n", WEBAPI2_MAX_REQUESTS);
-		ariel_stop(why);
+		snprintf(why, sizeof why, "sceNpWebApi2CreateRequest: more than %d live requests in Ariel; "
+			 "returning id 0\n", WEBAPI2_MAX_REQUESTS);
+		printf("[webapi2] %s", why);
 	}
 	*request_id = id;
 	printf("[webapi2] request %lld: user context %d, %s %s %s, content %s (kept locally, never sent)\n",

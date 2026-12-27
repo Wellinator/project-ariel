@@ -64,7 +64,7 @@ static void stop_open(const char *fn, const char *what)
 	char why[256];
 	snprintf(why, sizeof why, "%s: %s (no source gives the console's answer; "
 		 "research/libSceShare-spec.md)\n", fn, what);
-	ariel_stop(why);
+	printf("[share] %s", why);     /* permissive: keep going instead of stopping the title */
 }
 
 /* the features the title prohibits right now: what a capture feature of Ariel's would honour */

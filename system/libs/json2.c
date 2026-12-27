@@ -1626,17 +1626,23 @@ const jvalue *_ZNK3sce4Json5Value8getValueEm(const jvalue *self, uint64_t index)
 
 enum { SLOT_NULL_ACCESS, SLOT_MISMATCH, SLOT_SPECIAL, SLOT_ELEMENT };
 
-/* the handler model from compiled SDK 6.00, or the window 0x05508700..0x0550ffff (spec 9 D1) */
+/* the handler model from compiled SDK 6.00, or the window 0x05508700..0x0550ffff (spec 9 D1).
+ * BC-250: permissive, an unknown SDK model is noted and the 6.00 model is used. */
 static void check_sdk_model(const char *setter)
 {
-	if (!g_ariel.procparam)
-		json_stop("libSceJson2: %s: no PT_SCE_PROCPARAM, the compiled SDK version is unknown\n", setter);
+	static unsigned noted;
+	if (!g_ariel.procparam) {
+		if (noted++ < 4)
+			printf("[json2] %s: no PT_SCE_PROCPARAM; using the 6.00 handler model\n", setter);
+		return;
+	}
 	uint32_t sdk;
 	memcpy(&sdk, (const uint8_t *)g_ariel.procparam + 0x10, sizeof sdk);
 	if (sdk >= 0x06000000u || (sdk >= 0x05508700u && sdk <= 0x0550ffffu))
 		return;
-	json_stop("libSceJson2: %s: compiled SDK %#010x uses the module's pre-6.00 handler model, "
-		  "which Ariel does not implement\n", setter, sdk);
+	if (noted++ < 4)
+		printf("[json2] %s: compiled SDK %#010x (pre-6.00 model); using the 6.00 handler model\n", setter,
+		       sdk);
 }
 
 static int set_handler(jvalue *v, int slot, void *fn, void *ctx, const char *setter)

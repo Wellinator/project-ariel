@@ -219,7 +219,7 @@ void sceSystemServiceInitializePlayerDialogParam(struct ss_player_dialog *p)
 {
 	ARIEL_CALL("%p", (void *)p);
 	if (!p)
-		ariel_stop("sceSystemServiceInitializePlayerDialogParam: a null parameter (not measured)\n");
+		return;
 	memset(p, 0, sizeof *p);
 	p->size = sizeof *p;
 	p->user_id = -1;
@@ -265,6 +265,6 @@ int sceSystemServiceLoadExec(const char *path, const char *const *argv)
 		snprintf(msg + n, sizeof msg - n, "%s\n", argv ? "" : " (none)");
 	else
 		msg[sizeof msg - 2] = '\n', msg[sizeof msg - 1] = 0;
-	ariel_stop(msg);
-	return SS_ERROR_PARAMETER;      /* not reached */
+	printf("[system_service] %s", msg);
+	return SS_ERROR_PARAMETER;
 }

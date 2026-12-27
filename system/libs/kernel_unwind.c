@@ -87,15 +87,24 @@ static struct { uint64_t frame, size; } g_eh_cache[ARIEL_MAX_MODULES + 1];
 static pthread_mutex_t g_eh_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* the eh_frame fields from a header at 'h' inside [lo, hi); 'slot' the module id whose size is
- * kept, 0 for a host image (not kept) */
-static void fill_frames(struct module_info_for_unwind *r, const uint8_t *h, uint64_t lo, uint64_t hi, unsigned slot)
+ * kept, 0 for a host image (not kept). BC-250: 0, or -1 with a note on malformed tables
+ * (permissive: the caller reports ESRCH instead of stopping the run). */
+static int fill_frames(struct module_info_for_unwind *r, const uint8_t *h, uint64_t lo, uint64_t hi, unsigned slot)
 {
+	static unsigned noted;
 	r->eh_frame_hdr_addr = (uint64_t)(uintptr_t)h;
 	uint64_t f = 0;
-	if (h[0] != 1 || read_encoded(h + 4, h[1], &f))
-		ariel_stop("GetModuleInfoForUnwind: an .eh_frame_hdr Ariel cannot read (version or encoding)\n");
-	if (f < lo || f >= hi)
-		ariel_stop("GetModuleInfoForUnwind: eh_frame_ptr outside its module\n");
+	if (h[0] != 1 || read_encoded(h + 4, h[1], &f)) {
+		if (noted++ < 4)
+			printf("[unwind] .eh_frame_hdr at %p cannot be read (version or encoding); ESRCH\n", (const void *)h);
+		return -1;
+	}
+	if (f < lo || f >= hi) {
+		if (noted++ < 4)
+			printf("[unwind] eh_frame_ptr %#llx outside [%#llx, %#llx); ESRCH\n", (unsigned long long)f,
+			       (unsigned long long)lo, (unsigned long long)hi);
+		return -1;
+	}
 	r->eh_frame_addr = f;
 	uint64_t size = 0;
 	if (slot) {
@@ -106,8 +115,12 @@ static void fill_frames(struct module_info_for_unwind *r, const uint8_t *h, uint
 	}
 	if (!size) {
 		size = eh_frame_size((const uint8_t *)(uintptr_t)f, hi - f);
-		if (!size)
-			ariel_stop("GetModuleInfoForUnwind: an .eh_frame without a terminator in its module\n");
+		if (!size) {
+			if (noted++ < 4)
+				printf("[unwind] .eh_frame at %#llx has no terminator in its module; ESRCH\n",
+				       (unsigned long long)f);
+			return -1;
+		}
 		if (slot) {
 			pthread_mutex_lock(&g_eh_lock);
 			g_eh_cache[slot].frame = f, g_eh_cache[slot].size = size;
@@ -115,6 +128,7 @@ static void fill_frames(struct module_info_for_unwind *r, const uint8_t *h, uint
 		}
 	}
 	r->eh_frame_size = size;
+	return 0;
 }
 
 /* An address in Ariel's own code (the loader and its libraries, or a host library): a title's
@@ -161,6 +175,7 @@ static int host_image(struct dl_phdr_info *image, size_t size, void *data)
 	r->seg0_size = first->p_memsz;
 	if (eh)
 		fill_frames(r, (const uint8_t *)(uintptr_t)(image->dlpi_addr + eh->p_vaddr), lo, hi, 0);
+	/* a malformed host .eh_frame leaves its size 0: still found, the unwinder gets no table */
 	s->found = 1;
 	return 1;
 }
@@ -196,9 +211,12 @@ static int lookup(uint64_t addr, struct module_info_for_unwind *info)
 		snprintf(r.name, sizeof r.name, "%s", slash ? slash + 1 : m->name ? m->name : "");
 		r.seg0_addr = (uint64_t)(uintptr_t)m->base + m->seg0_vaddr;
 		r.seg0_size = m->seg0_size;
-		if (m->eh_hdr_size)
-			fill_frames(&r, m->base + m->eh_hdr_vaddr, (uint64_t)(uintptr_t)m->base,
-				    (uint64_t)(uintptr_t)m->base + m->span, id);
+		if (m->eh_hdr_size && fill_frames(&r, m->base + m->eh_hdr_vaddr, (uint64_t)(uintptr_t)m->base,
+						  (uint64_t)(uintptr_t)m->base + m->span, id)) {
+			r.eh_frame_addr = r.eh_frame_size = 0;
+			memcpy(info, &r, sizeof r);
+			return SCE_ESRCH;
+		}
 		memcpy(info, &r, sizeof r);
 		return 0;
 	}
@@ -229,9 +247,8 @@ int sceSysmoduleGetModuleInfoForUnwind(uint64_t addr, int flags, struct module_i
 	ARIEL_CALL_HOT("%#llx, %#x, %p", (unsigned long long)addr, flags, (void *)info);
 	if (!info)
 		return SCE_EFAULT;
-	if (lookup(addr, info))
-		ariel_stop("sceSysmoduleGetModuleInfoForUnwind: an address in no module (the console's answer is not known)\n");
-	return 0;
+	/* permissive: an address in no module answers ESRCH (the same as the libkernel lookup) */
+	return lookup(addr, info);
 }
 
 int sceKernelGetModuleInfoForUnwind(uint64_t addr, int flags, struct module_info_for_unwind *info)

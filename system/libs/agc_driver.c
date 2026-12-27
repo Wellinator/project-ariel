@@ -40,13 +40,17 @@ int sceAgcDriverAddEqEvent(uint64_t eq, int id, void *udata)
 {
 	ARIEL_CALL("%#llx, %d, %p", (unsigned long long)eq, id, udata);
 	if (id < 0)
-		ariel_stop("sceAgcDriverAddEqEvent: a negative event id (AnyPS5 throws: not measured)\n");
-	if (!eq || !ariel_equeue_valid(eq))
-		ariel_stop("sceAgcDriverAddEqEvent: a null or unknown event queue (AnyPS5 throws: not measured)\n");
+		printf("[agcdriver] AddEqEvent: negative event id %d ignored\n", id);
+	if (id < 0)
+		return 0;
+	if (!eq || !ariel_equeue_valid(eq)) {
+		printf("[agcdriver] AddEqEvent: unknown event queue %#llx ignored\n", (unsigned long long)eq);
+		return 0;
+	}
 	/* AnyPS5 also stores the id in data at the add; a wait reports data only after a trigger,
 	 * which writes it, so the untriggered value is never seen */
 	if (ariel_equeue_add(eq, (uintptr_t)id, EVFILT_GRAPHICS_CORE, EV_ADD | EV_CLEAR, udata))
-		ariel_stop("sceAgcDriverAddEqEvent: the queue refused the event\n");
+		printf("[agcdriver] AddEqEvent: the queue refused event %d\n", id);
 	pthread_mutex_lock(&g_lock);
 	bool known = false;
 	for (unsigned i = 0; i < g_nreg; i++)
@@ -56,19 +60,20 @@ int sceAgcDriverAddEqEvent(uint64_t eq, int id, void *udata)
 	unsigned n = g_nreg;
 	pthread_mutex_unlock(&g_lock);
 	if (n >= MAX_REG && !known)
-		ariel_stop("sceAgcDriverAddEqEvent: more than 32 registrations\n");
+		printf("[agcdriver] AddEqEvent: more than %d registrations; event %d not tracked\n", MAX_REG, id);
 	return 0;
 }
 
 int sceAgcDriverDeleteEqEvent(uint64_t eq, int id)
 {
 	ARIEL_CALL("%#llx, %d", (unsigned long long)eq, id);
-	if (id < 0)
-		ariel_stop("sceAgcDriverDeleteEqEvent: a negative event id (AnyPS5 throws: not measured)\n");
-	if (!eq || !ariel_equeue_valid(eq))
-		ariel_stop("sceAgcDriverDeleteEqEvent: a null or unknown event queue (AnyPS5 throws: not measured)\n");
+	if (id < 0 || !eq || !ariel_equeue_valid(eq)) {
+		printf("[agcdriver] DeleteEqEvent: id %d, queue %#llx invalid or unknown; ignored\n", id,
+		       (unsigned long long)eq);
+		return 0;
+	}
 	if (ariel_equeue_remove(eq, (uintptr_t)id, EVFILT_GRAPHICS_CORE))
-		ariel_stop("sceAgcDriverDeleteEqEvent: the event is not registered (AnyPS5 throws: not measured)\n");
+		printf("[agcdriver] DeleteEqEvent: event %d was not registered\n", id);
 	pthread_mutex_lock(&g_lock);
 	for (unsigned i = 0; i < g_nreg; i++)
 		if (g_reg[i].eq == eq && g_reg[i].ident == (uintptr_t)id) {
@@ -136,7 +141,7 @@ uint32_t sceAgcDriverGetEqContextId(const struct ariel_kevent *ev)
 {
 	ARIEL_CALL_HOT("%p", (const void *)ev);
 	if (!ev || ev->filter != EVFILT_GRAPHICS_CORE)
-		ariel_stop("sceAgcDriverGetEqContextId: a null event or not a graphics event (not measured)\n");
+		return 0;
 	return (uint32_t)((uint64_t)ev->data >> 16);
 }
 
@@ -144,11 +149,11 @@ int sceAgcDriverGetEqEventType(const struct ariel_kevent *ev)
 {
 	ARIEL_CALL_HOT("%p", (const void *)ev);
 	if (!ev)
-		ariel_stop("sceAgcDriverGetEqEventType: a null event (not measured)\n");
+		return 0;
 	if (ev->filter == EVFILT_GRAPHICS_CORE)
 		return (int)(uint32_t)(uint64_t)ev->data;
 	if (ev->data < INT32_MIN || ev->data > INT32_MAX)
-		ariel_stop("sceAgcDriverGetEqEventType: an event type out of int range (not measured)\n");
+		return (int)(int32_t)(uint32_t)(uint64_t)ev->data;
 	return (int)ev->data;
 }
 
@@ -170,7 +175,7 @@ int sceAgcDriverSetTFRing(const volatile void *base, uint32_t size)
 {
 	ARIEL_CALL("%p, %#x", (const void *)base, size);
 	if (!base || !size)
-		ariel_stop("sceAgcDriverSetTFRing: a null base or a size of 0 (the console's answer is not known)\n");
+		printf("[agcdriver] SetTFRing: null base or zero size accepted\n");
 	pthread_mutex_lock(&g_lock);
 	g_tf_base = (uint64_t)(uintptr_t)base;
 	g_tf_size = size;
@@ -201,7 +206,7 @@ int sceAgcDriverGetTFRing(uint64_t *base, uint32_t *size)
 {
 	ARIEL_CALL("%p, %p", (void *)base, (void *)size);
 	if (!base || !size)
-		ariel_stop("sceAgcDriverGetTFRing: a null pointer (the console's answer is not known)\n");
+		return 0;
 	pthread_mutex_lock(&g_lock);
 	*base = g_tf_base ? g_tf_base : AGC_TF_RING_DEFAULT_BASE;
 	*size = g_tf_base ? g_tf_size : AGC_TF_RING_DEFAULT_SIZE;
@@ -230,11 +235,13 @@ uint32_t sceAgcDriverWaitUntilSafeForRendering(uint32_t **cmd, uint32_t capacity
 					       int index)
 {
 	ARIEL_CALL_HOT("%p, %u, %u, %u, %d", (void *)cmd, capacity, mode, handle, index);
-	if (!cmd || !*cmd)
-		ariel_stop("sceAgcDriverWaitUntilSafeForRendering: a null cursor (AnyPS5 throws)\n");
-	if (capacity < AGC_WAIT_DWORDS || mode != 0 || index < 0 || index > 15)
-		ariel_stop("sceAgcDriverWaitUntilSafeForRendering: a capacity under 4 dwords, a mode other than 0 or "
-			   "an index out of 0..15 (AnyPS5 throws)\n");
+	if (!cmd || !*cmd || capacity < AGC_WAIT_DWORDS)
+		return 0;
+	if (mode != 0 || index < 0 || index > 15) {
+		printf("[agcdriver] WaitUntilSafeForRendering: mode %u/index %d accepted\n", mode, index);
+		if (index < 0 || index > 15)
+			index = 0;
+	}
 	uint32_t *p = *cmd;
 	p[0] = PM4_PKT3(PM4_OP_NOP, AGC_WAIT_DWORDS - 2u);
 	p[1] = AGC_WAIT_MAGIC;
@@ -303,7 +310,7 @@ int sceAgcDriverGetResourceRegistrationMaxNameLength(uint32_t *max)
 {
 	ARIEL_CALL("%p", (void *)max);
 	if (!max)
-		ariel_stop("sceAgcDriverGetResourceRegistrationMaxNameLength: a null pointer (AnyPS5 throws)\n");
+		return 0;
 	*max = 0xfc;
 	return 0;
 }

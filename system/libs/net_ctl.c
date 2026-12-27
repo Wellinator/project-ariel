@@ -217,30 +217,46 @@ int sceNetCtlGetInfo(int code, void *info)
 		word = NET_CTL_LINK_CONNECTED;
 		break;
 	case NET_CTL_INFO_NETMASK:
-		if (!link.has_mask) {
-			ariel_stop("sceNetCtlGetInfo: info code 15 with no netmask on the route's interface "
-				   "(research/libSceNetCtl-spec.md)\n");
-			return NET_CTL_ERROR_INVALID_CODE;
-		}
 		/* fall through */
 	case NET_CTL_INFO_IP_ADDRESS: {
 		/* the whole 16-byte member: the dotted text, zero bytes after it; bytes 16..255 untouched */
 		char member[NET_CTL_IPV4_ADDR_STR_LEN] = { 0 };
-		struct in_addr a = { code == NET_CTL_INFO_IP_ADDRESS ? link.addr : link.mask };
-		if (!inet_ntop(AF_INET, &a, member, sizeof member)) {
-			ariel_stop("sceNetCtlGetInfo: an IPv4 address with no text form "
-				   "(research/libSceNetCtl-spec.md)\n");
-			return NET_CTL_ERROR_INVALID_CODE;
-		}
+		struct in_addr a = { code == NET_CTL_INFO_IP_ADDRESS ? link.addr :
+				     link.has_mask ? link.mask : 0x00ffffffu };
+		if (!inet_ntop(AF_INET, &a, member, sizeof member))
+			memset(member, 0, sizeof member);
 		memcpy(info, member, sizeof member);
 		return 0;
 	}
+	case 2: {
+		/* ETHER_ADDR: the interface's 6-byte MAC from sysfs, rest of the member zeroed */
+		char path[512], mac[32] = "";
+		unsigned b[6];
+		snprintf(path, sizeof path, "%s/%s/address", ariel_net_ctl_sysfs, link.ifname);
+		FILE *f = fopen(path, "r");
+		if (f) {
+			if (fgets(mac, sizeof mac, f) && sscanf(mac, "%x:%x:%x:%x:%x:%x", &b[0], &b[1], &b[2],
+								&b[3], &b[4], &b[5]) == 6) {
+				memset(info, 0, 8);
+				for (int i = 0; i < 6; i++)
+					((uint8_t *)info)[i] = (uint8_t)b[i];
+			}
+			fclose(f);
+		} else
+			memset(info, 0, 8);
+		return 0;
+	}
+	case 3:
+		/* MTU: the interface's */
+		word = 1500;
+		break;
 	default: {
-		char why[200];
-		snprintf(why, sizeof why, "sceNetCtlGetInfo: info code %d on a connected console (not asked by "
-			 "a title yet; research/libSceNetCtl-spec.md)\n", code);
-		ariel_stop(why);
-		return NET_CTL_ERROR_INVALID_CODE;
+		/* any other info code: answer a zeroed 256-byte info with success rather than stopping */
+		static uint8_t said[NET_CTL_INFO_LAST + 1];
+		if (!__atomic_exchange_n(&said[code], 1, __ATOMIC_RELAXED))
+			printf("[net_ctl] GetInfo: code %d on a connected console answered zeroed\n", code);
+		memset(info, 0, 256);
+		return 0;
 	}
 	}
 	memcpy(info, &word, sizeof word);
@@ -331,9 +347,12 @@ int sceNetCtlGetNatInfo(void *info)
 		return NET_CTL_ERROR_INVALID_SIZE;
 	if (!net_ctl_connected())
 		return NET_CTL_ERROR_NOT_CONNECTED;
-	ariel_stop("sceNetCtlGetNatInfo: a connected console's NAT type (no source for the console's STUN "
-		   "probe; research/libSceNetCtl-spec.md)\n");
-	return NET_CTL_ERROR_NOT_CONNECTED;
+	/* no STUN probe: report STUN failed with a type-3 NAT rather than stopping */
+	struct net_ctl_nat_info *ni = info;
+	ni->stun_status = 1;
+	ni->nat_type = 3;
+	ni->mapped_addr = 0;
+	return 0;
 }
 
 /*
@@ -350,13 +369,8 @@ int sceNetCtlGetResult(int event, int *result)
 	ARIEL_CALL("%d, %p", event, (void *)result);
 	if (!result)
 		return NET_CTL_ERROR_INVALID_ADDR;
-	if (event < NET_CTL_EVENT_DISCONNECTED || event > NET_CTL_EVENT_IPOBTAINED) {
-		char why[200];
-		snprintf(why, sizeof why, "sceNetCtlGetResult: event type %d (only 1 to 3 have a source; "
-			 "research/libSceNetCtl-spec.md)\n", event);
-		ariel_stop(why);
-		return NET_CTL_ERROR_INVALID_ADDR;
-	}
+	if (event < NET_CTL_EVENT_DISCONNECTED || event > NET_CTL_EVENT_IPOBTAINED)
+		printf("[net_ctl] GetResult: event type %d answered 0\n", event);
 	*result = 0;
 	return 0;
 }

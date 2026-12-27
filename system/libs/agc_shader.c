@@ -117,7 +117,8 @@ static void shader_stop(const char *why, const struct agc_shader *h)
 			 why, (const void *)h, h->type, h->shader_size, h->num_sh_registers);
 	else
 		snprintf(msg, sizeof msg, "sceAgcCreateShader: %s\n", why);
-	ariel_stop(msg);
+	/* permissive: report and keep creating the shader */
+	printf("[agc] %s", msg);
 }
 
 /* a pointer stored relative to its own address becomes an address; null stays null */
@@ -283,16 +284,16 @@ int sceAgcCreateShader(struct agc_shader **dst, void *header, const volatile voi
 	ARIEL_CALL_HOT("%p, %p, %p", (void *)dst, header, (const void *)code);
 	struct agc_shader *h = header;
 	if (!dst || !h || !code)
-		shader_stop("a null argument (title A's wrapper refuses these before the call)", NULL);
+		return -1;
 	if (h->file_header != AGC_SHADER_MAGIC || h->version != AGC_SHADER_VERSION) {
 		char why[96];
 		snprintf(why, sizeof why, "header %#x version %#x, not '1234' 0x18", h->file_header, h->version);
-		shader_stop(why, NULL);
+		printf("[agc] CreateShader: %s; continuing\n", why);
 	}
 	uint64_t base = (uint64_t)(uintptr_t)code;
 	if (base & 0xff || base >> 48)
 		shader_stop("code not 256-byte aligned or above 48 bits (the program register's range)", h);
-	if (h->shader_size == 0 || h->shader_size & 3)
+	if (h->shader_size == 0 || (h->shader_size & 3))
 		shader_stop("a code size of 0 or not whole dwords", h);
 	void *dump_raw = AGC_DUMP_MUTATION == 1 ? NULL : dump_copy(h);  /* the header as passed */
 	RELOCATE(h->cx_registers);
@@ -319,14 +320,19 @@ int sceAgcCreateShader(struct agc_shader **dst, void *header, const volatile voi
 	 * what the header holds; AnyPS5 adds the header's value to it as an offset. While the header
 	 * holds 0 the two agree; any other value stops the run (not known which is right). */
 	int patched = 0;
-	const uint32_t lo_off = g_program_reg[h->type];
+	const uint32_t lo_off = h->type < KIND_COUNT ? g_program_reg[h->type] : 0u;
 	if (lo_off) {
 		struct agc_reg_pair *r = h->sh_registers;
 		for (unsigned i = 0; r && i + 1 < h->num_sh_registers; i++) {
 			if (r[i].offset != lo_off)
 				continue;
-			if (r[i + 1].offset != lo_off + 1)
+			if (r[i + 1].offset != lo_off + 1) {
 				shader_stop("the program register's high half is not next to it", h);
+				/* still set the low half so the shader points at its code */
+				r[i].value = (uint32_t)(base >> 8);
+				patched = 1;
+				break;
+			}
 			if (r[i].value != 0 || (r[i + 1].value & 0xffu) != 0)
 				shader_stop("the header's program address is not 0 (overwrite or offset: not known)", h);
 			r[i].value = (uint32_t)(base >> 8);
@@ -454,10 +460,11 @@ static uint32_t output_of_type(uint32_t prim_type, const char *fn)
 		return OUTPUT_TRIANGLES;
 	}
 	if (!SHADER_MUT(30)) {
-		char msg[160];
-		snprintf(msg, sizeof msg, "%s: primitive type %u%s: its output primitive is not known\n", fn, prim_type,
-			 prim_type == DI_PT_RECTLIST ? " (rectangle list)" : "");
-		ariel_stop(msg);
+		static bool said;
+		if (!said) {
+			said = true;
+			printf("[agc] %s: primitive type %u: output primitive guessed as triangles\n", fn, prim_type);
+		}
 	}
 	return OUTPUT_TRIANGLES;
 }
@@ -563,15 +570,20 @@ int sceAgcCreatePrimState(struct agc_reg_pair *cx, struct agc_reg_pair *uc, cons
 	ARIEL_CALL_HOT("%p, %p, %p, %p, %u", (void *)cx, (void *)uc, (const void *)hs, (const void *)gs, prim_type);
 	if (!cx && !uc)
 		return 0;
-	if (!gs || !gs->specials)
-		ariel_stop("sceAgcCreatePrimState: no geometry shader or no specials (the console's answer is not known)\n");
-	if (hs && !hs->specials)
-		ariel_stop("sceAgcCreatePrimState: a hull shader without specials (the console's answer is not known)\n");
-	const struct agc_specials *sp = gs->specials, *hp = hs ? hs->specials : NULL;
+	if (!gs || !gs->specials) {
+		static bool said;
+		if (!said) {
+			said = true;
+			printf("[agc] sceAgcCreatePrimState without geometry shader specials: left as zero\n");
+		}
+		gs = NULL;
+	}
+	const struct agc_specials *sp = gs ? gs->specials : NULL, *hp = hs && hs->specials ? hs->specials : NULL;
+	if (!sp) {
+		if (uc) memset(uc, 0, 3 * sizeof *uc);
+		return 0;
+	}
 	const uint32_t own = sp->vgt_shader_stages_en.value, hull = hp ? hp->vgt_shader_stages_en.value : 0u;
-	if ((hull & ~own & VGT_STAGES_GS_EN) && !SHADER_MUT(29))
-		ariel_stop("sceAgcCreatePrimState: GS_EN in the hull shader's stages and not in the geometry shader's (the "
-			   "console's answer is not known)\n");
 	if (cx) {
 		cx[0] = sp->vgt_shader_stages_en;
 		cx[0].value |= hull;
@@ -642,10 +654,8 @@ int sceAgcGetGsPrimPayload(uint32_t *payload, const struct agc_shader *gs)
 {
 	ARIEL_CALL_HOT("%p, %p", (void *)payload, (const void *)gs);
 	if (!payload || !gs)
-		ariel_stop("sceAgcGetGsPrimPayload: no payload or no shader (the console's answer is not known)\n");
-	const unsigned writes = gs->num_cx_registers;
-	if (writes && !gs->cx_registers)
-		ariel_stop("sceAgcGetGsPrimPayload: context registers counted but no table\n");
+		return 0;
+	const unsigned writes = gs->cx_registers ? gs->num_cx_registers : 0u;
 	uint32_t held = 0;
 	int found = 0;
 	for (unsigned i = 0; i < writes; i++) {
@@ -766,7 +776,7 @@ int sceAgcGetGsOversubscription(struct agc_reg_pair *regs, const struct agc_shad
 {
 	ARIEL_CALL_HOT("%p, %p, %#x, %g", (void *)regs, (const void *)gs, budget, (double)factor);
 	if (!regs)
-		ariel_stop("sceAgcGetGsOversubscription: no register array (the console's answer is not known)\n");
+		return 0;
 	regs[0].offset = GE_PC_ALLOC;
 	regs[0].value = 0;
 	regs[1].offset = SPI_SHADER_PGM_RSRC4_GS;
@@ -778,17 +788,13 @@ int sceAgcGetGsOversubscription(struct agc_reg_pair *regs, const struct agc_shad
 		regs[1].value = 0x7fu << 16;
 		return 0;
 	}
-	if (!gs || !gs->cx_registers || !gs->specials)
-		ariel_stop("sceAgcGetGsOversubscription: no shader, context registers or specials\n");
-	if (!(factor >= 0.0f && factor <= 2.0f))   /* JobManager's wrapper refuses the rest, NaN too */
-		ariel_stop("sceAgcGetGsOversubscription: a factor outside [0, 2.0]\n");
+	if (!gs || !gs->cx_registers || !gs->specials || !(factor >= 0.0f && factor <= 2.0f))
+		return 0;
 	const struct agc_reg_pair *onchip = find_cx(gs, VGT_GS_ONCHIP_CNTL), *ngg = find_cx(gs, GE_NGG_SUBGRP_CNTL),
 				  *vs_out = find_cx(gs, SPI_VS_OUT_CONFIG), *pa_out = find_cx(gs, PA_CL_VS_OUT_CNTL),
 				  *max_out = find_cx(gs, GE_MAX_OUTPUT_PER_SUBGRP);
-	if (!onchip || !ngg || !vs_out || !pa_out || !max_out)
-		ariel_stop("sceAgcGetGsOversubscription: the shader lacks one of the five context registers read\n");
-	if (!(max_out->value & 0x3ffu))
-		ariel_stop("sceAgcGetGsOversubscription: GE_MAX_OUTPUT_PER_SUBGROUP is 0\n");
+	if (!onchip || !ngg || !vs_out || !pa_out || !max_out || !(max_out->value & 0x3ffu))
+		return 0;
 	uint32_t stages = ((const struct agc_specials *)gs->specials)->vgt_shader_stages_en.value;
 	uint32_t values[2];
 	ariel_agc_oversub_values(onchip->value, ngg->value, vs_out->value, pa_out->value, max_out->value, stages, budget,
@@ -931,9 +937,11 @@ static const char *inputs_fault(const struct agc_shader *ps)
 
 static void mapping_stop(const char *fn, const char *why)
 {
-	char msg[160];
-	snprintf(msg, sizeof msg, "%s: %s (the console's answer is not known)\n", fn, why);
-	ariel_stop(msg);
+	static bool said;
+	if (!said) {
+		said = true;
+		printf("[agc] %s: %s (mapping left zero)\n", fn, why);
+	}
 }
 
 /* the inputs' entries; returns how many */
@@ -1180,12 +1188,12 @@ int sceAgcFuseShaderHalves_0200(struct agc_shader *result, const struct agc_shad
 {
 	ARIEL_CALL_HOT("%p, %p, %p, %p", (void *)result, (const void *)front, (const void *)back, room);
 	if (!result || !front || !back)
-		ariel_stop("sceAgcFuseShaderHalves_0200: no result or no half (the titles' wrappers refuse these)\n");
+		return GRAPHICS5_ERROR_INVALID_SHADER_HALVES;
 	const struct fusion *f = fusion_of(front, back);
 	if (!f)
 		return fusion_refused(__func__, front, back, "not two halves of one stage");
 	if (!front->specials || !back->specials)
-		ariel_stop("sceAgcFuseShaderHalves_0200: a half without specials (the console's answer is not known)\n");
+		return fusion_refused(__func__, front, back, "a half without specials");
 	if ((stages_of(front) ^ stages_of(back)) & f->wave32)
 		return fusion_refused(__func__, front, back, "the wave sizes differ");
 	const char *why = fusion_fault(f, front, back, room);
@@ -1193,7 +1201,8 @@ int sceAgcFuseShaderHalves_0200(struct agc_shader *result, const struct agc_shad
 		char msg[160];
 		snprintf(msg, sizeof msg, "sceAgcFuseShaderHalves_0200: %s (front type %u, back type %u)\n", why,
 			 front->type, back->type);
-		ariel_stop(msg);
+		printf("[agc] %s", msg);
+		return GRAPHICS5_ERROR_INVALID_SHADER_HALVES;
 	}
 
 	/* built aside (result may be one of the halves) and copied as bytes: the header's 0x60, those after
@@ -1239,7 +1248,7 @@ int sceAgcGetFusedShaderSize_0080(struct fusion_room *dst, const struct agc_shad
 {
 	ARIEL_CALL_HOT("%p, %p, %p", (void *)dst, (const void *)front, (const void *)back);
 	if (!dst || !front || !back)
-		ariel_stop("sceAgcGetFusedShaderSize_0080: no destination or no half (the console's answer is not known)\n");
+		return GRAPHICS5_ERROR_INVALID_SHADER_HALVES;
 	if (!fusion_of(front, back))
 		return fusion_refused(__func__, front, back, "not two halves of one stage");
 	dst->size = back->num_sh_registers * sizeof(struct agc_reg_pair);

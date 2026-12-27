@@ -287,8 +287,8 @@ int scePadOpen(int user, int type, int index, const void *param)
 		       nth == REFUSALS_LOGGED ? "; the later refusals with this code are not logged" : "");
 	pthread_mutex_unlock(&g_lock);
 	if (!ret) {     /* with the lock free: the run's summary takes it */
-		ariel_stop("scePadOpen: every handle up to INT32_MAX given in this run (the console's answer is not known)\n");
-		return PAD_ERROR_FATAL;         /* not reached */
+		/* permissive: every handle used up; answer the fatal error instead of stopping */
+		ret = PAD_ERROR_FATAL;
 	}
 	return ret;
 }

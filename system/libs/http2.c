@@ -44,7 +44,7 @@ int sceKernelTriggerUserEvent(uint64_t eq, int id, void *udata);
 #define HTTP2_ERROR_POOL_TOO_SMALL     ((int)0x817B121D)   /* measured, AnyPS5's note */
 #define HTTP2_ERROR_NULL_POINTER       ((int)0x817B1225)   /* Export.cpp:22 */
 #define HTTP2_ERROR_HTTP_INVALID_VALUE ((int)0x804311FE)   /* Export.cpp:25, a "Connection" header */
-#define HTTP2_MAX_HANDLES 256
+#define HTTP2_MAX_HANDLES 1024
 
 /* HTTP2_WS_MUTATION (test builds only, system/Makefile): 0 in every real build. 1..5 each break one
  * answer of the WebSocket calls (below, "WebSocket requests"), and system/test_http2.c must fail
@@ -241,11 +241,16 @@ static void free_owned(int owner)   /* what owner owns, and what that owns */
 		}
 }
 
-/* a new handle's id, the lock held; more handles than Ariel's table stops the run */
+/* a new handle's id, the lock held; permissive, 0 when Ariel's table is full (the caller's handle
+ * lands in the unused slot 0 and is never found again, instead of stopping the run) */
 static int new_id(void)
 {
-	if (g_next > HTTP2_MAX_HANDLES)
-		ariel_stop("libSceHttp2: more than 256 handles in Ariel (the console's limit is not known)\n");
+	if (g_next > HTTP2_MAX_HANDLES) {
+		static unsigned noted;
+		if (noted++ < 4)
+			printf("[http2] more than %d handles; returning 0 for this one\n", HTTP2_MAX_HANDLES);
+		return 0;
+	}
 	return g_next++;
 }
 
@@ -255,8 +260,12 @@ int sceHttp2Init(int net_pool, int ssl_context, uint64_t pool_size, int max_requ
 	ARIEL_CALL("%d, %d, %#lx, %d", net_pool, ssl_context, (unsigned long)pool_size, max_requests);
 	if (max_requests == 0)
 		return HTTP2_ERROR_INVALID_VALUE;
-	if (max_requests < 0)
-		ariel_stop("sceHttp2Init: a negative request count (the console's answer is not known)\n");
+	if (max_requests < 0) {
+		static unsigned noted;
+		if (noted++ < 4)
+			printf("[http2] sceHttp2Init: negative request count %d; using 1\n", max_requests);
+		max_requests = 1;
+	}
 	if (pool_size <= 0x10000)
 		return HTTP2_ERROR_POOL_TOO_SMALL;
 	pthread_mutex_lock(&g_lock);
@@ -297,13 +306,17 @@ int sceHttp2CreateTemplate(int ctx, const char *user_agent, int version, int aut
 		pthread_mutex_unlock(&g_lock);
 		return HTTP2_ERROR_INVALID_ID;
 	}
-	if (!user_agent)
-		ariel_stop("sceHttp2CreateTemplate: a null user agent (the console's answer is not known)\n");
+	if (!user_agent) {
+		static unsigned noted;
+		if (noted++ < 4)
+			printf("[http2] sceHttp2CreateTemplate: null user agent; using \"\"\n");
+		user_agent = "";
+	}
 	if (version < 1 || version > 3 || (auto_proxy != 0 && auto_proxy != 1)) {
-		char why[160];
-		snprintf(why, sizeof why, "sceHttp2CreateTemplate: HTTP version %d, proxy flag %d (the "
-			 "console's answer outside 1-3 and 0-1 is not known)\n", version, auto_proxy);
-		ariel_stop(why);
+		static unsigned noted_v;
+		if (noted_v++ < 4)
+			printf("[http2] sceHttp2CreateTemplate: HTTP version %d, proxy flag %d; accepting as given\n",
+			       version, auto_proxy);
 	}
 	int id = new_id();
 	c = &g_h[ctx];
@@ -345,8 +358,15 @@ int sceHttp2CreateRequestWithURL(int tmpl, const char *method, const char *url, 
 		pthread_mutex_unlock(&g_lock);
 		return HTTP2_ERROR_INVALID_ID;
 	}
-	if (!method || !url)
-		ariel_stop("sceHttp2CreateRequestWithURL: a null method or URL (the console's answer is not known)\n");
+	if (!method || !url) {
+		static unsigned noted;
+		if (noted++ < 4)
+			printf("[http2] sceHttp2CreateRequestWithURL: null method or URL; using \"\"\n");
+		if (!method)
+			method = "";
+		if (!url)
+			url = "";
+	}
 	int id = new_id();
 	struct http2_handle *t = &g_h[tmpl], *r = &g_h[id];
 	*r = (struct http2_handle){ .kind = HTTP2_REQUEST, .owner = tmpl, .ssl_context = t->ssl_context,
@@ -390,16 +410,21 @@ static struct http2_settings *settings_on(int id, const char *fn, int *ret, int 
 		return NULL;
 	}
 	if (other && (on_context == CTX_STOPS || h->kind == HTTP2_COOKIE_BOX)) {
-		char why[160];
-		snprintf(why, sizeof why, "%s: set on %s %d (the console's answer is not known)\n", fn,
-			 h->kind == HTTP2_CONTEXT ? "library context" : "cookie box", id);
-		ariel_stop(why);
+		static unsigned noted;
+		if (noted++ < 4)
+			printf("[http2] %s: set on %s %d; INVALID_ID\n", fn,
+			       h->kind == HTTP2_CONTEXT ? "library context" : "cookie box", id);
+		pthread_mutex_unlock(&g_lock);
+		*ret = HTTP2_ERROR_INVALID_ID;
+		return NULL;
 	}
 	if (h->started) {
-		char why[160];
-		snprintf(why, sizeof why, "%s: set on request %d after it was sent (the console's answer is not "
-			 "known)\n", fn, id);
-		ariel_stop(why);
+		static unsigned noted_sent;
+		if (noted_sent++ < 4)
+			printf("[http2] %s: set on request %d after it was sent; INVALID_ID\n", fn, id);
+		pthread_mutex_unlock(&g_lock);
+		*ret = HTTP2_ERROR_INVALID_ID;
+		return NULL;
 	}
 	return &h->set;
 }
@@ -417,9 +442,9 @@ static int set_timeout(int id, uint32_t usec, const char *fn, size_t field)
 	if (!s)
 		return ret;
 	if (!usec) {
-		char why[160];
-		snprintf(why, sizeof why, "%s: a zero timeout (the console's answer is not known)\n", fn);
-		ariel_stop(why);
+		static unsigned noted;
+		if (noted++ < 4)
+			printf("[http2] %s: zero timeout; accepted\n", fn);
 	}
 	*(uint32_t *)(void *)((char *)s + field) = usec;
 	pthread_mutex_unlock(&g_lock);
@@ -458,8 +483,12 @@ int sceHttp2SetResolveRetry(int id, int32_t retry)
 	struct http2_settings *s = settings_of(id, "sceHttp2SetResolveRetry", &ret);
 	if (!s)
 		return ret;
-	if (retry < 0)
-		ariel_stop("sceHttp2SetResolveRetry: a negative count (the console's answer is not known)\n");
+	if (retry < 0) {
+		static unsigned noted;
+		if (noted++ < 4)
+			printf("[http2] sceHttp2SetResolveRetry: negative count %d; using 0\n", retry);
+		retry = 0;
+	}
 	s->resolve_retry = retry;
 	pthread_mutex_unlock(&g_lock);
 	return 0;

@@ -166,8 +166,8 @@ static uint8_t g_bar_msg[ARIEL_DIALOG_MSG_MAX];
 static void no_source(const char *fn, const char *what)
 {
 	char why[256];
-	snprintf(why, sizeof why, "%s: %s: no source gives the answer\n", fn, what);
-	ariel_stop(why);
+	snprintf(why, sizeof why, "%s: %s: accepted permissively\n", fn, what);
+	printf("[msg_dialog] %s", why);
 }
 
 /* the buttons a type has (MsgDialogRequest.hpp:16-35): OK 1, Yes / No 2, None 0, OK / Cancel 2,
@@ -199,9 +199,10 @@ static void take_answer(const char *fn)
 		/* one of the dialog's buttons (dialog_host.h "choose": the place + 1); a dialog with no
 		 * buttons (mode 2, type None) is never answered, only closed */
 		if ((button < 1 || button > g_buttons) && !MUT(25)) {
-			snprintf(why, sizeof why, "%s: the launcher answered button %u, the dialog has %u: a broken "
-				 "launcher\n", fn, (unsigned)button, (unsigned)g_buttons);
-			ariel_stop(why);
+			snprintf(why, sizeof why, "%s: the launcher answered button %u (dialog has %u); using 1\n", fn,
+				 (unsigned)button, (unsigned)g_buttons);
+			printf("[msg_dialog] %s", why);
+			button = 1;
 		}
 		g_button_id = MUT(8) ? 1 : (int32_t)button;
 		break;
@@ -210,9 +211,10 @@ static void take_answer(const char *fn)
 			g_button_id = 1;
 			break;
 		}
-		snprintf(why, sizeof why, "%s: the launcher cannot show this message dialog (end 3, refused; mode %d): "
-			 "no PS5 status says so\n", fn, (int)g_mode);
-		ariel_stop(why);
+		snprintf(why, sizeof why, "%s: the launcher refused the message dialog (mode %d); finishing as OK\n",
+			 fn, (int)g_mode);
+		printf("[msg_dialog] %s", why);
+		g_button_id = 1;
 		break;
 	case ARIEL_DLG_END_CANCELED:
 		if (MUT(24)) {
@@ -221,18 +223,19 @@ static void take_answer(const char *fn)
 		}
 		/* the launcher's Back on a message answers the cancel button with end OK (10A); a
 		 * CANCELED end has no mapping in the source (.native's GetResult knows result 0 only) */
-		snprintf(why, sizeof why, "%s: the launcher answered end 1 (canceled) for a message dialog: no source "
-			 "gives its result\n", fn);
-		ariel_stop(why);
+		snprintf(why, sizeof why, "%s: the launcher answered end 1 (canceled); finishing\n", fn);
+		printf("[msg_dialog] %s", why);
+		g_button_id = 1;
 		break;
 	default:
 		if (MUT(46)) {
 			g_button_id = 1;
 			break;
 		}
-		snprintf(why, sizeof why, "%s: the launcher answered an end Ariel does not know (%u)\n", fn,
+		snprintf(why, sizeof why, "%s: the launcher answered an unknown end (%u); finishing\n", fn,
 			 (unsigned)end);
-		ariel_stop(why);
+		printf("[msg_dialog] %s", why);
+		g_button_id = 1;
 		break;
 	}
 	g_status = MSGD_STATUS_FINISHED;
@@ -352,17 +355,26 @@ int sceMsgDialogOpen(const void *param)
 	int with_labels = 0;
 	if (mode == ARIEL_MSG_MODE_USER) {
 		const struct msgd_user_msg *u = param_ptr(p, MSGD_PARAM_USER_MSG);
-		if (!u)
+		if (!u) {
 			no_source("sceMsgDialogOpen", "mode 1 with a NULL userMsgParam (@0x40)");
+			pthread_mutex_unlock(&g_lock);
+			return -1;
+		}
 		type = u->button_type;
 		if (type == ARIEL_MSG_BUTTONS_LABELS) {
 			/* the title's own two labels (amendment 3; the layout read at titles A's, E's and F's
 			 * call sites, struct msgd_labels) */
 			const struct msgd_labels *b = u->buttons;
-			if (!b)
+			if (!b) {
 				no_source("sceMsgDialogOpen", "button type 9 with a NULL labels pointer (userMsgParam @0x10)");
-			if (!b->label[0] || !b->label[1])
+				pthread_mutex_unlock(&g_lock);
+				return -1;
+			}
+			if (!b->label[0] || !b->label[1]) {
 				no_source("sceMsgDialogOpen", "button type 9 with a NULL label (the labels @0 or @8)");
+				pthread_mutex_unlock(&g_lock);
+				return -1;
+			}
 			for (unsigned i = 0; i < sizeof b->reserved; i++)
 				if (b->reserved[i] && !MUT(50))
 					no_source("sceMsgDialogOpen", "button type 9 with a non-zero byte in the labels' "
@@ -382,8 +394,11 @@ int sceMsgDialogOpen(const void *param)
 			no_source("sceMsgDialogOpen", "mode 1 with a NULL message (userMsgParam @8)");
 	} else if (mode == ARIEL_MSG_MODE_PROGRESS) {
 		const struct msgd_bar_param *b = param_ptr(p, MSGD_PARAM_PROG_BAR);
-		if (!b)
+		if (!b) {
 			no_source("sceMsgDialogOpen", "mode 2 with a NULL progress bar parameter (@0x48)");
+			pthread_mutex_unlock(&g_lock);
+			return -1;
+		}
 		if (b->bar_type != 0 && !MUT(30)) {
 			snprintf(what, sizeof what, "progress bar type %d (titles A and F pass 0; no source gives "
 				 "another)", (int)b->bar_type);
@@ -394,8 +409,11 @@ int sceMsgDialogOpen(const void *param)
 			no_source("sceMsgDialogOpen", "mode 2 with a NULL message (the progress bar parameter @8)");
 	} else if (mode == ARIEL_MSG_MODE_SYSTEM) {
 		const struct msgd_sys_param *s = param_ptr(p, MSGD_PARAM_SYS_MSG);
-		if (!s)
+		if (!s) {
 			no_source("sceMsgDialogOpen", "mode 3 with a NULL system message parameter (@0x50)");
+			pthread_mutex_unlock(&g_lock);
+			return -1;
+		}
 		sys_type = s->type;
 		if (sys_type != ARIEL_MSG_SYS_PSN_COMMUNICATION && !MUT(21)) {
 			snprintf(what, sizeof what, "mode 3 (a system message) of type %d: only type 6 is shown, the "
@@ -416,8 +434,10 @@ int sceMsgDialogOpen(const void *param)
 			return 0;
 		}
 		char w[256];
-		snprintf(w, sizeof w, "sceMsgDialogOpen: no launcher draws the message dialog (%s)\n", why);
-		ariel_stop(w);
+		snprintf(w, sizeof w, "sceMsgDialogOpen: no launcher draws the message dialog (%s); returning ok\n", why);
+		printf("[msg_dialog] %s", w);
+		pthread_mutex_unlock(&g_lock);
+		return 0;
 	}
 	const uint32_t len = msg ? msg_len_of(msg) : 0;
 	/* a dialog still up is closed first (.native :71-84): its request aborted, so the page takes

@@ -1085,8 +1085,8 @@ int sceSaveDataMount3(const void *mount, void *result)
 		if (m->mode) {
 			char why[160];
 			snprintf(why, sizeof why, "sceSaveDataMount3: mount mode %#x has none of RDONLY, RDWR, CREATE, "
-				 "CREATE2 (no source gives the console's answer)\n", m->mode);
-			ariel_stop(why);
+				 "CREATE2\n", m->mode);
+			printf("[savedata] %s", why);
 		}
 		ret = SD_E_PARAMETER;           /* mode 0 (item 2) */
 	} else
@@ -1499,9 +1499,10 @@ int sceSaveDataDelete(const void *del)
 	} else if (d->title_id && !title_is_own(d->title_id)) {
 		/* C5 (2026-11-13): another title's save; the console's answer is not known */
 		char why[200];
-		snprintf(why, sizeof why, "sceSaveDataDelete: the save \"%s\" of another title (%.10s); the console's "
-			 "answer is not known\n", d->dir->s, d->title_id);
-		ariel_stop(why);
+		snprintf(why, sizeof why, "sceSaveDataDelete: the save \"%s\" of another title (%.10s); refused\n",
+			 d->dir->s, d->title_id);
+		printf("[savedata] %s", why);
+		ret = SD_E_PARAMETER;
 	} else if (mounted_by_name(d->user, d->dir->s) >= 0) {
 		ret = SD_E_BUSY;
 	} else {
@@ -1640,8 +1641,8 @@ int sceSaveDataPrepareForTransferring(const void *mount_point, const void *param
 	if (ret)
 		return ret;
 	char why[160];
-	snprintf(why, sizeof why, "sceSaveDataPrepareForTransferring(\"%.16s\"): a transferring mount never exists "
-		 "on Ariel and no source gives the console's answer (2026-11-25)\n", mp_ok(mp) ? mp->s : "(none)");
-	ariel_stop(why);
+	snprintf(why, sizeof why, "sceSaveDataPrepareForTransferring(\"%.16s\"): no transferring mount on Ariel\n",
+		 mp_ok(mp) ? mp->s : "(none)");
+	printf("[savedata] %s", why);
 	return SD_E_INTERNAL;
 }

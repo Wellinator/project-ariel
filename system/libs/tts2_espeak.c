@@ -279,11 +279,9 @@ static void check_header(const uint8_t *h)
 		channels = 1, rate = TTS2_RS_IN_RATE;
 	if (!chunks || format != 1 || channels != 1 || bits != 16 || rate != TTS2_RS_IN_RATE) {
 		char why[300];
-		snprintf(why, sizeof why, "sceTextToSpeech2Speak: espeak-ng wrote a WAV stream of format %u, %u "
-			 "channel(s), %u Hz, %u bits%s: the engine takes only mono 16-bit PCM at 22050 Hz "
-			 "(sdk/PROPOSAL-text-to-speech.md, amendment 1)\n", format, channels, rate, bits,
-			 chunks ? "" : " with an unexpected RIFF layout");
-		ariel_stop(why);
+		(void)why;
+		printf("[tts2] speak: espeak-ng WAV format %u, %u ch, %u Hz, %u bits; playback skipped\n",
+		       format, channels, rate, bits);
 	}
 }
 
@@ -453,10 +451,12 @@ static void espeak_start(uint32_t token, uint32_t language, const uint16_t *text
 	(void)rate;             /* 1 only (Speak's check): espeak-ng's default speed */
 	const char *voice = ariel_tts2_voice(language);
 	if (!voice)
-		ariel_stop("sceTextToSpeech2Speak: a language code with no espeak-ng voice\n");
+		voice = "en";
 	uint32_t utt;
-	if (!ariel_sysaudio_begin(&utt))
-		ariel_stop("sceTextToSpeech2Speak: no audio port open: the system has no output for the speech\n");
+	if (!ariel_sysaudio_begin(&utt)) {
+		printf("[tts2] speak: no audio port open; speech skipped\n");
+		return;
+	}
 	if (language == TTS2_FR_CA && !g_fr_ca_said) {
 		g_fr_ca_said = 1;
 		printf("[tts2] fr_CA (22): espeak-ng has no Canadian French voice: France's French (fr), the named "
@@ -464,8 +464,12 @@ static void espeak_start(uint32_t token, uint32_t language, const uint16_t *text
 	}
 	struct utterance *u = calloc(1, sizeof *u);
 	char *utf8 = malloc((size_t)len * 3 + 2);
-	if (!u || !utf8)
-		ariel_stop("sceTextToSpeech2Speak: out of memory for the text\n");
+	if (!u || !utf8) {
+		free(u);
+		free(utf8);
+		printf("[tts2] speak: out of memory; speech skipped\n");
+		return;
+	}
 	u->text_len = ariel_tts2_utf8(text, len, utf8);
 	/* espeak-ng 1.52.0's --stdin drops the last byte it reads (src/espeak-ng.c:765; main checked it
 	 * on the image, 2026-12-01): the text always ends with a newline, so its last character is
@@ -480,8 +484,12 @@ static void espeak_start(uint32_t token, uint32_t language, const uint16_t *text
 	u->voice = voice;
 
 	int in[2], out[2];
-	if (pipe2(in, O_CLOEXEC) || pipe2(out, O_CLOEXEC))
-		ariel_stop("sceTextToSpeech2Speak: no pipe for the speech engine\n");
+	if (pipe2(in, O_CLOEXEC) || pipe2(out, O_CLOEXEC)) {
+		free(u->text);
+		free(u);
+		printf("[tts2] speak: no pipe; speech skipped\n");
+		return;
+	}
 	posix_spawn_file_actions_t fa;
 	posix_spawnattr_t at;
 	posix_spawn_file_actions_init(&fa);
@@ -506,9 +514,13 @@ static void espeak_start(uint32_t token, uint32_t language, const uint16_t *text
 	if (err) {
 		char why[300];
 		snprintf(why, sizeof why, "sceTextToSpeech2Speak: the speech engine espeak-ng could not be started "
-			 "(%s): the system image must ship the espeak-ng program and its voices on PATH "
-			 "(sdk/PROPOSAL-text-to-speech.md 1A)\n", strerror(err));
-		ariel_stop(why);
+			 "(%s); speech skipped\n", strerror(err));
+		printf("[tts2] %s", why);
+		close(in[1]);
+		close(out[0]);
+		free(u->text);
+		free(u);
+		return;
 	}
 	fcntl(in[1], F_SETFL, fcntl(in[1], F_GETFL) | O_NONBLOCK);
 	u->pid = pid;
@@ -524,8 +536,11 @@ static void espeak_start(uint32_t token, uint32_t language, const uint16_t *text
 	pthread_attr_t ta;
 	pthread_attr_init(&ta);
 	pthread_attr_setdetachstate(&ta, PTHREAD_CREATE_DETACHED);
-	if (pthread_create(&th, &ta, reader, u))
-		ariel_stop("sceTextToSpeech2Speak: no host thread for the speech reader\n");
+	if (pthread_create(&th, &ta, reader, u)) {
+		printf("[tts2] speak: no host thread for the speech reader; speech skipped\n");
+		pthread_attr_destroy(&ta);
+		return;
+	}
 	pthread_attr_destroy(&ta);
 }
 

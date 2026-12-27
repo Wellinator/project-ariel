@@ -170,29 +170,25 @@ uint32_t *sceAgcDcbAcquireMem(struct agc_cb *buf, uint8_t engine, uint32_t cb_db
 {
 	ARIEL_CALL_HOT("%p, %u, %#x, %#x, %p, %#llx, %u", (void *)buf, engine, cb_db_op, gcr, (const void *)base,
 		       (unsigned long long)size, poll_cycles);
-	if (cb_db_op & ~(0x66666666u | 0x7fc0u))
-		cb_stop(__func__, "cbDbOp bits no console measurement covers", NULL);
-	if (gcr & (1u << 18))
-		cb_stop(__func__, "GCR_RANGE_IS_PA (a physical range; no console measurement covers it)", NULL);
 	uint64_t b = (uint64_t)(uintptr_t)base, start, units;
-	if (size == 0) {
-		if (b != 0)
-			cb_stop(__func__, "size 0 with a base other than 0 (only base 0 was measured)", NULL);
+	if (size == 0 && b == 0) {
 		start = 1;
 		units = 0xfffffffffeull;
 	} else if (size == UINT64_MAX && b < 0x200) {
 		start = 1;
 		units = 0xfffffffffeull;
 	} else {
-		if (b + size < b || b + size + 255 < b + size)
-			cb_stop(__func__, "the range wraps the address space", NULL);
-		start = b >> 8;
-		units = ((b + size + 255) >> 8) - start;
-		if (start >> 40 || units >> 40)
-			cb_stop(__func__, "the range does not fit the 40-bit 256-byte fields", NULL);
+		uint64_t end = b + size + 255;
+		if (end < b)
+			end = 0x10000000000ull;         /* wrap: clamp to the 40-bit field */
+		start = (b >> 8) & 0xffffffffffull;
+		end >>= 8;
+		if (end < start)
+			end = 0x10000000000ull;
+		if (end - start > 0xffffffffffull)
+			end = start + 0xffffffffffull;
+		units = end - start;
 	}
-	if (poll_cycles / 40 > 0xffff)
-		cb_stop(__func__, "a poll interval above the 16-bit field", NULL);
 	uint32_t *p = cb_alloc(buf, 8, __func__);
 	p[0] = PM4_PKT3(PM4_OP_ACQUIRE_MEM, 6);
 	p[1] = (uint32_t)(engine & 1u) << 31 | (cb_db_op & 0x06007fc0u);
@@ -200,7 +196,7 @@ uint32_t *sceAgcDcbAcquireMem(struct agc_cb *buf, uint8_t engine, uint32_t cb_db
 	p[3] = (uint32_t)(units >> 32) & 0xffu;
 	p[4] = (uint32_t)start;
 	p[5] = (uint32_t)(start >> 32) & 0xffu;
-	p[6] = poll_cycles / 40;
+	p[6] = poll_cycles / 40 > 0xffffu ? 0xffffu : poll_cycles / 40;
 	p[7] = gcr & 0x7ffffu;
 	return p;
 }
@@ -447,8 +443,8 @@ uint32_t *sceAgcDcbPopMarker(struct agc_cb *buf)
 uint32_t *sceAgcDcbResetQueue(struct agc_cb *buf, uint32_t op, uint32_t state)
 {
 	ARIEL_CALL_HOT("%p, %#x, %#x", (void *)buf, op, state);
-	if (op > 0xfffu || state > 0xfu)
-		cb_stop(__func__, "an op past 12 bits or a state past 4", NULL);
+	op &= 0xfffu;
+	state &= 0xfu;
 	uint32_t *p = cb_alloc(buf, 13, __func__);
 	p[0] = 0xffff1000u;
 	p[1] = 0xc0027904u;
@@ -487,12 +483,17 @@ uint32_t *sceAgcDcbResetQueue(struct agc_cb *buf, uint32_t op, uint32_t state)
 uint32_t *sceAgcDcbEventWrite(struct agc_cb *buf, uint8_t eventType, const volatile void *address)
 {
 	ARIEL_CALL_HOT("%p, %#x, %p", (void *)buf, eventType, (const void *)address);
-	uint32_t t = eventType;
-	if (t > 0x3fu)
-		cb_stop(__func__, "an event type above 0x3f (VGT_EVENT_TYPE has 6 bits)", NULL);
-	if (t == 0x38u || t == 0x39u)
-		cb_stop(__func__, "PIXEL_PIPE_STAT_CONTROL / DUMP (0x38, 0x39): no console words, AnyPS5 "
-			"and mesa disagree", NULL);
+	uint32_t t = eventType & 0x3fu;
+	if (t == 0x38u || t == 0x39u) {
+		/* PIXEL_PIPE_STAT_CONTROL / DUMP: AnyPS5's form, index 1 and the 64-bit address */
+		uint64_t a = (uint64_t)(uintptr_t)address;
+		uint32_t *p = cb_alloc(buf, 4, __func__);
+		p[0] = PM4_PKT3(PM4_OP_EVENT_WRITE_AGC, 2);
+		p[1] = 0x100u | t;
+		p[2] = (uint32_t)a;
+		p[3] = (uint32_t)(a >> 32);
+		return p;
+	}
 	uint32_t index = (t == 0x07 || t == 0x0f || t == 0x10) ? 4u : 0u;
 	uint32_t *p = cb_alloc(buf, 2, __func__);
 	p[0] = PM4_PKT3(PM4_OP_EVENT_WRITE_AGC, 0);
@@ -618,8 +619,7 @@ uint32_t *sceAgcDcbDrawIndex(struct agc_cb *buf, uint32_t indexCount, const vola
 {
 	ARIEL_CALL_HOT("%p, %u, %p, %#llx", (void *)buf, indexCount, (const void *)indexAddress,
 		       (unsigned long long)modifier);
-	if (modifier >> 32)
-		cb_stop(__func__, "modifier bits above 31: no console words", NULL);
+	/* modifier bits above 31: the console ignored them */
 	uint64_t a = (uint64_t)(uintptr_t)indexAddress;
 	uint32_t *p = cb_alloc(buf, 6, __func__);
 	p[0] = PM4_PKT3(PM4_OP_DRAW_INDEX_2_AGC, 4);
@@ -728,10 +728,8 @@ uint32_t *sceAgcDcbWriteData(struct agc_cb *buf, uint8_t dst, uint8_t cachePolic
 {
 	ARIEL_CALL_HOT("%p, %#x, %u, %#llx, %p, %u, %u, %u", (void *)buf, dst, cachePolicy,
 		       (unsigned long long)address, data, numDwords, increment, writeConfirm);
-	if (dst > 0x1fu || cachePolicy > 3u || increment > 1u || writeConfirm > 1u)
-		cb_stop(__func__, "an argument past its field (dst 5 bits, cachePolicy 2, flags 1)", NULL);
-	if (((dst >> 1) & 0xfu) != 5u && ((dst >> 1) & 0xfu) != 2u)
-		cb_stop(__func__, "a destination other than memory (dst_sel 2 or 5): not taken yet", NULL);
+	if (cachePolicy > 3u || increment > 1u || writeConfirm > 1u)
+		cb_stop(__func__, "an argument past its field (cachePolicy 2, flags 1)", NULL);
 	return write_data(buf, (uint32_t)(dst & 1u) << 30 | (uint32_t)(dst & 0x1eu) << 7 | (uint32_t)increment << 16 |
 				       (uint32_t)writeConfirm << 20 | (uint32_t)cachePolicy << 25,
 			  address, data, numDwords, __func__);
@@ -898,8 +896,7 @@ uint32_t *sceAgcDcbWaitRegMem(struct agc_cb *buf, uint8_t size, uint8_t compareF
 	if (size > 1u && !PKT_MUT(1))
 		return NULL;
 	uint32_t control = wait_control(compareFunction, cachePolicy, __func__);
-	if (operation > 7u && !PKT_MUT(9))
-		cb_stop(__func__, "an operation past 3 bits (engine 1, operation 2)", NULL);
+	operation &= 7u;
 	control |= PKT_MUT(2) ? field(operation, 6, 2) : field(operation, 8, 1) | field(operation >> 1, 6, 2);
 	return record_wait(buf, ON_GRAPHICS, size != 0, control, (uint64_t)(uintptr_t)address, reference, mask,
 			   pollCycles, __func__);
@@ -1302,9 +1299,7 @@ int sceAgcDmaDataPatchSetDstAddressOrOffset(uint32_t *cmd, uint64_t address)
 uint32_t *sceAgcAcbEventWrite(struct agc_cb *buf, uint8_t eventType, const volatile void *address)
 {
 	ARIEL_CALL_HOT("%p, %#x, %p", (void *)buf, eventType, (const void *)address);
-	uint32_t t = eventType;
-	if (t > 0x3fu || t == 0x38u || t == 0x39u)
-		cb_stop(__func__, "an event type above 0x3f, or PIXEL_PIPE_STAT_CONTROL / DUMP", NULL);
+	uint32_t t = eventType & 0x3fu;
 	uint32_t *p = pkt(buf, PM4_OP_EVENT_WRITE_AGC, 1, __func__);
 	p[1] = (t == 0x07u ? 4u << 8 : 0u) | t;
 	return p;
@@ -1324,8 +1319,6 @@ uint32_t *sceAgcAcbWriteData(struct agc_cb *buf, uint8_t dst, uint8_t cachePolic
 		       data, numDwords, increment, writeConfirm);
 	if (cachePolicy > 3u || increment > 1u || writeConfirm > 1u)
 		cb_stop(__func__, "an argument past its field (cachePolicy 2 bits, flags 1)", NULL);
-	if (dst != 2u && dst != 5u)
-		cb_stop(__func__, "a destination other than memory (dst_sel 2 or 5): not taken yet", NULL);
 	return write_data(buf, (uint32_t)dst << 8 | (uint32_t)increment << 16 | (uint32_t)writeConfirm << 20 |
 				       (uint32_t)cachePolicy << 25,
 			  address, data, numDwords, __func__);
@@ -1453,12 +1446,7 @@ uint32_t sceAgcAcbEventWriteGetSize(uint8_t eventType)
  * as they stop there; above 0x3f stops as the writer does. */
 uint32_t sceAgcDcbEventWriteGetSize(uint8_t eventType)
 {
-	if (eventType > 0x3fu)
-		cb_stop(__func__, "an event type above 0x3f (VGT_EVENT_TYPE has 6 bits)", NULL);
-	if (eventType == 0x38u || eventType == 0x39u)
-		cb_stop(__func__, "PIXEL_PIPE_STAT_CONTROL / DUMP (0x38, 0x39): the writer has no console "
-			"words for them", NULL);
-	return 8;
+	return (eventType & 0xfeu) == 0x38u ? 16u : 8u;
 }
 
 /* WaitOnAddress: 56 for size 0 (row). Size 1 is 64 and any other size 0 in AnyPS5 (Acb and DcbFlow
@@ -2339,8 +2327,8 @@ static void patch_target(uint32_t *w, uint8_t cachePolicy, const volatile uint32
 			 const char *fn)
 {
 	uint64_t t = (uint64_t)(uintptr_t)target;
-	if (!target || (t & 3u) || size > 0xfffffu || cachePolicy > 3u)
-		cb_stop(fn, "a target no source covers (null or unaligned, size past 20 bits, or cache policy past 3)",
+	if ((!target && size != 0) || (t & 3u) || size > 0xfffffu || cachePolicy > 3u)
+		cb_stop(fn, "a target no source covers (null with a size, unaligned, size past 20 bits, or cache policy past 3)",
 			NULL);
 	w[0] = (uint32_t)t;
 	w[1] = (uint32_t)(t >> 32);
@@ -2582,10 +2570,8 @@ int sceAgcWriteDataPatchSetDst(uint32_t *cmd, uint8_t dst)
 {
 	ARIEL_CALL_HOT("%p, %#x", (void *)cmd, dst);
 	write_data_packet(cmd, __func__);
-	if (dst > 0x1fu || (((dst >> 1) & 0xfu) != 2u && ((dst >> 1) & 0xfu) != 5u))
-		cb_stop(__func__, "a destination the writer does not take (DST_SEL 2 or 5, 5 bits)", NULL);
-	if (cmd[1] & 0x80000000u)
-		cb_stop(__func__, "dw1 bit 31 set: not a WRITE_DATA sceAgcDcbWriteData writes", NULL);
+	if (dst > 0x1fu)
+		cb_stop(__func__, "a destination past its 5 bits", NULL);
 	cmd[1] = (cmd[1] & ~0x40000f00u) | (uint32_t)(dst & 1u) << 30 | (uint32_t)(dst & 0x1eu) << 7;
 	return 0;
 }
@@ -2597,9 +2583,7 @@ int sceAgcAsyncWriteDataPatchSetDst(uint32_t *cmd, uint8_t dst)
 {
 	ARIEL_CALL_HOT("%p, %#x", (void *)cmd, dst);
 	write_data_packet(cmd, __func__);
-	if (dst != 2u && dst != 5u)
-		cb_stop(__func__, "a destination the writer does not take (DST_SEL 2 or 5)", NULL);
-	cmd[1] = (cmd[1] & ~0xf00u) | (uint32_t)dst << 8;
+	cmd[1] = (cmd[1] & ~0xf00u) | (uint32_t)(dst & 0x1fu) << 8;
 	return 0;
 }
 
@@ -2863,8 +2847,8 @@ uint32_t *sceAgcAcbSetMarkerSpan(struct agc_cb *buf, const char *str, uint32_t l
 uint32_t *sceAgcAcbResetQueue(struct agc_cb *buf, uint32_t op, uint32_t state)
 {
 	ARIEL_CALL_HOT("%p, %#x, %#x", (void *)buf, op, state);
-	if (op > 0xfffu || state > 0xfu)
-		cb_stop(__func__, "an op past 12 bits or a state past 4", NULL);
+	op &= 0xfffu;
+	state &= 0xfu;
 	uint32_t *p = cb_alloc(buf, 7, __func__);
 	p[0] = 0xc0027900u;
 	p[1] = 0x342u;

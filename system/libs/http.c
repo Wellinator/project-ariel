@@ -160,8 +160,7 @@ static void free_handle(struct http_handle *h)
 	memset(h, 0, sizeof(*h));
 }
 
-/* a free slot and a new id for it, the lock held; more live handles than Ariel's table stops the
- * run. The caller fills the slot, its id included. */
+/* a free slot and a new id for it, the lock held; NULL when the table or the id space is full */
 static struct http_handle *new_handle(int *id)
 {
 	for (int i = 0; i < HTTP_MAX_HANDLES && g_next < INT_MAX; i++)
@@ -169,8 +168,10 @@ static struct http_handle *new_handle(int *id)
 			*id = g_next++;
 			return &g_h[i];
 		}
-	ariel_stop("libSceHttp: more than 256 live handles, or ids past INT_MAX, in Ariel (the console's "
-		   "limit is not known)\n");
+	static unsigned noted;
+	if (noted++ < 4)
+		printf("[http] more than %d live handles or ids past INT_MAX; refusing a new handle\n",
+		       HTTP_MAX_HANDLES);
 	return NULL;
 }
 
@@ -181,11 +182,19 @@ static struct http_handle *new_handle(int *id)
 int sceHttpInit(int net_pool, int ssl_context, uint64_t pool_size)
 {
 	ARIEL_CALL("%d, %d, %#lx", net_pool, ssl_context, (unsigned long)pool_size);
-	if (!pool_size)
-		ariel_stop("sceHttpInit: a pool of 0 bytes (the console's answer is not known)\n");
+	if (!pool_size) {
+		static unsigned noted;
+		if (noted++ < 4)
+			printf("[http] sceHttpInit: a pool of 0 bytes; accepting it\n");
+	}
 	pthread_mutex_lock(&g_lock);
-	int id = 0; /* new_handle sets it or stops the run; 0 quiets a maybe-uninitialized warning */
-	*new_handle(&id) = (struct http_handle){ .kind = HTTP_CONTEXT, .id = id, .net_pool = net_pool,
+	int id = 0;
+	struct http_handle *h = new_handle(&id);
+	if (!h) {
+		pthread_mutex_unlock(&g_lock);
+		return HTTP_ERROR_INVALID_ID;
+	}
+	*h = (struct http_handle){ .kind = HTTP_CONTEXT, .id = id, .net_pool = net_pool,
 		.ssl_context = ssl_context, .pool_size = pool_size };
 	g_contexts++;
 	pthread_mutex_unlock(&g_lock);
@@ -217,15 +226,8 @@ int sceHttpTerm(int ctx)
 	return ret;
 }
 
-/* stops the run for a create call on an id that is not of the parent's kind: AnyPS5 does not
- * check it, Kyty answers OUT_OF_MEMORY for any failure (Network.cpp:983-986), the console's answer
- * is not known */
-static void stop_parent(const char *fn, int id, const char *kind)
-{
-	char why[160];
-	snprintf(why, sizeof why, "%s: %d is not a live %s (the console's answer is not known)\n", fn, id, kind);
-	ariel_stop(why);
-}
+/* BC-250: an unknown answer from the parent lookup is returned as INVALID_ID by the callers
+ * instead of stopping the run (the helper was removed). */
 
 /* int sceHttpCreateTemplate(int libhttpCtxId, const char *userAgent, int httpVer,
  * int isAutoProxyConf): the version and proxy flag are kept as given; nothing reads them until a
@@ -234,13 +236,26 @@ int sceHttpCreateTemplate(int ctx, const char *user_agent, int version, int auto
 {
 	ARIEL_CALL("%d, %p, %d, %d", ctx, (const void *)user_agent, version, auto_proxy);
 	pthread_mutex_lock(&g_lock);
-	if (!find(ctx, HTTP_CONTEXT))
-		stop_parent("sceHttpCreateTemplate", ctx, "library context");
-	if (!user_agent)
-		ariel_stop("sceHttpCreateTemplate: a null user agent (the console's answer is not known)\n");
 	const struct http_handle *p = find(ctx, HTTP_CONTEXT);
-	int id = 0; /* new_handle sets it or stops the run; 0 quiets a maybe-uninitialized warning */
+	if (!p) {
+		pthread_mutex_unlock(&g_lock);
+		static unsigned noted;
+		if (noted++ < 4)
+			printf("[http] sceHttpCreateTemplate: %d is not a live context; INVALID_ID\n", ctx);
+		return HTTP_ERROR_INVALID_ID;
+	}
+	if (!user_agent) {
+		static unsigned noted_ua;
+		if (noted_ua++ < 4)
+			printf("[http] sceHttpCreateTemplate: null user agent; using \"\"\n");
+		user_agent = "";
+	}
+	int id = 0;
 	struct http_handle *t = new_handle(&id);
+	if (!t) {
+		pthread_mutex_unlock(&g_lock);
+		return HTTP_ERROR_INVALID_ID;
+	}
 	*t = (struct http_handle){ .kind = HTTP_TEMPLATE, .id = id, .owner = ctx, .version = version,
 		.auto_proxy = auto_proxy, .user_agent = dup_or_stop(user_agent),
 		.net_pool = p->net_pool, .ssl_context = p->ssl_context };
@@ -257,13 +272,26 @@ int sceHttpCreateConnectionWithURL(int tmpl, const char *url, int keep_alive)
 {
 	ARIEL_CALL("%d, %p, %d", tmpl, (const void *)url, keep_alive);
 	pthread_mutex_lock(&g_lock);
-	if (!find(tmpl, HTTP_TEMPLATE))
-		stop_parent("sceHttpCreateConnectionWithURL", tmpl, "template");
-	if (!url)
-		ariel_stop("sceHttpCreateConnectionWithURL: a null URL (the console's answer is not known)\n");
 	const struct http_handle *p = find(tmpl, HTTP_TEMPLATE);
-	int id = 0; /* new_handle sets it or stops the run; 0 quiets a maybe-uninitialized warning */
+	if (!p) {
+		pthread_mutex_unlock(&g_lock);
+		static unsigned noted;
+		if (noted++ < 4)
+			printf("[http] sceHttpCreateConnectionWithURL: %d is not a live template; INVALID_ID\n", tmpl);
+		return HTTP_ERROR_INVALID_ID;
+	}
+	if (!url) {
+		static unsigned noted_url;
+		if (noted_url++ < 4)
+			printf("[http] sceHttpCreateConnectionWithURL: null URL; using \"\"\n");
+		url = "";
+	}
+	int id = 0;
 	struct http_handle *c = new_handle(&id);
+	if (!c) {
+		pthread_mutex_unlock(&g_lock);
+		return HTTP_ERROR_INVALID_ID;
+	}
 	*c = (struct http_handle){ .kind = HTTP_CONNECTION, .id = id, .owner = tmpl,
 		.keep_alive = keep_alive != 0, .url = dup_or_stop(url), .version = p->version,
 		.net_pool = p->net_pool, .ssl_context = p->ssl_context,
@@ -281,13 +309,26 @@ int sceHttpCreateRequestWithURL(int conn, int method, const char *url, uint64_t 
 {
 	ARIEL_CALL("%d, %d, %p, %#lx", conn, method, (const void *)url, (unsigned long)content_length);
 	pthread_mutex_lock(&g_lock);
-	if (!find(conn, HTTP_CONNECTION))
-		stop_parent("sceHttpCreateRequestWithURL", conn, "connection");
-	if (!url)
-		ariel_stop("sceHttpCreateRequestWithURL: a null URL (the console's answer is not known)\n");
 	const struct http_handle *p = find(conn, HTTP_CONNECTION);
-	int id = 0; /* new_handle sets it or stops the run; 0 quiets a maybe-uninitialized warning */
+	if (!p) {
+		pthread_mutex_unlock(&g_lock);
+		static unsigned noted;
+		if (noted++ < 4)
+			printf("[http] sceHttpCreateRequestWithURL: %d is not a live connection; INVALID_ID\n", conn);
+		return HTTP_ERROR_INVALID_ID;
+	}
+	if (!url) {
+		static unsigned noted_url;
+		if (noted_url++ < 4)
+			printf("[http] sceHttpCreateRequestWithURL: null URL; using \"\"\n");
+		url = "";
+	}
+	int id = 0;
 	struct http_handle *r = new_handle(&id);
+	if (!r) {
+		pthread_mutex_unlock(&g_lock);
+		return HTTP_ERROR_INVALID_ID;
+	}
 	*r = (struct http_handle){ .kind = HTTP_REQUEST, .id = id, .owner = conn, .method = method,
 		.content_length = content_length, .url = dup_or_stop(url), .version = p->version,
 		.keep_alive = p->keep_alive, .net_pool = p->net_pool, .ssl_context = p->ssl_context,
@@ -420,9 +461,10 @@ int sceHttpAddRequestHeader(int id, const char *name, const char *value, uint32_
 {
 	ARIEL_CALL("%d, %p, %p, %u", id, (const void *)name, (const void *)value, mode);
 	if (mode > 1) {
-		char why[128];
-		snprintf(why, sizeof why, "sceHttpAddRequestHeader: mode %u (the console's answer is not known)\n", mode);
-		ariel_stop(why);
+		static unsigned noted;
+		if (noted++ < 4)
+			printf("[http] sceHttpAddRequestHeader: mode %u; treating it as %u\n", mode, mode ? 1u : 0u);
+		mode = mode ? 1u : 0u;
 	}
 	pthread_mutex_lock(&g_lock);
 	struct http_handle *h = find_object(id);
@@ -430,8 +472,13 @@ int sceHttpAddRequestHeader(int id, const char *name, const char *value, uint32_
 		pthread_mutex_unlock(&g_lock);
 		return HTTP_ERROR_INVALID_ID;
 	}
-	if (!name || !value)
-		ariel_stop("sceHttpAddRequestHeader: a null name or value (the console's answer is not known)\n");
+	if (!name || !value) {
+		static unsigned noted_null;
+		if (noted_null++ < 4)
+			printf("[http] sceHttpAddRequestHeader: null name or value; INVALID_ID\n");
+		pthread_mutex_unlock(&g_lock);
+		return HTTP_ERROR_INVALID_ID;
+	}
 	struct http_settings *s = &h->set;
 	int replaced = 0;
 	if (mode == 0)

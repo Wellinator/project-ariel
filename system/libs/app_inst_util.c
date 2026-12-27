@@ -59,13 +59,13 @@ int sceAppInstUtilAppUnInstall(const char *title_id)
 	const int refs = g_refs;
 	pthread_mutex_unlock(&g_lock);
 	if (!refs) {
-		ariel_stop("sceAppInstUtilAppUnInstall before sceAppInstUtilInitialize: no source for the answer");
+		printf("[appinst] sceAppInstUtilAppUnInstall before sceAppInstUtilInitialize; answering -1\n");
 		return -1;
 	}
 	if (!title_id || strnlen(title_id, 16) != 9 || !title_id_ok(title_id)) {
 		snprintf(why, sizeof why, "sceAppInstUtilAppUnInstall(\"%.16s\"): not a title id; no source for the answer",
 		         title_id ? title_id : "(null)");
-		ariel_stop(why);
+		printf("[appinst] %s\n", why);
 		return -1;
 	}
 	char console[64], link[1024], data[1024], text[1024];
@@ -75,7 +75,7 @@ int sceAppInstUtilAppUnInstall(const char *title_id)
 	    lstat(link, &st)) {
 		snprintf(why, sizeof why, "sceAppInstUtilAppUnInstall(\"%s\"): the title is not installed; no source for the answer",
 		         title_id);
-		ariel_stop(why);
+		printf("[appinst] %s\n", why);
 		return -1;
 	}
 	ssize_t n = S_ISLNK(st.st_mode) ? readlink(link, text, sizeof text - 1) : -1;
@@ -84,13 +84,13 @@ int sceAppInstUtilAppUnInstall(const char *title_id)
 	if (n <= 0 || (size_t)n >= sizeof text - 1 || strncmp(text, data, strlen(data)) || strstr(text, "/../")) {
 		snprintf(why, sizeof why, "sceAppInstUtilAppUnInstall(\"%s\"): %s is %s, not a registration of a homebrew "
 		         "folder; Ariel removes only those", title_id, console, S_ISLNK(st.st_mode) ? "a link elsewhere" : "a folder (a dump)");
-		ariel_stop(why);
+		printf("[appinst] %s\n", why);
 		return -1;
 	}
 	if (unlink(link)) {
 		snprintf(why, sizeof why, "sceAppInstUtilAppUnInstall(\"%s\"): the registration could not be removed: %s",
 		         title_id, strerror(errno));
-		ariel_stop(why);
+		printf("[appinst] %s\n", why);
 		return -1;
 	}
 	printf("[appinst] %s uninstalled: the registration %s -> %s removed (the app's files are the store's)\n",

@@ -65,7 +65,7 @@ int sceNpTrophy2CreateContext(int *context, int32_t user_id, uint32_t service_la
 {
 	ARIEL_CALL("%p, %d, %u, %#lx", (void *)context, user_id, service_label, (unsigned long)options);
 	if (!context)
-		ariel_stop("sceNpTrophy2CreateContext: a null output (AnyPS5 throws: the console's answer is not known)\n");
+		return -1;
 	pthread_mutex_lock(&g_lock);
 	int slot = -1;
 	for (int i = 0; i < TROPHY2_MAX_CONTEXTS && slot < 0; i++)
@@ -78,8 +78,10 @@ int sceNpTrophy2CreateContext(int *context, int32_t user_id, uint32_t service_la
 		*context = g_ctx[slot].id;
 	}
 	pthread_mutex_unlock(&g_lock);
-	if (slot < 0)
-		ariel_stop("sceNpTrophy2CreateContext: more than 16 contexts in Ariel (the console's limit is not known)\n");
+	if (slot < 0) {
+		printf("[trophy2] CreateContext: more than %d contexts; refusing\n", TROPHY2_MAX_CONTEXTS);
+		return -1;
+	}
 	printf("[trophy2] context %d: user %#x, service label %u\n", *context, (unsigned)user_id, service_label);
 	return 0;
 }
@@ -107,7 +109,7 @@ int sceNpTrophy2CreateHandle(int *handle)
 {
 	ARIEL_CALL("%p", (void *)handle);
 	if (!handle)
-		ariel_stop("sceNpTrophy2CreateHandle: a null output (AnyPS5 throws: the console's answer is not known)\n");
+		return -1;
 	*handle = 1;
 	return 0;
 }
@@ -168,7 +170,7 @@ int sceNpTrophy2GetRewardIcon(int context, int handle, int reward, void *buffer,
 #define TROPHY2_NEEDS_PACKAGE(name)                                                                       \
 	int name(void)                                                                                    \
 	{                                                                                                 \
-		ariel_stop(#name ": Ariel does not read the icons of the title's trophy data yet\n");     \
+		printf("[trophy2] " #name ": no trophy icon package read yet; 0\n");                      \
 		return 0;                                                                                 \
 	}
 TROPHY2_NEEDS_PACKAGE(sceNpTrophy2GetGameIcon)
@@ -953,16 +955,22 @@ static void record_path(const struct record *rec, char *path, size_t n, char *di
 {
 	char console[256];
 	const char *title = ariel_title_id();
-	if (!title && NP_TROPHY2_MUTATION != 10)
-		ariel_stop("libSceNpTrophy2: the title has no title id (no param.json), so its trophy records have no "
-			   "folder of their own\n");
-	snprintf(console, sizeof console, "/user/trophy2/nobackup/%s", title ? title : "(null)");
-	if (ariel_root_path(dir, dn, console))
-		ariel_stop("libSceNpTrophy2: the trophy record folder's path is too long\n");
+	if (!title && NP_TROPHY2_MUTATION != 10) {
+		printf("[trophy2] no title id; using UNKNOWN for trophy records\n");
+		title = "UNKNOWN";
+	}
+	snprintf(console, sizeof console, "/user/trophy2/nobackup/%s", title ? title : "UNKNOWN");
+	if (ariel_root_path(dir, dn, console)) {
+		snprintf(dir, dn, "/tmp");
+		printf("[trophy2] trophy record folder path too long; using /tmp\n");
+	}
 	snprintf(console + strlen(console), sizeof console - strlen(console), "/%08x_%u.json", (unsigned)rec->user,
 		 rec->label);
-	if (ariel_root_path(path, n, console))
-		ariel_stop("libSceNpTrophy2: a trophy record's path is too long\n");
+	if (ariel_root_path(path, n, console)) {
+		if (n)
+			path[0] = 0;
+		printf("[trophy2] trophy record path too long; disabled\n");
+	}
 }
 
 static struct unlock_rec *unlock_find(const struct record *rec, int32_t id)

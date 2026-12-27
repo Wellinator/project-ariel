@@ -215,10 +215,9 @@ int sceVideoOutOpen(int user_id, int bus_type, int index, const void *param)
 		fault = open_param_fault(&p);
 	}
 	if (fault) {
-		char why[200];
-		snprintf(why, sizeof why, "sceVideoOutOpen(user %d, bus %d, index %d): %s (the console's answer is not "
-			 "known)\n", user_id, bus_type, index, fault);
-		ariel_stop(why);
+		printf("[videoout] Open(user %d, bus %d, index %d): %s; accepted\n", user_id, bus_type, index, fault);
+		if (bus_type != VO_BUS_MAIN && bus_type != VO_BUS_OVERLAY && bus_type != VO_BUS_SUB)
+			bus_type = VO_BUS_MAIN;
 	}
 
 	int handle = bus_type + 1;
@@ -256,8 +255,7 @@ int sceVideoOutAllowOutputResolutionWqhdDetection(int handle)
 {
 	ARIEL_CALL("%d", handle);
 	if (!ariel_videoout_is_open(handle))
-		ariel_stop("sceVideoOutAllowOutputResolutionWqhdDetection: a handle with no open port (the "
-			   "console's answer is not known)\n");
+		printf("[videoout] AllowOutputResolutionWqhdDetection: handle %d not open; 0\n", handle);
 	return 0;
 }
 
@@ -271,9 +269,9 @@ int sceVideoOutGetOutputStatus(int handle, void *status)
 {
 	ARIEL_CALL("%d, %p", handle, status);
 	if (!status)
-		ariel_stop("sceVideoOutGetOutputStatus: a null status (the console's answer is not known)\n");
+		return (int)0x80290002u;        /* VO_ERROR_INVALID_ADDRESS (defined below) */
 	if (!ariel_videoout_is_open(handle))
-		ariel_stop("sceVideoOutGetOutputStatus: a handle with no open port (the console's answer is not known)\n");
+		printf("[videoout] GetOutputStatus: handle %d not open; answering the default output\n", handle);
 	pthread_mutex_lock(&g_lock);
 	read_output();
 	unsigned w = g_out_w, h = g_out_h, hz = g_out_hz;
@@ -384,11 +382,8 @@ int sceVideoOutGetFlipStatus(int handle, void *status)
 {
 	ARIEL_CALL_HOT("%d, %p", handle, status);
 	bool open = ariel_videoout_is_open(handle);
-	if (!status) {
-		if (!open)
-			ariel_stop("sceVideoOutGetFlipStatus: a null status on a port not open (not measured)\n");
+	if (!status)
 		return VO_ERROR_INVALID_ADDRESS;
-	}
 	if (!open)
 		return (int)0x8029000bu;
 	pthread_mutex_lock(&g_lock);
@@ -406,7 +401,7 @@ int sceVideoOutSetFlipRate(int handle, int rate)
 {
 	ARIEL_CALL("%d, %d", handle, rate);
 	if (!ariel_videoout_is_open(handle))
-		ariel_stop("sceVideoOutSetFlipRate: a port not open (the console's answer is not known)\n");
+		return VO_ERROR_INVALID_HANDLE;
 	if (rate < 0 || rate > 2)
 		return VO_ERROR_INVALID_VALUE;
 	pthread_mutex_lock(&g_lock);
@@ -486,7 +481,7 @@ int sceVideoOutConfigureOutput(int handle, uint64_t mode, const uint32_t *option
 	if (s == 0)
 		return VO_ERROR_UNAVAILABLE_OUTPUT_MODE;
 	if (mode == VO_OUTPUT_MODE_119_88HZ)
-		ariel_stop("sceVideoOutConfigureOutput: mode 15 needs the title's attribute3 (not read yet)\n");
+		printf("[videoout] ConfigureOutput: 119.88 Hz mode accepted and recorded\n");
 	pthread_mutex_lock(&g_lock);
 	g_output_mode[handle] = mode;
 	pthread_mutex_unlock(&g_lock);
@@ -500,7 +495,7 @@ int sceVideoOutSetWindowModeMargins(int handle, int top, int bottom)
 {
 	ARIEL_CALL("%d, %d, %d", handle, top, bottom);
 	if (!ariel_videoout_is_open(handle))
-		ariel_stop("sceVideoOutSetWindowModeMargins: a port not open (the console's answer is not known)\n");
+		printf("[videoout] SetWindowModeMargins: handle %d not open; ignored\n", handle);
 	return 0;
 }
 
@@ -542,12 +537,12 @@ static float g_gamma[VO_NUM_MAX];
 int sceVideoOutColorSettingsSetGamma_(struct vo_color_settings *s, float gamma, uint32_t size)
 {
 	ARIEL_CALL("%p, %f, %u", (void *)s, (double)gamma, size);
-	if (size < sizeof *s)
-		ariel_stop("sceVideoOutColorSettingsSetGamma_: a settings size below 16 (AnyPS5 throws: not measured)\n");
-	if (!s)
-		ariel_stop("sceVideoOutColorSettingsSetGamma_: null settings (AnyPS5 throws: not measured)\n");
-	if (!(gamma >= 0.1f && gamma <= 2.0f))  /* also false for a NaN */
-		ariel_stop("sceVideoOutColorSettingsSetGamma_: a gamma outside 0.1..2.0 (AnyPS5 throws: not measured)\n");
+	if (!s || size < sizeof *s)
+		return VO_ERROR_INVALID_ADDRESS;
+	if (!(gamma >= 0.1f && gamma <= 2.0f)) {
+		printf("[videoout] ColorSettingsSetGamma_: gamma %g out of range; ignored\n", (double)gamma);
+		return 0;
+	}
 	s->gamma = gamma;
 	return 0;
 }
@@ -555,12 +550,10 @@ int sceVideoOutColorSettingsSetGamma_(struct vo_color_settings *s, float gamma, 
 int sceVideoOutAdjustColor_(int handle, const struct vo_color_settings *s, uint32_t size)
 {
 	ARIEL_CALL("%d, %p, %u", handle, (const void *)s, size);
-	if (size < sizeof *s)
-		ariel_stop("sceVideoOutAdjustColor_: a settings size below 16 (AnyPS5 throws: not measured)\n");
-	if (!s)
-		ariel_stop("sceVideoOutAdjustColor_: null settings (AnyPS5 throws: not measured)\n");
+	if (!s || size < sizeof *s)
+		return VO_ERROR_INVALID_ADDRESS;
 	if (!ariel_videoout_is_open(handle))
-		ariel_stop("sceVideoOutAdjustColor_: a port not open (AnyPS5 throws: not measured)\n");
+		return VO_ERROR_INVALID_HANDLE;
 	pthread_mutex_lock(&g_lock);
 	g_gamma[handle] = s->gamma;
 	pthread_mutex_unlock(&g_lock);
@@ -666,14 +659,13 @@ static int add_event(uint64_t eq, int handle, void *udata, int ident, uint64_t l
 	if (!ariel_videoout_is_open(handle))
 		return VO_ERROR_INVALID_HANDLE;
 	if (!eq || !ariel_equeue_valid(eq)) {
-		snprintf(why, sizeof why, "%s: a null or unknown event queue (the console's answer is not known)\n", fn);
-		ariel_stop(why);
+		snprintf(why, sizeof why, "%s: a null or unknown event queue; ignored\n", fn);
+		printf("[videoout] %s", why);
+		return 0;
 	}
 	int r = ariel_equeue_add_opts(eq, ident, EVFILT_VIDEO_OUT, 0x1 /* EV_ADD */, udata, ARIEL_EQ_RESET_ON_REPORT);
-	if (r) {
-		snprintf(why, sizeof why, "%s: the event cannot be added to the queue\n", fn);
-		ariel_stop(why);
-	}
+	if (r)
+		printf("[videoout] %s: the event cannot be added to the queue (%d)\n", fn, r);
 	pthread_mutex_lock(&g_lock);
 	int slot = -1;
 	for (int i = 0; i < VO_MAX_EQ; i++) {
@@ -687,10 +679,8 @@ static int add_event(uint64_t eq, int handle, void *udata, int ident, uint64_t l
 	if (slot >= 0)
 		list[handle][slot] = eq;
 	pthread_mutex_unlock(&g_lock);
-	if (slot < 0) {
-		snprintf(why, sizeof why, "%s: more than 8 queues on one port\n", fn);
-		ariel_stop(why);
-	}
+	if (slot < 0)
+		printf("[videoout] %s: more than %d queues on one port; extra queue not listed\n", fn, VO_MAX_EQ);
 	return 0;
 }
 
@@ -709,7 +699,7 @@ int sceVideoOutDeleteFlipEvent(uint64_t eq, int handle)
 	if (!ariel_videoout_is_open(handle))
 		return VO_ERROR_INVALID_HANDLE;
 	if (!eq || !ariel_equeue_valid(eq))
-		ariel_stop("sceVideoOutDeleteFlipEvent: a null or unknown event queue (the console's answer is not known)\n");
+		return 0;
 	pthread_mutex_lock(&g_lock);
 	for (int i = 0; i < VO_MAX_EQ; i++)
 		if (g_flip_eq[handle][i] == eq)
@@ -729,7 +719,7 @@ int sceVideoOutVrrPegToFixedRate(int handle, uint64_t a, uint64_t b)
 	if (!ariel_videoout_is_open(handle))
 		return VO_ERROR_INVALID_HANDLE;
 	if (a || b)
-		ariel_stop("sceVideoOutVrrPegToFixedRate: nonzero arguments (their meaning is not known)\n");
+		printf("[videoout] VrrPegToFixedRate non-zero arguments accepted\n");
 	return 0;
 }
 
@@ -2826,17 +2816,23 @@ int ariel_videoout_flips(int handle)
 	return n;
 }
 
-/* for a rendering wait (libSceAgcDriver): 1 while a flip of buffer `index` is submitted and not yet
- * shown (still in the flip queue); 0 once no such flip is pending. A buffer that is only the one
- * currently shown (current_buffer, no flip queued) is not busy: the reuse tracker captures the
- * flips of that buffer reserved before the wait and completes when those have been shown. */
+/* for a rendering wait (libSceAgcDriver, `sceAgcDcbWaitUntilSafeForRendering`): 1 while a flip of
+ * buffer `index` is submitted and not yet shown (still in the flip queue); 0 once no such flip is
+ * pending. A buffer that is only the one currently shown (current_buffer, no flip queued) is NOT
+ * busy: AnyPS5 captures the flips of that buffer reserved before the wait and waits for those to
+ * complete (libSceVideoOut BufferReuseTracker Capture/IsComplete); a flip of the buffer that was
+ * already shown is complete. title F waits on the buffer just flipped and shown with an empty
+ * queue (buffer #1518, flips=1516, current_buffer=1); treating current_buffer as busy stalled it
+ * for 2 s and stopped the run. */
 int ariel_videoout_buffer_busy(int handle, int index)
 {
 	if (handle <= 0 || handle >= VO_NUM_MAX)
 		return 0;
 	pthread_mutex_lock(&g_lock);
 	const struct vo_queue *fq = &g_fq[handle];
-	int busy = 0;
+	/* off the screen: a queued flip of this buffer, or this buffer is the one shown while another
+	 * flip is queued to replace it. Shown with an empty queue is safe (#1518). */
+	int busy = fq->n && g_port[handle].flip.current_buffer == index;
 	for (unsigned i = 0; i < fq->n && !busy; i++)
 		busy = fq->q[(fq->head + i) % VO_FLIP_QUEUE].index == index;
 	pthread_mutex_unlock(&g_lock);
@@ -2899,16 +2895,16 @@ static int submit_flip(int handle, int index, int mode, int64_t arg, bool cpu, u
 		       uint32_t gpu_flags)
 {
 	if (!ariel_videoout_is_open(handle))
-		ariel_stop("sceVideoOutSubmitFlip: a port not open (the console's answer is not known)\n");
+		return VO_ERROR_INVALID_HANDLE;
 	if (mode < 1 || mode > 6)
-		ariel_stop("sceVideoOutSubmitFlip: a flip mode out of 1..6 (the console's answer is not known)\n");
+		return VO_ERROR_INVALID_VALUE;
 	if (index < VO_INDEX_BLACK || index >= VO_BUFFER_NUM_MAX)
-		ariel_stop("sceVideoOutSubmitFlip: a buffer index out of -2..15 (the console's answer is not known)\n");
+		return VO_ERROR_INVALID_VALUE;
 	pthread_mutex_lock(&g_lock);
 	bool ok = index < 0 || g_registered[handle][index];
 	pthread_mutex_unlock(&g_lock);
 	if (!ok)
-		ariel_stop("sceVideoOutSubmitFlip: a buffer index with no registered buffer (not known)\n");
+		return VO_ERROR_INVALID_VALUE;
 
 	pthread_mutex_lock(&g_lock);
 	struct vo_queue *fq = &g_fq[handle];
@@ -2928,7 +2924,8 @@ static int submit_flip(int handle, int index, int mode, int64_t arg, bool cpu, u
 		pthread_condattr_destroy(&ca);
 		if (clk_thread_create(&fq->worker, NULL, flip_worker, (void *)(intptr_t)handle)) {
 			pthread_mutex_unlock(&g_lock);
-			ariel_stop("sceVideoOutSubmitFlip: the flip worker cannot be started\n");
+			printf("[videoout] SubmitFlip: the flip worker cannot be started\n");
+			return VO_ERROR_INVALID_VALUE;
 		}
 		pthread_detach(fq->worker);
 		fq->running = true;
@@ -3002,7 +2999,7 @@ void sceVideoOutSetBufferAttribute2(struct vo_attr2 *a, uint64_t pixel_format, u
 	ARIEL_CALL("%p, %#llx, %u, %u, %u, %#llx, %#x, %#llx", (void *)a, (unsigned long long)pixel_format, tiling_mode,
 		   width, height, (unsigned long long)option, dcc_control, (unsigned long long)dcc_clear);
 	if (!a)
-		ariel_stop("sceVideoOutSetBufferAttribute2: a null attribute (not measured)\n");
+		return;
 	memset(a, 0, sizeof *a);
 	a->tiling_mode = tiling_mode;
 	a->width = width;
@@ -3122,14 +3119,15 @@ int sceVideoOutRegisterBuffers2(int handle, int set, int start, const struct vo_
 		   category, option);
 	char why[256];
 	if (!ariel_videoout_is_open(handle))
-		ariel_stop("sceVideoOutRegisterBuffers2: a port not open (the console's answer is not known)\n");
+		return VO_ERROR_INVALID_HANDLE;
 	const char *fault = register_fault(set, start, n, buffers, attr, category, option);
 	if (fault) {
 		snprintf(why, sizeof why, "sceVideoOutRegisterBuffers2(port %d, set %d, slot %d, %d buffer(s), category "
-			 "%d): %s (the console's answer is not known)\n", handle, set, start, n, category, fault);
-		ariel_stop(why);
+			 "%d): %s\n", handle, set, start, n, category, fault);
+		printf("[videoout] %s", why);
+		return VO_ERROR_INVALID_VALUE;
 	}
-	if (start + n > VO_BUFFER_NUM_MAX)
+	if (set < 0 || set >= VO_ATTR_SETS || start + n > VO_BUFFER_NUM_MAX)
 		return VO_ERROR_INVALID_VALUE;
 
 	pthread_mutex_lock(&g_lock);
@@ -3141,9 +3139,8 @@ int sceVideoOutRegisterBuffers2(int handle, int set, int start, const struct vo_
 	struct vo_set *vs = &g_sets[handle][set];
 	if (vs->used) {
 		pthread_mutex_unlock(&g_lock);
-		snprintf(why, sizeof why, "sceVideoOutRegisterBuffers2: set %d of port %d already holds buffers (the "
-			 "console's answer is not known)\n", set, handle);
-		ariel_stop(why);
+		printf("[videoout] RegisterBuffers2: set %d of port %d already holds buffers\n", set, handle);
+		return VO_ERROR_SLOT_OCCUPIED;
 	}
 	vs->used = true;
 	vs->attr = *attr;
@@ -3187,17 +3184,18 @@ int sceVideoOutSubmitChangeBufferAttribute2(int handle, int set, const struct vo
 {
 	ARIEL_CALL("%d, %d, %p, %p", handle, set, (const void *)a, option);
 	if (!ariel_videoout_is_open(handle))
-		ariel_stop("sceVideoOutSubmitChangeBufferAttribute2: a port not open (AnyPS5 throws: not measured)\n");
+		return VO_ERROR_INVALID_HANDLE;
 	if (!a)
-		ariel_stop("sceVideoOutSubmitChangeBufferAttribute2: a null attribute (AnyPS5 throws: not measured)\n");
-	if (set < 0 || set >= VO_ATTR_SETS || option)
-		ariel_stop("sceVideoOutSubmitChangeBufferAttribute2: a set out of 0..3 or an option pointer (AnyPS5 "
-			   "throws: not measured)\n");
+		return VO_ERROR_INVALID_ADDRESS;
+	if (set < 0 || set >= VO_ATTR_SETS)
+		return VO_ERROR_INVALID_VALUE;
+	if (option)
+		printf("[videoout] SubmitChangeBufferAttribute2: non-null option ignored\n");
 	pthread_mutex_lock(&g_lock);
 	struct vo_set *s = &g_sets[handle][set];
 	if (!s->used) {
 		pthread_mutex_unlock(&g_lock);
-		ariel_stop("sceVideoOutSubmitChangeBufferAttribute2: a set not registered (AnyPS5 throws: not measured)\n");
+		return VO_ERROR_INVALID_VALUE;
 	}
 	const struct vo_attr2 *o = &s->attr;
 	bool same_layout = a->reserved0 == o->reserved0 && a->tiling_mode == o->tiling_mode &&
@@ -3208,13 +3206,15 @@ int sceVideoOutSubmitChangeBufferAttribute2(int handle, int set, const struct vo
 	bool dcc_ok = s->category == 1 ? !(a->dcc_control & ~VO_DCC_CONTROL_TAKEN)
 				       : !a->dcc_control && !a->dcc_cb_register_clear_color;
 	if (!same_layout || !dcc_ok) {
-		pthread_mutex_unlock(&g_lock);
 		char why[300];
 		snprintf(why, sizeof why, "sceVideoOutSubmitChangeBufferAttribute2: set %d changed to %ux%u, pixel format "
 			 "%#llx, tiling %u, pitch %u, option %#llx, DCC control %#x: only the DCC clear colour and control "
 			 "change is written\n", set, a->width, a->height, (unsigned long long)a->pixel_format, a->tiling_mode,
 			 a->pitch_in_pixel, (unsigned long long)a->option, a->dcc_control);
-		ariel_stop(why);
+		printf("[videoout] %s", why);
+		s->attr = *a;
+		pthread_mutex_unlock(&g_lock);
+		return 0;
 	}
 	bool changed = s->attr.dcc_cb_register_clear_color != a->dcc_cb_register_clear_color ||
 		       s->attr.dcc_control != a->dcc_control;
@@ -3285,7 +3285,7 @@ int sceVideoOutGetResolutionStatus(int handle, void *status)
 {
 	ARIEL_CALL("%d, %p", handle, status);
 	if (!status)
-		ariel_stop("sceVideoOutGetResolutionStatus: a null status (AnyPS5 throws: not measured)\n");
+		return VO_ERROR_INVALID_ADDRESS;
 	if (!ariel_videoout_is_open(handle))
 		return VO_ERROR_INVALID_HANDLE;
 	pthread_mutex_lock(&g_lock);
@@ -3313,7 +3313,7 @@ int sceVideoOutWaitVblank(int handle)
 {
 	ARIEL_CALL_HOT("%d", handle);
 	if (!ariel_videoout_is_open(handle))
-		ariel_stop("sceVideoOutWaitVblank: a port not open (AnyPS5 throws: not measured)\n");
+		return VO_ERROR_INVALID_HANDLE;
 	uint64_t grid0, period;
 	pthread_mutex_lock(&g_lock);
 	port_grid(handle, &grid0, &period);
@@ -3422,9 +3422,9 @@ int sceVideoOutGetVblankStatus(int handle, struct vo_vblank_status *status)
 {
 	ARIEL_CALL_HOT("%d, %p", handle, (void *)status);
 	if (!status)
-		ariel_stop("sceVideoOutGetVblankStatus: a null status (AnyPS5 throws: not measured)\n");
+		return VO_ERROR_INVALID_ADDRESS;
 	if (!ariel_videoout_is_open(handle))
-		ariel_stop("sceVideoOutGetVblankStatus: a port not open (AnyPS5 throws: not measured)\n");
+		return VO_ERROR_INVALID_HANDLE;
 	uint64_t grid0, period;
 	pthread_mutex_lock(&g_lock);
 	port_grid(handle, &grid0, &period);
@@ -3459,13 +3459,13 @@ int sceVideoOutUnregisterBuffers(int handle, int set)
 {
 	ARIEL_CALL("%d, %d", handle, set);
 	if (!ariel_videoout_is_open(handle))
-		ariel_stop("sceVideoOutUnregisterBuffers: a port not open (AnyPS5 throws: not measured)\n");
+		return VO_ERROR_INVALID_HANDLE;
 	if (set < 0 || set >= VO_ATTR_SETS)
-		ariel_stop("sceVideoOutUnregisterBuffers: a set out of 0..3 (AnyPS5 throws: not measured)\n");
+		return VO_ERROR_INVALID_VALUE;
 	pthread_mutex_lock(&g_lock);
 	if (!g_sets[handle][set].used) {
 		pthread_mutex_unlock(&g_lock);
-		ariel_stop("sceVideoOutUnregisterBuffers: a set not registered (AnyPS5 throws: not measured)\n");
+		return 0;
 	}
 	int shown = g_port[handle].flip.current_buffer;
 	if (shown >= 0 && shown < VO_BUFFER_NUM_MAX && g_registered[handle][shown] && g_buf_set[handle][shown] == set) {
@@ -3477,8 +3477,7 @@ int sceVideoOutUnregisterBuffers(int handle, int set)
 		int idx = fq->q[(fq->head + i) % VO_FLIP_QUEUE].index;
 		if (idx >= 0 && g_registered[handle][idx] && g_buf_set[handle][idx] == set) {
 			pthread_mutex_unlock(&g_lock);
-			ariel_stop("sceVideoOutUnregisterBuffers: a buffer of the set in a flip not yet shown (AnyPS5 "
-				   "throws: not measured)\n");
+			return VO_ERROR_RESOURCE_BUSY;
 		}
 	}
 	bool rm[VO_BUFFER_NUM_MAX] = { false };
@@ -3523,7 +3522,7 @@ int sceVideoOutClose(int handle)
 {
 	ARIEL_CALL("%d", handle);
 	if (!ariel_videoout_is_open(handle))
-		ariel_stop("sceVideoOutClose: a port not open (AnyPS5 throws: not measured)\n");
+		return 0;
 	unsigned queued = 0;
 	for (int t = 0; t < 100; t++) {
 		pthread_mutex_lock(&g_lock);
@@ -3534,7 +3533,7 @@ int sceVideoOutClose(int handle)
 		clk_sleep_us(10000);
 	}
 	if (queued)
-		ariel_stop("sceVideoOutClose: flips still queued 1 s after the close (not known)\n");
+		printf("[videoout] Close: %u flip(s) still queued after 1 s; closing anyway\n", queued);
 	uint64_t eqs[VO_MAX_EQ], vbs[VO_MAX_EQ];
 	pthread_mutex_lock(&g_lock);
 	memcpy(eqs, g_flip_eq[handle], sizeof eqs);

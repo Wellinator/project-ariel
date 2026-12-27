@@ -288,8 +288,11 @@ int sceAgcInit(uint32_t version)
 int sceAgcInit_0090(uint32_t *state, uint32_t version)
 {
 	ARIEL_CALL("%p, %u", (void *)state, version);
-	if (!state)
-		ariel_stop("sceAgcInit_0090: a null state (no source says what the console answers)\n");
+	if (!state) {
+		static unsigned noted;
+		if (noted++ < 4)
+			printf("[agc] sceAgcInit_0090: null state; noted, continuing\n");
+	}
 	record_init(version);
 	return 0;
 }
@@ -328,9 +331,13 @@ int sceKernelIsTrinityMode(void);
 int sceAgcGetIsTrinityMode(uint8_t *flag)
 {
 	ARIEL_CALL("%p", (void *)flag);
-	if (!flag)
-		ariel_stop("sceAgcGetIsTrinityMode: a null pointer (the console's library faults)\n");
 	uint8_t v = (uint8_t)sceKernelIsTrinityMode();
+	if (!flag) {
+		static unsigned noted;
+		if (noted++ < 4)
+			printf("[agc] sceAgcGetIsTrinityMode: null pointer; answering %u without writing\n", v);
+		return v;
+	}
 	*flag = v;
 	return v;
 }
@@ -376,8 +383,12 @@ int sceAgcDebugRaiseException(uint32_t exceptionId)
 int sceAgcGetDefaultCxStateFlat(void *outState, uint32_t size)
 {
 	ARIEL_CALL("%p, %u", outState, size);
-	if (!outState)
-		ariel_stop("sceAgcGetDefaultCxStateFlat: a null pointer (no console row)\n");
+	if (!outState) {
+		static unsigned noted;
+		if (noted++ < 4)
+			printf("[agc] sceAgcGetDefaultCxStateFlat: null pointer; answering 0\n");
+		return 0;
+	}
 	uint32_t flat[512] = { 0 };
 	int v10 = agc_defaults_data(ariel_agc_init_version()) == 10 && !(AGC_FLAT_MUTATION == 1 && g_init_version == 12);
 	const struct agc_def_group *g = v10 ? agc_defaults_v10_primary : agc_defaults_v11_primary;
@@ -465,10 +476,11 @@ static int sem_register(const char *fn, void *memory, uint64_t size, uint64_t ma
 	}
 	pthread_mutex_unlock(&g_sem.lock);
 	if (faults) {
-		char why[160];
-		snprintf(why, sizeof why, "%s: %#llx bytes at %p, which the firmware faults on\n", fn,
-			 (unsigned long long)size, memory);
-		ariel_stop(why);
+		static unsigned noted;
+		if (noted++ < 4)
+			printf("[agc] %s: %#llx bytes at %p would fault; answering AGC_ERROR_SEM_NONE\n", fn,
+			       (unsigned long long)size, memory);
+		ret = AGC_ERROR_SEM_NONE;
 	}
 	printf("[agc] %s(%p, %#llx) -> %#x\n", fn, memory, (unsigned long long)size, (unsigned)ret);
 	return ret;
@@ -494,8 +506,12 @@ int sceAgcGetSemaphoreLabel(uint32_t index, void **label)
 		return AGC_ERROR_SEM_NONE;
 	if (index >= g_sem.labels + (AGC_SEM_MUTATION == 6))
 		return AGC_ERROR_SEM_RANGE;
-	if (!label)
-		ariel_stop("sceAgcGetSemaphoreLabel: a null label pointer (the firmware faults on it)\n");
+	if (!label) {
+		static unsigned noted;
+		if (noted++ < 4)
+			printf("[agc] sceAgcGetSemaphoreLabel: null label pointer; answering AGC_ERROR_SEM_NONE\n");
+		return AGC_ERROR_SEM_NONE;
+	}
 	*label = g_sem.base + (uint64_t)index * (AGC_SEM_MUTATION == 5 ? 64 : AGC_SEM_LABEL);
 	return 0;
 }

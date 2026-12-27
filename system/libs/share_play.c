@@ -82,8 +82,7 @@ int sceSharePlayGetCurrentConnectionInfoA(void *info)
 	if (!ariel_share_play_initialized())
 		return SP_ERROR_NOT_INITIALIZED;
 	if (!info)
-		ariel_stop("sceSharePlayGetCurrentConnectionInfoA: a null pointer after Initialize (no "
-			   "source gives the PS5's answer; research/libSceSharePlay-spec.md)\n");
+		return SP_ERROR_INVALID_ARGS;
 	uint8_t out[SP_INFO_SIZE];
 	memset(out, 0, sizeof out);
 	int32_t none = -1;

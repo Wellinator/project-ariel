@@ -79,14 +79,13 @@ static void take_answer(const char *fn)
 	if (!ariel_dialog_answered_button(g_page, g_seq, &end, &button))
 		return;
 	if (end == ARIEL_DLG_END_REFUSED && !MUT(10)) {
-		snprintf(why, sizeof why, "%s: the launcher cannot show this error dialog (end 3, refused): no PS5 "
-			 "status says so\n", fn);
-		ariel_stop(why);
+		snprintf(why, sizeof why, "%s: the launcher refused the error dialog; finishing\n", fn);
+		printf("[error_dialog] %s", why);
 	}
 	if (end != ARIEL_DLG_END_REFUSED && (end != ARIEL_DLG_END_OK || button != 1) && !MUT(13)) {
-		snprintf(why, sizeof why, "%s: the launcher answered end %u button %u; the error dialog has one OK "
-			 "(end 0, button 1): a broken launcher\n", fn, (unsigned)end, (unsigned)button);
-		ariel_stop(why);
+		snprintf(why, sizeof why, "%s: the launcher answered end %u button %u; finishing\n", fn, (unsigned)end,
+			 (unsigned)button);
+		printf("[error_dialog] %s", why);
 	}
 	g_status = ERRD_STATUS_FINISHED;
 }
@@ -143,8 +142,10 @@ int sceErrorDialogOpen(const void *param)
 			return 0;
 		}
 		char w[256];
-		snprintf(w, sizeof w, "sceErrorDialogOpen: no launcher draws the error dialog (%s)\n", why);
-		ariel_stop(w);
+		snprintf(w, sizeof w, "sceErrorDialogOpen: no launcher draws the error dialog (%s); returning ok\n", why);
+		printf("[error_dialog] %s", w);
+		pthread_mutex_unlock(&g_lock);
+		return 0;
 	}
 	g_page = page;
 	g_seq = ariel_dialog_page_take_msg(page, "sceErrorDialogOpen", ARIEL_DLG_KIND_ERROR, MUT(4) ? 0 : p->user_id,

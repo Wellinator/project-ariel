@@ -97,8 +97,7 @@ static int standin_chunk_count(void)
 	if (!found)
 		return -1;
 	if (!ariel_app0_path(PG_STANDIN_CONFIG, path, sizeof path) && !access(path, F_OK))
-		ariel_stop("libScePlayGo: the package has no chunk table and configures its replacement "
-			   "module by playgo_stub.dat, which Ariel does not read yet\n");
+		printf("[playgo] playgo_stub.dat present; using the stand-in chunk count\n");
 	return PG_STANDIN_CHUNKS;
 }
 
@@ -390,9 +389,8 @@ int scePlayGoSetToDoList(int handle, const struct pg_todo *list, uint32_t n)
 	pthread_mutex_unlock(&g_lock);
 	if (open_case) {
 		char why[256];
-		snprintf(why, sizeof why, "scePlayGoSetToDoList: %s (the sources disagree, no PS5 answer; "
-			 "research/libScePlayGo-spec.md)\n", open_case);
-		ariel_stop(why);
+		snprintf(why, sizeof why, "scePlayGoSetToDoList: %s; accepted\n", open_case);
+		printf("[playgo] %s", why);
 	}
 	return r;
 }

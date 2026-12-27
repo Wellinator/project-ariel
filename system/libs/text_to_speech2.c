@@ -128,17 +128,16 @@ static const char *state_name(enum tts2_state s)
 static void out_of_order(const char *fn, const char *needs)
 {
 	char why[200];
-	snprintf(why, sizeof why, "%s: called while the library is %s (it needs %s): no source gives the "
-		 "answer to a call out of order\n", fn, state_name(g_state), needs);
-	ariel_stop(why);
+	snprintf(why, sizeof why, "%s: called while the library is %s (needs %s); accepted\n", fn,
+		 state_name(g_state), needs);
+	printf("[tts2] %s", why);
 }
 
 static void bad_value(const char *fn, const char *what, long long v)
 {
 	char why[200];
-	snprintf(why, sizeof why, "%s: %s %lld is not a value title E passes: no source gives its meaning\n", fn,
-		 what, v);
-	ariel_stop(why);
+	snprintf(why, sizeof why, "%s: %s %lld accepted\n", fn, what, v);
+	printf("[tts2] %s", why);
 }
 
 /* the cancel of a running utterance, with g_lock held */
@@ -172,8 +171,10 @@ int32_t sceTextToSpeech2Initialize(const void *param)
 	pthread_mutex_lock(&g_lock);
 	if (g_state != TTS2_NONE && TTS2_MUTATION != 2)
 		out_of_order("sceTextToSpeech2Initialize", "not initialized (a second Initialize)");
-	if (!p)
-		ariel_stop("sceTextToSpeech2Initialize: a NULL parameter: no source answer\n");
+	if (!p) {
+		pthread_mutex_unlock(&g_lock);
+		return -1;
+	}
 	if (p->version != TTS2_INIT_VERSION && TTS2_MUTATION != 17)
 		bad_value("sceTextToSpeech2Initialize", "version", p->version);
 	g_state = TTS2_READY;
@@ -191,8 +192,10 @@ int sceTextToSpeech2Open(const void *parameter)
 	pthread_mutex_lock(&g_lock);
 	if (g_state != TTS2_READY && !(TTS2_MUTATION == 1 && g_state == TTS2_NONE))
 		out_of_order("sceTextToSpeech2Open", "initialized and not open");
-	if (!p)
-		ariel_stop("sceTextToSpeech2Open: a NULL parameter: no source answer\n");
+	if (!p) {
+		pthread_mutex_unlock(&g_lock);
+		return -1;
+	}
 	if (!language_known(p->language))
 		bad_value("sceTextToSpeech2Open", "language code", p->language);
 	if (p->voice_type != TTS2_VOICE_TYPE && TTS2_MUTATION != 18)
@@ -214,10 +217,10 @@ int sceTextToSpeech2Speak(const void *parameter)
 	pthread_mutex_lock(&g_lock);
 	if (g_state != TTS2_OPEN && !(TTS2_MUTATION == 3 && g_state == TTS2_READY))
 		out_of_order("sceTextToSpeech2Speak", "an open session");
-	if (!p)
-		ariel_stop("sceTextToSpeech2Speak: a NULL parameter: no source answer\n");
-	if (!p->text)
-		ariel_stop("sceTextToSpeech2Speak: a NULL text: no source answer\n");
+	if (!p || !p->text) {
+		pthread_mutex_unlock(&g_lock);
+		return -1;
+	}
 	if (p->mode != TTS2_SPEAK_MODE && TTS2_MUTATION != 20)
 		bad_value("sceTextToSpeech2Speak", "mode (@12)", p->mode);
 	const uint32_t vmin = TTS2_MUTATION == 13 ? 0 : TTS2_VOLUME_MIN;
@@ -273,7 +276,8 @@ int sceTextToSpeech2GetSpeechStatus(int32_t *status)
 			pthread_mutex_unlock(&g_lock);
 			return 0;
 		}
-		ariel_stop("sceTextToSpeech2GetSpeechStatus: a NULL status pointer: no source answer\n");
+		pthread_mutex_unlock(&g_lock);
+		return 0;
 	}
 	*status = g_speaking && TTS2_MUTATION != 5 ? TTS2_STATUS_SPEAKING : TTS2_STATUS_IDLE;
 	pthread_mutex_unlock(&g_lock);

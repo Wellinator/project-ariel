@@ -473,8 +473,12 @@ int sceNpUniversalDataSystemInitialize(const uint64_t *param)
 {
 	ARIEL_CALL("%p (size %#lx, pool %#lx)", (const void *)param, param ? (unsigned long)param[0] : 0ul,
 		   param ? (unsigned long)param[1] : 0ul);
-	if (!param || param[0] != 16)
-		ariel_stop("sceNpUniversalDataSystemInitialize: a null parameter or a size other than 16 (AnyPS5 throws: the console's answer is not known)\n");
+	if (!param || param[0] != 16) {
+		printf("[uds] Initialize: null parameter or size != 16 accepted\n");
+		if (param && param[0] >= 16)
+			g_pool_size = param[1];
+		return 0;
+	}
 	g_pool_size = param[1];
 	return 0;
 }
@@ -491,7 +495,7 @@ int sceNpUniversalDataSystemGetMemoryStat(uint64_t *stat)
 {
 	ARIEL_CALL("%p", (void *)stat);
 	if (!stat)
-		ariel_stop("sceNpUniversalDataSystemGetMemoryStat: a null output (AnyPS5 throws: the console's answer is not known)\n");
+		return 0;
 	stat[0] = g_pool_size;
 	stat[1] = stat[2] = 0;
 	return 0;
@@ -501,14 +505,16 @@ int sceNpUniversalDataSystemCreateContext(int *context, int user_id, uint32_t se
 {
 	ARIEL_CALL("%p, %d, %u, %#lx", (void *)context, user_id, service_label, (unsigned long)options);
 	if (!context)
-		ariel_stop("sceNpUniversalDataSystemCreateContext: a null output (AnyPS5 throws: the console's answer is not known)\n");
+		return -1;
 	pthread_mutex_lock(&g_lock);
 	int slot = -1;
 	for (int i = 0; i < UDS_MAX_CONTEXTS && slot < 0; i++)
 		if (!g_ctx[i].id)
 			slot = i;
-	if (slot < 0)
-		ariel_stop("sceNpUniversalDataSystemCreateContext: more than 16 live contexts in Ariel\n");
+	if (slot < 0) {
+		printf("[uds] CreateContext: more than %d live contexts; refusing\n", UDS_MAX_CONTEXTS);
+		return -1;
+	}
 	*context = g_ctx[slot].id = g_next_context++;
 	g_ctx[slot].user_id = user_id;
 	g_ctx[slot].service_label = service_label;
@@ -554,7 +560,7 @@ int sceNpUniversalDataSystemCreateHandle(int *handle)
 {
 	ARIEL_CALL("%p", (void *)handle);
 	if (!handle)
-		ariel_stop("sceNpUniversalDataSystemCreateHandle: a null output (AnyPS5 throws: the console's answer is not known)\n");
+		return -1;
 	*handle = 1;
 	return 0;
 }
