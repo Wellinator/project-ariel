@@ -256,6 +256,26 @@ static bool title_open(char *why, size_t n)
 	WANT(text(UI_LABEL, "install the update.") && !text(UI_LABEL, "Select"), "the reason, or a Select that does nothing");
 	return true;
 }
+static bool unlisted(char *why, size_t n)
+{
+	run_at(UPD_DOWNLOADED);
+	struct state s = page();
+	s.open_any = true;                      /* open behind Home, its folder gone from the library: s.open is -1 */
+	draw(&s, 1920);
+	WANT(ok(&s) == NAV_NONE && text(UI_LABEL, "install the update."), "the install offered over a title that is not listed");
+	s.open_any = false;
+	ok(&s);
+	down(&s);
+	s.open_any = true;                      /* opened under the question */
+	WANT(ok(&s) == NAV_MOVED && !s.upp.ask, "the question answered with a title open");
+	run_at(UPD_INSTALLED);
+	s = page();
+	s.open_any = true;
+	draw(&s, 1920);
+	WANT(text(UI_LABEL, "Restarting closes the open game."), "Restart Now does not say that the game closes");
+	WANT(ok(&s) == NAV_MOVED && s.spw.at == POWER_ASK, "Restart Now does not ask");
+	return true;
+}
 static bool tries(char *why, size_t n)
 {
 	fail_at(UPD_F_NOT_EFI, UPD_OP_INSTALL);
@@ -316,6 +336,19 @@ static bool held(char *why, size_t n)
 	power_open(&s.pwr);
 	draw(&s, 1920);
 	WANT(text(UI_BODY, POWER_HELD) && ok(&s) == NAV_NONE, "the power menu");
+	static struct wgp_view v;               /* Advanced's WGP map with a restart left to do: launcher/wgp_screen.h */
+	v.s.next_differs = v.s.now_known = v.s.next_known = true;
+	for (unsigned k = 0; k < 3; k++) {      /* held; not ArielOS; free */
+		struct wgs_row w[WGS_NROWS];
+		const unsigned nw = wgs_rows(&v, k == 2, w);
+		const char *const want = !k ? POWER_HELD : k == 1 ? POWER_NOT_HERE : "";
+		bool there = false;
+		v.held = !k;
+		wgs_rows(&v, k == 2, w);
+		for (unsigned i = 0; i < nw; i++)
+			there |= w[i].k == WGS_RESTART && w[i].off == (k < 2) && !strcmp(w[i].value, want);
+		WANT(there, "the WGP map's Restart now does not say \"%s\"", want);
+	}
 	return true;
 }
 /* every state's text inside the panel (its text's 470 px, over its foot) and the rows' box, at two widths */
@@ -396,6 +429,7 @@ int main(void)
 	check(settles, "Restart Now waits a moment after it came; Later; not where nothing restarts", UPP_CTL_NO_WAIT, "no-wait");
 	check(restart_title, "Restart Now with a title open asks first", UPP_CTL_NO_QUESTION, "no-question");
 	check(title_open, "a title open: no install, and the panel says why", UPP_CTL_OVER_TITLE, "over-title");
+	check(unlisted, "the same for an open title that left the library", UPP_CTL_LISTED_ONLY, "listed-only");
 	check(tries, "Try Again only when it can help", UPP_CTL_ALWAYS_TRY, "always-try");
 	check(retry_install, "an install that failed asks again, and not with a title open", UPP_CTL_RETRY_AT_ONCE, "retry-at-once");
 	check(leaves, "going back leaves a failure", UPP_CTL_KEEP_FAIL, "keep-fail");

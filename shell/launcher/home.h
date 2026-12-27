@@ -627,6 +627,7 @@ struct state {
 	 * state_eq (launcher.c) so the reference is built again on a change. */
 	int open;
 	bool open_resumable;
+	bool open_any;                  /* a title is open, also one that left the library (open is -1 then); the update's page */
 	/* The "installed" event (sdk/PROPOSAL-homebrew-install.md, amendment of 2026-11-18, A3; the
 	 * system's state for the UI track's notification, as ShadowMountPlus posts "Installed: <id>";
 	 * not drawn yet): the title id of the latest app registered from the homebrew roots ("": none
@@ -1673,18 +1674,24 @@ static inline bool upp_on(const struct state *s)
 	       s->scat == s->set->sys_cat;
 }
 
+/* A title is open behind Home, listed or not */
+static inline bool ui_title_open(const struct state *s)
+{
+	return s->open >= 0 || (s->open_any && !(upp_ctl & UPP_CTL_LISTED_ONLY));
+}
+
 /* Its input (launcher/update_screen.h upp_nav); Restart Now restarts, or with a title open asks Power's question first (it
  * closes that title), the safe answer focused, over the page */
 static inline enum ui_nav_res nav_upp(struct state *s, int dx, int dy, bool back, bool ok)
 {
-	switch (upp_nav(&s->upp, s->upd, s->open >= 0, s->pwr_can, dx, dy, back, ok)) {
+	switch (upp_nav(&s->upp, s->upd, ui_title_open(s), s->pwr_can, dx, dy, back, ok)) {
 	case UPP_EV_MOVED:
 		return NAV_MOVED;
 	case UPP_EV_ACT:
 		return NAV_UPDATE;
 	case UPP_EV_RESTART:
 		s->spw.act = POWER_RESTART;
-		if (s->open >= 0 && !(upp_ctl & UPP_CTL_NO_QUESTION)) {
+		if (ui_title_open(s) && !(upp_ctl & UPP_CTL_NO_QUESTION)) {
 			s->spw.at = POWER_ASK;
 			s->spw.sel = 0;
 			return NAV_MOVED;
@@ -3867,7 +3874,7 @@ static inline void settings_scene(struct layers *L, const struct ui_font *f, con
 	const char *const uver = st->about ? st->about->version : "";
 	const unsigned un = !upage ? 0 : upp_rows(s->upd, s->upd_on, uver, s->pwr_can, uw);
 	struct upp_ui uu = s->upp;
-	uu.ask = uu.ask && upage && upp_ask_stands(s->upd, s->open >= 0);       /* as upp_nav closes it */
+	uu.ask = uu.ask && upage && upp_ask_stands(s->upd, ui_title_open(s));       /* as upp_nav closes it */
 	uu.sel = uu.ask ? (uu.sel ? 1 : 0) : s->upp.ask ? 0 : un && uu.sel >= un ? un - 1 : uu.sel;
 	const bool asking = (power || wmap || upage) && rows && s->spw.at != POWER_CLOSED;
 	static struct set_pw_lay pl;
@@ -4019,7 +4026,7 @@ static inline void settings_scene(struct layers *L, const struct ui_font *f, con
 		const bool upanel = urow || (upage && !asking);
 		static struct upp_panel up;
 		if (upage)
-			upp_panel(s->upd, &uu, uw[uu.ask ? 0 : uu.sel].act, uver, s->open >= 0, &up);
+			upp_panel(s->upd, &uu, uw[uu.ask ? 0 : uu.sel].act, uver, ui_title_open(s), &up);
 		else if (urow)
 			upp_row_panel(s->upd, uver, &up);
 		if (upanel)
@@ -4138,7 +4145,7 @@ static inline void settings_scene(struct layers *L, const struct ui_font *f, con
 	if (upage) {            /* the update's page: Back, and Select where confirm does something; the question: its answer */
 		const struct hint hs[2] = { { PROMPT_BACK, "Back" },
 		                            { PROMPT_OK, uu.ask ? (uu.sel ? UPP_INSTALL : UPP_NOT_NOW) : "Select" } };
-		hint_draw(L, f, g, ox, h, hs, uu.ask || upp_can(&uw[uu.sel], s->open >= 0) ? 2 : 1, th);
+		hint_draw(L, f, g, ox, h, hs, uu.ask || upp_can(&uw[uu.sel], ui_title_open(s)) ? 2 : 1, th);
 		return;
 	}
 	if (atext) {            /* a licence's text: Back alone (the shoulders' page has no prompt in C: enum prompt_act) */

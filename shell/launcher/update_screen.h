@@ -53,6 +53,7 @@ enum {
 	UPP_CTL_NO_BAR     = 1u << 8,   /* the panel without its bar */
 	UPP_CTL_WIDE       = 1u << 10,  /* the panel's text wrapped 40 px wider than its column */
 	UPP_CTL_RETRY_AT_ONCE = 1u << 11,       /* an install that failed tried again without the question */
+	UPP_CTL_LISTED_ONLY = 1u << 12,         /* home.h ui_title_open: a title that left the library not seen as open */
 	UPP_CTL_NO_QUESTION = 1u << 9,  /* Restart Now with a title open restarts without asking */
 };
 static unsigned upp_ctl;
@@ -291,6 +292,8 @@ static inline void upp_panel(const struct upd_run *r, const struct upp_ui *u, en
 	case UPD_INSTALLED:
 		snprintf(p->head, sizeof p->head, "%s is installed", name);
 		upp_par(p, false, "It starts the next time the console restarts.");
+		if (title_open)
+			upp_par(p, true, "Restarting closes the open game.");
 		upp_par(p, false, "If the new version does not start, the console goes back to this one by itself.");
 		break;
 	case UPD_FAILED:

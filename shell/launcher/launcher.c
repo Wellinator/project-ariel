@@ -694,7 +694,7 @@ static bool state_eq(const struct state *a, const struct state *b)
 	       a->about.sel == b->about.sel && a->about.top == b->about.top && a->nstore == b->nstore &&
 	       a->upd == b->upd && a->upd_gen == b->upd_gen && a->upd_on == b->upd_on && a->upp.open == b->upp.open &&
 	       a->upp.ask == b->upp.ask && a->upp.sel == b->upp.sel && a->upp.refused == b->upp.refused &&
-	       (!a->upp.open || (a->open >= 0) == (b->open >= 0)) && a->upd_ms == b->upd_ms &&
+	       (!a->upp.open || ui_title_open(a) == ui_title_open(b)) && a->upd_ms == b->upd_ms &&
 	       a->nl.at == b->nl.at && a->nl.sel == b->nl.sel && a->nl.sel_id == b->nl.sel_id && a->nl.top == b->nl.top &&
 	       a->nl.open_id == b->nl.open_id && a->nl.asel == b->nl.asel && a->nl_gen == b->nl_gen && a->slide == b->slide && a->launch_a == b->launch_a && a->launch == b->launch && a->launch_ms == b->launch_ms && a->boot_a == b->boot_a && a->shafts == b->shafts &&
 	       !memcmp(a->shaft_beam, b->shaft_beam, sizeof a->shaft_beam) && a->dust == b->dust && a->dust_t == b->dust_t &&
@@ -1340,6 +1340,7 @@ static void update_page_turn(struct state *st, uint64_t now)
 		act_was = (int)w[0].act;
 		act_ns = now;
 	}
+	st->open_any = title_is_open();
 	st->upp.wait = now - act_ns < UPP_SETTLE_NS;
 	if (st->upd != &g_upd || memcmp(&s, &was, sizeof s)) {
 		if (s.at == UPD_INSTALLING && was.at != UPD_INSTALLING)
@@ -1350,7 +1351,7 @@ static void update_page_turn(struct state *st, uint64_t now)
 		st->upd = g_facts.upd = &g_upd;
 		st->upd_on = g_upd_on;
 		st->upd_gen++;
-		st->pwr_held = g_facts.power_held = g_wgp.held = s.held;
+		st->pwr_held = g_facts.power_held = g_wgp.held = s.held && g_pwr_guard;
 		st->pwr_can = g_facts.power_can = g_pwr_guard && !s.held;
 		settings_refresh(st);
 	}

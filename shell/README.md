@@ -4648,7 +4648,7 @@ so once per event.
 **The page** (`launcher/update_screen.h`, `launcher/update_draw.h`; `DESIGN/screens.md` "Settings, System Software"): Settings >
 System > System Software. The navigation only asks (`NAV_UPDATE`), `launcher.c` `update_act` does it, and `update_page_turn` draws
 again what changed. While an install goes `play_refused` starts no title and Restart and Power off are off.
-Check: `update_screen_test`, 15 checks, 12 controls: the rules and the drawing at 1920 and 2560, on states set by hand.
+Check: `update_screen_test`, 16 checks, 13 controls: the rules and the drawing at 1920 and 2560, on states set by hand.
 `--dump-update STATE[:ROW]` draws each state. Not judged: a real update through the page (the image in QEMU, the board), and
 `launcher.c`'s part, which was read and not run.
 
