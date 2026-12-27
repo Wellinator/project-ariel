@@ -46,6 +46,8 @@ define ARIEL_INIT_BUILD_CMDS
 		-I$(ARIEL_INIT_WGPV) -o $(@D)/wgp-boot $(@D)/wgp-boot.c
 	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_LDFLAGS) -std=gnu11 -Wall -Wextra -Werror \
 		-I$(ARIEL_INIT_LAUNCHER) -o $(@D)/boot-picture $(@D)/boot-picture.c -lm
+	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_LDFLAGS) -std=gnu11 -Wall -Wextra -Werror \
+		-o $(@D)/reboot-to-ariel $(@D)/bootnext.c
 endef
 
 define ARIEL_INIT_INSTALL_TARGET_CMDS
@@ -55,6 +57,7 @@ define ARIEL_INIT_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/ariel-logcat $(TARGET_DIR)/usr/bin/ariel-logcat
 	$(INSTALL) -D -m 0755 $(@D)/wgp-boot $(TARGET_DIR)/usr/lib/arielos/wgp-boot
 	$(INSTALL) -D -m 0755 $(@D)/boot-picture $(TARGET_DIR)/usr/lib/arielos/boot-picture
+	$(INSTALL) -D -m 0755 $(@D)/reboot-to-ariel $(TARGET_DIR)/usr/bin/reboot-to-ariel
 endef
 
 $(eval $(generic-package))

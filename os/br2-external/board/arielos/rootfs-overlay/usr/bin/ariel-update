@@ -18,8 +18,9 @@
 #   4. the swap: BOOTX64.EFI -> BOOTX64.OLD, BOOTX64.NEW -> BOOTX64.EFI, sync, BOOTX64.OLD
 #      removed, sync.
 # The running system is in RAM and reads neither file, so nothing is stopped for the swap; the
-# new system starts at the next boot (--reboot: busybox reboot, where PID 1 stops the launcher
-# first, os/init/init.c).
+# new system starts at the next boot (--reboot: reboot-to-ariel arms the firmware's one-shot
+# BootNext for ArielOS, then busybox reboot, where PID 1 stops the launcher first, os/init/init.c).
+# BootNext makes the board come straight back into ArielOS; BootOrder stays unchanged.
 #
 # What is not covered: FAT has no atomic rename. A power cut between the two renames of step 4
 # leaves BOOTX64.OLD and BOOTX64.NEW and no BOOTX64.EFI: the firmware then finds nothing to boot
@@ -140,6 +141,16 @@ sync
 say "done: BOOTX64.EFI is now $size bytes, SHA-256 $want (was $old); it starts at the next boot"
 cleanup
 if [ "$reboot" = 1 ]; then
+    # One-shot UEFI BootNext -> ArielOS, so the updated system boots directly without another boot entry.
+    if [ -x /usr/bin/reboot-to-ariel ]; then
+        if armed="$(/usr/bin/reboot-to-ariel --set 2>&1)"; then
+            say "reboot: $armed"
+        else
+            say "reboot: BootNext not armed (${armed:-no message}); normal reboot"
+        fi
+    else
+        say "reboot: /usr/bin/reboot-to-ariel missing; normal reboot"
+    fi
     say "rebooting"
     reboot
 fi
