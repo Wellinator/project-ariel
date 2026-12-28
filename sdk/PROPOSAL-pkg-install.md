@@ -2,7 +2,8 @@
 
 Status: **proposed 2026-12-28**. Nothing implemented. Track `pkg` (`TODO/pkg.md`), version 0.2.0 or
 later, after titles I and D. **Point 1 decided 2026-12-28: 1C** (the author: "Os meus PKGs não são cifrados pela
-sony, mas pela comunidade, esses são liberados!"): P3 is in, for community packages only. Points 2-6 open.
+sony, mas pela comunidade, esses são liberados!"): P3 is in, for community packages only. Open: points 2-6, the
+disk images in 1A (his words cover packages only) and where the files came from (points 7, 8).
 
 ## What is needed
 
@@ -12,14 +13,13 @@ enabled: list the packages on a drive, install the chosen ones, see them in the 
 
 ## Main finding
 
-**None of the ten packages found on the author's disks has a decrypted image.** All are "fake" or
-debug-style packages: made from a decrypted dump, then packed again with an encrypted image. Their
-metadata and art are in clear; every game file is inside the encrypted image. That encryption is the
-community packing tool's, not Sony's store encryption (the author; the header byte agrees for the six
-PS5 files, and a PS4 header cannot show it). Installing them needs plan P3.
-**Doubt found at P2 (2026-12-28), for the author:** the PS5 format document says community (fake-signed) packages
-have a clear image and that encrypted ones come from Sony's publishing tools; the six PS5 files are encrypted
-(`research/pkg-install.md`, section 3.1). Single source; to be settled before P3.
+**None of the ten packages found on the author's disks has a decrypted image.** Their metadata and art are
+in clear; every game file is inside the encrypted image. Installing them needs plan P3.
+
+**Who encrypted them is not settled.** The author says the community's tools did, not Sony. The six PS5 files are
+not marked as store packages; a PS4 header cannot show it. The sources differ: one says a community package's
+image is in clear and an encrypted one comes from Sony's publishing tools, another that community packages are
+encrypted with a key made from a passcode (`research/pkg-install.md`, section 3.1). P3 settles it first.
 
 The author does hold PS5 titles in a form Ariel may be able to read with no decryption: **three
 exFAT disk images**. Only their boot sector was read (`EXFAT` in clear); their files were not listed.
@@ -27,7 +27,7 @@ exFAT disk images**. Only their boot sector was read (`EXFAT` in clear); their f
 ## Facts
 
 Rank = `docs/PS5-ALIGNMENT.md`, "Evidence levels". "Observed" = read on the author's files on
-2026-12-28, now with `tools/pkg/pkgread.py`: headers, entry tables and image superblocks of all ten, plus the whole
+2026-12-28 with `tools/pkg/pkgread.py` and, for content types, flags and entropy, `private/work/pkg/*.py`: headers, entry tables and image superblocks of all ten, plus the whole
 contents of the six small PS5 files for entropy; nothing extracted or decrypted.
 
 ### The author's files
@@ -61,7 +61,11 @@ psdevwiki could not be read (HTTP 403): no fact here rests on it.
 
 ### What the PS5 does
 
-No official document describes this menu. "4" = reverse engineering or user guides from modified consoles.
+No official document describes this menu. "4" = reverse engineering or user guides from modified consoles, read on
+2026-12-28 at the head of: amithm3 `github.com/amithm3/ps5-fpkg-update-rebuild` (`fb5cc83`), ps5upload
+`github.com/phantomptr/ps5upload`, etaHEN `github.com/etaHEN/etaHEN`, PS5-Cleanup
+`github.com/xXBneutzerNameXx/PS5-Cleanup`, GoldHEN `github.com/GoldHEN/GoldHEN` (addresses added after the
+reading, commits not recorded except the first). The addresses of ShadowMountPlus and the ps5-payload-dev list were not recorded.
 
 | Point | PS5 | Level |
 |---|---|---|
@@ -82,7 +86,7 @@ No official document describes this menu. "4" = reverse engineering or user guid
 | `ariel_copy` has most of an install's machinery: staging folder and rename, space check, progress lines, cancel by SIGTERM, sweep after a power loss, targets `console`, `usb<N>`, `ext1` | `shell/ariel_copy.c` header |
 | On a live disk `ARIEL-DATA` is at most 4 GiB; titles belong on exFAT `ARIEL-GAMES` | `sdk/PROPOSAL-ssd-install.md`, point 1 |
 | No add-on is ever reported as installed | `docs/PS5-ALIGNMENT.md`, "Known deviations" |
-| `CONFIG_BLK_DEV_LOOP` is not in the image's kernel fragment (the final config was not checked); exFAT is | `os/kernel/arielos.fragment:150` |
+| `CONFIG_BLK_DEV_LOOP` is not in the image's kernel fragment (the final config was not checked); exFAT is | `os/kernel/arielos.fragment:151` |
 
 ## Options
 
@@ -137,7 +141,6 @@ Only Package Installer is in the first version. The other stock entries of the P
 
 - **Package row**: file, storage, size, name, version, icon, platform (PS5 / PS4), kind (base / update / add-on /
   disk image), verdict (`ready`, or a reason below).
-  A PS5 update is not told from a base title yet (P2: no source read says how); the row says `application`.
   Until P4a a disk image has the PC reader's own verdict `contents-not-read`.
 - **Job**: `queued`, `checking`, `installing` (bytes done / total, file), `finishing`, `done`, `cancelled`,
   `failed <reason>`. One job at a time, paused while a title runs, as the copy (`sdk/PROPOSAL-title-copy.md` 3A).
@@ -176,3 +179,5 @@ Ariel's own error reasons; disk images accepted; unpacked folders instead of `ap
 4. USB and `/data/pkg` (**4A**), or the network too (4B)?
 5. Debug Settings always visible (**5A**) or enabled first (5B)?
 6. Base titles first (**6A**) or everything at once (6B)?
+7. Are exFAT disk images of PS5 titles installable too (**yes, recommended**: 1A; an addition to the PS5's menu)?
+8. Did the packages and disk images come from the author's own games? P3 and P4a wait for this answer.

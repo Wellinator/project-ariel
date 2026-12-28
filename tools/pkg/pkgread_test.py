@@ -61,15 +61,15 @@ def container(kind, content_type, entries, image, image_size, size, room=0x4000)
     return b
 
 
-def ps4(category="gd", mode=0x9, magic=0x01332A0B, **more):
+def ps4(category="gd", mode=0x9, magic=0x01332A0B, seed=bytes(16), **more):
     p = sfo(CATEGORY=category, TITLE=SECRET_NAME, TITLE_ID=SECRET_ID, VERSION="01.00", APP_TYPE=1, **more)
     c = container(1, 0x1A, [(0x20, 1 << 31, bytes(32)), (0x1000, 0, p), (0x1200, 0, ICON)], 0x4000, 0x10000, 0x14000)
-    return c + superblock(1, mode, magic=magic)
+    return c + superblock(1, mode, seed, magic)
 
 
-def ps5(content_type=0x20, store=0, mode=0xD, seed=b"PPRPLAIN-NOAUTH!"):
+def ps5(content_type=0x20, store=0, mode=0xD, seed=b"PPRPLAIN-NOAUTH!", name=SECRET_NAME):
     j = json.dumps({"titleId": SECRET_ID, "contentVersion": "01.002.003",
-                    "localizedParameters": {"defaultLanguage": "en-GB", "en-GB": {"titleName": SECRET_NAME}}}).encode()
+                    "localizedParameters": {"defaultLanguage": "en-GB", "en-GB": {"titleName": name}}}).encode()
     first = bytearray(0x10000)
     first[:8] = b"\x7fFIH\0" + bytes([store]) + b"\3\0"
     struct.pack_into("<QQQQ", first, 0x10, 0x10000, 0x10000, 0x10000, 0x10000)
@@ -124,11 +124,15 @@ def checks(m):
     is_("PS4 update, its own version", ps4("gp", APP_VER="01.32"), "update-not-supported", kind="update", version="01.32")
     is_("PS4 add-on", ps4("ac"), "add-on-not-supported", kind="add-on")
     is_("PS4 unknown category", ps4("zz"), "unknown-format", "a kind of package", kind="unknown")
-    is_("PS5 application, marked clear", ps5(), "ready", platform="PS5", kind="application", version="01.002.003",
+    is_("PS5 application, marked clear", ps5(), "ready", platform="PS5", kind="base", version="01.002.003",
         icon="512x256", image="clear")
     is_("PS5 application, encrypted image", ps5(seed=b"0123456789abcdef"), "encrypted-image", image="encrypted")
     is_("PS5 add-on", ps5(0x21), "add-on-not-supported", kind="add-on")
-    is_("PS5 store package", ps5(store=0x80), "encrypted-store", platform="PS5", kind="application")
+    is_("PS5 update, by its flag", put(ps5(), 0x20078, ">I", 0x4A420000), "update-not-supported", kind="update")
+    lih = put(bytearray(b"\x7fLIH" + bytes(0x1000)), 0x18, "<Q", 0x1004)
+    is_("PS5 update of changed blocks", lih, "update-not-supported", platform="PS5", kind="update")
+    is_("PS5 update of changed blocks, cut", lih[:-1], "damaged", "smaller than its package")
+    is_("PS5 store package", ps5(store=0x80), "encrypted-store", platform="PS5", kind="base")
     is_("PS5 store package, damaged too", put(ps5(store=0x80), 0x20000, ">I", 0), "encrypted-store")
     is_("exFAT image", exfat(), "contents-not-read", kind="disk image")
     names = [row(b)["private"] for b in (ps4(), ps5())]
@@ -142,6 +146,22 @@ def checks(m):
     is_("cut table, PS5", put(ps5(), 0x20018, ">I", 0x4000 - 64), "damaged", "entry table is cut")
     is_("entry past the end", put(ps4(), 0x2000 + 32 + 0x10, ">I", 0x3FF8), "damaged", "entry 0x1000 ends after")
     is_("entry past the end, PS5", put(ps5(), 0x22000 + 64 + 0x10, ">I", 0x3FF8), "damaged", "entry 0x2000 ends after")
+    is_("a container type nobody names", put(ps4(), 4, ">I", 0xDEAD), "unknown-format", "container type 0xdead")
+    is_("a container type nobody names, PS5", put(ps5(), 0x20004, ">I", 1), "unknown-format", "container type 0x1 ")
+    is_("PS5 image of no size", put(put(ps5(), 0x18, "<Q", 0), 0x20418, ">Q", 0), "damaged", "outside the image")
+    is_("PS4 image of no size", put(ps4(), 0x418, ">Q", 0), "damaged", "outside the image")
+    is_("PS5 superblock outside the image", put(ps5(), 0x20, "<Q", 0x22000), "damaged", "outside the image")
+    is_("PS5 image's place told twice, differently", put(ps5(), 0x10, "<Q", 0x8000), "damaged", "disagree")
+    is_("PS4 image inside the entries", put(ps4(), 0x410, ">Q", 0x2000), "damaged", "inside the entries")
+    is_("the PS5's clear mark on a PS4 image", ps4(mode=0xD, seed=b"PPRPLAIN-NOAUTH!"), "encrypted-image")
+    # 50 rows that all name the same 900 bytes
+    rows = struct.pack("<HHIII", 0, 0x204, 900, 900, 0) * 50
+    try:
+        m.parse_sfo(b"\0PSF" + struct.pack("<IIII", 0x101, 820, 822, 50) + rows + b"K\0" + bytes(900))
+        res["overlapping param.sfo rows"] = False
+    except m.Refused as e:
+        res["overlapping param.sfo rows"] = "overlap" in e.why
+    res["a long param.sfo is read"] = len(m.parse_sfo(sfo(CATEGORY="gd", TITLE="x" * 900))["TITLE"]) == 900
     is_("two entry counts", put(ps4(), 0x16, ">H", 9), "damaged", "counts differ")
     is_("the same entry twice", put(ps4(), 0x2000, ">I", 0x1000), "damaged", "is there twice")
     is_("cut file", ps4()[:-1], "damaged", "smaller than its package")
@@ -154,19 +174,23 @@ def checks(m):
     is_("icon that is not a PNG", put(ps4(), 0x2000 + 64 + 0x10, ">I", 0x2000), "damaged", "not a PNG")
     is_("cut exFAT image", exfat()[:-1], "damaged", "smaller than its exFAT volume")
 
-    # every single byte of the headers and the metadata, broken: a verdict each time, never an exception
-    broken = 0
+    # every single byte of the headers and the metadata, broken: a verdict each time, never an exception,
+    # and never another kind of package called ready
+    broken = wrong = 0
     for good in (ps4(), ps5()):
         start = good.index(b"\x7fCNT")
         spots = [*range(0x100), *range(start, start + 0x480), *range(start + 0x2000, start + 0x2300)]
+        was = row(good)
         for at in spots:
             b = bytearray(good)
             b[at] ^= 0xFF
             try:
-                row(b)
+                r = row(b)
+                wrong += r["verdict"] == "ready" and any(r[k] != was[k] for k in ("platform", "kind", "image"))
             except Exception:
                 broken += 1
     res["one broken byte never makes it fall over"] = broken == 0
+    res["one broken byte never turns it into another ready package"] = wrong == 0
 
     # what is printed, and where the names may go
     with tempfile.TemporaryDirectory() as tmp:
@@ -188,6 +212,13 @@ def checks(m):
         rc, out = run(inp)
         res["the rows name no title, id or file"] = (rc == 0 and out.count("ready") == 3 and "TEST" not in out
                                                      and SECRET_NAME not in out)
+        odd = os.path.join(tmp, "odd.pkg")
+        with open(odd, "wb") as o:
+            o.write(ps5(name="\ud800"))
+        try:
+            res["--details takes a name that is not valid text"] = run(odd, "--details", os.path.join(private, "o"))[0] == 0
+        except UnicodeError:
+            res["--details takes a name that is not valid text"] = False
         gone = os.path.join(inp, SECRET_ID + "-gone.pkg")
         rc, out = run(gone)
         res["a missing file: its error names no file"] = rc == 1 and "ENOENT" in out and "TEST" not in out
@@ -212,8 +243,12 @@ MUTANTS = [
     ('raise Refused("unknown-format", "wrong magic: not a package")', 'read_ps4(src, Container(src, 0), base_name, row)',
      "wrong magic"),
     ("if table < body or table + 32 * count > end:", "if False:", "cut table"),
+    ("if c.type != TYPE_PS4:", "if False:", "a container type nobody names"),
+    ("if not c.image <= superblock <= c.image + c.image_size - 0x380:", "if False:", "PS5 superblock outside the image"),
+    (" and c.flags & PATCH_FLAGS", " and False", "PS5 update, by its flag"),
+    ("if room < 0:", "if False:", "overlapping param.sfo rows"),
     ("if at + size > end:", "if False:", "entry past the end"),
-    (" or b[0x370:0x380] == PLAIN_SEED", "", "PS5 application, marked clear"),
+    (" or ps5 and b[0x370:0x380] == PLAIN_SEED", "", "PS5 application, marked clear"),
     ('if row["store"]:', "if False:", "PS5 store package"),
     ("if not inside(a.details, private):", "if False:", "--details outside private/ is refused"),
     ('version = row["version"] if re.fullmatch(r"[0-9.]{1,10}", row["version"] or "") else "-"',

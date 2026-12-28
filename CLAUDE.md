@@ -56,7 +56,9 @@ unmodified (Ariel's own loader and libraries, no conversion).
     `D:\BC-250\Project Ariel-power` on `power` (hand-off `next_prompt-power.md` there); its sub-track for the automatic
     clock (S9, opened 2026-12-14) works in
     `D:\BC-250\Project Ariel-power-clock` on `power-clock` (hand-off `next_prompt-power-clock.md`
-    there) and merges back into `power`, not into `main`.
+    there) and merges back into `power`, not into `main`;
+    the package track (installing packages, opened 2026-12-28) works in `D:\BC-250\Project Ariel-pkg` on
+    `track/pkg` (hand-off `next_prompt-pkg.md` there).
     **Every track, present or future**
     (another title, any other task) follows `docs/WORKFLOW/parallel-tracks.md` "Rules for every track": `main`
     is the stable release line and a track lands there the steps that passed their review at the

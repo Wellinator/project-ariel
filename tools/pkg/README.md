@@ -7,7 +7,7 @@ exFAT disk image by its boot sector. Read only: no key is used, nothing is decry
 ```
 python -I tools/pkg/pkgread.py <file or folder>...
 python -I tools/pkg/pkgread.py <file or folder>... --details private/work/pkg/details
-python -I tools/pkg/pkgread_test.py             # 35 checks on packages it builds itself
+python -I tools/pkg/pkgread_test.py             # 50 checks on packages it builds itself
 python -I tools/pkg/pkgread_test.py --control   # one rule removed at a time: its check must fail
 ```
 
@@ -18,7 +18,6 @@ python -I tools/pkg/pkgread_test.py --control   # one rule removed at a time: it
 - **Sources of every offset:** `research/pkg-install.md`, section 3.
 - **Verdicts:** the contract's, plus `contents-not-read` for a disk image, until plan P4a lists its files.
   An encrypted image is reported before the kind (`update-not-supported`, `add-on-not-supported`).
-- **Not told apart yet:** a PS5 update from a PS5 base title (kind `application`); no source read says how.
-- **Not seen on a real file:** a clear image, a store package, a split package. Those answers were tested
+- **Not seen on a real file:** a clear image, a store package, a split package, a PS5 base title or update. Those answers were tested
   only on packages the test builds from the documented layout.
 - The limits on what is read into memory (1 MiB of metadata, 16 MiB of icon) are Ariel's own.

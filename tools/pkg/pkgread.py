@@ -23,17 +23,18 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-CNT, FIH = b"\x7fCNT", b"\x7fFIH"
+CNT, FIH, LIH = b"\x7fCNT", b"\x7fFIH", b"\x7fLIH"
 PNG = b"\x89PNG\r\n\x1a\n"
 HEADER = 0x1000                     # the container's header
-TYPE_PS5 = 0x00020001               # the container's type word on the PS5
+TYPE_PS4, TYPE_PS5 = 1, 0x00020001  # the container's type word
 STORE_PS5 = 0x80                    # first block, byte 5
 PFS_MAGIC = 0x01332A0B              # image superblock + 8, little-endian
 PFS_ENCRYPTED = 0x4                 # image superblock + 0x1C, the mode word
 PLAIN_SEED = b"PPRPLAIN-NOAUTH!"    # image superblock + 0x370: a clear image whose mode word still says encrypted
 ID_PARAM_SFO, ID_ICON, ID_PARAM_JSON = 0x1000, 0x1200, 0x2000
 KIND_PS4 = {"gd": "base", "gp": "update", "ac": "add-on"}
-KIND_PS5 = {0x20: "application", 0x21: "add-on", 0x22: "add-on"}
+PATCH_FLAGS = 0x40100000            # container + 0x78: first patch, subsequent patch
+KIND_PS5 = {0x20: "base", 0x21: "add-on", 0x22: "add-on"}
 
 # Ariel's own limits on what is read into memory; the files seen are far below both.
 MAX_PARAM, MAX_ICON = 1 << 20, 16 << 20
@@ -86,12 +87,16 @@ def parse_sfo(b):
     if 20 + 16 * count > len(b):
         raise damaged("param.sfo's table is cut")
     out = {}
+    room = len(b)  # what the rows name together: overlapping rows would multiply a small file in memory
     for i in range(count):
         key_at, fmt, used, _room, at = struct.unpack_from("<HHIII", b, 20 + 16 * i)
         start = keys + key_at
         end = b.find(b"\0", start)
         if end < 0 or values + at + used > len(b):
             raise damaged("a param.sfo row points outside the file")
+        room -= end - start + used
+        if room < 0:
+            raise damaged("param.sfo's rows overlap")
         raw = b[values + at:values + at + used]
         key = b[start:end].decode("utf-8", "replace")
         if fmt == 0x0404:
@@ -144,6 +149,8 @@ class Container:
         body, body_size = struct.unpack_from(">QQ", h, 0x20)
         self.content_id = h[0x40:0x64].rstrip(b"\0").decode("ascii", "replace")
         self.content_type, = struct.unpack_from(">I", h, 0x74)
+        self.end = base + body + body_size
+        self.flags, = struct.unpack_from(">I", h, 0x78)
         self.image, self.image_size = struct.unpack_from(">QQ", h, 0x410)
         self.package_size, = struct.unpack_from(">Q", h, 0x430)
         if count != again:
@@ -173,12 +180,14 @@ class Container:
         return self.src.read(self.base + at, size, f"entry {ident:#06x}")
 
 
-def image_state(src, superblock):
+def image_state(src, c, superblock, ps5):
     """clear, encrypted, or unreadable (no image superblock where one belongs)."""
+    if not c.image <= superblock <= c.image + c.image_size - 0x380:
+        raise damaged("the image's superblock is outside the image")
     b = src.read(superblock, 0x380, "the image's superblock")
     if struct.unpack_from("<Q", b, 8)[0] != PFS_MAGIC:
         return "unreadable"
-    if not struct.unpack_from("<H", b, 0x1C)[0] & PFS_ENCRYPTED or b[0x370:0x380] == PLAIN_SEED:
+    if not struct.unpack_from("<H", b, 0x1C)[0] & PFS_ENCRYPTED or ps5 and b[0x370:0x380] == PLAIN_SEED:
         return "clear"
     return "encrypted"
 
@@ -217,9 +226,9 @@ def read_ps4(src, c, base_name, row):
     row["version"] = text(sfo.get("APP_VER")) or text(sfo.get("VERSION"))
     row["private"].update(name=sfo.get("TITLE"), title_id=sfo.get("TITLE_ID"))
     read_icon(c, row)
-    if not c.image_size:
-        raise damaged("no image")
-    row["image"] = image_state(src, c.image)
+    if c.image < c.end:
+        raise damaged("the image starts inside the entries' area")
+    row["image"] = image_state(src, c, c.image, False)
 
 
 def read_ps5(src, first, base_name, row):
@@ -227,13 +236,19 @@ def read_ps5(src, first, base_name, row):
         row["store"] = True
     elif first[5]:
         raise Refused("unknown-format", f"first block byte 5 is {first[5]:#04x}, a value no source names")
-    superblock, = struct.unpack_from("<Q", first, 0x20)
+    image, image_size, superblock = struct.unpack_from("<QQQ", first, 0x10)
     at, = struct.unpack_from("<Q", first, 0x58)
     if at + HEADER > src.size:
         raise cut(base_name, "the container is after the end of the file")
     c = Container(src, at)
+    if c.type != TYPE_PS5:
+        raise Refused("unknown-format", f"container type {c.type:#x} in a PS5 package")
+    if (image, image_size) != (c.image, c.image_size) or image + image_size > at:
+        raise damaged("the first block and the container disagree on the image's place")
     row["private"]["content_id"] = c.content_id
     row["kind"] = KIND_PS5.get(c.content_type, "unknown")
+    if row["kind"] == "base" and c.flags & PATCH_FLAGS:
+        row["kind"] = "update"
     whole(src, c, base_name)
     param = c.entry(ID_PARAM_JSON, MAX_PARAM)
     if param is None:
@@ -242,7 +257,7 @@ def read_ps5(src, first, base_name, row):
     row["version"] = text(j.get("contentVersion"))
     row["private"].update(name=ps5_name(j), title_id=j.get("titleId"))
     read_icon(c, row)
-    row["image"] = image_state(src, superblock)
+    row["image"] = image_state(src, c, superblock, True)
 
 
 def read_exfat(src, row):
@@ -262,7 +277,7 @@ def verdict(row):
     if row["kind"] in ("update", "add-on"):
         return row["kind"] + "-not-supported"
     if row["kind"] == "unknown":
-        raise Refused("unknown-format", "a kind of package no source names")
+        raise Refused("unknown-format", "a kind of package Ariel does not know")
     return "ready"
 
 
@@ -280,12 +295,19 @@ def read_package(f, size, base_name=""):
         elif magic[:4] == FIH:
             row["platform"] = "PS5"
             read_ps5(src, src.read(0, 0x100, "the first block"), base_name, row)
+        elif magic[:4] == LIH:
+            # a PS5 update made of the changed blocks only: recognised, not read further
+            row.update(platform="PS5", kind="update", verdict="update-not-supported")
+            if struct.unpack_from("<Q", src.read(0, 0x20, "the first block"), 0x18)[0] > size:
+                raise cut(base_name, "the file is smaller than its package")
         elif magic[:4] == CNT:
             c = Container(src, 0)
             row["private"]["content_id"] = c.content_id
             if c.type == TYPE_PS5:
                 row["platform"] = "PS5"
                 raise Refused("incomplete-split", "a PS5 container alone, without its image")
+            if c.type != TYPE_PS4:
+                raise Refused("unknown-format", f"container type {c.type:#x} is not known")
             row["platform"] = "PS4"
             read_ps4(src, c, base_name, row)
         else:
@@ -294,8 +316,6 @@ def read_package(f, size, base_name=""):
         row["why"] = REASONS[row["verdict"]]
         if row["image"] == "unreadable":
             row["why"] = "no image superblock in clear: a store package, or damaged"
-        elif row["verdict"] == "ready" and row["kind"] == "application":
-            row["why"] += "; base or update is not told apart (no source yet)"
     except Refused as e:
         row["verdict"], row["why"] = e.verdict, e.why
     except OSError as e:
@@ -308,14 +328,15 @@ def read_package(f, size, base_name=""):
 
 
 def find(paths):
-    out = set()
+    """The files, sorted, and how many folders could not be read."""
+    out, failed = set(), []
     for p in paths:
         if os.path.isdir(p):
-            for folder, _dirs, files in os.walk(p):
+            for folder, _dirs, files in os.walk(p, onerror=failed.append):
                 out.update(os.path.join(folder, n) for n in files if n.lower().endswith((".pkg", ".exfat")))
         else:
             out.add(p)
-    return sorted(out)
+    return sorted(out), len(failed)
 
 
 def inside(path, root):
@@ -329,7 +350,7 @@ def write_details(folder, number, path, row):
     if icon:
         with open(os.path.join(folder, f"{number}-icon.png"), "wb") as o:
             o.write(icon)
-    with open(os.path.join(folder, f"{number}.json"), "w", encoding="utf-8", newline="\n") as o:
+    with open(os.path.join(folder, f"{number}.json"), "w", encoding="utf-8", errors="replace", newline="\n") as o:
         json.dump(dict(file=path, **row), o, ensure_ascii=False, indent=1)
         o.write("\n")
 
@@ -344,12 +365,14 @@ def main(argv=None, private=os.path.join(REPO, "private")):
             print("pkgread: --details holds title names and ids: it must be a folder inside private/", file=sys.stderr)
             return 2
         os.makedirs(a.details, exist_ok=True)
-    files = find(a.path)
+    files, unread = find(a.path)
+    if unread:
+        print(f"pkgread: {unread} folder(s) could not be read", file=sys.stderr)
     if not files:
         print("pkgread: no package found", file=sys.stderr)
         return 2
     print(f"{'#':>3}  {'size':>14}  {'system':6}  {'kind':11}  {'version':10}  {'icon':9}  {'image':10}  verdict")
-    bad = False
+    bad = unread > 0
     for number, path in enumerate(files, 1):
         try:
             with open(path, "rb") as f:

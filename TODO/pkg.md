@@ -2,7 +2,7 @@
 
 Part of [TODO](../TODO.md). Track `pkg`, decided 2026-12-15 (the author), **opened 2026-12-28**
 (`D:\BC-250\Project Ariel-pkg`, branch `track/pkg`). The proposal: `sdk/PROPOSAL-pkg-install.md`
-(point 1 decided, points 2-6 waiting for the author). The plan, the facts observed on title P's package and each task's "done when":
+(point 1 decided, points 2-8 waiting for the author). The plan, the facts observed on title P's package and each task's "done when":
 `research/pkg-install.md`. Running a PS4 title is a later stage, outside this track (same file,
 section 5).
 
@@ -10,13 +10,13 @@ section 5).
       metadata in clear, PFS image encrypted); plan P0-P7 written (`research/pkg-install.md`).
 - [x] **P0** (2026-12-28): open the track (worktree `D:\BC-250\Project Ariel-pkg`, branch `track/pkg`, hand-off
       `next_prompt-pkg.md`, a row in `docs/WORKFLOW/parallel-tracks.md` "Parallel tracks").
-- [~] **P1** (the part P2 uses, 2026-12-28; open: FPKG key entries, PFS inodes, PFSC): research the package and PFS formats with cited sources and their licences (PS4,
-      then PS5); FPKG key entries; PFSC.
+- [~] **P1**: research the package and PFS formats with cited sources and their licences (PS4,
+      then PS5). The part P2 uses: 2026-12-28. Open: FPKG key entries, PFS inodes, PFSC.
 - [~] **P2** (2026-12-28, in review): the package reader on the PC, `tools/pkg/pkgread.py`, with its test and controls.
 - [ ] **P3**: the image's decryption for packages not bound to console keys.
 - [ ] **P4**: the PFS file system, walk and extract.
 - [~] **P5**: `sdk/PROPOSAL-pkg-install.md`, to the author: proposed 2026-12-28, before P1 to P4;
-      point 1 decided (1C), points 2-6 open.
+      point 1 decided (1C), points 2-8 open.
 - [ ] **P6**: install on the board (a PS5 homebrew package first, then title P, listed as
       "cannot run yet").
 - [ ] **P7** (later): mount the image in place, the PS5's model.
