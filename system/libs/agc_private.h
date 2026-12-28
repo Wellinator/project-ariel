@@ -36,6 +36,7 @@ int ariel_gpu_image(uint64_t va, uint64_t len);   /* kernel_direct.c: a module i
  * yet shown (1), or neither (0) */
 int ariel_videoout_is_open(int handle);
 int ariel_videoout_buffer_busy(int handle, int index);
+void ariel_videoout_flip_report(int handle);
 int ariel_videoout_slot_at(uint64_t va, int *handle, uint64_t *meta);
 
 /* agc_dump.c: ARIEL_SUBMIT_DUMP, the title's submission n and the memory it points at, to files */

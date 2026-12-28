@@ -2762,6 +2762,28 @@ int ariel_videoout_buffer_busy(int handle, int index)
 	return busy;
 }
 
+/* detailed flip state at a rendering-wait timeout (agc_submit.c): what is on the screen, queued,
+ * pending and whether the flip worker is inside a sample */
+void ariel_videoout_flip_report(int handle)
+{
+	if (handle <= 0 || handle >= VO_NUM_MAX)
+		return;
+	pthread_mutex_lock(&g_lock);
+	const struct vo_queue *fq = &g_fq[handle];
+	const struct vo_port *p = &g_port[handle];
+	printf("[videoout] flip report port %d: current_buffer %d pending %d queue %u head %u running %d hold %d "
+	       "sampling %d flips %d ds_shown %d ds_queued %d place %d away %d back_pending %d\n",
+	       handle, (int)p->flip.current_buffer, (int)p->flip.flip_pending_num, fq->n, fq->head,
+	       (int)fq->running, (int)fq->hold, (int)fq->sampling, (int)p->flip.count, (int)g_ds.shown,
+	       (int)g_ds.queued, (int)g_ds.place.on, (int)g_away.away, (int)g_back.pending);
+	for (unsigned i = 0; i < fq->n; i++) {
+		const struct vo_flip *f = &fq->q[(fq->head + i) % VO_FLIP_QUEUE];
+		printf("[videoout] flip report   queue[%u]: index %d mode %d arg %#llx submitted_ns %llu gpu_flags %#x\n",
+		       i, f->index, f->mode, (long long)f->arg, (unsigned long long)f->submitted_ns, f->gpu_flags);
+	}
+	pthread_mutex_unlock(&g_lock);
+}
+
 /* GPU time per frame (sdk/PROPOSAL-gpu-frame-time.md 3A): for a flip the title makes from the CPU,
  * the busy time of its graphics buffers finished since the port's previous flip, from the source the
  * submission worker sets (agc_submit.c); the source answers 1 known, 0 unknown, -1 no stamps. A

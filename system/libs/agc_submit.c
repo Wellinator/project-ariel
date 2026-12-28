@@ -1841,9 +1841,20 @@ static const char *op_name(unsigned op)
 	switch (op) {
 	case OP_NOP: return "NOP";
 	case OP_DISPATCH_DIRECT: return "DISPATCH_DIRECT";
+	case OP_DISPATCH_INDIRECT: return "DISPATCH_INDIRECT";
 	case OP_DRAW_INDEX_2: return "DRAW_INDEX_2";
 	case OP_DRAW_INDEX_AUTO: return "DRAW_INDEX_AUTO";
+	case OP_DRAW_INDIRECT: return "DRAW_INDIRECT";
+	case OP_DRAW_INDEX_INDIRECT: return "DRAW_INDEX_INDIRECT";
+	case OP_DRAW_INDIRECT_MULTI: return "DRAW_INDIRECT_MULTI";
+	case OP_DRAW_INDEX_INDIRECT_MULTI: return "DRAW_INDEX_INDIRECT_MULTI";
+	case OP_DRAW_INDEX_OFFSET_2: return "DRAW_INDEX_OFFSET_2";
+	case OP_DRAW_INDEX_MULTI_INST: return "DRAW_INDEX_MULTI_INST";
 	case OP_NUM_INSTANCES: return "NUM_INSTANCES";
+	case OP_SET_BASE: return "SET_BASE";
+	case OP_CLEAR_STATE: return "CLEAR_STATE";
+	case OP_INDEX_BASE: return "INDEX_BASE";
+	case OP_INDEX_BUFFER_SIZE: return "INDEX_BUFFER_SIZE";
 	case OP_WRITE_DATA: return "WRITE_DATA";
 	case OP_WAIT_REG_MEM: return "WAIT_REG_MEM";
 	case OP_EVENT_WRITE: return "EVENT_WRITE";
@@ -1854,14 +1865,20 @@ static const char *op_name(unsigned op)
 	case OP_SET_SH_REG: return "SET_SH_REG";
 	case OP_SET_UCONFIG_REG: return "SET_UCONFIG_REG";
 	case OP_SET_UCONFIG_REG_INDEX: return "SET_UCONFIG_REG_INDEX";
+	case OP_SET_CONTEXT_REG: return "SET_CONTEXT_REG";
+	case OP_CONTEXT_CONTROL: return "CONTEXT_CONTROL";
 	case OP_WAIT_REG_MEM64: return "WAIT_REG_MEM64";
 	case OP_LOAD_CONTEXT_REG_INDEX: return "LOAD_CONTEXT_REG_INDEX";
-	case OP_SET_CONTEXT_REG: return "SET_CONTEXT_REG";
 	case OP_COPY_DATA: return "COPY_DATA";
 	case OP_COND_WRITE: return "COND_WRITE";
+	case OP_COND_EXEC: return "COND_EXEC";
+	case OP_DMA_DATA: return "DMA_DATA";
 	case OP_REWIND: return "REWIND";
 	case OP_ATOMIC_MEM: return "ATOMIC_MEM";
 	case OP_MEM_SEMAPHORE: return "MEM_SEMAPHORE";
+	case OP_INDIRECT_BUFFER: return "INDIRECT_BUFFER";
+	case OP_PFP_SYNC_ME: return "PFP_SYNC_ME";
+	case OP_SET_PREDICATION: return "SET_PREDICATION";
 	}
 	return "?";
 }
@@ -3423,6 +3440,7 @@ static int64_t gfx_part(struct subq *sq, const struct job *j, const struct part 
 					g->open_gate(s, value);
 					printf("[agcdriver] buffer #%u: cut %u (dword %u): port %u buffer %d still on the screen "
 					       "or in a flip after 2 s (gate opened)\n", j->serial, k, c->end, c->handle, c->index);
+					ariel_videoout_flip_report((int)c->handle);
 					job_stop(j, "a rendering wait on a buffer that does not leave the screen", c->index);
 				}
 				struct timespec ts = { 0, 100000 };
