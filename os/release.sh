@@ -142,7 +142,7 @@ cmd_notes() {
 | \`$img\` | the system: write it to a USB drive with Rufus or balenaEtcher (everything on the drive is erased) |
 | \`$img.sha256\` | its SHA-256 |
 | \`arielos-$version.efi\` | the system alone, which a console that already runs ArielOS downloads to update itself; not needed for a new USB drive |
-| \`arielos-update.txt\` | what a console reads to know that this version exists and to check its download; not needed by hand |
+| \`arielos-update.txt\` | what a console reads to know that this version exists and to check its download; it also holds the SHA-256 an update by hand asks for |
 | \`arielos-$version-gpl-sources.tar\` | the source and licence texts of the GPL and other packages in the image; not needed to use it |
 
 SHA-256 of the image: \`$sha\`

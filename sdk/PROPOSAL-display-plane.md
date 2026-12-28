@@ -61,7 +61,8 @@ the buffer is fitted into it, which needs a new call in the SDK's display.
 
 ## Amendment 1: the launcher's own picture (2026-12-27)
 
-Status: **implemented 2026-12-27; not run on the board.** The author asked for the fix in 0.1.1 ("Pode incluir") and for its
+Status: **implemented 2026-12-27, for 0.1.1; the scaling seen on the board 2026-12-28 (below), not yet on a 4K, 1440p or
+720p screen.** The author asked for the fix in 0.1.1 ("Pode incluir") and for its
 definitive form; this form was explained to them the same day, with no objection so far. No SDK API change.
 
 The system keeps the connector's mode for itself too. The launcher draws 1080 design lines at the mode's aspect

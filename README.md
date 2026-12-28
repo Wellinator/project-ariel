@@ -42,11 +42,15 @@ Ariel is made of three parts that live in this repository:
   SFTP. FAT32 and NTFS drives (NTFS read only) have been tested only on a PC so far.
 - Pressing Home takes you back to the launcher while the game stays open behind it, as on a
   console.
+- The system updates itself from this project's releases and keeps your saves and games. When a new
+  version does not start, the previous one comes back by itself. Both were tried on the board, but
+  not yet an update through the launcher's screen from a real release.
 - A few PS5 titles already run from the launcher, unmodified; others are being brought up one
   missing library at a time. The list is on the site's
   [compatibility page](https://wellinator.github.io/project-ariel/#compat).
 
-The first public release is 0.1.0. Where things stand right now is in
+The current version is 0.1.1; what is new and what was tested:
+[`docs/RELEASE-NOTES-0.1.1.md`](docs/RELEASE-NOTES-0.1.1.md). Where things stand right now is in
 [`TODO.md`](TODO.md).
 
 ## What Ariel is not
@@ -70,7 +74,8 @@ their products are their owners' trademarks and are used only to describe compat
 
 The ready-to-flash image is on the [Releases page](https://github.com/Wellinator/project-ariel/releases).
 How to write it to a USB drive: [`os/README/board.md`](os/README/board.md), "Booting the board",
-step 2, or the [project's site](https://wellinator.github.io/project-ariel/#install).
+step 2, or the [project's site](https://wellinator.github.io/project-ariel/#install). A drive that
+already runs ArielOS needs no new image: the same document, "Updating without writing the drive again".
 
 You can also build everything from source.
 

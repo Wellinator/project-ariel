@@ -12,9 +12,11 @@ it (the bring-up never takes an `nvme*` device as its own disk, `usb-mount` refu
 [kernel-image/kernel.md](kernel-image/kernel.md), "The kernel"), and the init writes no EFI variable (it never mounts `efivarfs`). What the firmware itself records
 about a USB disk it boots is the firmware's doing.
 
-**1. Check the file.** On Windows, `Get-FileHash arielos-0.1.0.img.xz` (SHA256), in the folder the
-release's files were downloaded to, must equal the first word of `arielos-0.1.0.img.xz.sha256`; on
-Linux, `sha256sum -c arielos-0.1.0.img.xz.sha256`. An image you built yourself is in `os/out/`.
+**1. Check the file.** On Windows, `Get-FileHash arielos-0.1.1.img.xz` (SHA256), in the folder the
+release's files were downloaded to, must equal the first word of `arielos-0.1.1.img.xz.sha256`; on
+Linux, `sha256sum -c arielos-0.1.1.img.xz.sha256`. An image you built yourself is in `os/out/`.
+A drive that already runs ArielOS is updated without writing it again, which would erase it:
+"Updating without writing the drive again", below.
 
 **2. Write it to the USB disk, with your own program.** No tool of this project writes a disk.
 The program erases the whole disk you pick, everything on it: check the drive letter, the size
@@ -138,6 +140,44 @@ before its state is read**: the ESP as above, the data partition (ext4) read onl
 (`wsl --mount \\.\PHYSICALDRIVE<n> --bare`, then `e2image -r` of the partition to a file and the
 journal replayed on that copy, never on the disk: a plain read-only mount still replays the
 journal onto the disk, `-o ro,noload` does not but hides the writes still in the journal).
+
+## Updating without writing the drive again
+
+Saves, settings and games stay. What an update does on the drive: [boot-system.md](boot-system.md),
+"Updating the system without writing the pendrive".
+
+**From 0.1.1 on:** Settings > System > System Software, on the launcher's screen.
+
+**From 0.1.0**, which has no such screen, by hand, once. Close any game. On the PC, with
+`arielos-0.1.1.efi` and `arielos-update.txt` downloaded from the release:
+
+```sh
+scp arielos-0.1.1.efi ariel@<address>:/tmp/
+ssh ariel@<address>
+```
+
+Then on the board, in that SSH session, with the 64 digits of the `sha256` line of `arielos-update.txt`:
+
+```sh
+ariel-update --reboot /tmp/arielos-0.1.1.efi <SHA256>
+```
+
+`refused` leaves 0.1.0 in place and says why. `done` is followed by the restart. Leave the launcher on
+for a few minutes: once it has run for 60 s, 0.1.1 moves the drive to the layout that has the way back.
+Done on the board on 2026-12-28 with a development image of 0.1.1 (`sdk/PROPOSAL-system-update.md`, step 6).
+
+This first update runs 0.1.0's own `ariel-update`, so **it has no way back by itself**. A power cut
+between its two last renames leaves no `EFI/BOOT/BOOTX64.EFI`, and the drive does not start. The old
+system is then `BOOTX64.OLD` beside it, to be renamed on a PC. On Windows, in an admin PowerShell (not
+tried on a PC yet), with the USB disk's number `<n>` from `Get-Disk`:
+
+```powershell
+Add-PartitionAccessPath -DiskNumber <n> -PartitionNumber 1 -AccessPath Z:\
+Rename-Item Z:\EFI\BOOT\BOOTX64.OLD BOOTX64.EFI
+Remove-PartitionAccessPath -DiskNumber <n> -PartitionNumber 1 -AccessPath Z:\
+```
+
+On Linux, mount the partition `ARIELBOOT` and rename the same file.
 
 ## Hot swap of ariel-run
 

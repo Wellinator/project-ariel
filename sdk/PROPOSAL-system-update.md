@@ -2,11 +2,12 @@
 
 Status: **approved 2026-12-26** with the author's choices ("Decided", at the end): no signature
 (2B), two systems with an automatic way back (3A), the check at every start and by hand, out as
-soon as possible as **0.1.1**. Steps 1 (offline part) and 2 are done, both in QEMU only: `research/system-update-loader.md`,
+soon as possible as **0.1.1**, which carries steps 1 to 5. Steps 1 and 2 are done: `research/system-update-loader.md`,
 `os/README/boot-system.md` "Updating the system without writing the pendrive". Steps 3, 4 and the backend of 5 are written
 and tested offline (`shell/README.md`, "The system update"); the screens of 5
 are written (approved by the author on 2026-12-27; `DESIGN/screens.md` "Settings, System Software") and made a whole update in QEMU. **On the
 board, 2026-12-28: the loader's way back and the update from the published 0.1.0 with real saves** (step 6 below).
+Left of step 6: an update from the screen on the board, once 0.1.1 is published.
 
 ## Why
 
@@ -186,5 +187,5 @@ Each with a test, a control and the review gate. All but the board parts of 1 an
   then refuse one update (by reasoning, not seen). Nothing checks or repairs the boot partition's FAT after a power cut.
 - If the `.why` file cannot be written, a second entry of the same system is not removed: a few more starts are possible.
 - A screen the launcher cannot use (the display refuses its picture scaled down to the mode, and would take it unscaled) keeps a new system on trial, and further updates are refused.
-- The release notes must say: the first update from 0.1.0 has no way back, and a power cut between the two renames of 0.1.0's own
+- Said in `docs/RELEASE-NOTES-0.1.1.md`: the first update from 0.1.0 has no way back, and a power cut between the two renames of 0.1.0's own
   updater leaves nothing to start (repaired on a PC by renaming `BOOTX64.OLD`).

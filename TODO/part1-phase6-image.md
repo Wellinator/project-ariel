@@ -350,13 +350,12 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part I, Phase 6: the mini syste
               mid-transfer leaves ssh's stdin open; `nothing to do:` then 255 reports "not
               known"; a first `sync` against Bazzite stores its host key as
               the `<host>.ariel` entry (exit 3 then says `ssh-keygen -R <host>.ariel`).
-            - [ ] A QEMU judgement: an update to a second build boots with the new version, the data
-              partition's files unchanged; controls: a wrong hash and a cut file are refused and
-              the old system still boots.
-            - Not decided, for the later proposal (USB file, online from Settings): the previous
-              version kept as a fallback the firmware can boot (it only loads `BOOTX64.EFI`: a boot
-              manager, or EFI variables, which the init never writes today), and what the PS5 does
-              (not read in a source yet).
+            - [x] A QEMU judgement: an update to a second build boots with the new version, the planted
+              files unchanged (2026-12-27, `os/build.sh test-update`, cases 1 and 3). The controls, a wrong
+              hash and a cut file refused, are selftest check 17's: on a folder, not in QEMU.
+            - [x] Online from Settings, the previous version kept as a fallback: decided 2026-12-26, in
+              0.1.1 (`sdk/PROPOSAL-system-update.md`).
+            - [ ] From a file on a USB drive: after 0.1.1 (the same proposal, point 5).
       - [~] Image releases by GitHub Actions (the author, 2026-12-22; `docs/RELEASE.md`,
             `.github/workflows/release.yml`): written 2026-12-23 and checked on the PC; `os/release-publish.sh` tried
             against the real GitHub the same day (`docs/RELEASE.md`), the workflow itself never run there.
@@ -364,10 +363,10 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part I, Phase 6: the mini syste
             - [ ] Whether the boot test gets KVM on the hosted runner: `os/build.sh test` uses `/dev/kvm` only
                   if the container's uid 1000 may write it, and falls back to TCG (1747 s on the PC). The
                   rehearsal's log tells; the device's permissions are left as they are
-      - [~] Each image release on GitHub carries Buildroot's GPL source bundle (`make legal-info`): the kernel and
+      - [x] Each image release on GitHub carries Buildroot's GPL source bundle (`make legal-info`): the kernel and
             the packages are GPL; the website reads the latest release through GitHub's API. Made by
-            `os/release.sh sources` (1.41 GB from main's build of 2026-12-23); closed by the first release.
-            The notes that go with 0.1.0: `docs/RELEASE-NOTES-0.1.0.md` (draft, 2026-12-23)
+            `os/release.sh sources` (1.41 GB from main's build of 2026-12-23); closed by 0.1.0, published with it.
+            The notes: `docs/RELEASE-NOTES-0.1.0.md`, `docs/RELEASE-NOTES-0.1.1.md`
       - [ ] After 0.1.0: a pull request workflow, build and tests without a board (the author, 2026-12-22)
       - [x] Audio through the screen: `SND_HDA_CODEC_HDMI_ATI` (6.18: `sound/hda/codecs/hdmi/Kconfig`; the boot
             says "No soundcards found"). **Done 2026-11-13** offline: the menu, the ATI codec and the generic

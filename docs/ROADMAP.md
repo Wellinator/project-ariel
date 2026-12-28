@@ -9,7 +9,7 @@ The checklist is `TODO.md`. The full project definition is the local `PROJECT.md
 the line of the project: what the console contract needs, what is proven, and the order of
 what comes next, with the reason for the order.
 
-Last updated: 2026-12-23 (the first public release's table); 2026-12-18 (its scope); 2026-12-03 (screenshots and video clips planned in section 6); before that 2026-11-12, after the course review (`docs/REVIEW-2026-11-12.md`). Phases 0 to 5
+Last updated: 2026-12-28 (0.1.1); 2026-12-23 (the first public release's table); 2026-12-18 (its scope); 2026-12-03 (screenshots and video clips planned in section 6); before that 2026-11-12, after the course review (`docs/REVIEW-2026-11-12.md`). Phases 0 to 5
 and the Phase 7 MVP slice are closed with tags (Phase 3 on 2026-11-05, Phases 4, 5 and the MVP on
 2026-11-06); Part III runs since 2026-11-07, Phase 6 since 2026-11-10 on its own track. The two
 contract rows still open both depend on Phase 6. The order of the correction sessions after the
@@ -35,7 +35,8 @@ After the board batch B0 (`TODO/part1-phase6-image.md`, step 2b): the live USB d
 there (`sdk/PROPOSAL-ssd-install.md` steps 1-2b) is enough of a system for the first public
 release. The table is what it needs beyond that, as of 2026-12-23: every item but the last (the release
 itself) is on `main`. "To see on the board" means the author's tests by hand on the new image,
-not done yet. The draft of the release notes: `docs/RELEASE-NOTES-0.1.0.md`.
+not done yet when the table was written. **0.1.0 is published** (tag `v0.1.0`, 2026-12-24); its notes:
+`docs/RELEASE-NOTES-0.1.0.md`. The next version: "0.1.1", below.
 
 | Item | Owner | Where |
 |---|---|---|
@@ -52,7 +53,7 @@ not done yet. The draft of the release notes: `docs/RELEASE-NOTES-0.1.0.md`.
 | Delete for any user content on any storage, with its progress (the author, 2026-12-23) | main | on `main` 2026-12-23; deletes from the console's storage and from a real exFAT USB drive seen on the board 2026-12-24 (the author); from the internal SSD tried the same day and refused (a log to replay), still to see; `TODO/part1-phase7-ui-design-b/title-copy.md` |
 | A USB drive that does not answer froze the launcher (seen on the board 2026-12-23) | main | the fix on `main` 2026-12-23, restart and power off included; PC and QEMU tests only, to see on the board; `shell/docs/slow-drives.md`, `TODO/part1-phase7-ui-design-b/title-copy.md` |
 | Licences: the clean-room rewrite, the final sweep, `THIRD-PARTY.md` brought up to date | main | done, on `main` 2026-12-23; `research/clean-room/README.md` |
-| The release itself: the sources archive (`make legal-info`) beside the image, the version set to `0.1.0`, the tag, the release notes | main, the author | open; `TODO/part1-phase6-image.md`, "Each image release on GitHub"; `docs/RELEASE-NOTES-0.1.0.md` (draft) |
+| The release itself: the sources archive (`make legal-info`) beside the image, the version set to `0.1.0`, the tag, the release notes | main, the author | done, tag `v0.1.0` of 2026-12-24; `docs/RELEASE-NOTES-0.1.0.md` |
 
 Later, added over time: Bluetooth pads (no Bluetooth in the kernel or the image today), other
 pad families (Nintendo: no `hid-nintendo`), remapping in Settings > Controllers.
@@ -69,11 +70,24 @@ from AnyPS5 (GPL-2.0-only) is finished and on `main`; file by file, and what is 
 `research/clean-room/README.md`, "The state of each file" (`docs/DECISIONS.md` 2026-12-20).
 
 Its number is **0.1.0** (Semantic Versioning, one version for the image and the SDK,
-`docs/DECISIONS.md` 2026-12-20): until then the image reads `0.1.0-dev`; the release commit sets
-`0.1.0` in `etc/arielos-version` and is tagged `v0.1.0` (annotated) on `main`.
+`docs/DECISIONS.md` 2026-12-20): the release commit set `0.1.0` in
+`etc/arielos-version` and is tagged `v0.1.0` (annotated).
 
-Main's order for the release (the error report, the Sony pads, the USB drive's state, the licence notices
-and the About page's data, the SDL pads) is done in code; the board tests by hand come next.
+## 0.1.1
+
+The system update and fixes only (the number: `docs/DECISIONS.md`, 2026-12-27). Its notes, with what was
+seen on the board and what was not: `docs/RELEASE-NOTES-0.1.1.md`.
+
+| Item | State |
+|---|---|
+| The system updates itself, with a way back | in; the update from the published 0.1.0 and the way back seen on the board 2026-12-28; `sdk/PROPOSAL-system-update.md` |
+| The launcher on 4K, 1440p and 720p screens | in; the scaling seen on the board 2026-12-28, no such screen seen; `sdk/PROPOSAL-display-plane.md`, amendment 1 |
+| A monitor that comes late; a restart after a kernel panic | in; the first tested in QEMU only; `os/README/boot-system.md` |
+| libSceAcm's panner jobs | in; CPU tests only; `research/libSceAcm-spec.md` |
+
+**What remains:** the board's final test of the image built from the release commit, then the
+publication (`docs/RELEASE.md`, "Checklist: a version", steps 4 to 10). An update from the launcher's
+screen against the real GitHub can only be seen once this version is published.
 
 ## The order
 

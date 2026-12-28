@@ -61,18 +61,16 @@ file of the sources' real size (1.41 GB).
 1. [ ] `docs/ROADMAP.md`, "The first public release" (or the next version's list) has nothing open.
 2. [ ] The full check passed: `make -j8 -k -C system check CHECK_FORCE=1`.
 3. [ ] The release commit: `os/br2-external/board/arielos/rootfs-overlay/etc/arielos-version` set
-       to the plain number (`0.1.0`), on `main`. For 0.1.0 the same commit, and nothing else in it,
-       changes the documents that would be wrong from then on: `README.md` ("Not there yet: the first
-       public release", "There is no ready-to-flash release yet") and `CONTRIBUTING.md` ("has not had
-       its first public release yet") say there is a release; `README.md`, "Getting started",
-       links to the Releases page, to "Write the image" (`os/README/board.md`, "Booting the board",
-       step 2) and to the site; and `os/README/board.md`, "Booting the board", names the release's
-       image, not `arielos-0.3`.
+       to the plain number (`0.1.1`), on `main`. The same commit has the notes,
+       `docs/RELEASE-NOTES-<version>.md`, and changes the documents that would be wrong from then on:
+       the current version and its notes in `README.md`, "What works today"; the file names in
+       `os/README/board.md`, "Booting the board", step 1, and "Updating without writing the drive
+       again"; the version's list in `docs/ROADMAP.md`; the status lines of the proposals it ships.
 4. [ ] The image built from that commit (`os/build.sh build`, `os/build.sh test`) passed on the board.
 5. [ ] The tag, on that commit. Its message is the release's text, in EN-US, with no commercial
        title's files or keys, and no line `TO SETTLE BEFORE THE RELEASE` left in it:
-       `git tag -a v0.1.0 --cleanup=whitespace -F docs/RELEASE-NOTES-0.1.0.md`, then
-       `git push origin main v0.1.0`. Without `--cleanup=whitespace` git drops every line that starts
+       `git tag -a v<version> --cleanup=whitespace -F docs/RELEASE-NOTES-<version>.md`, then
+       `git push origin main v<version>`. Without `--cleanup=whitespace` git drops every line that starts
        with `#`, so the text loses its headings (tried 2026-12-23).
 6. [ ] The workflow is green and the draft is on the Releases page with its five files.
 7. [ ] **The draft's own image** downloaded, its SHA-256 compared, written to a drive and booted on
