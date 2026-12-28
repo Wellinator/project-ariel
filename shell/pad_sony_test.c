@@ -23,6 +23,8 @@
  *   other-parent  the search taking a Touchpad of another controller: must be refused
  *   motion-pad    the Motion node (ABS_X, no BTN_SOUTH) taken as a pad: must be refused
  *   generic-pad   a hid-generic gamepad accepted: must be refused
+ *   uhid          a build with ARIEL_PAD_UHID_MUTATION=1 refuses every /devices/virtual node:
+ *                 the uhid-playstation case must fail (check-pad-sony)
  * Exit 0 = all checks right and every control seen; 3 = a check or a control failed.
  */
 #define _GNU_SOURCE
@@ -369,6 +371,16 @@ static void test_classify(void)
 	set_bit_ul(tkey, BTN_LEFT);
 	CHECK(ariel_pad_classify(evb, tkey, absb, real, "playstation") == ARIEL_PAD_DEVICE_NOT_A_PAD,
 	      "the Touchpad node taken as a pad");
+
+	/* a Bluetooth controller: a HID device over uhid under /devices/virtual is accepted with a
+	 * known driver table only; a virtual input node stays refused */
+	const char *uhid = "/sys/devices/virtual/misc/uhid/0005:054C:0CE6.0001/input/input24";
+	CHECK(ariel_pad_classify(evb, keyb, absb, uhid, "playstation") == ARIEL_PAD_DEVICE_OK,
+	      "uhid-playstation: a Bluetooth HID gamepad with the playstation driver refused");
+	CHECK(ariel_pad_classify(evb, keyb, absb, uhid, "hid-generic") == ARIEL_PAD_DEVICE_VIRTUAL,
+	      "uhid-unknown: a uhid node without a known driver table accepted");
+	CHECK(ariel_pad_classify(evb, keyb, absb, "/sys/devices/virtual/input/input16", "playstation") ==
+	      ARIEL_PAD_DEVICE_VIRTUAL, "virtual-input: a virtual input node accepted");
 }
 
 /* ---- Controls ---- */
