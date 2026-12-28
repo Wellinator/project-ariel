@@ -2,8 +2,8 @@
 
 Status: **proposed 2026-12-28**. Implemented so far: the reader on the PC (P2, 2026-12-28). Track `pkg` (`TODO/pkg.md`), version 0.2.0 or
 later, after titles I and D. **Point 1 decided 2026-12-28: 1C** (the author: "Os meus PKGs não são cifrados pela
-sony, mas pela comunidade, esses são liberados!"): P3 is in, for community packages only. Open: points 2-6, the
-disk images in 1A (his words cover packages only) and where the files came from (points 7, 8).
+sony, mas pela comunidade, esses são liberados!"): P3 is in, for community packages only. Decided the same day: 4A as
+the PS5 does it, 5A, 7. Open: points 2, 3, 6, and which files come from his own backups (8).
 
 ## What is needed
 
@@ -118,13 +118,15 @@ reading, commits not recorded except the first). The addresses of ShadowMountPlu
 
 ### 4. Sources
 
-- **4A (recommended): USB drives and an internal `/data/pkg`**, the top level and one `pkg` folder of each
-  drive (the folders are Ariel's choice: the PS5's are not known). SFTP already reaches `/data`.
+- **4A (decided, "conforme o PS5, pasta raiz e demais"): the root of each USB drive and an internal `/data/pkg`**,
+  chosen by a source setting. Level 4: a user guide has "Package Source" (USB or HDD) and packages in the drive's
+  root, not in a folder (`sozai.app/transcript/run-ps4-content-games-updates-jailbroken-ps5`, seen through a search
+  summary); `/data/pkg` is GoldHEN's, on the PS4. Whether the PS5 also looks in subfolders is not known. SFTP already reaches `/data`.
 - 4B: 4A plus a network installer. Later and separate: it opens a port that takes files from the LAN.
 
 ### 5. Where the menu is
 
-- **5A (recommended): Settings > System > Debug Settings > Game > Package Installer**, always visible.
+- **5A (decided): Settings > System > Debug Settings > Game > Package Installer**, always visible.
 - 5B: hidden until enabled. The PS5 shows it only on enabled consoles, but Ariel has no locked state.
 
 Only Package Installer is in the first version. The other stock entries of the PS5's page are not known.
@@ -139,6 +141,8 @@ Only Package Installer is in the first version. The other stock entries of the P
 
 ## The state contract (this track gives it, the UI track draws it)
 
+- **List order and label** (decided 2026-12-28): by the name in the package's metadata; the file's name when it cannot
+  be read.
 - **Package row**: file, storage, size, name, version, icon, platform (PS5 / PS4), kind (base / update / add-on /
   disk image), verdict (`ready`, or a reason below).
   Until P4a a disk image has the PC reader's own verdict `contents-not-read`.
@@ -176,8 +180,9 @@ Ariel's own error reasons; disk images accepted; unpacked folders instead of `ap
 1. ~~What can be installed~~: **1C**, decided 2026-12-28.
 2. Unpack first (**2A**) or mount in place (2B)?
 3. Installation Location setting (**3A**) or ask each time (3B)?
-4. USB and `/data/pkg` (**4A**), or the network too (4B)?
-5. Debug Settings always visible (**5A**) or enabled first (5B)?
+4. ~~Sources~~: **4A**, the root and the other places the PS5 reads, decided 2026-12-28.
+5. ~~Debug Settings~~: **5A**, always visible, decided 2026-12-28.
 6. Base titles first (**6A**) or everything at once (6B)?
-7. Are exFAT disk images of PS5 titles installable too (**yes, recommended**: 1A; an addition to the PS5's menu)?
-8. Did the packages and disk images come from the author's own games? P3 and P4a wait for this answer.
+7. ~~Disk images~~: exFAT images are installable too, decided 2026-12-28 (an addition to the PS5's menu).
+8. Which files come from the author's own backups? Answered in part (2026-12-28: some packages were made with
+   homebrew tools from his backups, others by the community). Work on P3 and P4a uses only the ones he names.
