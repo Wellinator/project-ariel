@@ -7,7 +7,7 @@ exFAT disk image by its boot sector. Read only: no key is used, nothing is decry
 ```
 python -I tools/pkg/pkgread.py <file or folder>...
 python -I tools/pkg/pkgread.py <file or folder>... --details private/work/pkg/details
-python -I tools/pkg/pkgread_test.py             # 53 checks on packages it builds itself
+python -I tools/pkg/pkgread_test.py             # 55 checks on packages it builds itself
 python -I tools/pkg/pkgread_test.py --control   # one rule removed at a time: its check must fail
 ```
 

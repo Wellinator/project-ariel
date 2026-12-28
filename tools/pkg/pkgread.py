@@ -248,10 +248,12 @@ def read_ps5(src, first, base_name, row):
     c = Container(src, at)
     if c.type != TYPE_PS5:
         raise Refused("unknown-format", f"container type {c.type:#x} in a PS5 package")
-    if (image, image_size) != (c.image, c.image_size) or image + image_size > at:
+    if (image, image_size) != (c.image, c.image_size):
         raise damaged("the first block and the container disagree on the image's place")
     if image != IMAGE_PS5:
         raise damaged(f"the image is at {image:#x}, not right after the first block")
+    if image + image_size > at:
+        raise damaged("the image runs into the container")
     row["private"]["content_id"] = c.content_id
     row["kind"] = KIND_PS5.get(c.content_type, "unknown")
     if row["kind"] == "base" and c.flags & PATCH_FLAGS:

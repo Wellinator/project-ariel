@@ -153,6 +153,9 @@ def checks(m):
     is_("PS5 superblock outside the image", put(ps5(), 0x20, "<Q", 0x22000), "damaged", "outside the image")
     is_("PS5 image's place told twice, differently", put(ps5(), 0x10, "<Q", 0x8000), "damaged", "disagree")
     is_("PS5 image over the first block", put(put(put(ps5(), 0x10, "<Q", 0), 0x20, "<Q", 0), 0x20410, ">Q", 0), "damaged", "image is at 0x0")
+    is_("PS5 image too far", put(put(put(ps5(), 0x10, "<Q", 0x20000), 0x20, "<Q", 0x20000), 0x20410, ">Q", 0x20000),
+        "damaged", "image is at 0x20000")
+    is_("PS5 image into the container", put(put(ps5(), 0x18, "<Q", 0x11000), 0x20418, ">Q", 0x11000), "damaged", "runs into")
     is_("an image version nobody names", put(ps5(), 0x10000, "<Q", 99), "unknown-format", "image version 99")
     is_("a later part of a split package", bytes(64), "incomplete-split", name="x_1.pkg")
     is_("PS4 image inside the entries", put(ps4(), 0x410, ">Q", 0x2000), "damaged", "inside the entries")
