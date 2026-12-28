@@ -71,7 +71,7 @@ reading, commits not recorded except amithm3's; ps5upload's FAQ was read again a
 
 | Point | PS5 | Level |
 |---|---|---|
-| Way in | Settings > System > Debug Settings > Game > Package Installer | 4: amithm3 README, ps5upload changelog |
+| Way in | Settings > Debug Settings > Game > Package Installer (ps5upload `FAQ.md` at `dcecf33`); amithm3 puts Debug Settings inside System. **The sources differ** | 4: both |
 | Sources | USB. Network only through homebrew (etaHEN: port 9090, web page on 12800, both off by default). An internal `/data/pkg` is documented for the PS4 (GoldHEN) | 4. Folders scanned on USB: **not known** |
 | Destination | The drive of Settings > Storage > Installation Location | 4: ps5upload FAQ |
 | Installed as | `/user/app/<id>/app.pkg`, updates in `/user/patch/<id>/`, add-ons in `/user/addcont/<id>` | 4: ps5upload FAQ; PS5-Cleanup (add-ons: a comment only). **Sources differ on updates**: amithm3 says a changed-blocks (`\x7FLIH`) update is merged into the installed `app.pkg`, with no `/user/patch` folder |
@@ -140,7 +140,9 @@ from the source drive, which is what ShadowMountPlus does, not the PS5's install
 
 ### 5. Where the menu is
 
-- **5A (decided): Settings > System > Debug Settings > Game > Package Installer**, always visible.
+- **5A (decided, corrected by the author 2026-12-28: "O debug settings deve ser um item parecido com o desbloqueio do
+  PS5, não um menu escondido"): Settings > Debug Settings > Game > Package Installer.** Debug Settings is an item of its
+  own in the first Settings list, as on an unlocked PS5, not inside System; nothing has to be enabled.
 - 5B: hidden until enabled. The PS5 shows it only on enabled consoles, but Ariel has no locked state.
 
 Only Package Installer is in the first version. The other stock entries of the PS5's page are not known.
@@ -195,7 +197,7 @@ Ariel's own error reasons; disk images accepted; a reader of Ariel's own under `
 2. ~~How a title is installed~~: **2C**, the PS5's way, decided 2026-12-28. Unpacking is not shipped.
 3. ~~Where~~: **3A**, the Installation Location setting, decided 2026-12-28.
 4. ~~Sources~~: **4A**, the drive's root and `/data/pkg` (our reading of "pasta raiz e demais"), decided 2026-12-28.
-5. ~~Debug Settings~~: **5A**, always visible, decided 2026-12-28.
+5. ~~Debug Settings~~: **5A**, an item of its own in Settings, always visible, decided 2026-12-28.
 6. ~~Order~~: **6A**, base titles first, decided 2026-12-28.
 7. ~~Disk images~~: exFAT images are installable too, decided 2026-12-28 (an addition to the PS5's menu).
 8. ~~Where the files came from~~: closed 2026-12-28. The author: some packages were made with homebrew tools from his
