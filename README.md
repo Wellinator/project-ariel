@@ -49,7 +49,7 @@ Ariel is made of three parts that live in this repository:
   missing library at a time. The list is on the site's
   [compatibility page](https://wellinator.github.io/project-ariel/#compat).
 
-The current version is 0.1.1; what is new and what was tested:
+The current version is 0.1.1; what is new:
 [`docs/RELEASE-NOTES-0.1.1.md`](docs/RELEASE-NOTES-0.1.1.md). Where things stand right now is in
 [`TODO.md`](TODO.md).
 

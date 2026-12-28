@@ -75,8 +75,8 @@ Its number is **0.1.0** (Semantic Versioning, one version for the image and the 
 
 ## 0.1.1
 
-The system update and fixes only (the number: `docs/DECISIONS.md`, 2026-12-27). Its notes, with what was
-seen on the board and what was not: `docs/RELEASE-NOTES-0.1.1.md`.
+The system update and fixes only (the number: `docs/DECISIONS.md`, 2026-12-27). Its notes:
+`docs/RELEASE-NOTES-0.1.1.md`.
 
 | Item | State |
 |---|---|
