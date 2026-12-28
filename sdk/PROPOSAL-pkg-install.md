@@ -75,6 +75,7 @@ reading, commits not recorded except the first). The addresses of ShadowMountPlu
 | Installed as | `/user/app/<id>/app.pkg`, updates in `/user/patch/<id>/`, add-ons in `/user/addcont/<id>` | 4: ps5upload FAQ; PS5-Cleanup (add-ons: a comment only). **Sources differ on updates**: amithm3 says a changed-blocks (`\x7FLIH`) update is merged into the installed `app.pkg`, with no `/user/patch` folder |
 | Progress | A queue, one package at a time, a bar; the system does the work and the menu polls it | 4: etaHEN `pkg-writeup.md` |
 | Errors | A code. Official: CE-107527-2 "Installation failed", CE-100028-1 not enough SSD space. Internal: `0x80A3xxxx` | official: playstation.com error list; internal, 4: ps5upload `hints.c` |
+| Install, step by step | The package is copied whole to the Installation Location as `app.pkg` (without its install-metadata ZIP), not unpacked; space needed: about 1.2 times the package. The installed copy does not need the source drive. While the title runs its image is mounted, at `/mnt/sandbox/pfsmnt/<id>-app0`, seen as `/app0` | 4: ps5upload `FAQ.md` at `dcecf33` (Restore; `0x80B21104`); amithm3 README sections 1, 5; the mount: PS-Mac-Tools (`research/storage-layout-spec.md`, section 2) |
 | Order | Base, update, add-ons | 4: ps5upload FAQ |
 | Cancel, end notice, deleting the package file | The library exports `CancelInstall`; what the menu offers is **not known** | 4: ps5-payload-dev stub list |
 | Uninstall | Deleting the package file does not remove the title, nor the reverse | 4: ShadowMountPlus README |
@@ -105,10 +106,19 @@ reading, commits not recorded except the first). The addresses of ShadowMountPlu
 
 ### 2. How a title is installed
 
-- **2A (recommended first): unpack** into a title folder, through `ariel_copy`'s machinery. Works with the
-  library, Delete and Storage as they are. Costs the title's size again, and the source can then go.
-- 2B: keep the image and mount it. Closer to the PS5 and no second copy, but it needs a loop device
-  in the kernel and mount handling at start, stop and drive removal. Later step (P7).
+Corrected 2026-12-28, after the author asked which is closest to the PS5: **2C is**. 2B, as first written here, plays
+from the source drive, which is what ShadowMountPlus does, not the PS5's installer.
+
+- **2C (recommended as the final form): copy the package whole to the Installation Location, mount its image when the
+  title runs.** The PS5's model. An exFAT image needs only a loop device in the kernel. A package needs a
+  reader of its own under `/app0`: Linux has no driver for its file system, and a PS5 image can be packed in Kraken
+  blocks (LibProsperoPKG section 3.3), which the CPU would unpack while the title runs: cost not measured.
+- **2A (a first step for packages only): unpack** into a title folder, through `ariel_copy`'s machinery. Works with the
+  library, Delete and Storage as they are, and is the deviation already accepted for installed titles
+  (`docs/PS5-ALIGNMENT.md`, "plain folders where the console mounts images"): a title sees only `/app0`. It uses the
+  same reading code 2C needs (P3, P4b).
+- 2B: mount it on the source drive, with no copy. Fast, but the title stops when the drive is pulled; not the
+  PS5's installer.
 
 ### 3. Where it is installed
 
@@ -178,7 +188,8 @@ Ariel's own error reasons; disk images accepted; unpacked folders instead of `ap
 ## To decide
 
 1. ~~What can be installed~~: **1C**, decided 2026-12-28.
-2. Unpack first (**2A**) or mount in place (2B)?
+2. The PS5's way (**2C**: exFAT images from the start, packages unpacked first, 2A, then moved to 2C), or unpacked
+   folders only (2A)?
 3. Installation Location setting (**3A**) or ask each time (3B)?
 4. ~~Sources~~: **4A**, the root and the other places the PS5 reads, decided 2026-12-28.
 5. ~~Debug Settings~~: **5A**, always visible, decided 2026-12-28.
