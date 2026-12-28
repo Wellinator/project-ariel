@@ -382,6 +382,7 @@ off by default (`docs/PS5-ALIGNMENT.md`). What the title reads stays the 120-byt
   | `stick L\|R <x> <y> [ms]` | 0..255, 128 rest (`pad.h`); for `ms`, else until the next `stick` | `ok` |
   | `frame` | the shown buffer written into the channel's directory (below, "The frame") | `ok <path> <w> <h> <tiled\|linear> <pitch> <pixel format> <bytes> <ms since the start> copy_ms=<ms>`; `error frame-<n> still pending (...)` while a request is pending; `error frame-<n> not written within 5000 ms (...)` when no flip was sampled in 5 s (the request stays pending) |
   | `status` | the run's state | `ok t=<run s> flips=<n> buffers=<n> opens=<n> lit=<n\|-> sig=<16 hex\|-> reads=<n> buttons=<hex> left=<x>,<y> right=<x>,<y> last=<file>`; `lit` is the non-black samples (of 4096) of the last sampled flip; `sig` the same samples' 64-bit FNV-1a over their colour bytes (alpha left out; step 3): a screen changing in one sampled pixel changes it, `-` before the first sample (once a second) |
+  | `real` | injection off: the real controller's input reaches the title again from the next read; the channel stays open and the next input command (`press`, `hold`, `release`, `stick`) turns injection on again from rest | `ok real` |
   | `end` | the summary and exit 0, as `--run-for` | `ok end`, then the run ends |
 
   Buttons are `pad.h`'s names in lower case, joined by `+`: `l3 r3 options up right down left l2 r2 l1
@@ -404,7 +405,8 @@ off by default (`docs/PS5-ALIGNMENT.md`). What the title reads stays the 120-byt
   most 256 lines in a run (the last says the later changes are not logged; Ariel's bound, so a real
   controller's jitter cannot fill a long log): a `stick` command is seen read, or not, in the log. The SDK pad is still read
   and its records dropped: the real controller's input is ignored (one log line at the start),
-  and its PS button still ends the run.
+  and its PS button still ends the run. After `real` the SDK pad's reads reach the title again until
+  the next input command begins injection again (from rest) and logs another start line.
 - **Safety.** With no command for 30 s (any command counts, `status` too: polling `status` keeps
   a held button held) the pad returns to rest (buttons up, sticks 128, still
   connected) and the log says so; a held button never outlives a lost ssh session. The values (30

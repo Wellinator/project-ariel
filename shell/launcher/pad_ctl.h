@@ -43,6 +43,8 @@
  *          The reply keeps its 10 fields (tools/ariel.py parse_frame_reply); the overlay's state is in the
  *          writer's one log line. While a title is on the screen its buffers are in its own process: refused,
  *          "title on screen: not available" (the overlay alone, with no title under it, would mislead).
+ * real:    injection off: the real controller's input reaches the launcher's reads again from the next read. The
+ *          next input command (press, hold, release or stick) begins injection again from rest; status stays.
  * end:     the launcher stops as on SIGTERM (its normal end); under ArielOS's PID 1 it is started again 1 s later.
  */
 #ifndef ARIEL_LAUNCHER_PAD_CTL_H
@@ -198,6 +200,13 @@ void ariel_pad_inject_begin(void)
 	g_pc.inj_last = g_pc.cur;
 	g_pc.inj_last_seq = g_pc.cur_seq;
 	g_pc.active = true;
+	pthread_mutex_unlock(&g_pc.mu);
+}
+
+void ariel_pad_inject_end(void)
+{
+	pthread_mutex_lock(&g_pc.mu);
+	g_pc.active = false;
 	pthread_mutex_unlock(&g_pc.mu);
 }
 
