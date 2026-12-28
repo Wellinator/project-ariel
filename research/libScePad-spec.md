@@ -183,7 +183,7 @@ title that tests a return code sees the same answer.
   `connected_count` copied; the timestamp converted to process time; the rest values above for
   motion, touch, extension and unique data; reserved bytes 0. AnyPS5 also ORs in buttons pressed
   and released since the previous read ("latch", `PadState.cpp:21-22, 340-345`): an emulator
-  choice with no cited source, not done here (the SDK's `scePadRead` queue keeps such presses).
+  choice with no cited source, not done here (a `scePadRead` of 2 or more keeps such presses).
 - Disconnected: the SDK reports its last state with `connected` false (sticks at rest 128).
   AnyPS5 under its "withdrawn port" mode zeroes the record (sticks 0, after shadPS4); what the
   console returns is not measured (note, `libScePad.md:53`). Ariel keeps the SDK's rest values.
@@ -200,7 +200,7 @@ title that tests a return code sees the same answer.
 - Errors: INVALID_HANDLE; INVALID_ARG for null `data` or `num <= 0` (AnyPS5).
 - Ariel: `ariel_pad_read(pad, buf, min(num, 64))` (the SDK queue is the same 64-state model,
   `ARIEL_PAD_QUEUE_MAX`), each state widened as in `scePadReadState`; return the count.
-- Sources: as above.
+- Sources: as above. A `num` of 1 gives the newest: `research/clean-room/pad.md` 4.6.
 
 ### scePadGetControllerInformation
 
@@ -396,7 +396,7 @@ off by default (`docs/PS5-ALIGNMENT.md`). What the title reads stays the 120-byt
   in place of the SDK pad's, before `ariel_pad_widen`: buttons and sticks from the commands, the
   triggers 0 or 255 for a pressed L2 / R2, `connected` true, `connected_count` 1 (also in
   `scePadGetControllerInformation`), `CLOCK_MONOTONIC` stamps. `scePadRead` gives each change since
-  the previous read as one record (oldest first, at most 64 kept, the oldest dropped), and the
+  the previous read as one record (oldest first, at most 64 kept, the oldest dropped; a `num` of 1: the newest), and the
   latest state when none is queued, as the SDK queue does. `intercept()` still wins while the
   system UI is overlaid, and an intercepted read does not count as read. Each record `note()` sees also logs
   `[pad] sticks L <x>,<y> R <x>,<y> (record N) t=<s>` when one of the four stick values differs

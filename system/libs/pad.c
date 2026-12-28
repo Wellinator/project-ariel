@@ -37,7 +37,7 @@
 #define PAD_ERROR_FATAL                 ((int)0x809200ffu)      /* pad.md 4.2: the SDK pad had no memory */
 
 /* PAD_CONTROL_MUTATION (test builds only, system/Makefile): 0 in every real build. 1 to 10: system/test_pad.c's
- * head; 11 to 32 each break one rule of this file, and test_pad must fail against each:
+ * head; 11 to 34 each break one rule of this file, and test_pad must fail against each:
  * 11 a closed handle still accepted, 12 a port's handle given again at its next open, 13 ReadState
  * checking the handle before it writes the default record, 14 Read checking the handle before its
  * arguments, 15 an open port opened again, 16 the trigger command the mask does not select read, 17
@@ -48,7 +48,8 @@
  * controller's port opened, 27 the SDK's pad not read while input is injected, 28 the SDK's pad closed
  * by scePadClose, 29 the SDK's pad opened again at each open, 30 the process start left out of the
  * records' time, 31 a setting's "no effect" line for the special port too, 32 one bound for the
- * refused opens of every code together. */
+ * refused opens of every code together, 33 a one-record Read given the oldest record, 34 the older ones
+ * left queued after it. */
 #ifndef PAD_CONTROL_MUTATION
 #define PAD_CONTROL_MUTATION 0
 #endif
@@ -407,9 +408,10 @@ static void note(const struct ps5_pad_data *d)
  * ariel_pad_widen. The records: buttons and sticks from the channel, the triggers 0 or 255 for a
  * pressed L2 / R2 (pad.h: the L2 / R2 bits are set when the value is above 0), connected true,
  * connected_count 1, CLOCK_MONOTONIC stamps (the SDK's clock). scePadRead gives each change since
- * the previous read as one record, oldest first, and the latest state when none is queued, as the
- * SDK queue does (sdk/src/pad.c ariel_pad_xlat_pop). intercept() still wins while the system UI is
- * overlaid, and only a record note() sees counts as read by the title. */
+ * the previous read as one record, oldest first (the newest alone when one is asked: take_records),
+ * and the latest state when none is queued, as the SDK queue does (sdk/src/pad.c ariel_pad_xlat_pop).
+ * intercept() still wins while the system UI is overlaid, and only a record note() sees counts as read
+ * by the title. */
 static struct {
 	bool active;
 	struct ariel_pad_data cur;
@@ -573,6 +575,31 @@ void ariel_pad_report(void)
 
 /* ---- the reads (pad.md 4.5 to 4.7) ---- */
 
+/* The records of a read of num: num of them at most, oldest first; for a num of 1 the newest alone, the
+ * older ones used up (pad.md 4.6). A title that asks one record at its own pace (title D, 40 times a
+ * second) reads slower than a controller reports: given the oldest, it runs up to 64 records behind,
+ * 1.6 s there. The cost: a press and its release both between two such reads are not seen.
+ * PAD_CONTROL_MUTATION 33, 34. */
+static int take_records(struct ariel_pad_data *snap, uint64_t *seq, int num, bool injected)
+{
+	const bool newest = num == 1 && PAD_CONTROL_MUTATION != 33;
+	const int most = newest ? (int)ARIEL_PAD_QUEUE_MAX : num;
+	if (newest && PAD_CONTROL_MUTATION == 34) {
+		ariel_pad_read_state(g_pad, snap);
+		if (injected)
+			snap[0] = g_inj.cur, seq[0] = g_inj.cur_seq;
+		return 1;
+	}
+	int n = injected ? inject_pop(snap, seq, most) : ariel_pad_read(g_pad, snap, most);
+	if (newest && n > 1) {
+		snap[0] = snap[n - 1];
+		if (injected)
+			seq[0] = seq[n - 1];
+		n = 1;
+	}
+	return n;
+}
+
 /* the standard port: the device's snapshots into the title's records, num of them at most, or the
  * latest state alone when num is 0; how many were written. The SDK's pad is read even when the
  * channel or the menu replaces what it says: that drains the device and keeps its PS button fresh for
@@ -586,11 +613,11 @@ static int read_device(struct ps5_pad_data *out, int num)
 	if (PAD_CONTROL_MUTATION == 27 && injected)
 		;
 	else if (num)
-		n = ariel_pad_read(g_pad, snap, num);
+		n = take_records(snap, seq, num, false);
 	else
 		ariel_pad_read_state(g_pad, snap);
 	if (injected && num) {
-		n = inject_pop(snap, seq, num);
+		n = take_records(snap, seq, num, true);
 	} else if (injected) {
 		snap[0] = g_inj.cur;
 		seq[0] = g_inj.cur_seq;
@@ -639,7 +666,7 @@ int scePadReadState(int handle, struct ps5_pad_data *data)
 }
 
 /* int scePadRead(int handle, ScePadData *data, int num): the count of records written, at least 1 and
- * at most num; nothing is written on an error (pad.md 4.6) */
+ * at most num, a num of 1 giving the newest; nothing is written on an error (pad.md 4.6) */
 int scePadRead(int handle, struct ps5_pad_data *data, int num)
 {
 	ARIEL_CALL_HOT("%d, %p, %d", handle, (void *)data, num);

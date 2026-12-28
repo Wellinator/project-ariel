@@ -119,7 +119,8 @@ the run goes on.
 - **The records:** buttons and sticks come from the channel. Triggers are 0, or 255 for a pressed
   L2 / R2 (`pad.h:27`). `connected` is true and `connected_count` is 1. The timestamp is
   `CLOCK_MONOTONIC`, the SDK's clock (`sdk/src/pad.c:374`). `scePadRead` returns each transition
-  since the previous read as one record, as the SDK queue does. `note()` sees them, so the existing
+  since the previous read as one record, as the SDK queue does (since 2026-12-28 a read of one record
+  gives the newest only). `note()` sees them, so the existing
   `[pad]` lines appear. `intercept()` still wins while the system UI is overlaid.
 - **A script** (`--pad-script FILE`) is a file of the same commands, read by the same parser, with
   one more: `wait flips|lit|signature-change|opens|reads <value> <bound s>`. In that mode `frame`

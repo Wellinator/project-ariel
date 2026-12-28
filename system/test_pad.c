@@ -14,7 +14,7 @@
  * own checks. The --pad-script part (the same library, a file's lines, `wait`): controls 7 (every
  * wait met at once) and 8 (a failed line does not stop the script). A title run's channel refuses
  * `home` (the PS button is the system's; only the launcher's host takes it): control 10 (`home` taken
- * in a title run) must fail the "pc home" checks. Controls 11 to 32 (libs/pad.c's list) each break one
+ * in a title run) must fail the "pc home" checks. Controls 11 to 34 (libs/pad.c's list) each break one
  * rule of the ports, the reads, the other calls, the SDK pad's life or the log, and must fail the check
  * that names it. The library's calls into the SDK pad are counted on the way (the linker's --wrap,
  * system/Makefile).
@@ -47,9 +47,11 @@ uint64_t ariel_process_start_us(void) { return 1000000; }      /* a fixed start 
 uint64_t sceKernelGetProcessTime(void) { return 777; }          /* mouse.c stamps its open record */
 
 /* the library's SDK pad calls: counted, then passed on; `stamp`, when set, becomes the time of every
- * record the device gives */
+ * record the device gives; `waiting`, when set, is a device with that many records not read yet, their
+ * left stick x 1, 2, 3 ... `reported` (the newest), in place of the real one's */
 static struct {
 	unsigned opens, closes, state_reads, queue_reads;
+	unsigned waiting, reported;
 	const struct ariel_pad *opened, *read;  /* the last one opened, the last one read */
 	uint64_t stamp;
 } g_sdk;
@@ -81,6 +83,8 @@ int __wrap_ariel_pad_read_state(struct ariel_pad *p, struct ariel_pad_data *d)
 	int ret = __real_ariel_pad_read_state(p, d);
 	g_sdk.state_reads++;
 	g_sdk.read = p;
+	if (g_sdk.reported)
+		d->left_x = (uint8_t)g_sdk.reported;
 	if (g_sdk.stamp)
 		d->timestamp = g_sdk.stamp;
 	return ret;
@@ -89,6 +93,13 @@ int __wrap_ariel_pad_read_state(struct ariel_pad *p, struct ariel_pad_data *d)
 int __wrap_ariel_pad_read(struct ariel_pad *p, struct ariel_pad_data *d, int num)
 {
 	int n = __real_ariel_pad_read(p, d, num);
+	if (g_sdk.reported) {
+		const struct ariel_pad_data base = d[0];
+		for (n = 0; n < num && (g_sdk.waiting || !n); n++) {
+			d[n] = base;
+			d[n].left_x = (uint8_t)(g_sdk.reported - (g_sdk.waiting ? g_sdk.waiting-- - 1 : 0));
+		}
+	}
 	g_sdk.queue_reads++;
 	g_sdk.read = p;
 	for (int i = 0; g_sdk.stamp && i < n; i++)
@@ -1560,6 +1571,30 @@ static void sdk_pad_tests(void)
 	expect("record time: Read, since the process start", (long long)d[0].timestamp, 7654321);
 	g_sdk.stamp = 0;
 	title_starts();
+
+	/* a controller faster than a title that asks one record at a time (title D): the newest each time,
+	 * and none of the older ones later (pad.md 4.6) */
+	g_sdk.waiting = g_sdk.reported = 5;
+	expect("one record: 5 waiting on the device", scePadRead(g_title_h, d, 1), 1);
+	expect("one record: the device's newest", d[0].left_x, 5);
+	expect("one record: the device's older ones used up", scePadRead(g_title_h, d, 2), 1);
+	expect("one record: the device's latest again", d[0].left_x, 5);
+	g_sdk.waiting = 3, g_sdk.reported = 8;
+	expect("one record: 2 of 3 on the device when 2 are asked", scePadRead(g_title_h, d, 2), 2);
+	expect("one record: they are the oldest", d[0].left_x == 6 && d[1].left_x == 7, 1);
+	for (int i = 0; i < 200; i++) {         /* 3 reports for each read: never behind */
+		g_sdk.waiting += 3;
+		g_sdk.reported = 1 + (g_sdk.reported + 3) % 250;
+		if (g_sdk.reported < g_sdk.waiting)
+			g_sdk.reported = g_sdk.waiting;
+		scePadRead(g_title_h, d, 1);
+		if (d[0].left_x != g_sdk.reported) {
+			expect("one record: the newest at every read of a slow title", d[0].left_x, g_sdk.reported);
+			break;
+		}
+	}
+	g_sdk.waiting = g_sdk.reported = 0;
+	title_starts();
 }
 
 /* while input is injected, and under the menu too, each read of the title still reads the device once:
@@ -1606,10 +1641,25 @@ static void queue_tests(void)
 	expect("queue: empty, the latest state again", scePadRead(g_title_h, d, 5) == 1 && d[0].buttons == ARIEL_PAD_BUTTON_L1, 1);
 	expect("queue: 4 records counted", ariel_pad_reads() - reads, 4);
 
+	/* one record asked: the newest, and the older ones never */
+	ariel_pad_inject_set(ARIEL_PAD_BUTTON_UP, rest, false);
+	ariel_pad_inject_set(ARIEL_PAD_BUTTON_R2, rest, false);
+	ariel_pad_inject_set(ARIEL_PAD_BUTTON_L1, rest, true);
+	expect("one record: 3 waiting on the channel", scePadRead(g_title_h, d, 1), 1);
+	expect("one record: the channel's newest", d[0].buttons, ARIEL_PAD_BUTTON_L1);
+	expect("one record: the watched record read", ariel_pad_inject_seen(&record, &when) && record == reads + 5, 1);
+	expect("one record: the channel's older ones used up", scePadRead(g_title_h, d, 5) == 1 && d[0].buttons == ARIEL_PAD_BUTTON_L1, 1);
+	reads += 2;
+
 	/* the menu over the title: the records are used up, but not by the title */
 	static struct ariel_frame_ring page;
 	g_ariel.system_page = &page;
 	ariel_system_set(&page, ARIEL_SYS_UI_OVERLAID);
+	ariel_pad_inject_set(ARIEL_PAD_BUTTON_UP, rest, false);
+	ariel_pad_inject_set(ARIEL_PAD_BUTTON_L1, rest, true);
+	expect("one record under the menu: intercepted", scePadRead(g_title_h, d, 1) == 1 && d[0].buttons == 0x80000000u, 1);
+	expect("one record under the menu: neither counted nor read", ariel_pad_reads() - reads == 4 &&
+	       !ariel_pad_inject_seen(&record, &when), 1);
 	ariel_pad_inject_set(ARIEL_PAD_BUTTON_CIRCLE, rest, false);
 	ariel_pad_inject_set(0, rest, true);
 	expect("queue under the menu: both records", scePadRead(g_title_h, d, 5), 2);

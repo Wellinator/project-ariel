@@ -62,6 +62,8 @@
  * test_kd_choose_va.c's (S5, the address search below): 6 the VA tree's gap fields not updated at a
  * cut, 7 a candidate's collision with the other ranges (reservations, the low 64 KiB, the hole)
  * ignored, 8 the search as an in-order walk of every record (right answers, O(n)).
+ * test_kd_maps.c's again (the running block count): 9 a new record's blocks counted without its
+ * neighbours' (a shared block twice), 10 a removed record's blocks kept.
  */
 #ifndef ARIEL_KD_MAPS_H
 #define ARIEL_KD_MAPS_H
@@ -106,7 +108,11 @@ struct kmr_table {
 	unsigned cap, n, hw;        /* n linked; pool[hw..] never used yet */
 	struct kmr_rec *free;
 	uint64_t births;
+	uint64_t blocks;            /* the KMR_BLOCK blocks the linked records touch, each once (kmr_blocks_own) */
 };
+
+/* the block of the table's running count: 2 MiB (sceKernelGetPageTableStats, kernel_direct.c) */
+#define KMR_BLOCK (2ull << 20)
 
 #define KMR_VA(nd) kd_rb_entry(nd, struct kmr_rec, va_rb)
 #define KMR_DV(nd) kd_rb_entry(nd, struct kmr_rec, dv_rb)
@@ -237,12 +243,38 @@ static inline void kmr_discard(struct kmr_table *t, struct kmr_rec *r)
 	t->free = r;
 }
 
+/* the KMR_BLOCK blocks only r touches, r linked: its own less the one it may share with the record
+ * before it and the one it may share with the record after it. Records never overlap and come in
+ * address order, so no other record reaches a block of r's that these two do not. An empty record
+ * touches none and is passed over. */
+static inline uint64_t kmr_blocks_own(const struct kmr_rec *r)
+{
+	if (!r->len)
+		return 0;
+	uint64_t lo = r->va / KMR_BLOCK, hi = (r->va + r->len - 1) / KMR_BLOCK;
+	const struct kd_rb_node *p = kd_rb_prev(&r->va_rb), *n = kd_rb_next(&r->va_rb);
+	while (p && !KMR_VA(p)->len)
+		p = kd_rb_prev(p);
+	while (n && !KMR_VA(n)->len)
+		n = kd_rb_next(n);
+	if (p && (KMR_VA(p)->va + KMR_VA(p)->len - 1) / KMR_BLOCK >= lo)
+		lo = (KMR_VA(p)->va + KMR_VA(p)->len - 1) / KMR_BLOCK + 1;
+	if (n && KMR_VA(n)->va / KMR_BLOCK < hi + 1)
+		hi = KMR_VA(n)->va / KMR_BLOCK - 1;
+	return hi + 1 > lo ? hi + 1 - lo : 0;
+}
+
 /* r (va, len set) joins the VA tree: appended to the array's order */
 static inline void kmr_link(struct kmr_table *t, struct kmr_rec *r)
 {
 	r->birth = ++t->births;
 	kmr_va_insert(t, r, kmr_va_aug);
 	t->n++;
+#if KMR_MUTATION == 9                   /* control 9: the neighbours' blocks counted again */
+	t->blocks += r->len ? (r->va + r->len - 1) / KMR_BLOCK - r->va / KMR_BLOCK + 1 : 0;
+#else
+	t->blocks += kmr_blocks_own(r);
+#endif
 }
 
 /* r becomes a direct view of the offset off and joins the direct-view tree */
@@ -272,6 +304,9 @@ static inline void kmr_ring_unlink(struct kmr_rec *r)
 /* r leaves the trees and its ring and goes back to the pool */
 static inline void kmr_remove(struct kmr_table *t, struct kmr_rec *r)
 {
+#if KMR_MUTATION != 10                  /* control 10: a removed record's blocks stay counted */
+	t->blocks -= kmr_blocks_own(r);
+#endif
 	kd_rb_erase(&t->va, &r->va_rb, kmr_va_aug);
 	if (r->in_dv)
 		kd_rb_erase(&t->dv, &r->dv_rb, kmr_dv_aug);
@@ -286,9 +321,9 @@ static inline void kmr_remove(struct kmr_table *t, struct kmr_rec *r)
 /* r becomes two at the address 'at' inside it (r->va < at < its end): r keeps [va, at), the new
  * record returned holds [at, end) with r's fields (the caller adjusts its own address-dependent
  * ones), the direct offset moved with it, in r's ring right after r, of r's birth (the array put it
- * right after r). new_serial: the records of r's ring at or above at take ++*serial and a ring of
- * their own (the array's renumbering of every record with r's serial and va >= at). The caller
- * checked t->n < t->cap. */
+ * right after r). The two touch the blocks r did: t->blocks stands. new_serial: the records of r's
+ * ring at or above at take ++*serial and a ring of their own (the array's renumbering of every
+ * record with r's serial and va >= at). The caller checked t->n < t->cap. */
 static inline struct kmr_rec *kmr_cut(struct kmr_table *t, struct kmr_rec *r, uint64_t at, bool new_serial,
 				      unsigned *serial)
 {
@@ -546,9 +581,11 @@ static inline void kmr_extent(const struct kmr_rec *r, uint64_t *start, uint64_t
 }
 
 /* the number of aligned blocks of `block` bytes (a power of two) that the records touch, each block
- * counted once however many records meet it (sceKernelGetPageTableStats' count, kernel_direct.c;
- * research/clean-room/kernel_direct.md 2.6 and decision 1). One in-order walk: the records never
- * overlap and come in address order, so a block already counted can only be the last one seen. */
+ * counted once however many records meet it (research/clean-room/kernel_direct.md 2.6 and decision
+ * 1). The tests' reference for t->blocks, which sceKernelGetPageTableStats reads: title D calls it
+ * with about 50,000 records live, and this walk took 90 % of its main thread (board, 2026-12-28).
+ * One in-order walk: the records never overlap and come in address order, so a block already counted
+ * can only be the last one seen. */
 static inline uint64_t kmr_blocks_touched(const struct kmr_table *t, uint64_t block)
 {
 	uint64_t n = 0, next = 0;       /* next: the first block not counted yet (0 before any) */

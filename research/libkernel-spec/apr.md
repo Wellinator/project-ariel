@@ -95,10 +95,9 @@ resolves several thousand files. Until 2026-12-26 Ariel kept each file open; on 
 ## Submission (implemented 2026-11-07, `system/libs/kernel_apr.c`)
 
 - `sceKernelAprSubmitCommandBuffer[AndGetId|AndGetResult]`: the recorded bytes are copied and
-  queued; one Ariel worker thread runs the queue in submission order, asynchronously as the
-  console's APR unit does. The priority is recorded but changes nothing (in AnyPS5 only submissions
-  of the same priority wait for each other, `Apr.cpp:714-801`). Ids count from 1; AndGetResult
-  writes 0 to `*result` (`:917-923`).
+  queued, and run asynchronously as the console's APR unit does, on a queue per priority (below; one
+  queue until 2026-12-28). Ids count from 1 over all the queues; AndGetResult writes 0 to `*result`
+  (`:917-923`).
 - `sceKernelAprWaitCommandBuffer(id)` returns when that submission has run, at once for an id not
   issued (`:803-807, 925-928`). Submit and Wait are deferred sections for raised exceptions
   (`exceptions.md`), the wait opening the bracket.
@@ -107,6 +106,43 @@ resolves several thousand files. Until 2026-12-26 Ariel kept each file open; on 
 - Test (`test_files`): two ReadFile records (one running past the end) submitted, waited, compared
   byte for byte; control: the data at the wrong offset is seen as wrong. On the board
   (`20261107-174007-system`): title A reads two JSON files this way, priority 3, one ReadFile each.
+
+### A queue per priority (2026-12-28)
+
+- **Ariel:** each priority value has a queue and a worker thread, made at its first submission.
+  Buffers of one priority run in submission order; those of different priorities run at the same
+  time. A wait for an id ends when that submission has run, whatever the others do. A wait command
+  holds the later buffers of its own priority only. The counters are shared by the workers: a change,
+  and the read of a pair, is one step.
+- **What title D shows** (read statically): its one read routine submits an urgent read with priority
+  1 and waits for it at once, and every other read with priority 3 without waiting. With one queue
+  the urgent read waited for every background read submitted before it.
+- **Sources:** the title's use above; in AnyPS5 only submissions of the same priority wait for each
+  other (`Apr.cpp:714-801`, a fact read there, no code taken). No console source.
+- **The bound:** a queue takes 256 buffers (`APR_QUEUE_MAX`, Ariel's choice, no console source); the
+  next submission waits for room, unless a wait command holds the queue. Why: title D has 1024 places
+  for reads it has not collected. An urgent read looks for a free one in a loop, on the threads that
+  also collect. With queues and no bound, from a hard disk, the background reads took all 1024 and
+  the loading stopped (board, 2026-12-28, 2 runs of 2, still so after 2 to 8 minutes; read in the title's memory: 0 free,
+  1024 done and not collected). With the one queue the places ran out once too, and it got out.
+  The bound slows the threads that start reads, which is meant to make the title's own deadlock
+  unlikely. It does not count reads done and not collected, so the deadlock stays possible. Room is
+  not given in the order of arrival: a later submission can take it first.
+- **Exceptions:** a thread that waits for room or for an id runs its raised handler with the queues
+  unlocked (before 2026-12-28 the wait for an id could run it with them locked).
+- **Not known:** the priority values the console accepts (Ariel takes any), and which of two
+  priorities the console serves first when both need the disk: here Linux decides, and nothing makes
+  a lower number faster than a higher one.
+- **Also changed:** two priorities that trigger the same event now do so in either order, and the
+  later one's data stays. A worker takes the CPU mask of the thread that first submits its priority
+  (as the one worker did); title D gives its threads every CPU.
+- **Test:** `test_ampr`, "queues": an urgent buffer runs with another priority's held before it; the
+  same priority keeps its order; a wait for the held buffer goes on after a later one ended; one
+  priority satisfies another's wait; no counter change lost, no pair torn, between two workers;
+  a wait for a buffer behind another returns with its own run, not before. "many": 1,200 reads over
+  3,000 files from four priorities at once. A full
+  queue makes the next submission wait, a held one does not, nor one whose hold begins later
+  ("full"). Controls `APR_QUEUE_MUTATION` 1 to 11.
 
 ## Lot 6: the rest of title C's libSceAmpr (implemented 2026-11-10, `ampr.c`, `kernel_apr.c`)
 
@@ -306,10 +342,8 @@ value) for the arguments its recording call refuses, else the size in the table.
 
 ### Deviations
 
-- One queue: a wait holds every later submission, where A's queue per priority would let a
-  buffer of another priority run and satisfy it. The worker prints `[apr] WaitOn...: not
-  satisfied after 20000 polls` when a wait lasts (a second or more), to see on the board whether
-  a title depends on it.
+- One queue for every priority, until 2026-12-28 ("A queue per priority"). A wait that lasts a second
+  prints `[apr] WaitOn... unsatisfied after 1 s`.
 - The record head changed: opcode in bits 5:0, length in words in bits 10:6, 21 bits of the
   record's own above (`apr_cmd.h`); the 4- and 8-byte records need them. ReadFile's and
   WriteKernelEventQueue's bytes change with it, their sizes do not.

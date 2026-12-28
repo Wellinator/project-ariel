@@ -5,7 +5,7 @@
  * the refusals, the ranges at their edges, whole records, every size step with its record, the markers, the open
  * map and the read flag, the eight path calls, the descriptors the files behind the ids take. What the records do when they run, and the calls'
  * ordinary use, are test_files.c's. Run by `make -C system check-ampr`, which also builds this
- * program against the two libraries with one rule broken (AMPR_MUTATION, APR_PATH_MUTATION: their
+ * program against the two libraries with one rule broken (AMPR_MUTATION, APR_PATH_MUTATION, APR_QUEUE_MUTATION: their
  * headers) and requires each to fail the check that names the rule.
  */
 #define _GNU_SOURCE
@@ -194,6 +194,7 @@ int sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizesForEach(const char *,
 								   uint64_t *, int *);
 int sceKernelAprGetFileSize(uint32_t, uint64_t *);
 int sceKernelAprGetFileStat(uint32_t, void *);
+int sceKernelAprSubmitCommandBuffer(const cb *, uint32_t);
 int sceKernelAprSubmitCommandBufferAndGetId(const cb *, uint32_t, uint32_t *);
 int sceKernelAprWaitCommandBuffer(uint32_t);
 int sceKernelOpen(const char *, int, uint16_t);
@@ -1308,12 +1309,14 @@ static void paths(void)
 /* ---- the files behind the ids and the process's descriptors (apr.md, "The files behind the ids") ----
  * Each case is a child of its own with a limit of 256 descriptors. APR may hold APR_HELD of them */
 
-#if !defined AMPR_MUTATION && (!defined APR_PATH_MUTATION || APR_PATH_MUTATION >= 8)
+#if !defined AMPR_MUTATION && !defined APR_QUEUE_MUTATION && (!defined APR_PATH_MUTATION || APR_PATH_MUTATION >= 8)
 #define MANY 3000
 #define APR_HELD 32
-#define READERS 8       /* the last two only read, the others only look: these open files all the while */
+#define READERS 8       /* the last four only read, each with a priority (and so a worker) of its own; the others only
+			 * look: these open files all the while */
 static uint32_t g_many[MANY];
 static int g_reads_wrong, g_stats_wrong;
+static __thread uint32_t g_priority;     /* read_is submits with it */
 
 static uint32_t many_words(uint32_t i) { return 4096 + i; }
 
@@ -1339,7 +1342,7 @@ static int read_is(uint32_t id, uint32_t i)
 	make(&t);
 	memset(got, 0xFF, sizeof got);
 	if (sceAmprAprCommandBufferReadFile(&t.b, &t.gather, &t.scatter, id, got, many_words(i) * 4, 0) ||
-	    sceKernelAprSubmitCommandBufferAndGetId(&t.b, 0, &run) || sceKernelAprWaitCommandBuffer(run))
+	    sceKernelAprSubmitCommandBufferAndGetId(&t.b, g_priority, &run) || sceKernelAprWaitCommandBuffer(run))
 		return 0;
 	while (k < many_words(i) && got[k] == (i << 16 | k))
 		k++;
@@ -1349,12 +1352,13 @@ static int read_is(uint32_t id, uint32_t i)
 static void *reader(void *arg)
 {
 	uint32_t x = 12345 + (uint32_t)(uintptr_t)arg * 7919;
+	g_priority = (uint32_t)(uintptr_t)arg;
 	for (int n = 0; n < 20000; n++) {
 		int64_t st[15];
 		x = x * 1103515245u + 12345u;
 		const uint32_t i = (x >> 8) % MANY;
-		/* the APR thread reads while the others look at files on their own threads */
-		if ((uintptr_t)arg >= READERS - 2) {
+		/* the APR threads read while the others look at files on their own threads */
+		if ((uintptr_t)arg >= READERS - 4) {
 			if (n < 300 && !read_is(g_many[i], i))
 				__atomic_fetch_add(&g_reads_wrong, 1, __ATOMIC_RELAXED);
 			continue;
@@ -1714,6 +1718,293 @@ static void files_behind_ids(const char *app0, const char *data)
 }
 #endif
 
+/* ---- a queue per priority (apr.md, "A queue per priority") ---- */
+
+#if !defined AMPR_MUTATION && !defined APR_PATH_MUTATION
+#define BACKGROUND 3    /* the two priorities title D submits with */
+#define URGENT 1
+#define ADDS 200        /* counter changes, and pair reads, of one buffer */
+
+struct long_buffer {
+	cb b;
+	uint8_t mem[ADDS * 16 + 64];
+};
+
+static void begin(struct long_buffer *t)
+{
+	memset(t, 0, sizeof *t);
+	sceAmprCommandBufferConstructor(&t->b);
+	sceAmprCommandBufferSetBuffer(&t->b, t->mem, sizeof t->mem);
+}
+
+static uint32_t send(struct long_buffer *t, uint32_t priority)
+{
+	uint32_t id = 0;
+	check("queues: a buffer is taken", "", (uint32_t)sceKernelAprSubmitCommandBufferAndGetId(&t->b, priority, &id), 0);
+	return id;
+}
+
+static uint64_t seen(const uint64_t *p) { return __atomic_load_n(p, __ATOMIC_ACQUIRE); }
+
+/* true once *p is v, false after 2 s */
+static int comes_to(const uint64_t *p, uint64_t v)
+{
+	for (int n = 0; n < 2000 && seen(p) != v; n++)
+		usleep(1000);
+	return seen(p) == v;
+}
+
+struct waiter {
+	uint32_t id;
+	uint64_t started, back;
+	const uint64_t *by_then;        /* what the buffer writes, as it was when the wait returned */
+	uint64_t was;
+};
+
+static void *wait_for(void *arg)
+{
+	struct waiter *w = arg;
+	__atomic_store_n(&w->started, 1, __ATOMIC_RELEASE);
+	sceKernelAprWaitCommandBuffer(w->id);
+	w->was = seen(w->by_then);
+	__atomic_store_n(&w->back, 1, __ATOMIC_RELEASE);
+	return NULL;
+}
+
+#define AT(v) ((uint64_t)(uintptr_t)&(v))
+
+#define FULL 300        /* more buffers than a queue takes (kernel_apr.c APR_QUEUE_MAX, 256) */
+#define SLOW (64u << 20)
+
+/* FULL short buffers of one priority; arg counts the ones taken */
+static void *fill(void *arg)
+{
+	struct long_buffer t;
+	begin(&t);
+	sceAmprCommandBufferNop(&t.b, 1);
+	for (int i = 0; i < FULL; i++) {
+		sceKernelAprSubmitCommandBuffer(&t.b, BACKGROUND);
+		__atomic_fetch_add((uint64_t *)arg, 1, __ATOMIC_RELEASE);
+	}
+	return NULL;
+}
+
+static int raised_in_wait(bool room);
+
+/* a full queue makes the next submission wait for room, but not when a wait command holds it */
+static void full_queue(const char *app0)
+{
+	static struct long_buffer t;
+	static uint64_t taken_busy, taken_held, taken_before, slow_ran, reads_ran, go, go_late;
+	char p[600];
+	const char *name = "/app0/dir/slow.bin";
+	uint32_t file = 0, at = 0;
+	pthread_t th;
+	snprintf(p, sizeof p, "%s/dir/slow.bin", app0);
+	const int fd = open(p, O_CREAT | O_WRONLY, 0644);
+	check("full: the slow file", "", (uint64_t)(fd >= 0 && !ftruncate(fd, SLOW) &&
+						    !sceKernelAprResolveFilepathsToIds(&name, 1, &file, &at)), 1);
+	close(fd);
+	check("raised: a thread that waits for room runs its handler, which calls APR", "", (uint64_t)raised_in_wait(true), 0);
+	check("raised: so does one that waits for a buffer", "", (uint64_t)raised_in_wait(false), 0);
+	void *to = malloc(SLOW);
+	uint64_t gather = 0, scatter = 0;
+	begin(&t);
+	for (int i = 0; i < 16; i++)
+		sceAmprAprCommandBufferReadFile(&t.b, &gather, &scatter, file, to, SLOW, 0);
+	sceAmprCommandBufferWriteAddress_04_00(&t.b, AT(slow_ran), 1, 0);
+	send(&t, BACKGROUND);
+	fill(&taken_busy);
+	check("full: the submission past the bound waits for the slow buffer before it", "", seen(&slow_ran), 1);
+	begin(&t);
+	sceAmprCommandBufferWaitOnAddress_04_00(&t.b, AT(go), 1, 0, 0);
+	send(&t, BACKGROUND);
+	pthread_create(&th, NULL, fill, &taken_held);
+	check("full: a queue held by a wait command takes more", "", (uint64_t)comes_to(&taken_held, FULL), 1);
+	__atomic_store_n(&go, 1, __ATOMIC_RELEASE);
+	pthread_join(th, NULL);
+	/* one buffer reads, then waits: no buffer ends between the submission that sleeps and the hold */
+	begin(&t);
+	for (int i = 0; i < 60; i++)
+		sceAmprAprCommandBufferReadFile(&t.b, &gather, &scatter, file, to, SLOW, 0);
+	sceAmprCommandBufferWriteAddress_04_00(&t.b, AT(reads_ran), 1, 0);
+	sceAmprCommandBufferWaitOnAddress_04_00(&t.b, AT(go_late), 1, 0, 0);
+	send(&t, BACKGROUND);
+	pthread_create(&th, NULL, fill, &taken_before);
+	comes_to(&taken_before, 255);
+	usleep(20000);
+	check("full: a submission sleeps before the hold begins", "",
+	      (uint64_t)(seen(&taken_before) == 255 && !seen(&reads_ran)), 1);
+	for (int i = 0; i < 10 && !comes_to(&reads_ran, 1); i++)
+		;       /* the reads may take longer than comes_to waits */
+	check("full: the hold lets in the submission that slept before it", "", (uint64_t)comes_to(&taken_before, FULL), 1);
+	__atomic_store_n(&go_late, 1, __ATOMIC_RELEASE);
+	pthread_join(th, NULL);
+	begin(&t);
+	sceKernelAprWaitCommandBuffer(send(&t, BACKGROUND));
+	free(to);
+}
+
+/* the title's exception on a thread that waits in APR (for room, or for an id): its handler runs at once
+ * and calls APR itself. A child: a broken rule leaves the queues locked, and the alarm ends it */
+static uint64_t g_handled;
+static uint32_t g_wait_id;
+static void calls_apr(int sig)
+{
+	(void)sig;
+	struct ariel_thread *at = ariel_thread();
+	if (__atomic_load_n(&at->defer, __ATOMIC_RELAXED)) {
+		__atomic_store_n(&at->pending, 1, __ATOMIC_RELAXED);
+		return;
+	}
+	const int was = errno;
+	struct long_buffer t;
+	begin(&t);
+	sceKernelAprWaitCommandBuffer(send(&t, URGENT));
+	__atomic_fetch_add(&g_handled, 1, __ATOMIC_RELEASE);
+	errno = was;
+}
+
+static void *waits_for_id(void *arg)
+{
+	(void)arg;
+	sceKernelAprWaitCommandBuffer(g_wait_id);
+	return NULL;
+}
+
+static int raised_in_wait(bool room)
+{
+	fflush(stdout);
+	const pid_t pid = fork();
+	if (!pid) {
+		static struct long_buffer t;
+		static uint64_t go, taken, gather, scatter, ended;
+		struct sigaction sa = { .sa_handler = calls_apr };
+		pthread_t th;
+		uint32_t file = 0, at = 0;
+		const char *name = "/app0/dir/slow.bin";
+		alarm(10);
+		sigaction(ARIEL_RAISE_SIGNAL, &sa, NULL);
+		begin(&t);
+		if (room) {
+			void *to = malloc(SLOW);
+			sceKernelAprResolveFilepathsToIds(&name, 1, &file, &at);
+			for (int i = 0; i < 60; i++)
+				sceAmprAprCommandBufferReadFile(&t.b, &gather, &scatter, file, to, SLOW, 0);
+			sceAmprCommandBufferWriteAddress_04_00(&t.b, AT(ended), 1, 0);
+		} else {
+			sceAmprCommandBufferWaitOnAddress_04_00(&t.b, AT(go), 1, 0, 0);
+		}
+		g_wait_id = send(&t, BACKGROUND);
+		pthread_create(&th, NULL, room ? fill : waits_for_id, &taken);
+		if (room)
+			comes_to(&taken, 255);
+		usleep(20000);
+		const int blocked = !room || seen(&taken) == 255;
+		pthread_kill(th, ARIEL_RAISE_SIGNAL);
+		const int ran = comes_to(&g_handled, 1), late = seen(&ended) != 0;     /* late: only once there was room */
+		__atomic_store_n(&go, 1, __ATOMIC_RELEASE);
+		if (ran)
+			pthread_join(th, NULL);
+		_exit(!blocked ? 3 : !ran ? 4 : late ? 5 : 0);
+	}
+	int st = 0;
+	waitpid(pid, &st, 0);
+	return WIFEXITED(st) ? WEXITSTATUS(st) : 100 + WTERMSIG(st);
+}
+
+/* nothing here can hang when a rule is broken: what is held is let go after the look at it */
+static void queues(void)
+{
+	static struct long_buffer t, u;
+	static uint64_t go, go_next, held_ran, next_began, next_ran, urgent_ran, met, met_ran;
+	pthread_t th[2];
+
+	begin(&t);
+	sceAmprCommandBufferWaitOnAddress_04_00(&t.b, AT(go), 1, 0, 0);
+	sceAmprCommandBufferWriteAddress_04_00(&t.b, AT(held_ran), 1, 0);
+	struct waiter held = { .id = send(&t, BACKGROUND), .by_then = &held_ran };
+	begin(&t);
+	sceAmprCommandBufferWriteAddress_04_00(&t.b, AT(next_began), 1, 0);
+	sceAmprCommandBufferWaitOnAddress_04_00(&t.b, AT(go_next), 1, 0, 0);
+	sceAmprCommandBufferWriteAddress_04_00(&t.b, AT(next_ran), 1, 0);
+	struct waiter next = { .id = send(&t, BACKGROUND), .by_then = &next_ran };
+	begin(&t);
+	sceAmprCommandBufferWriteAddress_04_00(&t.b, AT(urgent_ran), 1, 0);
+	const uint32_t urgent = send(&t, URGENT);
+	check("queues: ids count over all the priorities", "", next.id == held.id + 1 && urgent == next.id + 1, 1);
+	const int ran = comes_to(&urgent_ran, 1);
+	check("queues: an urgent buffer runs with another priority's held before it", "", (uint64_t)ran, 1);
+	if (ran)
+		sceKernelAprWaitCommandBuffer(urgent);
+	sceKernelAprWaitCommandBuffer(urgent + 1000);   /* not issued: at once */
+	pthread_create(&th[0], NULL, wait_for, &held);
+	pthread_create(&th[1], NULL, wait_for, &next);
+	check("queues: the waiters run", "", (uint64_t)(comes_to(&held.started, 1) && comes_to(&next.started, 1)), 1);
+	usleep(30000);
+	check("queues: the wait for a held buffer goes on after a later one ended", "", seen(&held.back), 0);
+	check("queues: so does the wait for the one behind it", "", seen(&next.back), 0);
+	check("queues: the next buffer of the same priority waits its turn", "", seen(&next_began), 0);
+	check("queues: the held buffer is held", "", seen(&held_ran), 0);
+	/* the buffer behind is made long by a second hold, so a wait that returns at the first end shows */
+	__atomic_store_n(&go, 1, __ATOMIC_RELEASE);
+	pthread_join(th[0], NULL);
+	check("queues: a wait returns with its buffer run", "", held.was, 1);
+	usleep(30000);
+	check("queues: the wait behind goes on after the first one ended", "", seen(&next.back), 0);
+	__atomic_store_n(&go_next, 1, __ATOMIC_RELEASE);
+	pthread_join(th[1], NULL);
+	check("queues: and returns with its own run", "", next.was, 1);
+
+	/* a wait that only a buffer of another priority, submitted after it, satisfies */
+	begin(&t);
+	sceAmprCommandBufferWaitOnAddress_04_00(&t.b, AT(met), 1, 0, 0);
+	sceAmprCommandBufferWriteAddress_04_00(&t.b, AT(met_ran), 1, 0);
+	send(&t, BACKGROUND);
+	begin(&t);
+	sceAmprCommandBufferWriteAddress_04_00(&t.b, AT(met), 1, 0);
+	send(&t, URGENT);
+	check("queues: one priority's write lets another's wait go on", "", (uint64_t)comes_to(&met_ran, 1), 1);
+	__atomic_store_n(&met, 1, __ATOMIC_RELEASE);
+
+	/* two workers change one counter at the same time: no change is lost */
+	static uint64_t start, total;
+	begin(&t);
+	sceAmprCommandBufferWaitOnAddress_04_00(&t.b, AT(start), 1, 0, 0);
+	for (int i = 0; i < ADDS; i++)
+		sceAmprCommandBufferWriteCounter_04_00(&t.b, 20, 1, 1, 4, 0);
+	const uint32_t adds[2] = { send(&t, BACKGROUND), send(&t, URGENT) };
+	__atomic_store_n(&start, 1, __ATOMIC_RELEASE);
+	sceKernelAprWaitCommandBuffer(adds[0]);
+	sceKernelAprWaitCommandBuffer(adds[1]);
+	begin(&t);
+	sceAmprCommandBufferWriteAddressFromCounter_04_00(&t.b, AT(total), 20, 0);
+	sceKernelAprWaitCommandBuffer(send(&t, URGENT));
+	check("queues: two priorities add to one counter", "", total, 2 * ADDS);
+
+	/* one worker writes both halves of a pair alike, the other reads the pair: never two halves of
+	 * different writes */
+	static uint64_t pair[ADDS];
+	__atomic_store_n(&start, 0, __ATOMIC_RELEASE);
+	begin(&t);
+	begin(&u);
+	sceAmprCommandBufferWaitOnAddress_04_00(&t.b, AT(start), 1, 0, 0);
+	sceAmprCommandBufferWaitOnAddress_04_00(&u.b, AT(start), 1, 0, 0);
+	for (uint64_t i = 0; i < ADDS; i++) {
+		sceAmprCommandBufferWriteCounter_04_00(&t.b, 22, 0, (i + 1) << 32 | (i + 1), 0, 0);
+		sceAmprCommandBufferWriteAddressFromCounterPair_04_00(&u.b, AT(pair[i]), 22, 0);
+	}
+	const uint32_t both[2] = { send(&t, BACKGROUND), send(&u, URGENT) };
+	__atomic_store_n(&start, 1, __ATOMIC_RELEASE);
+	sceKernelAprWaitCommandBuffer(both[0]);
+	sceKernelAprWaitCommandBuffer(both[1]);
+	int torn = 0;
+	for (int i = 0; i < ADDS; i++)
+		torn += (uint32_t)pair[i] != pair[i] >> 32;
+	check("queues: a pair of counters is read whole", "", (uint64_t)torn, 0);
+}
+#endif
+
 int main(void)
 {
 	setvbuf(stdout, NULL, _IOLBF, 0);
@@ -1744,10 +2035,14 @@ int main(void)
 	memory();
 	stops();
 	paths();
-#if !defined AMPR_MUTATION && (!defined APR_PATH_MUTATION || APR_PATH_MUTATION >= 8)
+#if !defined AMPR_MUTATION && !defined APR_QUEUE_MUTATION && (!defined APR_PATH_MUTATION || APR_PATH_MUTATION >= 8)
 	char data[80];
 	snprintf(data, sizeof data, "%s/root/data", base);
 	files_behind_ids(app0, data);
+#endif
+#if !defined AMPR_MUTATION && !defined APR_PATH_MUTATION
+	full_queue(app0);       /* its children first */
+	queues();       /* last: a child made after it would have no worker threads */
 #endif
 
 	snprintf(cmd, sizeof cmd, "rm -rf %s", base);

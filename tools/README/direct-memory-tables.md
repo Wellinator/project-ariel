@@ -97,7 +97,7 @@ gap between records), and `kmr_choose_va` is choose_va's first fit: a descent fi
 candidate free of records, the few other ranges (reservations, the low 64 KiB, the hole) sorted
 and merged beside it move the search past one in the way; the same address as the old busy list
 (inputs whose sums could wrap past 2^64 take an exact emulation of `va_first_fit`). Every walk
-O(log n + k) but GetPageTableStats (O(n)) and choose_va at alignments above 16 KiB (gaps long
+O(log n + k), GetPageTableStats O(1) (a running count), but choose_va at alignments above 16 KiB (gaps long
 enough but without an aligned start may be entered: never more than the old list's walk). Titles D
 and E (direct maps) and title F (flexible maps) run it (`sdk/PROPOSAL-direct-memory-pool.md`, note
 of 2026-12-03, S4).
@@ -118,7 +118,7 @@ of 2026-12-03, S4).
 - Controls (`KMR_MUTATION`, run with 10^5 operations): 1 the VA tree not re-augmented at a cut
   gives `[bad] aug`; 2 the view tree not given a cut's upper part `[bad] view`; 3 the serial ring
   not split at a cut `[bad] serial`; 4 the lookup without its end check `[bad] diff`; 5 the lookup
-  as an in-order walk `[bad] cost` only. In `test_kmem`, case 11 fails with 4 (`test_kmem_m1`)
+  as an in-order walk `[bad] cost` only; 9 and 10 the running block count wrong at a link and at a removal `[bad] diff`. In `test_kmem`, case 11 fails with 4 (`test_kmem_m1`)
   and 5 (`test_kmem_m2`), which replace the deleted index's two controls.
 - `system/test_kd_choose_va` (make check, S5): the old choose_va search (every record into a list
   with the low 64 KiB, the hole and the reservations, sorted, merged, `va_first_fit` from the hint

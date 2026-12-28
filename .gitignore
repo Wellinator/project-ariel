@@ -222,6 +222,8 @@ __pycache__/
 /system/test_ampr_m1[0-9]
 /system/test_ampr_p[1-9]
 /system/test_ampr_p1[0-3]
+/system/test_ampr_q[1-9]
+/system/test_ampr_q1[01]
 /system/test_ampr_m.log
 /system/test_soa
 /system/test_soa.log
@@ -327,7 +329,8 @@ __pycache__/
 /system/test_kd_blocks_m.log
 /system/test_kd_maps
 /system/test_kd_maps.log
-/system/test_kd_maps_m[1-5]
+/system/test_kd_maps_m[1-59]
+/system/test_kd_maps_m10
 /system/test_kd_maps_m.log
 /system/test_kd_choose_va
 /system/test_kd_choose_va.log
@@ -644,7 +647,7 @@ __pycache__/
 /system/test_agc_submit_m48
 /system/test_agc_submit_m49
 /system/test_agc_submit_m5[0-9]
-/system/test_agc_submit_m6[0-6]
+/system/test_agc_submit_m6[0-9]
 /system/test_msg_dialog
 /system/test_msg_dialog.log
 /system/test_msg_dialog_m[1-9]

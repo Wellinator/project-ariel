@@ -27,12 +27,24 @@
  *   the id, 8 every resolved file stays open, 9 a file opened again is not compared with the one
  *   resolved, 10 a file in use can be closed, 11 the size of an id is looked at with the raise not
  *   deferred, 12 a file is opened with the lock held, 13 a creation time on exFAT is compared as read.
- * - Submission: the recorded bytes are copied and queued; one Ariel worker thread runs the queue in
- *   submission order, asynchronously as the console's APR unit does (AnyPS5 runs a queue per
- *   priority, Apr.cpp:714-801; Ariel records the priority and keeps one queue). Each submission
- *   gets an id, counting from 1; sceKernelAprWaitCommandBuffer(id) returns when that submission has
- *   run, at once for an id not issued yet (Apr.cpp:803-807, 925-928). The AndGetResult form writes
+ * - Submission: the recorded bytes are copied and queued, and run asynchronously as the console's APR
+ *   unit does. Each priority value has a queue and an Ariel worker thread of its own, made at its first
+ *   submission: buffers of one priority run in submission order, those of different priorities at the
+ *   same time (research/libkernel-spec/apr.md, "A queue per priority"). Title D depends on it: it waits
+ *   for its urgent reads (priority 1) with many of its background ones (priority 3) queued before them.
+ *   Which of two priorities comes first where they meet (the disk, the CPU) is left to Linux: no source
+ *   gives the console's order. A queue takes APR_QUEUE_MAX buffers; the next submission waits for room,
+ *   unless a wait command holds the queue (what it waits for may come from the submitting thread). Each
+ *   submission gets an id, counting from 1 over all the queues;
+ *   sceKernelAprWaitCommandBuffer(id) returns when that submission has run, whatever the others do, at
+ *   once for an id not issued yet (Apr.cpp:803-807, 925-928). The AndGetResult form writes
  *   0 to *result (:917-923). A null buffer or output pointer is -1 / EINVAL.
+ *   APR_QUEUE_MUTATION n (test_ampr.c's controls) breaks one rule: 1 one queue for every priority, 2 a
+ *   queue per submission, 3 a wait looks at the last buffer to end, of any priority, 4 a counter is
+ *   changed without its lock, 5 a pair of counters is read one at a time, 6 a wait returns the first
+ *   time a buffer of its queue ends, 7 a wait finds only the buffer that runs, 8 a queue takes any
+ *   number of buffers, 9 a submission waits for room in a held queue too, 10 a waiting thread's
+ *   exception runs with g_q held, 11 a hold does not wake the submissions that wait for room.
  * - ReadFile: pread from the id's file into the destination; bytes past the end of the file
  *   read as zero (Apr.cpp:200-201). An unknown id, an unknown record or a read error stops the run
  *   naming it (AnyPS5 aborts on each, :176-197, 640-660).
@@ -51,9 +63,8 @@
  *   buffer ended; a stop by name with no read before them; ResetGatherScatterState forgets that
  *   read) follow research/clean-room/kernel_apr.md, the interface as that specification states it;
  *   how they run is Ariel's own (the clean-room rewrite of 2026-12-20).
- * - A wait holds the one queue: AnyPS5's queue per priority would let a buffer of another priority
- *   run meanwhile and satisfy it. A wait still unsatisfied after a second prints a line, so the
- *   board run shows whether a title depends on that.
+ * - A wait holds the later buffers of its own priority; one of another priority runs meanwhile and may
+ *   satisfy it. A wait still unsatisfied after a second prints a line.
  * - Stops by name: a write recorded at_start (no source runs it any differently from one on
  *   completion; AnyPS5 aborts on it for WriteAddress), and MapBegin / MapDirectBegin (AnyPS5 maps
  *   direct memory from its AMM pool into its AMM address range, :480-505; Ariel has neither yet).
@@ -62,6 +73,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <linux/futex.h>
 #include <linux/magic.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -69,6 +81,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/sysmacros.h>
 #include <sys/vfs.h>
 #include <time.h>
@@ -79,6 +92,9 @@
 
 #ifndef APR_PATH_MUTATION
 #define APR_PATH_MUTATION 0
+#endif
+#ifndef APR_QUEUE_MUTATION
+#define APR_QUEUE_MUTATION 0
 #endif
 
 #define BSD_ENOENT 2
@@ -588,14 +604,36 @@ int sceKernelAprGetFileStat(uint32_t id, struct ps5_stat *stat)
 
 struct apr_work {
 	uint8_t *bytes;
-	uint32_t n, id, priority;
+	uint32_t n, id;
 	struct apr_work *next;
 };
 
+/* one priority's buffers, never freed. The first is the one that runs: it leaves the list when it has
+ * run, so an id issued and in no list is done */
+struct apr_queue {
+	uint32_t priority;
+	struct apr_work *head, *tail;
+	uint32_t count;         /* the buffers in the list */
+	bool held;              /* its worker is in a wait command */
+	uint32_t last_done;     /* the id of the last one to end; a queue's ids ascend */
+	pthread_cond_t ready;
+	uint32_t changes;       /* a futex: a buffer ended, or held changed */
+	uint32_t waiting;       /* title threads that wait for one */
+	struct apr_queue *next;
+};
+
+/* Ariel's choice, no console source. Title D starts background reads without waiting for them and has
+ * 1024 places for reads not yet collected; from a hard disk it filled them all, and then its threads
+ * looked for a free place for ever, the ones that collect included. The bound slows the threads that
+ * start reads, which is meant to make that unlikely; it does not count the ones done and not
+ * collected, so not impossible (apr.md, "A queue per priority") */
+#define APR_QUEUE_MAX 256
+
+/* all under g_q, which is not held while a buffer runs */
 static pthread_mutex_t g_q = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t g_q_ready = PTHREAD_COND_INITIALIZER, g_q_done = PTHREAD_COND_INITIALIZER;
-static struct apr_work *g_head, *g_tail;
-static uint32_t g_issued, g_completed;  /* ids run in order, so completed = the last id done */
+static struct apr_queue *g_queues;
+static uint32_t g_issued;
+static uint32_t g_last_done;    /* for APR_QUEUE_MUTATION 3 only */
 
 static void run_read(const struct apr_read_file *r)
 {
@@ -652,13 +690,14 @@ static void run_write_equeue(const struct apr_write_equeue *r)
 uint64_t sceKernelGetProcessTimeCounter(void);  /* kernel_time.c */
 
 /* ===================== lot 7: counters, waits, gather and scatter reads =====================
- * Written from research/clean-room/kernel_apr.md (sections 2 to 4). Only the worker thread runs
- * records, so only it reads or writes the counters (spec section 3): they need no lock. */
+ * Written from research/clean-room/kernel_apr.md (sections 2 to 4). The workers of all the priorities
+ * share the counters: a change, and a read of two of them, is one step under g_ctr. */
 
 /* every counter a title can name with the API's uint8_t exists (spec section 4, choice 2) */
 #define APR_NUM_COUNTERS 256u
 
-static uint32_t g_apr_ctr[APR_NUM_COUNTERS];    /* process wide, zero at start (spec 2.1) */
+static pthread_mutex_t g_ctr = PTHREAD_MUTEX_INITIALIZER;       /* nothing else is locked under it */
+static uint32_t g_apr_ctr[APR_NUM_COUNTERS];    /* process wide, zero at start (spec 2.1); under g_ctr */
 
 /* the n low bits set, n from 1 to 64 */
 static uint64_t low_bits(unsigned n)
@@ -691,6 +730,7 @@ static struct ctr_slice ctr_slice_of(const char *what, uint32_t k, uint32_t acce
 	return (struct ctr_slice){ k, shift[access], bits[access] };
 }
 
+/* g_ctr is held for these two */
 static uint64_t ctr_load(struct ctr_slice s)
 {
 	if (s.bits == 64)
@@ -710,12 +750,42 @@ static void ctr_store(struct ctr_slice s, uint64_t v)
 	g_apr_ctr[s.k] = (g_apr_ctr[s.k] & keep) | (uint32_t)((v & low_bits(s.bits)) << s.shift);
 }
 
-/* a whole 32-bit counter, for WriteAddressFromCounter and its pair (spec 2.1) */
-static uint32_t ctr_word(uint32_t k)
+static void ctr_lock(void)
 {
-	if (k >= APR_NUM_COUNTERS)
-		ctr_bad("WriteAddressFromCounter", k, 1);
-	return g_apr_ctr[k];
+	if (APR_QUEUE_MUTATION != 4)
+		pthread_mutex_lock(&g_ctr);
+}
+
+static void ctr_unlock(void)
+{
+	if (APR_QUEUE_MUTATION != 4)
+		pthread_mutex_unlock(&g_ctr);
+}
+
+/* a control's build only: time for another worker to come between two steps */
+static void ctr_gap(void)
+{
+	if (APR_QUEUE_MUTATION == 4 || APR_QUEUE_MUTATION == 5)
+		usleep(50);
+}
+
+/* counter k, and k + 1 above it for the pair, for WriteAddressFromCounter (spec 2.1) */
+static uint64_t ctr_words(uint32_t k, bool pair)
+{
+	if (k >= APR_NUM_COUNTERS || (pair && k + 1 >= APR_NUM_COUNTERS))
+		ctr_bad("WriteAddressFromCounter", k >= APR_NUM_COUNTERS ? k : k + 1, 1);
+	ctr_lock();
+	uint64_t v = g_apr_ctr[k];
+	if (pair) {
+		if (APR_QUEUE_MUTATION == 5) {
+			ctr_unlock();
+			ctr_gap();
+			ctr_lock();
+		}
+		v |= (uint64_t)g_apr_ctr[k + 1] << 32;
+	}
+	ctr_unlock();
+	return v;
 }
 
 /* WriteCounter (spec 2.1): the slice's new value from its current one and `value`, cut to the
@@ -723,22 +793,27 @@ static uint32_t ctr_word(uint32_t k)
 static void apr_counter_write(uint32_t k, uint32_t access, uint32_t operation, uint64_t value)
 {
 	const struct ctr_slice s = ctr_slice_of("WriteCounter", k, access);
+	if (operation > 4) {
+		char why[120];
+		snprintf(why, sizeof why, "APR: WriteCounter operation %u: not one of the five (0 to 4)\n", operation);
+		ariel_stop(why);
+	}
+	if (APR_QUEUE_MUTATION == 5)
+		ctr_gap();
+	ctr_lock();
 	const uint64_t old = ctr_load(s);
-	uint64_t now;
+	uint64_t now = old;
 	switch (operation) {
 	case 0: now = value; break;             /* store */
 	case 1: now = old | value; break;       /* or */
 	case 2: now = old & ~value; break;      /* and with the complement */
 	case 3: now = old ^ value; break;       /* exclusive or */
 	case 4: now = old + value; break;       /* add */
-	default: {
-		char why[120];
-		snprintf(why, sizeof why, "APR: WriteCounter operation %u: not one of the five (0 to 4)\n", operation);
-		ariel_stop(why);
-		return;
 	}
-	}
+	if (APR_QUEUE_MUTATION == 4)
+		ctr_gap();
 	ctr_store(s, now & low_bits(s.bits));
+	ctr_unlock();
 }
 
 /* the seven compares of a wait at `width` bits (spec 2.2); value and reference are masked first.
@@ -774,18 +849,62 @@ struct apr_wait_target {
 static uint64_t wait_target_value(const struct apr_wait_target *t)
 {
 	/* acquire: pairs with the release stores of the address writes and the title's own writes (spec 3) */
-	return t->address ? __atomic_load_n(t->address, __ATOMIC_ACQUIRE) : ctr_load(t->slice);
+	if (t->address)
+		return __atomic_load_n(t->address, __ATOMIC_ACQUIRE);
+	ctr_lock();
+	const uint64_t v = ctr_load(t->slice);
+	ctr_unlock();
+	return v;
+}
+
+/* g_q is held for both */
+static void queue_changed(struct apr_queue *q)
+{
+	__atomic_fetch_add(&q->changes, 1, __ATOMIC_RELEASE);
+	if (q->waiting)
+		syscall(SYS_futex, &q->changes, FUTEX_WAKE_PRIVATE, INT_MAX, NULL, NULL, 0);
+}
+
+/* a title's thread sleeps until the queue changes, or for less: the caller looks again. Its exception
+ * may run meanwhile, with g_q free: the handler may call APR, stop for long or end the thread */
+static void wait_for_change(struct apr_queue *q)
+{
+	const uint32_t seen = q->changes;
+	q->waiting++;
+	if (APR_QUEUE_MUTATION == 10) {
+		const int locked = ariel_defer_open();
+		usleep(100000);
+		ariel_defer_close(locked);
+	}
+	pthread_mutex_unlock(&g_q);
+	const int depth = ariel_defer_open();
+	syscall(SYS_futex, &q->changes, FUTEX_WAIT_PRIVATE, seen, NULL, NULL, 0);
+	ariel_defer_close(depth);
+	pthread_mutex_lock(&g_q);
+	q->waiting--;
+}
+
+/* the worker's queue is held by a wait command, or no more: submissions waiting for room look again */
+static void set_held(struct apr_queue *q, bool held)
+{
+	pthread_mutex_lock(&g_q);
+	q->held = held;
+	if (APR_QUEUE_MUTATION != 11 || !held)
+		queue_changed(q);
+	pthread_mutex_unlock(&g_q);
 }
 
 /* holds the run until the compare holds (spec 2.2). Ariel's choice of how: a sleep that starts at
  * 1 us and doubles up to 256 us, so a short wait costs little and a long one notices a change
  * within a quarter of a millisecond. After a second still unsatisfied, one line says so; the wait
  * goes on. No lock is held meanwhile */
-static void apr_wait(const struct apr_wait_target *t, unsigned compare, uint64_t reference, uint64_t mask)
+static void apr_wait(struct apr_queue *q, const struct apr_wait_target *t, unsigned compare,
+		     uint64_t reference, uint64_t mask)
 {
 	const unsigned width = t->address ? 64 : t->slice.bits;
 	if (apr_compare(compare, wait_target_value(t), reference, mask, width))
 		return;
+	set_held(q, true);
 	struct timespec start, now, nap = { 0, 1000 };
 	clock_gettime(CLOCK_MONOTONIC, &start);
 	bool told = false;
@@ -799,27 +918,29 @@ static void apr_wait(const struct apr_wait_target *t, unsigned compare, uint64_t
 		if (now.tv_sec - start.tv_sec > 1 || (now.tv_sec - start.tv_sec == 1 && now.tv_nsec >= start.tv_nsec)) {
 			told = true;
 			if (t->address)
-				printf("[apr] WaitOnAddress %p (%s %#llx, mask %#llx) unsatisfied after 1 s; the APR queue waits "
-				       "behind it\n", (const void *)t->address, g_compare_name[compare],
+				printf("[apr] WaitOnAddress %p (%s %#llx, mask %#llx) unsatisfied after 1 s; the later buffers "
+				       "of its priority wait behind it\n", (const void *)t->address, g_compare_name[compare],
 				       (unsigned long long)reference, (unsigned long long)mask);
 			else
 				printf("[apr] WaitOnCounter %u (%u bits at bit %u; %s %#llx, mask %#llx) unsatisfied after 1 s; "
-				       "the APR queue waits behind it\n", t->slice.k, t->slice.bits, t->slice.shift,
+				       "the later buffers of its priority wait behind it\n", t->slice.k, t->slice.bits, t->slice.shift,
 				       g_compare_name[compare], (unsigned long long)reference, (unsigned long long)mask);
 		}
 	}
+	set_held(q, false);
 }
 
-static void apr_wait_address(const uint64_t *address, unsigned compare, uint64_t reference)
+static void apr_wait_address(struct apr_queue *q, const uint64_t *address, unsigned compare, uint64_t reference)
 {
 	const struct apr_wait_target t = { address, { 0, 0, 64 } };
-	apr_wait(&t, compare, reference, ~0ull);
+	apr_wait(q, &t, compare, reference, ~0ull);
 }
 
-static void apr_wait_counter(uint32_t k, uint32_t access, unsigned compare, uint64_t reference, uint64_t mask)
+static void apr_wait_counter(struct apr_queue *q, uint32_t k, uint32_t access, unsigned compare, uint64_t reference,
+			     uint64_t mask)
 {
 	const struct apr_wait_target t = { NULL, ctr_slice_of("WaitOnCounter", k, access) };
-	apr_wait(&t, compare, reference, mask);
+	apr_wait(q, &t, compare, reference, mask);
 }
 
 /* "the read before" of gather and scatter reads (spec 2.3): one buffer's run owns it */
@@ -866,7 +987,7 @@ static void stop_at_start(const char *what)
 	ariel_stop(why);
 }
 
-static void run(const struct apr_work *w)
+static void run(struct apr_queue *q, const struct apr_work *w)
 {
 	struct apr_prior_read prior = { 0 };    /* a new buffer starts with no read before */
 	uint32_t at = 0;
@@ -944,9 +1065,7 @@ static void run(const struct apr_work *w)
 				if (own & APR_OWN_AT_START)
 					stop_at_start("WriteAddressFromCounter");
 				uint32_t k = words == 2 ? own >> 1 & 3 : v[2];
-				uint64_t value = ctr_word(k);
-				if (op == APR_OP_WRITE_ADDRESS_FROM_COUNTER_PAIR)
-					value |= (uint64_t)ctr_word(k + 1) << 32;
+				const uint64_t value = ctr_words(k, op == APR_OP_WRITE_ADDRESS_FROM_COUNTER_PAIR);
 				__atomic_store_n((uint64_t *)(uintptr_t)apr_addr(head, v[1]), value, __ATOMIC_RELEASE);
 			}
 			break;
@@ -963,14 +1082,14 @@ static void run(const struct apr_work *w)
 			break;
 		case APR_OP_WAIT_ON_ADDRESS:
 			if ((known = words >= 2 && words <= 4))
-				apr_wait_address((const uint64_t *)(uintptr_t)apr_addr(head, v[1]), own & 7,
+				apr_wait_address(q, (const uint64_t *)(uintptr_t)apr_addr(head, v[1]), own & 7,
 						 (uint64_t)v[3] << 32 | v[2]);
 			break;
 		case APR_OP_WAIT_ON_COUNTER: {
 			const bool masked = own >> 14 & 1;
 			uint64_t reference = v[1], mask = ~0ull;
 			if (words == 1) {
-				apr_wait_counter(own & 0xFF, 1, own >> 8 & 7, own >> 11 & 0xFF, mask);
+				apr_wait_counter(q, own & 0xFF, 1, own >> 8 & 7, own >> 11 & 0xFF, mask);
 				known = true;
 				break;
 			}
@@ -987,7 +1106,7 @@ static void run(const struct apr_work *w)
 			} else if (words != 2) {
 				break;
 			}
-			apr_wait_counter(own & 0xFF, own >> 11 & 7, own >> 8 & 7, reference, mask);
+			apr_wait_counter(q, own & 0xFF, own >> 11 & 7, own >> 8 & 7, reference, mask);
 			known = true;
 			break;
 		}
@@ -1015,40 +1134,56 @@ static void run(const struct apr_work *w)
 
 static void *apr_worker(void *arg)
 {
-	(void)arg;
+	struct apr_queue *q = arg;
+	pthread_mutex_lock(&g_q);
 	for (;;) {
-		pthread_mutex_lock(&g_q);
-		while (!g_head)
-			pthread_cond_wait(&g_q_ready, &g_q);
-		struct apr_work *w = g_head;
-		g_head = w->next;
-		if (!g_head)
-			g_tail = NULL;
+		while (!q->head)
+			pthread_cond_wait(&q->ready, &g_q);
+		struct apr_work *w = q->head;
 		pthread_mutex_unlock(&g_q);
-		run(w);
+		run(q, w);
 		pthread_mutex_lock(&g_q);
-		g_completed = w->id;
-		pthread_cond_broadcast(&g_q_done);
-		pthread_mutex_unlock(&g_q);
+		q->head = w->next;
+		if (!q->head)
+			q->tail = NULL;
+		q->count--;
+		q->last_done = g_last_done = w->id;
+		queue_changed(q);
 		free(w->bytes);
 		free(w);
 	}
 	return NULL;
 }
 
-static void start_worker(void)
+/* the queue of a priority, made with its worker the first time; NULL: no memory. g_q is held */
+static struct apr_queue *queue_of(uint32_t priority)
 {
+	if (APR_QUEUE_MUTATION == 1)
+		priority = 0;
+	if (APR_QUEUE_MUTATION == 2)
+		priority = g_issued;
+	struct apr_queue *q = g_queues;
+	while (q && q->priority != priority)
+		q = q->next;
+	if (q || !(q = calloc(1, sizeof *q)))
+		return q;
+	q->priority = priority;
+	pthread_cond_init(&q->ready, NULL);
 	pthread_t t;
-	if (pthread_create(&t, NULL, apr_worker, NULL))
-		ariel_stop("APR: cannot start the worker thread\n");
-	pthread_setname_np(t, "ariel-apr");
+	if (pthread_create(&t, NULL, apr_worker, q))
+		ariel_stop("APR: cannot start a priority's worker thread\n");
+	char name[32];
+	snprintf(name, sizeof name, "ariel-apr-%u", priority);
+	name[15] = 0;           /* Linux's limit for a thread's name */
+	pthread_setname_np(t, name);
 	pthread_detach(t);
+	q->next = g_queues;
+	g_queues = q;
+	return q;
 }
 
 static int submit(const struct apr_cmdbuf *b, uint32_t priority, uint32_t *id)
 {
-	static pthread_once_t once = PTHREAD_ONCE_INIT;
-	pthread_once(&once, start_worker);
 	struct apr_work *w = calloc(1, sizeof *w);
 	if (!w || (b->offset && !(w->bytes = malloc(b->offset)))) {
 		free(w);
@@ -1057,18 +1192,28 @@ static int submit(const struct apr_cmdbuf *b, uint32_t priority, uint32_t *id)
 	if (b->offset)
 		memcpy(w->bytes, b->base, b->offset);
 	w->n = b->offset;
-	w->priority = priority;
 	pthread_mutex_lock(&g_q);
-	w->id = ++g_issued;
-	if (g_tail)
-		g_tail->next = w;
+	struct apr_queue *q = queue_of(priority);
+	if (!q) {
+		pthread_mutex_unlock(&g_q);
+		free(w->bytes);
+		free(w);
+		return fail(12);
+	}
+	while (q->count >= APR_QUEUE_MAX && (!q->held || APR_QUEUE_MUTATION == 9) && APR_QUEUE_MUTATION != 8) {
+		wait_for_change(q);
+	}
+	q->count++;
+	const uint32_t issued = w->id = ++g_issued;
+	if (q->tail)
+		q->tail->next = w;
 	else
-		g_head = w;
-	g_tail = w;
-	pthread_cond_signal(&g_q_ready);
+		q->head = w;
+	q->tail = w;
+	pthread_cond_signal(&q->ready);
 	pthread_mutex_unlock(&g_q);
 	if (id)
-		*id = w->id;
+		*id = issued;   /* not w->id: the worker may have run and freed w */
 	return 0;
 }
 
@@ -1114,15 +1259,29 @@ int sceKernelAprSubmitCommandBufferAndGetResult(const struct apr_cmdbuf *b, uint
 	return r;
 }
 
+/* the queue a submission still is in, waiting or running; NULL: it has run, or the id was not issued.
+ * A queue's ids ascend. g_q is held */
+static struct apr_queue *queue_holding(uint32_t id)
+{
+	for (struct apr_queue *q = g_queues; q; q = q->next)
+		for (const struct apr_work *w = q->head; w && w->id <= id; w = w->next)
+			if (w->id == id)
+				return q;
+			else if (APR_QUEUE_MUTATION == 7)
+				break;
+	return NULL;
+}
+
 int sceKernelAprWaitCommandBuffer(uint32_t id)
 {
 	ARIEL_CALL_HOT("%u", id);
 	ariel_defer_begin();
 	pthread_mutex_lock(&g_q);
-	while (id <= g_issued && g_completed < id) {
-		int depth = ariel_defer_open();
-		pthread_cond_wait(&g_q_done, &g_q);
-		ariel_defer_close(depth);
+	struct apr_queue *const q = queue_holding(id);
+	while (q && (APR_QUEUE_MUTATION == 3 ? g_last_done : q->last_done) < id) {
+		wait_for_change(q);
+		if (APR_QUEUE_MUTATION == 6)
+			break;
 	}
 	pthread_mutex_unlock(&g_q);
 	ariel_defer_end();

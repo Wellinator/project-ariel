@@ -300,7 +300,7 @@ static void submit_async(uint8_t *ob)
 }
 
 /* `./test_files apr-fields` / `apr-mask-held`: counter waits in a process of their own, as a wait
- * that never holds keeps the one APR queue forever (research/clean-room/kernel_apr.md 2.1, 2.2).
+ * that never holds keeps its priority's APR queue forever (research/clean-room/kernel_apr.md 2.1, 2.2).
  * Prints the stage the run reached and counter 11 */
 static int apr_sub_counters(const char *mode)
 {

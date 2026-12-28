@@ -128,6 +128,7 @@
 #include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <glob.h>
 #include <inttypes.h>
 #include <pthread.h>
 #include <stdbool.h>
@@ -233,6 +234,11 @@ void ariel_stop(const char *why)
  * the flat-slot scan does not read past a visible end in the middle of a page) */
 static uint32_t g_arena[4096] __attribute__((aligned(16384)));
 static uint32_t *g_visible_end;
+/* flat_scan_tests: more GPU-visible memory, shared with the forked children (NULL: none) */
+#define BIG_BYTES 0x200000u
+static uint32_t *g_big;
+static uint32_t *g_unmap_at;            /* unmapped for the CPU at the 6th look at its first word */
+static unsigned g_unmap_looks;
 /* tess_jump_tests: [g_gone_lo, g_gone_hi) counts as GPU-visible though nothing is mapped there for
  * the CPU (the title's memory unmapped after the GPU's record of it, the B1 gap) */
 static uint64_t g_gone_lo, g_gone_hi;
@@ -240,6 +246,12 @@ int ariel_gpu_range(uint64_t va, uint64_t len)
 {
 	if (va >= g_gone_lo && va < g_gone_hi && len <= g_gone_hi - va)
 		return 1;
+	uint64_t big = (uint64_t)(uintptr_t)g_big;
+	if (g_big && va >= big && va < big + BIG_BYTES && len <= big + BIG_BYTES - va) {
+		if (g_unmap_at && va == (uint64_t)(uintptr_t)g_unmap_at && len == 4 && g_unmap_looks++ == 5)
+			munmap(g_unmap_at, 0x10000);    /* in the forked child: the parent keeps its own */
+		return 1;
+	}
 	uint64_t lo = (uint64_t)(uintptr_t)g_arena;
 	uint64_t hi = g_visible_end ? (uint64_t)(uintptr_t)g_visible_end : lo + sizeof g_arena;
 	return va >= lo && va <= hi && len <= hi - va ? 1 : 0;   /* va past hi: not hi - va wrapped */
@@ -3338,6 +3350,18 @@ static int fs_file_is(pid_t pid, uint64_t va, const uint32_t *want, size_t bytes
 	return mode_ok && r == bytes && !memcmp(got, want, bytes);
 }
 
+/* the files a child's stop left, removed */
+static void fs_forget(pid_t pid)
+{
+	char pat[64];
+	glob_t g;
+	snprintf(pat, sizeof pat, "/tmp/ariel-flat-slot-%d-*.bin", (int)pid);
+	if (!glob(pat, 0, NULL, &g))
+		for (size_t i = 0; i < g.gl_pathc; i++)
+			unlink(g.gl_pathv[i]);
+	globfree(&g);
+}
+
 /* the buffer walked in a child (a stop exits 7; its reason in g_log); env "0" sets ARIEL_FLAT_SLOT;
  * with `at`, the child exits 9 when the program's words differ from `same` (12 dwords) */
 static int fs_child(uint32_t n, const char *env, const uint32_t *at, const uint32_t *same)
@@ -3354,6 +3378,7 @@ static int fs_child(uint32_t n, const char *env, const uint32_t *at, const uint3
 	}
 	int st = 0;
 	waitpid(p, &st, 0);
+	fs_forget(p);
 	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }
 
@@ -3731,6 +3756,155 @@ static void flat_slot_tests(void)
 		  g_log);
 	printf("[agcsubmit] flat slot: flat P10 / P20 reads rewritten once, smooth and decoded words untouched, "
 	       "a flat / smooth change and an unknown encoding stop\n");
+}
+
+/*
+ * The flat-slot scan's end (agc_flat_slot.c, 2026-12-28): a program longer than 64 KiB is read to its end,
+ * memory with no program in it stops by that name, with whether the code came later, and a failed scan
+ * keeps the program's bytes. Programs in g_big, each at its own address; s_nop fills them.
+ */
+static int big_file_is(pid_t pid, const uint32_t *prog, const uint32_t *want, size_t bytes)
+{
+	char path[96];
+	snprintf(path, sizeof path, "/tmp/ariel-flat-slot-%d-%" PRIx64 ".bin", (int)pid, (uint64_t)(uintptr_t)prog);
+	static uint32_t got[BIG_BYTES / 4u];
+	FILE *f = fopen(path, "rb");
+	size_t r = f ? fread(got, 1, sizeof got, f) : 0;
+	if (f)
+		fclose(f);
+	return f && r == bytes && !memcmp(got, want, bytes);
+}
+
+static void flat_scan_tests(void)
+{
+	static const uint32_t cntl[4] = { 0x0u, 0x1u, 0x402u, 0x403u };         /* attributes 2 and 3 flat */
+	static char out[65536];
+	static uint32_t want[BIG_BYTES / 4u];
+	pid_t pid;
+	memset(g_arena, 0, sizeof g_arena);
+	g_big = mmap(NULL, BIG_BYTES, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+	if (g_big == MAP_FAILED) {
+		g_big = NULL;
+		expect("flat scan: the test's memory", 0, 1);
+		return;
+	}
+
+	/* 100 KiB: a mov p10 of attribute 3 at its start and one past 64 KiB, then the end */
+	uint32_t *longer = g_big;
+	const unsigned far = 0x18000u / 4u, end = 0x19000u / 4u;
+	for (unsigned k = 0; k < end; k++)
+		longer[k] = 0xbf800000u;
+	longer[0] = longer[far] = 0xc8220f00u, longer[end] = 0xbf810000u, longer[end + 1u] = 0xc8220f00u;
+	uint32_t n = fs_buffer((uint64_t)(uintptr_t)longer, cntl, 4);
+	int rc = fs_child(n, NULL, NULL, NULL);
+	check_log("flat scan: a program of 100 KiB passes", rc == 0, g_log);
+	if (rc == 0) {          /* the child's rewrites are in the shared memory */
+		expect("flat scan: its read at the start on P0", longer[0], 0xc8220f02u);
+		expect("flat scan: its read past 64 KiB on P0", longer[far], 0xc8220f02u);
+		expect("flat scan: the word past its end untouched", longer[end + 1u], 0xc8220f00u);
+	}
+
+	/* no program at all: named, and the code does not come */
+	uint32_t *none = g_big + 0x40000u / 4u;
+	n = fs_buffer((uint64_t)(uintptr_t)none, cntl, 4);
+	rc = fs_child_out(n, out, sizeof out, &pid);
+	fs_forget(pid);
+	check_log("flat scan empty: memory of zeros stops by its name", rc == 7 && strstr(g_log, ": no code from +0 on, 64 zero "
+		  "dwords in a row") != NULL, g_log);
+	check_log("flat scan empty: still zero after the wait", strstr(out, " still zero 1") != NULL && strstr(out, " ms after the walk read it\n") != NULL,
+		  out);
+	n = fs_buffer((uint64_t)(uintptr_t)none, NULL, 0);
+	expect("flat scan control: the same memory with no flat input is not read", fs_child(n, NULL, NULL, NULL), 0);
+
+	/* the start of a program there and the rest not */
+	uint32_t *half = g_big + 0x60000u / 4u;
+	for (unsigned k = 0; k < 100u; k++)
+		half[k] = 0xbf800000u;
+	n = fs_buffer((uint64_t)(uintptr_t)half, cntl, 4);
+	rc = fs_child_out(n, out, sizeof out, &pid);
+	fs_forget(pid);
+	check_log("flat scan empty: half a program names where the zeros start", rc == 7 && strstr(g_log, ": no code from "
+		  "+0x190 on") != NULL, g_log);
+
+	/* the threshold: 63 zero dwords pass as they did before (not that they are code: v_illegal) */
+	uint32_t *gap = g_big + 0x80000u / 4u;
+	gap[63] = 0xbf800000u, gap[64] = 0xbf810000u;
+	n = fs_buffer((uint64_t)(uintptr_t)gap, cntl, 4);
+	rc = fs_child(n, NULL, NULL, NULL);
+	check_log("flat scan control: 63 zero dwords are under the threshold", rc == 0, g_log);
+
+	/* 200 zero dwords a branch jumps over: data, not a program that is missing */
+	uint32_t *over = g_big + 0x90000u / 4u;
+	over[0] = 0xbf8200c8u, over[201] = 0xc8220f00u, over[202] = 0xbf810000u;      /* s_branch +200 */
+	n = fs_buffer((uint64_t)(uintptr_t)over, cntl, 4);
+	rc = fs_child(n, NULL, NULL, NULL);
+	check_log("flat scan control: 200 zero dwords a branch jumps over pass", rc == 0 && over[201] == 0xc8220f02u, g_log);
+
+	/* the program first drawn with no flat input, read at a later draw: the same stop, on the kept entry */
+	unsigned packets, flips;
+	n = fs_buffer((uint64_t)(uintptr_t)none, NULL, 0);
+	ariel_agc_submit_check(g_arena + FS_BUF, n, &packets, &flips);
+	n = fs_buffer((uint64_t)(uintptr_t)none, cntl, 4);
+	rc = fs_child_out(n, out, sizeof out, &pid);
+	fs_forget(pid);
+	check_log("flat scan empty: a program first drawn smooth, read later", rc == 7 && strstr(g_log, ": no code from +0 on") !=
+		  NULL && strstr(out, " still zero 1") != NULL, out);
+
+	/* the title unmaps the memory during the wait, still GPU-visible by the table: said, no fault */
+	g_unmap_at = g_big + 0xb0000u / 4u;
+	n = fs_buffer((uint64_t)(uintptr_t)g_unmap_at, cntl, 4);
+	rc = fs_child_out(n, out, sizeof out, &pid);
+	fs_forget(pid);
+	g_unmap_at = NULL;
+	check_log("flat scan empty: memory unmapped during the wait is said, the stop kept", rc == 7 && strstr(out, " was gone ") &&
+		  strstr(out, " not kept (Bad address)"), out);
+
+	/* the code written 200 ms after the walk started: said */
+	uint32_t *late = g_big + 0xa0000u / 4u;
+	n = fs_buffer((uint64_t)(uintptr_t)late, cntl, 4);
+	fflush(stdout);
+	pid_t writer = fork();
+	if (writer == 0) {
+		usleep(200000);
+		late[0] = 0xbf810000u;
+		_exit(0);
+	}
+	rc = fs_child_out(n, out, sizeof out, &pid);
+	fs_forget(pid);
+	waitpid(writer, NULL, 0);
+	check_log("flat scan empty: code that comes later is said", rc == 7 && strstr(out, "after the walk read it as zeros: read "
+		  "too early") != NULL, out);
+
+	/* a scan that fails keeps the program as the title wrote it, a rewritten read put back, 4 KiB past
+	 * the word it failed at; a longer one 1 MiB, a read rewritten past that left out */
+	uint32_t *bad_word = g_big + 0xc0000u / 4u;
+	for (unsigned k = 0; k < 2048u; k++)
+		bad_word[k] = 0xbf800000u;
+	bad_word[1] = 0xc8220f00u, bad_word[8] = 0xc0000000u;
+	memcpy(want, bad_word, 8192);
+	n = fs_buffer((uint64_t)(uintptr_t)bad_word, cntl, 4);
+	rc = fs_child_out(n, out, sizeof out, &pid);
+	check_log("flat scan kept: a failed scan names its file", rc == 7 && strstr(out, "the words at +0x10: bf800000 bf800000 bf800000 "
+		  "bf800000 c0000000 bf800000 bf800000 bf800000") != NULL && strstr(out, "stopped at +0x20; the program's first "
+		  "4352 bytes, as the title wrote them: /tmp/ariel-flat-slot-") != NULL, out);
+	expect("flat scan kept: the file holds the title's words", big_file_is(pid, bad_word, want, 4352), 1);
+	fs_forget(pid);
+	for (unsigned k = 0; k < BIG_BYTES / 4u; k++)
+		g_big[k] = 0xbf800000u;
+	g_big[2] = g_big[BIG_BYTES / 4u - 3u] = 0xc8220f00u, g_big[BIG_BYTES / 4u - 1u] = 0xc0000000u;
+	memcpy(want, g_big, sizeof want);
+	n = fs_buffer((uint64_t)(uintptr_t)g_big, cntl, 4);
+	rc = fs_child_out(n, out, sizeof out, &pid);
+	expect("flat scan kept: a program of 2 MiB, its first 1 MiB", rc == 7 && big_file_is(pid, g_big, want, 0x100000u), 1);
+	fs_forget(pid);
+
+	/* no end before the visible memory's: still a stop */
+	g_big[BIG_BYTES / 4u - 1u] = 0xbf800000u;
+	rc = fs_child(n, NULL, NULL, NULL);
+	check_log("flat scan: no end in 2 MiB of visible memory stops at the memory's end", rc == 7 && strstr(g_log, "runs past "
+		  "GPU-visible memory at +0x200000") != NULL, g_log);
+	munmap(g_big, BIG_BYTES);
+	g_big = NULL;
 }
 
 /*
@@ -8408,6 +8582,7 @@ static const struct {
 	{ "mark", submit_mark },
 	{ "submission", submission_group },
 	{ "flat_slot", flat_slot_tests },
+	{ "flat_scan", flat_scan_tests },
 	{ "tess", tess_tests },
 	{ "tess_list", tess_list_tests },
 	{ "tess_jump", tess_jump_tests },

@@ -178,6 +178,19 @@ not open INVALID_HANDLE. Nothing is written on an error.
   is queued. The count is the answer, so it is at least 1. Records past the count are not touched.
 - Special and remote: one record as in 4.5; the answer is 1.
 
+- Standard, `num` 1 (2026-12-28): the **newest** record not read yet, and the older ones are used up.
+  **Deduced, not measured on a console.** The sources differ: shadPS4 (`4788f0b` and `8317cf4`,
+  `GameController::ReadStates`) answers a `num` of 1 with the latest state, but keeps its queue and
+  says that a mix of the two kinds of read is not tested; AnyPS5 and Kyty give the oldest. What title D
+  does (rank 2): it reads one record at a steady 39.9 a second, whatever its frame rate (records 1 to
+  23652 over 592.8 s of one play). From that: oldest first puts it up to 64 records, 1.6 s, behind any
+  controller that reports faster, and it would be so on a console that answered the oldest. On the
+  board a stick's turn reached it stretched over seconds, and the author felt commands about 1 s late.
+  Using up the older ones is Ariel's choice: a later read must not go back in time.
+  The cost: a press and its release that both fall between two reads (25 ms for title D, more if its
+  reads pause) are never seen; oldest first gave them late. The same holds for --pad-control's
+  `hold` / `release` and `stick` changes shorter than that; `press` waits for its read.
+
 Titles pass 64 (A and others) or 1 (D); none passes more.
 
 ### 4.7 The standard port's records (Ariel's internal contract with the kept code)

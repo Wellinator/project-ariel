@@ -43,11 +43,10 @@ Part of the libkernel files spec; the index is [files.md](files.md).
   (`Apr.cpp:910-923`).
 - **Errors:** AnyPS5: -1 + EINVAL for null `result`, `id` or `buffer` (`Apr.cpp:911-918`); a bad
   command aborts the process (`Apr.cpp:763-766`).
-- **Ariel:** the same model: an APR queue per priority on a worker `std::thread`, ids from one
-  atomic counter; `ReadFile` = `pread` of the id's file (opened when it is not) straight into the
+- **Ariel:** an APR queue per priority, each with a worker thread (`apr.md`, "A queue per priority"), ids from one
+  counter; `ReadFile` = `pread` of the id's file (opened when it is not) straight into the
   title's address (the title's memory is GPU-visible at the same address, option 4A, so a read into
-  a GPU buffer needs nothing more); counter and address waits on a futex instead of AnyPS5's
-  50 us poll (`Apr.cpp:660`); the event-queue trigger goes through Ariel's equeue (sync group,
+  a GPU buffer needs nothing more); counter and address waits by a sleep of 1 to 256 us; the event-queue trigger goes through Ariel's equeue (sync group,
   filter `EVFILT_AMPR`, `Apr.cpp:665`). Class adapt: Linux reads plus PS5 queue state.
 - **Sources:** AnyPS5 `Apr.cpp:161-267,555-688,725-829,904-923`, `AprCommandBuffer.hpp`,
   `ARCHITECTURE.md:114-120`. Not in Kyty.
