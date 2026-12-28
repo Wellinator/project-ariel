@@ -291,7 +291,9 @@ enum ariel_pad_device_class {
 	ARIEL_PAD_DEVICE_NOT_A_PAD,    /* no EV_KEY, EV_ABS or ABS_X; under a driver with a table no
 	                                * BTN_SOUTH; under any other no key in BTN_JOYSTICK..+15 or
 	                                * BTN_GAMEPAD..+15 (sdk/PROPOSAL-sdl-pads.md 1A) */
-	ARIEL_PAD_DEVICE_VIRTUAL,      /* under /devices/virtual: a uinput copy (Steam's pad) */
+	ARIEL_PAD_DEVICE_VIRTUAL,      /* under /devices/virtual: a uinput copy (Steam's pad) or another
+	                                * virtual node; a HID device under /devices/virtual/misc/uhid with
+	                                * a known driver table (a Bluetooth controller) is not virtual */
 	ARIEL_PAD_DEVICE_NO_TABLE,     /* a pad whose driver has no mapping table (not xpad, not
 	                                * playstation): ariel_pad_classify_sdl decides it */
 	ARIEL_PAD_DEVICE_NO_MAPPING,   /* such a pad that SDL's database does not list */

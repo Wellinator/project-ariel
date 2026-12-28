@@ -85,6 +85,9 @@ labels on the same buttons), as Kyty maps an Xbox layout through SDL (level 3, `
 A device is taken when it has `EV_KEY` with `BTN_SOUTH` and `EV_ABS` with `ABS_X`, and its sysfs
 path is not under `/devices/virtual` (this leaves out Steam's virtual pad). Its driver must be
 one with a table; for now only `xpad`. Any other device is refused with a message, not guessed.
+A Bluetooth HID controller that the kernel exposes as a HID device over `uhid`
+(`/devices/virtual/misc/uhid/...`, e.g. the DualSense `playstation` driver) is the exception: it
+is accepted when its driver has a known table (`sdk/src/pad.c` `ariel_pad_classify`).
 
 **Correction from the board (2026-11-05, run `20261105-203909-phase7-pad`):** xpad reports Y as
 the bitwise NOT of the controller's value (rest -1, `xpad.c` `xpad360_process_packet()`), so the

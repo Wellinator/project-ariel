@@ -208,6 +208,20 @@ pad_test: pad_test.c $(SDK)/include/ariel/pad.h $(SDK)/build/libariel.a
 pad_sony_test: pad_sony_test.c $(SDK)/include/ariel/pad.h $(SDK)/build/libariel.a
 	$(CC) $(CFLAGS) -o $@ $< $(LDLIBS)
 
+# control: a build of sdk/src/pad.c that refuses every virtual node (ARIEL_PAD_UHID_MUTATION=1,
+# shell/pad_sony_test.c "uhid-playstation"); check-pad-sony requires it to fail that check
+pad_sony_test_bt_m1: pad_sony_test.c $(SDK)/include/ariel/pad.h $(SDK)/src/pad.c $(SDK)/build/libariel.a
+	$(CC) $(CFLAGS) -DARIEL_PAD_UHID_MUTATION=1 -o $@ $< $(SDK)/src/pad.c $(LDLIBS)
+
+check-pad-sony: pad_sony_test pad_sony_test_bt_m1
+	./pad_sony_test
+	@./pad_sony_test_bt_m1 > /tmp/pad_sony_test_m.log 2>&1; status=$$?; \
+	bad=$$(grep -c "^FAIL: uhid-playstation" /tmp/pad_sony_test_m.log); \
+	if [ $$status -eq 0 ] || [ $$bad -eq 0 ]; then echo "[bad] pad_sony control uhid: not seen"; \
+	cat /tmp/pad_sony_test_m.log; exit 1; fi; \
+	echo "[ok] pad_sony control uhid: $$bad failed uhid check(s), as it must"; \
+	rm -f /tmp/pad_sony_test_m.log
+
 # the test on the library, and its controls: sdk/src/pad.c built in with ARIEL_PAD_SDL_MUTATION 1 (the GUID
 # big-endian), 2 (no version-0 fallback), 3 (keys below BTN_JOYSTICK first), 4 (an analog hat pair a hat),
 # 5 ('~' ignored), 6 (a half-axis read whole), 7 (no entry accepted), 8 (xpad / playstation sent to the
@@ -353,7 +367,7 @@ reg_sched_test: reg_sched_test.c launcher/register.h launcher/slow_at.h launcher
 # The programs read their files relative to the repository root, as on the board.
 check: all
 	./pad_test
-	./pad_sony_test
+	$(MAKE) --no-print-directory check-pad-sony
 	$(MAKE) --no-print-directory check-pad-sdl
 	cd .. && ./shell/ui_cpu_test
 	cd .. && ./shell/ui_layout_test
@@ -524,8 +538,8 @@ menu_test: menu_test.c hint_judge.h launcher/home_menu.h launcher/notif_list.h l
 	$(CC) $(CFLAGS) -o $@ $< -lz -lm
 
 clean:
-	$(RM) $(PROGS) reg_sched_test_m1 reg_sched_test_m2 reg_sched_test_m3 reg_sched_test_m4 reg_sched_test_m5 reg_sched_test_m6 about_data_test_c1 about_data_test_c2 about_data_test_c4 about_data_test_c8 about_data_test_c16 about_data_test_c32 about_data_test_c64 about_data_test_c128 about_data_test_c256 about_data_test_c512 about_data_test_c1024 pad_ctl_test_m1 pad_ctl_test_m2 pad_ctl_test_m3 pad_ctl_test_m4 pad_ctl_test_m6 pad_ctl_test_m7 pad_ctl_test_m8 pad_ctl_test_m9 pad_sdl_test_m1 pad_sdl_test_m2 pad_sdl_test_m3 pad_sdl_test_m4 pad_sdl_test_m5 pad_sdl_test_m6 pad_sdl_test_m7 pad_sdl_test_m8 pad_sdl_test_m9 pad_sdl_test_m10 $(BLOBS) font/ui.r8 font/hud.r8
+	$(RM) $(PROGS) reg_sched_test_m1 reg_sched_test_m2 reg_sched_test_m3 reg_sched_test_m4 reg_sched_test_m5 reg_sched_test_m6 about_data_test_c1 about_data_test_c2 about_data_test_c4 about_data_test_c8 about_data_test_c16 about_data_test_c32 about_data_test_c64 about_data_test_c128 about_data_test_c256 about_data_test_c512 about_data_test_c1024 pad_ctl_test_m1 pad_ctl_test_m2 pad_ctl_test_m3 pad_ctl_test_m4 pad_ctl_test_m6 pad_ctl_test_m7 pad_ctl_test_m8 pad_ctl_test_m9 pad_sdl_test_m1 pad_sdl_test_m2 pad_sdl_test_m3 pad_sdl_test_m4 pad_sdl_test_m5 pad_sdl_test_m6 pad_sdl_test_m7 pad_sdl_test_m8 pad_sdl_test_m9 pad_sdl_test_m10 pad_sony_test_bt_m1 $(BLOBS) font/ui.r8 font/hud.r8
 
 FORCE:
 
-.PHONY: all check check-pad-sdl check-pad-ctl check-about-data check-reg-sched clean titles FORCE
+.PHONY: all check check-pad-sony check-pad-sdl check-pad-ctl check-about-data check-reg-sched clean titles FORCE

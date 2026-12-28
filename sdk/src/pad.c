@@ -26,6 +26,13 @@
 #endif
 #define SDL_MUT(k) (ARIEL_PAD_SDL_MUTATION == (k))
 
+/* ARIEL_PAD_UHID_MUTATION (test builds only: shell/Makefile, pad_sony_test_bt_m1): 1 refuses every
+ * node under /devices/virtual, as before Bluetooth HID pads were accepted. */
+#ifndef ARIEL_PAD_UHID_MUTATION
+#define ARIEL_PAD_UHID_MUTATION 0
+#endif
+#define UHID_MUT(k) (ARIEL_PAD_UHID_MUTATION == (k))
+
 /* ---- The xpad table (sdk/PROPOSAL-input.md point 3; codes: input-event-codes.h) ---- */
 
 struct key_map { uint16_t code; uint32_t bit; };
@@ -382,7 +389,11 @@ enum ariel_pad_device_class ariel_pad_classify(const unsigned long *evbits,
 		if (!key)
 			return ARIEL_PAD_DEVICE_NOT_A_PAD;
 	}
-	if (strstr(sysfs, "/devices/virtual/"))
+	/* Virtual nodes are refused (uinput test pads, Steam's virtual pad), except a real HID device
+	 * created by a kernel driver over Bluetooth's uhid (sysfs /devices/virtual/misc/uhid/... with a
+	 * known driver table, such as the DualSense playstation driver). */
+	if (strstr(sysfs, "/devices/virtual/") &&
+	    (UHID_MUT(1) || !(table >= 0 && strstr(sysfs, "/misc/uhid/"))))
 		return ARIEL_PAD_DEVICE_VIRTUAL;
 	if (table < 0)
 		return ARIEL_PAD_DEVICE_NO_TABLE;
