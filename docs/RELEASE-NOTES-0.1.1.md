@@ -10,7 +10,7 @@ ArielOS can now update itself. ArielOS is system software for the AMD BC-250: it
 - **A way back.** A new version that fails to start three times gives way to the previous one by itself.
 - **4K, 1440p and 720p screens.** The launcher closed on them in 0.1.0; now its picture is scaled to the screen. The scaling was seen up and down on a 2560x1080 monitor, **never on a real 4K, 1440p or 720p screen**.
 - **A monitor that is off or comes late.** The launcher now waits for it; 0.1.0 gave up after three quick tries. Tested only on a PC.
-- **Sound.** Large sound mixes that a game hands to the PS5's audio processor are now computed, in the one form seen so far. One game stopped at its first such mix, after about 15 minutes of play. Tested only on a PC: that game has not been played past that point yet. The calculation comes from the game's own code and was not compared with a PS5; other forms still stop the game with a code.
+- **Sound.** Large sound mixes that a game hands to the PS5's audio processor are now computed, in the one form seen so far. One game stopped at its first such mix, after about 15 minutes of play. On the board, in a development build with the same sound code, that game met the same mix twice and went on; nobody has judged how it sounds yet. The calculation comes from the game's own code and was not compared with a PS5; other forms still stop the game with a code.
 - **After a kernel panic** the board restarts by itself after 10 seconds. On the board this was seen with a test system set to 5 seconds.
 
 ### What was tested of the updates
