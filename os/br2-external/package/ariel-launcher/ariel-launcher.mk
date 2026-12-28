@@ -24,6 +24,7 @@ ARIEL_LAUNCHER_SITE_METHOD = local
 ARIEL_LAUNCHER_OVERRIDE_SRCDIR_RSYNC_EXCLUSIONS = \
 	--files-from=$(BR2_EXTERNAL_ARIELOS_PATH)/../out/src-lists/tree --from0 --ignore-missing-args
 ARIEL_LAUNCHER_LICENSE = MIT, OFL-1.1 (shell/font)
+# openssl: ariel-system-update, and libcrypto's SHA-256 in the launcher (shell/launcher/title_tune_look.h)
 ARIEL_LAUNCHER_DEPENDENCIES = ariel-sdk libdrm zlib sqlite libcurl openssl host-ariel-font host-pkgconf
 
 ARIEL_LAUNCHER_DEST = $(TARGET_DIR)/system/ariel

@@ -2,7 +2,8 @@
 
 How a track's hand-off file is written and kept. Set by the author on 2026-11-23. Applies to every
 track: `next_prompt.md` (main), `next_prompt-ui.md`, `next_prompt-site.md`,
-`next_prompt-title-e.md`, `next_prompt-title-d.md`, `next_prompt-title-f.md`, `next_prompt-power.md`, and any later one.
+`next_prompt-title-e.md`, `next_prompt-title-d.md`, `next_prompt-title-f.md`, `next_prompt-title-i.md`,
+`next_prompt-power.md`, and any later one.
 
 ## 1. What a hand-off is
 

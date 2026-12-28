@@ -20,7 +20,7 @@ PKGS    := libdrm libdrm_amdgpu
 LDLIBS  += $(SDK)/build/libariel.a $(shell pkg-config --libs $(PKGS)) -lm
 PACK    := python3 ../../tools/asb_pack.py
 
-PROGS   := gfx_blob_test draw_ib_test tri_test tri_kms desc_test va32_test res_blob_test desc_read_test tri_depth_test tri_uv_test tex_test cube_test cube_kms blend_probe tri_blend_test texture_test sdk_bounds_test bvh_test texel_check
+PROGS   := gfx_blob_test draw_ib_test tri_test tri_kms desc_test va32_test res_blob_test desc_read_test tri_depth_test tri_uv_test tex_test cube_test cube_kms blend_probe tri_blend_test texture_test sdk_bounds_test bvh_test texel_check pixel_pipe_stat_test nolane_test
 # Vertex shaders (sdk/PROPOSAL-ngg.md): NAME.asb is compiled for the NGG path (subgroup 64, CU mode: the
 # PS5's), NAME_radv.asb for NGG in RADV's configuration (128, WGP mode), NAME_legacy.asb for the
 # legacy hardware VS of Phase 3. NAME_ps5v.asb = NAME.asb with the other values PS5 binaries carry
@@ -40,7 +40,31 @@ BLOBS   += $(KILL)
 # with bvh/bvh_ray.json--> bvh_ray.asb; bvh/bvh_ray.lst is its disassembly (llvm-objdump)
 BLOBS   += bvh_ray.asb
 
+# The no-lane endings (tests/plans/graphics-nolane.tests): one source, nolane/nolane_fs.s, a variant per form;
+# nolane/NAME.bin --asb_pack.py with nolane/nolane_fs.json--> nolane_NAME_fs.asb
+NOLANE  := null mrt0 mrt1 mrt1_w32 mrt4 mask1 mask2 depth1 depth2
+NL_DEF  = MRTS=$(1) Z=$(2) W32=$(3) NULLEND=$(4)
+NL_null     := $(call NL_DEF,1,0,0,1)
+NL_mrt0     := $(call NL_DEF,1,0,0,0)
+NL_mrt1     := $(call NL_DEF,2,0,0,0)
+NL_mrt1_w32 := $(call NL_DEF,2,0,1,0)
+NL_mrt4     := $(call NL_DEF,5,0,0,0)
+NL_depth1   := $(call NL_DEF,1,1,0,0)
+NL_depth2   := $(call NL_DEF,2,1,0,0)
+NL_mask1    := $(call NL_DEF,1,2,0,0)
+NL_mask2    := $(call NL_DEF,2,2,0,0)
+BLOBS   += $(NOLANE:%=nolane_%_fs.asb)
+
 all: $(PROGS) $(BLOBS)
+
+nolane/%.bin: nolane/nolane_fs.s Makefile
+	llvm-mc -triple=amdgcn-amd-amdhsa -mcpu=gfx1013 -mattr=$(if $(findstring w32,$*),+wavefrontsize32,+wavefrontsize64) \
+		$(addprefix --defsym=,$(NL_$*)) -filetype=obj -o nolane/$*.o $<
+	llvm-objcopy -O binary --only-section=.text nolane/$*.o $@
+	rm -f nolane/$*.o
+
+nolane_%_fs.asb: nolane/%.bin nolane/nolane_fs.json ../../tools/asb_pack.py
+	$(PACK) --code nolane/$*.bin --meta nolane/nolane_fs.json --out $@
 
 kill/%.bin: kill/%.s
 	llvm-mc -triple=amdgcn-amd-amdhsa -mcpu=gfx1013 -mattr=+wavefrontsize64 -filetype=obj -o kill/$*.o $<
@@ -110,6 +134,24 @@ texel_check: texel_check.c texel.h
 bvh_test: bvh_test.c $(SDK)/build/libariel.a
 	$(CC) $(CFLAGS) $(shell pkg-config --cflags $(PKGS)) -o $@ $< $(LDLIBS)
 
+pixel_pipe_stat_test: pixel_pipe_stat_test.c pixel_pipe_stat.h $(SDK)/build/libariel.a
+	$(CC) $(CFLAGS) $(shell pkg-config --cflags $(PKGS)) -o $@ $< $(LDLIBS)
+
+nolane_test: nolane_test.c nolane/nolane.h $(SDK)/build/libariel.a
+	$(CC) $(CFLAGS) $(shell pkg-config --cflags $(PKGS)) -o $@ $< $(LDLIBS)
+
+# Offline only: nolane_test's shaders, state (against RADV's, nolane/radv_mrt5_*) and checker
+nolane_check: nolane_check.c nolane/nolane.h kernel/clearstate_gfx10.h $(SDK)/build/libariel.a
+	$(CC) $(CFLAGS) $(shell pkg-config --cflags $(PKGS)) -o $@ $< $(LDLIBS)
+
+# Offline only: the test's packet words against the library's writers. Two functions of system/libs are
+# wanted, so the sections nothing calls (and what they would need) are dropped.
+SYSLIBS := ../../system/libs
+pixel_pipe_stat_check: pixel_pipe_stat_check.c pixel_pipe_stat.h tri_ref.h $(SYSLIBS)/agc_submit.c $(SYSLIBS)/agc_cb.c \
+		$(SYSLIBS)/agc_private.h $(SDK)/build/libariel.a
+	$(CC) $(CFLAGS) $(shell pkg-config --cflags $(PKGS)) -I$(SYSLIBS) -ffunction-sections -fdata-sections -Wl,--gc-sections \
+		-o $@ $< $(SYSLIBS)/agc_submit.c $(SYSLIBS)/agc_cb.c $(LDLIBS)
+
 desc_read_test: desc_read_test.c texel.h $(SDK)/build/libariel.a
 	$(CC) $(CFLAGS) $(shell pkg-config --cflags $(PKGS)) -o $@ $< $(LDLIBS)
 
@@ -143,7 +185,7 @@ tri_kms: tri_kms.c tri_ref.h frame_dump.h $(SDK)/build/libariel.a
 ../compute/fill.asb: FORCE
 	$(MAKE) -C ../compute fill.asb
 
-check: $(PROGS) $(BLOBS) $(INSTB) ../compute/fill.asb res_ps.asb res_cs.asb
+check: $(PROGS) pixel_pipe_stat_check nolane_check $(BLOBS) $(INSTB) ../compute/fill.asb res_ps.asb res_cs.asb
 	./gfx_blob_test tri_vs_legacy.asb tri_fs.asb cube_vs_legacy.asb ../compute/fill.asb tri_vs.asb cube_vs.asb \
 		cube_vs_radv.asb cube_vs_ps5v.asb
 	./draw_ib_test tri_vs_legacy.asb tri_fs.asb tri_z_vs_legacy.asb tri_uv_vs_legacy.asb tri_uv_fs.asb \
@@ -154,6 +196,9 @@ check: $(PROGS) $(BLOBS) $(INSTB) ../compute/fill.asb res_ps.asb res_cs.asb
 	./texture_test atx desc_ref/radv_desc_tex.txt desc_ref/radv_hic_tex.txt   # .atx: parse, RADV's descriptor and bytes
 	./res_blob_test res_ps.asb res_cs.asb
 	./sdk_bounds_test     # the SDK's bounds (review C6): each wrapped or out-of-range request refused
+	./pixel_pipe_stat_check tri_z_vs.asb tri_fs.asb > /dev/null   # the occlusion packets = the library's; its controls are inside
+	./nolane_check tri_uv_vs.asb nolane > /dev/null       # the no-lane shaders, state against RADV's, checker; controls inside
+	python3 nolane/scan.py $(NOLANE:%=nolane_%_fs.asb) > /dev/null       # tools/shader_export_scan.py calls every one clean; control inside
 	./texel_check         # the texture pattern of tex_test, desc_read_test and agc_draw; its control is inside
 	./cube_kms --dry-run
 	./cube_test --ref-only --size 1000x600 --poses 0,60,92,175,180,720,900 > /dev/null   # the plan's poses
@@ -177,7 +222,7 @@ check: $(PROGS) $(BLOBS) $(INSTB) ../compute/fill.asb res_ps.asb res_cs.asb
 	python3 ../../tools/plan_lint.py ../plans/*.tests   # every plan line splits into the runner's 5 fields
 
 clean:
-	rm -f $(PROGS) *.asb kill/*.bin bvh/*.bin bvh/*.lst
+	rm -f $(PROGS) pixel_pipe_stat_check nolane_check *.asb nolane/*.bin kill/*.bin bvh/*.bin bvh/*.lst
 
 FORCE:
 .PHONY: all check clean FORCE

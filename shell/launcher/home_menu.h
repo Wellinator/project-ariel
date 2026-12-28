@@ -15,7 +15,8 @@
  *             Medium, Small) and HM_ROW_HUD_POSITION (the four corners; both the author's, 2026-12-19),
  *             HM_ROW_RATE_CAP (the running title's frame-rate cap: Off, every 2nd or 3rd vblank, labelled from the
  *             mode's refresh by launcher/rate_cap_text.h; sdk/PROPOSAL-frame-rate-cap.md 4A, Amendment 1; the author,
- *             2026-12-19), HM_ROW_CLOSE (asks first). The order of this enum is the order the rules move through;
+ *             2026-12-19), HM_ROW_PATCHES (the title's Patches, launcher/patches.h: opens HM_PATCHES, the screen its
+ *             page's Options has too; the author, 2026-12-27), HM_ROW_CLOSE (asks first). The order of this enum is the order the rules move through;
  *             a row that does not exist (hm_row_on) is skipped; the drawing places them
  *   focus     the focused row (HM_MENU), Resume on every opening, so a blind press returns
  *   answer    the focused answer (HM_ASK): Keep playing on every question
@@ -30,6 +31,10 @@
  *             the launcher calls hm_rate_cap_load at every opening: the value live in the page (its rate_cap
  *             word, what the runtime applies; the title page's Options store without publishing), the stored one
  *             (title_opts_rate_cap) only with no page
+ *   patch_row, pt, ptv, rep_*  the title's Patches: the row exists (hm_patches_load at every opening; a title with no
+ *             patches, or none known yet, has none); pt, the launcher's rows and rules (the loop's side only); ptv, what
+ *             HM_PATCHES shows, copied with the menu for the drawing; a direction held there repeats (400 ms, then
+ *             every 120 ms: osk_pad.h), the lists being of any length
  *   since_ns  when the view last changed (the drawing's transitions; DESIGN: 260 ms)
  *   where     HM_OVER_TITLE (the title on the screen under the menu) or HM_OVER_HOME (the
  *             launcher's Home on the screen, the title kept open behind it:
@@ -118,15 +123,17 @@
 #include "../../system/libs/frame_ring.h"
 #include "hud_opacity.h"
 #include "notif_list.h"
+#include "osk_pad.h"
+#include "patches.h"
 #include "rate_cap_text.h"
 #include "title_options.h"
 
 _Static_assert(RCAP_N == TOPTS_RATE_MAX + 1u, "the cap's labels and the stored values agree");
 
-enum hm_view { HM_CLOSED, HM_MENU, HM_ASK, HM_LIST };
+enum hm_view { HM_CLOSED, HM_MENU, HM_ASK, HM_LIST, HM_PATCHES };
 enum hm_where { HM_OVER_TITLE, HM_OVER_HOME };
 enum hm_row { HM_ROW_RESUME, HM_ROW_HUD, HM_ROW_HUD_OPACITY, HM_ROW_HUD_SIZE, HM_ROW_HUD_POSITION, HM_ROW_RATE_CAP,
-              HM_ROW_CLOSE, HM_ROWS };
+              HM_ROW_PATCHES, HM_ROW_CLOSE, HM_ROWS };
 enum hm_answer { HM_ANS_KEEP, HM_ANS_CLOSE, HM_ANSWERS };
 enum { HM_HUD_LEVELS = 4 };     /* 0 off, 1 FPS, 2 + frame time, 3 graph (launcher/hud.h) */
 
@@ -191,6 +198,11 @@ struct home_menu {
 	bool bell;                      /* the focus on the bell (HM_MENU), or its panel open (HM_LIST) */
 	struct nl_ui nl;                /* the list's rules (HM_LIST) */
 	struct nl_view nlv;             /* what the drawing reads: the list, the bell's counter */
+	struct patches *pt;             /* the title's Patches (NULL: none); the loop's only */
+	bool patch_row;
+	struct patch_view ptv;          /* what the drawing reads of them */
+	uint32_t rep_dir;               /* the direction held in HM_PATCHES, and when it counts again */
+	uint64_t rep_ns;
 	unsigned ctl;
 };
 
@@ -203,10 +215,11 @@ static inline void hm_init(struct home_menu *m, const char *title, unsigned hud)
 	snprintf(m->title, sizeof m->title, "%s", title ? title : "");
 }
 
-/* Row r exists in this menu: every row but the frame-rate cap's, which needs a status page and a title id. */
+/* Row r exists in this menu: every row but the frame-rate cap's, which needs a status page and a title id, and
+ * Patches', which needs a title that has some. */
 static inline bool hm_row_on(const struct home_menu *m, unsigned r)
 {
-	return r < HM_ROWS && (r != HM_ROW_RATE_CAP || m->cap_row || (m->ctl & HM_CTL_CAP_ANY));
+	return r < HM_ROWS && (r != HM_ROW_PATCHES || m->patch_row) && (r != HM_ROW_RATE_CAP || m->cap_row || (m->ctl & HM_CTL_CAP_ANY));
 }
 
 /* The list's view made again from the store (the launcher's call on a change of the store while the menu is up: a
@@ -230,6 +243,42 @@ static inline void hm_rate_cap_load(struct home_menu *m, const struct ariel_fram
 	                                                         : stored;
 	if (!(m->ctl & HM_CTL_CAP_NO_LOAD))
 		m->rate_cap = v < RCAP_N ? v : 0u;
+}
+
+/* The focus just went (a sync of this turn): the direction held is pressed again to count, one
+ * pressed in this same turn too: it was meant for the focus on the screen, the old one. Now, not at the next input: the loss
+ * may be over by then. */
+static inline void hm_rep_lost(struct home_menu *m)
+{
+	if (m->pt->lost_new && !(m->pt->ctl & PTC_GONE))
+		m->rep_dir = 0;
+}
+
+/* The title's Patches at an opening and at every turn while the menu is up (the launcher's calls): p the launcher's
+ * rows, src where they come from, id the title's. True when the row came or went, or the screen's rows did: redraw. */
+static inline bool hm_patches_load(struct home_menu *m, struct patches *p, const struct patch_src *src, const char *id)
+{
+	const bool changed = patches_sync(p, src, id), was = m->patch_row;
+	m->pt = p;
+	hm_rep_lost(m);
+	m->patch_row = p->n > 0;
+	if (!m->patch_row && m->view == HM_PATCHES)
+		m->view = HM_MENU;
+	if (!m->patch_row && m->focus == HM_ROW_PATCHES)
+		m->focus = HM_ROW_RESUME;
+	if (m->view == HM_PATCHES)
+		m->ptv = p->v;
+	return changed || was != m->patch_row;
+}
+
+/* The right stick, every turn, the menu up or not (patches_stick): it reads HM_PATCHES' long note. True: draw it again. */
+static inline bool hm_stick(struct home_menu *m, uint8_t y, uint8_t dead, uint64_t now)
+{
+	if (m->view != HM_PATCHES || !m->pt || !patches_stick(m->pt, y, dead, now))
+		return false;
+	hm_rep_lost(m);
+	m->ptv = m->pt->v;
+	return true;
 }
 
 /* The rows that exist after row from, up to and with row to: the Down presses from one to the other. */
@@ -330,7 +379,30 @@ static inline enum hm_event hm_buttons(struct home_menu *m, uint32_t buttons, ui
 {
 	const uint32_t press = (m->ctl & HM_CTL_LEVEL) ? buttons : buttons & ~m->prev_buttons;
 	m->prev_buttons = buttons;
+	if (m->view == HM_PATCHES && m->pt) {
+		const uint32_t dirs = ARIEL_PAD_BUTTON_UP | ARIEL_PAD_BUTTON_DOWN | ARIEL_PAD_BUTTON_LEFT | ARIEL_PAD_BUTTON_RIGHT;
+		uint32_t k = press;
+		if (press & dirs) {
+			m->rep_dir = press & dirs;
+			m->rep_ns = now + OSKP_REPEAT_FIRST_MS * 1000000ull;
+		} else if (!(buttons & m->rep_dir))
+			m->rep_dir = 0;
+		else if (!press && now >= m->rep_ns) {
+			k = m->rep_dir;
+			m->rep_ns = now + OSKP_REPEAT_NEXT_MS * 1000000ull;
+		}
+		if (!k)
+			return HM_EV_NONE;
+		const int dx = k & ARIEL_PAD_BUTTON_LEFT ? -1 : k & ARIEL_PAD_BUTTON_RIGHT ? 1 : 0;
+		const int dy = k & ARIEL_PAD_BUTTON_UP ? -1 : k & ARIEL_PAD_BUTTON_DOWN ? 1 : 0;
+		const enum patches_ev e = patches_nav(m->pt, dx, dy, k & ARIEL_PAD_BUTTON_CIRCLE, k & ARIEL_PAD_BUTTON_CROSS);
+		hm_rep_lost(m);
+		m->ptv = m->pt->v;
+		return e == PTN_LEAVE ? hm_set_view(m, HM_MENU, now, HM_EV_FOCUS) : e == PTN_NONE ? HM_EV_NONE : HM_EV_FOCUS;
+	}
 	if (m->view == HM_CLOSED || !press)
+		return HM_EV_NONE;
+	if (m->pt && m->pt->lost && !(m->pt->ctl & PTC_GONE))   /* Patches fell back to this view, not drawn yet */
 		return HM_EV_NONE;
 	const bool up = press & ARIEL_PAD_BUTTON_UP, down = press & ARIEL_PAD_BUTTON_DOWN;
 	const bool left = press & ARIEL_PAD_BUTTON_LEFT, right = press & ARIEL_PAD_BUTTON_RIGHT;
@@ -415,6 +487,13 @@ static inline enum hm_event hm_buttons(struct home_menu *m, uint32_t buttons, ui
 				return HM_EV_NONE;
 			m->rate_cap = (m->ctl & HM_CTL_CAP_STOP) ? rcap_step(m->rate_cap, 1) : rcap_next(m->rate_cap);
 			return (m->ctl & HM_CTL_CAP_HUD_EV) ? HM_EV_HUD : HM_EV_RATE_CAP;
+		case HM_ROW_PATCHES:
+			if (!m->patch_row || !m->pt)
+				return HM_EV_NONE;
+			patches_open(m->pt);
+			m->ptv = m->pt->v;
+			m->rep_dir = 0;
+			return hm_set_view(m, HM_PATCHES, now, HM_EV_FOCUS);
 		default:
 			m->answer = HM_ANS_KEEP;
 			return hm_set_view(m, HM_ASK, now, HM_EV_ASK);

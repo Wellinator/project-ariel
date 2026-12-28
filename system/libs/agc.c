@@ -9,7 +9,7 @@
  * failure (eboot.bin+0x27177f).
  *
  * sceAgcGetRegisterDefaults2(version) hands out the public table, ...2Internal(version) the internal
- * one. Versions 10 and 12 take one set of groups and 11 and 13 the other, after the keys the titles
+ * one. Versions 10 and 12 take one set of groups, 11 and 13 another and 7 a third, after the keys the titles
  * look up (agc_defaults.h agc_defaults_data()); any other version stops the run by name. A table is built
  * once and never freed, so two calls for the same data give the same pointer and a title may keep
  * pointers into it. A table is 0x40 bytes (title A's walk, eboot.bin+0x3a489d and +0x3a20e0; Kyty
@@ -49,7 +49,7 @@ _Static_assert(__builtin_offsetof(struct agc_defaults_table, types) == 0x30, "ty
 _Static_assert(__builtin_offsetof(struct agc_defaults_table, count) == 0x38, "count");
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
-static struct agc_defaults_table *g_table[2][2];   /* [version 10][internal] */
+static struct agc_defaults_table *g_table[3][2];   /* [version 7, 10 or 11 data][internal] */
 static struct agc_defaults_table *g_legacy;        /* sceAgcGetRegisterDefaults' */
 static uint32_t g_init_version;
 static int g_inited;
@@ -107,31 +107,32 @@ static struct agc_defaults_table *build(const struct agc_def_group *g, unsigned 
 	return t;
 }
 
-/* the table of the version 10 (1) or 11 (0) data, built once; called with g_lock held */
-static struct agc_defaults_table *table_of(int v10, int internal)
+/* the table of a version that has a public one, one per data set, built once; NULL when it cannot be
+ * built; called with g_lock held */
+static struct agc_defaults_table *table_of(uint32_t version, int internal)
 {
-	if (!g_table[v10][internal]) {
-		if (v10)
-			g_table[1][internal] = internal ? build(agc_defaults_v10_internal, agc_defaults_v10_internal_count, 3)
-							: build(agc_defaults_v10_primary, agc_defaults_v10_primary_count, 3);
-		else
-			g_table[0][internal] = internal ? build(agc_defaults_v11_internal, agc_defaults_v11_internal_count, 3)
-							: build(agc_defaults_v11_primary, agc_defaults_v11_primary_count, 3);
+	const int data = agc_defaults_data((int)version);
+	struct agc_defaults_table **t = &g_table[data == 7 ? 0 : data == 10 ? 1 : 2][internal];
+	if (!*t) {
+		unsigned n;
+		const struct agc_def_group *g = internal ? agc_internal_groups((int)version, &n)
+							 : agc_public_groups((int)version, &n);
+		*t = build(g, n, 3);
 	}
-	return g_table[v10][internal];
+	return *t;
 }
 
 static void *defaults(uint32_t version, int internal)
 {
-	const int data = agc_defaults_data((int)version);
-	if (data != 10 && data != 11) {         /* version 8 has no public table */
+	unsigned n;
+	if (!agc_public_groups((int)version, &n)) {     /* version 8 has internal groups only */
 		char why[96];
 		snprintf(why, sizeof why, "sceAgcGetRegisterDefaults2%s: no table for version %u in Ariel\n",
 			 internal ? "Internal" : "", version);
 		ariel_stop(why);
 	}
 	pthread_mutex_lock(&g_lock);
-	void *t = table_of(data == 10, internal);
+	void *t = table_of(version, internal);
 	pthread_mutex_unlock(&g_lock);
 	if (!t)
 		ariel_stop("sceAgcGetRegisterDefaults2: the table cannot be built\n");
@@ -155,10 +156,10 @@ static void *defaults(uint32_t version, int internal)
  * work." (puts) and leaves the list. Versions 11 and above but 12 are never patched. Ariel's
  * sceKernelIsTrinityMode answers 0 (kernel_time.c, the base console), so no list is patched in a
  * run; the rule is here for a trinity answer (ariel_agc_ctx_trinity_patch). Ariel builds the list
- * for 11, 12 and 13 (12 from the version 10 tables, the ones sceAgcGetRegisterDefaults2{,Internal}
- * hand out for it); for 10 and below, and for a version with no table here, it builds none, so the
- * operations that load it (0 and 3) stop by name (agc_cb.c); the label is still set up. Titles B
- * (10) and H (8) do not call the operation.
+ * for 7 (title I, which loads it with operation 3), 11, 12 and 13, from the tables
+ * sceAgcGetRegisterDefaults2{,Internal} hand out for the version (12: version 10's); for 8, 10 and a
+ * version with no table here it builds none, so the operations that load it (0 and 3) stop by name
+ * (agc_cb.c); the label is still set up. Titles B (10) and H (8) do not call the operation.
  *
  * An offset may appear more than once in a bank (0xdb, 0x1e0 and 0x2af in the public ones): the later in
  * bank order is kept, the rule the internal bank's override follows (the module's own order within a bank
@@ -229,8 +230,7 @@ static void ctx_mem_init(uint32_t version)
 	if (!g->lib_mem)
 		ariel_stop("sceAgcInit: no GPU memory for the library's context-state label and list\n");
 	int r = g->lib_mem(8, true, &lva, &lcpu);
-	bool list = version == 11 || version == 12 || version == 13;
-	int v10 = agc_defaults_data((int)version) == 10;
+	bool list = version == 7 || version == 11 || version == 12 || version == 13;
 	if (!r && list)
 		r = g->lib_mem(AGC_CTX_LIST_MAX * 8u, false, &sva, &scpu);
 	if (r) {
@@ -248,7 +248,7 @@ static void ctx_mem_init(uint32_t version)
 	if (list) {
 		/* the two tables' context banks as sceAgcGetRegisterDefaults2{,Internal} hand them out
 		 * (bank 0, counts[0] registers one after another in slot order: build() above) */
-		struct agc_defaults_table *pub = table_of(v10, 0), *in = table_of(v10, 1);
+		struct agc_defaults_table *pub = table_of(version, 0), *in = table_of(version, 1);
 		int n = pub && in ? ariel_agc_ctx_list(pub->bank[0] ? pub->bank[0][0] : NULL, pub->counts[0],
 							 in->bank[0] ? in->bank[0][0] : NULL, in->counts[0], scpu) : -1;
 		if (n < 0)
@@ -362,7 +362,7 @@ int sceAgcDebugRaiseException(uint32_t exceptionId)
  * bytes copied; 0 answered. AnyPS5 Command/src/RegisterDefaults.cpp:57-80,132-141 is the only
  * source (level 2, not measured): it fills the array from version 8's public table, every bank,
  * every offset below 512. Ariel carries no version 8 public table: it takes the one the recorded
- * version's getter hands out (agc_defaults_data(); version 11's when that version has none) and its
+ * version's getter hands out (agc_public_groups(); version 11's when that version has none) and its
  * context bank only (bank 0; the SH and uconfig banks' offsets are in other register spaces). A null
  * pointer stops (AnyPS5 answers 0x80890001; no console row).
  *
@@ -379,9 +379,11 @@ int sceAgcGetDefaultCxStateFlat(void *outState, uint32_t size)
 	if (!outState)
 		ariel_stop("sceAgcGetDefaultCxStateFlat: a null pointer (no console row)\n");
 	uint32_t flat[512] = { 0 };
-	int v10 = agc_defaults_data(ariel_agc_init_version()) == 10 && !(AGC_FLAT_MUTATION == 1 && g_init_version == 12);
-	const struct agc_def_group *g = v10 ? agc_defaults_v10_primary : agc_defaults_v11_primary;
-	unsigned n = v10 ? agc_defaults_v10_primary_count : agc_defaults_v11_primary_count;
+	int version = ariel_agc_init_version();
+	unsigned n;
+	const struct agc_def_group *g = AGC_FLAT_MUTATION == 1 && version == 12 ? NULL : agc_public_groups(version, &n);
+	if (!g)
+		g = agc_public_groups(11, &n);
 	for (unsigned i = 0; i < n; i++)
 		if (g[i].space == 0)
 			for (unsigned k = 0; k < g[i].count; k++)

@@ -523,6 +523,10 @@ static inline void pc_screen(const struct pad_ctl_view *v, const char **screen, 
 			snprintf(layer, ln, "page-ask:%s:%u", pc_act_name(s->pask), ft);
 			*focus = (int)s->pasel;
 			pc_name(item, in, tname);
+		} else if (s->ptop && s->pt) {
+			snprintf(layer, ln, "page-patches%s:%u", s->pt->rail ? "-categories" : "", ft);
+			*focus = (int)(s->pt->rail ? s->pt->cat : s->pt->at);
+			pc_name(item, in, s->pt->v.head[0]);
 		} else if (s->pmenu) {
 			struct set_opt o[PAGE_OPTS];
 			const unsigned no = page_opts(s, v->nt, o);
@@ -548,7 +552,7 @@ static inline void pc_status_text(char *o, size_t n, const struct pad_ctl_view *
 	pc_screen(v, &screen, &zone, layer, sizeof layer, &focus, item, sizeof item);
 	if (v->menu && v->menu->view != HM_CLOSED) {
 		static const char *const rows[HM_ROWS] = { "resume", "hud", "hud-opacity", "hud-size", "hud-position",
-		                                           "rate-cap", "close" };
+		                                           "rate-cap", "patches", "close" };
 		static const char *const answers[HM_ANSWERS] = { "keep", "close" };
 		static const char *const lists[4] = { "list", "open", "options", "delete-all" };
 		if (v->menu->view == HM_LIST && PC_BELL_NAMED)   /* the bell's panel (launcher/notif_list.h): its place and focused row */
@@ -556,6 +560,8 @@ static inline void pc_status_text(char *o, size_t n, const struct pad_ctl_view *
 			         v->menu->nlv.at == NL_ASK ? v->menu->nlv.asel : v->menu->nlv.sel);
 		else if (v->menu->view == HM_MENU && v->menu->bell && PC_BELL_NAMED)
 			snprintf(menu, sizeof menu, "menu:bell");
+		else if (v->menu->view == HM_PATCHES)
+			snprintf(menu, sizeof menu, "patches%s", v->menu->ptv.rail ? "-categories" : "");
 		else if (v->menu->view == HM_MENU)
 			snprintf(menu, sizeof menu, "menu:%s", v->menu->focus < HM_ROWS ? rows[v->menu->focus] : "?");
 		else

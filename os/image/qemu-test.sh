@@ -155,6 +155,9 @@
 # 27) a USB drive that does not answer (shell/docs/slow-drives.md): os/image/stuck-drive-test.sh, three
 # boots of its own: a restart with /user busy keeps what was written there, with and without a stuck
 # drive; ext1-write's end does not wait for one.
+# 28) the system's fonts and the titles' option files (sdk/PROPOSAL-font.md, Amendment 1): os/image/boot-fonts-test.sh,
+# two boots of its own: a boot partition with the CJK fonts missing or damaged, an update that brings
+# them, every font opened as libSceFont does, the partition held by a title while it is written.
 # Controls, each must fail to boot: no disk; BOOTX64.EFI with its MZ zeroed; SSH with a key not
 # in authorized_keys; and two of the boot-log checker (the board's GPU judgements, a missing
 # amdgpu firmware).
@@ -2762,6 +2765,10 @@ rm -f no-launcher twob.img twoc.img twod.img
 # Judgement 27: a USB drive that does not answer, on copies of the image.
 out="$(bash "$(dirname "$0")/stuck-drive-test.sh" "$img" 2>&1)" || bad=$((bad+1))
 grep '^PASS\|^FAIL' <<<"$out" || fail "stuck-drive-test: $(tail -3 <<<"$out" | tr '\n' ' ')"
+
+# Judgement 28: the fonts and the option files in the running system, and an update that brings the fonts.
+out="$(bash "$(dirname "$0")/boot-fonts-test.sh" "$img" 2>&1)" || bad=$((bad+1))
+grep '^PASS\|^FAIL' <<<"$out" || fail "boot-fonts-test: $(tail -3 <<<"$out" | tr '\n' ' ')"
 
 # The controls. Each boot ends when OVMF reaches its network boot (observed: it tries the disk,
 # then "Start PXE over IPv4"), or at the timeout; the init must never have started.

@@ -192,14 +192,16 @@ changes) replaces only the title loader on the running ArielOS, with no image an
 - **Build:** `os/build.sh hot` runs the image's own targets `ariel-sdk-dirclean
   ariel-run-dirclean`, then `ariel-sdk-rebuild ariel-run-rebuild`, in the build volume (the same
   recipe as `os/build.sh build`, so the binary links against the image's glibc and libraries;
-  why the dirclean: `packages.md`) and copies the package's two files, `ariel-run` and
-  `libs/nid_names.tsv`, with `SHA256SUMS` into `os/out/hot/`. Needs one full `os/build.sh build`
+  why the dirclean: `packages.md`) and copies `ariel-run`,
+  `libs/nid_names.tsv` and, since 2026-12-28, the titles' option files (`title-options/`), with
+  `SHA256SUMS`, into `os/out/hot/`. The fonts are not part of it. Needs one full `os/build.sh build`
   in the volume first; shares its container name, so the two never run at once.
-- **Swap:** one SSH session, a tar of the two files on its stdin, every step checked (`set -e`).
+- **Swap:** one SSH session, a tar of these files on its stdin, every step checked (`set -e`).
   The board refuses while `ariel-run` runs (exit 92). The files are staged in
   `/system/ariel/system/.hot-new`, on the root file system itself (`/tmp` is a separate tmpfs,
   `os/init/init.c`), checked by SHA-256 and renamed into place, so a title starting meanwhile
-  gets the old or the new file whole. The image's files are copied once to
+  gets the old or the new file whole. The option folder is swapped and restored whole, with the
+  program: a file the new build lacks does not stay. The image's files are copied once to
   `/tmp/ariel-hot-orig` (through a `.tmp` folder renamed, so it is whole or absent) and never
   replaced by a later swap. The board prints each file's SHA-256 in place and `ariel hot` compares
   them with what it sent; a mismatch, or no closing line, is a failure.
@@ -212,7 +214,9 @@ changes) replaces only the title loader on the running ArielOS, with no image an
   last swap is what every track's next title runs.
 - **Restore:** `ariel hot --restore` copies the image's files back, checks each against its copy,
   renames it into place, and only then deletes the copy and the commit stamp. Tried on the board
-  2026-11-24: swap, restore (the image's `6e5be2fe...` back), swap again.
+  2026-11-24: swap, restore (the image's `6e5be2fe...` back), swap again. When the copy was made by an `ariel hot` from
+  before 2026-12-28 it has no `title-options/`: that folder is then left as it is, the restore says so and the copy
+  is kept; the next boot brings the image's back. A build that lists no option file, or one with another name, is refused.
 - **Measured 2026-11-24:** 44 s from `ariel hot` to the swap (the build 43 s); the same commit
   built twice gave the same `ariel-run` (SHA-256 `464fa571...`).
 - What it does not replace: the launcher (`ariel hot --launcher`, below), the init, the kernel,

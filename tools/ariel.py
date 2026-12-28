@@ -282,24 +282,81 @@ def update_file_facts(path):
     return size, sha
 
 
-def update_remote_script(name, sha, reboot=False):
+# The fonts the system reads from the boot partition (sdk/PROPOSAL-font.md, Amendment 1): os/build.sh leaves
+# their list beside the system file (arielos-<version>.fonts, sha256sum's format) and the files in fonts/.
+BOOT_FONTS = OS_VERSION_FILE.parents[1] / "usr" / "lib" / "arielos" / "boot-fonts"
+BOOT_FONT_LINE = "ARIEL-UPDATE: font on the boot partition:"
+
+
+def boot_fonts(efi):
+    """[(name, sha256)] of the list beside a system file; [] when there is none (built before it)."""
+    side = Path(efi).with_suffix(".fonts")
+    if not side.is_file():
+        return []
+    rows = [l.split() for l in side.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()]
+    if not rows or not all(len(r) == 2 and re.match(r"^[0-9a-f]{64}$", r[0])
+                           and re.match(r"^[A-Za-z0-9_-]+\.tt[cf]$", r[1]) for r in rows):
+        raise Fail(f"{side} is not a list of fonts: build again", EXIT_USAGE)
+    return [(name, sha) for sha, name in rows]
+
+
+def update_tar(efi, fonts, said):
+    """What `ariel sync` sends when the system file has a list of fonts: a tar of the system file, the list,
+    the fonts the board did not say it has (its lines, said) and the boot-fonts program."""
+    have = {tuple(l[len(BOOT_FONT_LINE):].split()[:2]) for l in said if l.startswith(BOOT_FONT_LINE)}
+    out = [(efi.name, efi.read_bytes()), (efi.stem + ".fonts", efi.with_suffix(".fonts").read_bytes()),
+           ("boot-fonts", BOOT_FONTS.read_bytes().replace(b"\r\n", b"\n"))]
+    for name, sha in fonts:
+        if (sha, name) in have:
+            continue
+        f = efi.parent / "fonts" / name
+        data = f.read_bytes() if f.is_file() else b""
+        if hashlib.sha256(data).hexdigest() != sha:
+            raise Fail(f"the board needs the font {name}, and {f} is missing or not the one listed: build again "
+                       "(nothing was sent; the board is as it was)", EXIT_USAGE)
+        out.append((f"fonts/{name}", data))
+    return hot_tar([(name, data, None) for name, data in out])
+
+
+def update_remote_script(name, sha, reboot=False, fonts_for=None):
     """What the board runs, the file on its stdin: one SSH session, so at most one password. The
     board first says its image's commit (/etc/arielos-commit), then the ready line, then waits for
     one line on stdin: 'go' before the file; anything else (the forward check refused, or stdin
     closed) ends it with exit 94 and nothing received. The file goes to /tmp (RAM), then
     ariel-update checks the hash and swaps (its exit code is kept). No quote character in it: the
     string crosses the local argv and the board's shell as it is. sh's read takes a pipe one byte
-    at a time, so cat gets the file whole."""
+    at a time, so cat gets the file whole.
+    fonts_for (the system file's size, when it has a list of fonts): the stdin is update_tar's instead,
+    unpacked in RAM. Before the ready line the board also says which fonts its boot partition holds, with
+    their hashes, read with the partition mounted read only. A system older than boot-fonts runs the one sent, before its
+    own ariel-update; a newer one's ariel-update runs its own. When the fonts do not get there the system is
+    not replaced."""
     if not re.match(r"^[A-Za-z0-9._-]+$", name) or not re.match(r"^[0-9a-f]{64}$", sha):
         raise Fail(f"not a file name and a SHA-256: {name} {sha}", EXIT_USAGE)
+    if fonts_for is None:
+        look = ""
+        take = f"cat > /tmp/{name} || {{ rm -f /tmp/{name}; exit {UPDATE_NO_ROOM}; }}; "
+        file = gone = f"/tmp/{name}"
+    else:
+        gone, m = "/tmp/ariel-update.d", "/run/ariel/fonts-look"
+        file = f"{gone}/{name}"
+        # the session dropped meanwhile: the mount would stay and refuse every later update
+        look = (f"look_end() {{ trap - HUP INT PIPE TERM; umount {m} 2>/dev/null; exit 1; }}; trap look_end HUP INT PIPE TERM; "
+                f"mkdir -p {m}; if mount -t vfat -o ro $(cat /run/ariel/esp-dev) {m}; then for f in {m}/ARIEL/fonts/*; do "
+                f"if [ -f $f ]; then set -- $(sha256sum $f); echo {BOOT_FONT_LINE} $1 ${{f##*/}}; fi; done; umount {m}; fi; "
+                "trap - HUP INT PIPE TERM; ")
+        take = (f"rm -rf {gone}; mkdir {gone}; tar -xf - -C {gone} || {{ rm -rf {gone}; exit {UPDATE_NO_ROOM}; }}; "
+                f"if [ ! -f /usr/lib/arielos/boot-fonts ]; then sh {gone}/boot-fonts {gone}/{Path(name).stem}.fonts {fonts_for} "
+                f"|| {{ rm -rf {gone}; exit 1; }}; fi; ")
     return (f"command -v ariel-update >/dev/null 2>&1 || exit {UPDATE_NOT_ARIELOS}; "
             f"if test -f {IMAGE_STAMP}; then echo {BOARD_COMMIT_LINE} $(head -n 1 {IMAGE_STAMP}); "
             f"else echo {BOARD_COMMIT_NONE}; fi; "
+            f"{look}"
             "echo ARIEL-UPDATE: the running system is $(cat /etc/arielos-version 2>/dev/null); "
             f"read go; test x$go = xgo || exit {UPDATE_STOPPED}; "
-            f"cat > /tmp/{name} || {{ rm -f /tmp/{name}; exit {UPDATE_NO_ROOM}; }}; "
-            f"ariel-update {'--reboot ' if reboot else ''}/tmp/{name} {sha}; rc=$?; "
-            f"rm -f /tmp/{name}; exit $rc")
+            f"{take}"
+            f"ariel-update {'--reboot ' if reboot else ''}{file} {sha}; rc=$?; "
+            f"rm -rf {gone}; exit $rc")
 
 
 # The board only moves forward (docs/DECISIONS.md 2026-12-17, step B): `ariel sync` and `ariel
@@ -457,18 +514,22 @@ def tree_commit(root):
 # `ariel hot`: ariel-run swapped on the running board (os/README/board.md, "Hot swap of ariel-run").
 HOT_DIR = OS_DIR / "out" / "hot"
 HOT_FILES = ("ariel-run", "nid_names.tsv")
+HOT_OPTIONS = "title-options"                  # the titles' option files, a set that may grow: "title-options/<name>.json"
+HOT_NAME_RE = re.compile(rf"^{HOT_OPTIONS}/[A-Za-z0-9_-]+\.json$")
 HOT_TITLE_RUNNING, HOT_NOT_ARIELOS = 92, 93
 
 
 HOT_BOARD_DIR = "/system/ariel/system"       # the package ariel-run's folder (ariel-run.mk)
 HOT_ORIG = "/tmp/ariel-hot-orig"               # the image's files, kept before the first swap
 HOT_STAMP = "/tmp/ariel-hot-commit"            # the commit swapped in (the image's: no file)
+HOT_RESTORED = "ARIEL-HOT: restored: the image files"
+HOT_RESTORED_PART = f"ARIEL-HOT: restored: the image program and names, {HOT_OPTIONS} left as it is"
 
 
-def hot_remote_script(shas=None, commit="unknown"):
-    """What the board runs for `ariel hot`, a tar of HOT_FILES on its stdin (shas: their SHA-256 in
-    that order; commit: the build's `git describe`), or with shas None the image's own files put
-    back. ArielOS's root file system is the initramfs, in RAM: the swap lasts until the next boot,
+def hot_remote_script(shas=None, commit="unknown", options=()):
+    """What the board runs for `ariel hot`, a tar of HOT_FILES and the option files on its stdin (shas:
+    their SHA-256 in that order; options: the option files' names, "title-options/..."; commit: the
+    build's `git describe`), or with shas None the image's own files put back. ArielOS's root file system is the initramfs, in RAM: the swap lasts until the next boot,
     which brings the image's files back. The launcher starts HOT_BOARD_DIR/ariel-run for every
     title, so the next title takes the new one; nothing is swapped while a title runs.
     - Every step is checked (set -e; each failure path exits non-zero before any "done").
@@ -478,12 +539,16 @@ def hot_remote_script(shas=None, commit="unknown"):
     - The image's files are copied to HOT_ORIG.tmp and renamed to HOT_ORIG (one file system),
       so HOT_ORIG is whole or absent; a later swap never replaces it. The restore deletes it only
       after both files are back and hash to it.
+    - The option files' folder is swapped and restored as a whole, so none of another build stays; an
+      image with no such folder (before 2026-12-28) has an empty one in HOT_ORIG, and none again after the restore.
+    - A HOT_ORIG with no such folder was made by an older tool: what the image had is not known, so the restore
+      leaves the folder in place, says so, and keeps HOT_ORIG (a new copy would take that folder for the image's).
     - The board prints the SHA-256 of what is in place at the end; cmd_hot compares them
       (hot_verdict). It prints the commit swapped in before (HOT_STAMP) when there was one.
     No quote character: the string crosses the local argv and the board's shell."""
-    if shas is not None and (len(shas) != len(HOT_FILES)
+    if shas is not None and (len(shas) != len(HOT_FILES) + len(options) or not all(HOT_NAME_RE.match(n) for n in options)
                              or not all(re.match(r"^[0-9a-f]{64}$", s) for s in shas)):
-        raise Fail(f"not {len(HOT_FILES)} SHA-256 values: {shas}", EXIT_USAGE)
+        raise Fail(f"not {len(HOT_FILES) + len(options)} files' names and SHA-256 values: {options} {shas}", EXIT_USAGE)
     if not re.match(r"^[0-9A-Za-z._-]{1,64}$", commit):
         raise Fail(f"not a commit name: {commit}", EXIT_USAGE)
     d, o, n = HOT_BOARD_DIR, HOT_ORIG, f"{HOT_BOARD_DIR}/.hot-new"
@@ -493,6 +558,11 @@ def hot_remote_script(shas=None, commit="unknown"):
             f"if pidof ariel-run >/dev/null; then echo ARIEL-HOT: a title is running; exit {HOT_TITLE_RUNNING}; fi",
             f"if [ -f {HOT_STAMP} ]; then echo ARIEL-HOT: swapped in before: $(cat {HOT_STAMP}); fi"]
     final = [f"set -- $(sha256sum {places[f]}); echo ARIEL-HOT: in place: {f} $1" for f in HOT_FILES]
+    od = f"{d}/{HOT_OPTIONS}"
+    final += [f"for f in {od}/*; do if [ -f $f ]; then set -- $(sha256sum $f); "
+              f"echo ARIEL-HOT: in place: {HOT_OPTIONS}/${{f##*/}} $1; fi; done"]
+    # the folder at {0} put in place: beside it first, then two renames
+    folder = f"rm -rf {od}.old; if [ -d {od} ]; then mv {od} {od}.old; fi; if [ -d {{0}} ]; then mv {{0}} {od}; fi; rm -rf {od}.old"
     if shas is None:
         back = []
         for f in HOT_FILES:
@@ -500,22 +570,25 @@ def hot_remote_script(shas=None, commit="unknown"):
                      f"set -- $(sha256sum {o}/{f}); want=$1; set -- $(sha256sum {places[f]}.hot); "
                      f"[ $1 = $want ] || {{ echo ARIEL-HOT: {f} copied wrong; rm -f {places[f]}.hot; exit 1; }}",
                      f"mv {places[f]}.hot {places[f]}"]
+        back += [f"if [ -d {o}/{HOT_OPTIONS} ]; then rm -rf {od}.hot; cp -rp {o}/{HOT_OPTIONS} {od}.hot; "
+                 f"for f in {o}/{HOT_OPTIONS}/*; do if [ -f $f ]; then cmp $f {od}.hot/${{f##*/}} || exit 1; fi; done; "
+                 f"rmdir {od}.hot 2>/dev/null || true; {folder.format(f'{od}.hot')}; fi"]
         return "; ".join(head + [
             f"if [ ! -d {o} ]; then echo ARIEL-HOT: nothing to restore: the image files are in place; exit 0; fi",
             *back, *final,
-            f"rm -rf {o} {HOT_STAMP}",
-            "echo ARIEL-HOT: restored: the image files"])
+            f"rm -f {HOT_STAMP}",
+            f"if [ -d {o}/{HOT_OPTIONS} ]; then rm -rf {o}; echo {HOT_RESTORED}; else echo {HOT_RESTORED_PART}; fi"])
     checks = [f"set -- $(sha256sum {n}/{f}); [ $1 = {s} ] || {{ echo ARIEL-HOT: {f} arrived with SHA-256 $1, "
-              f"not {s}; rm -rf {n}; exit 1; }}" for f, s in zip(HOT_FILES, shas)]
+              f"not {s}; rm -rf {n}; exit 1; }}" for f, s in zip([*HOT_FILES, *options], shas)]
     return "; ".join(head + [
         "echo ARIEL-HOT: ready",
         f"rm -rf {n}; mkdir -p {n}",
         f"tar -xf - -C {n} || {{ rm -rf {n}; exit {UPDATE_NO_ROOM}; }}",
         *checks,
-        f"if [ ! -d {o} ]; then rm -rf {o}.tmp; mkdir -p {o}.tmp; cp -p {d}/ariel-run {d}/libs/nid_names.tsv {o}.tmp/ "
-        f"|| {{ rm -rf {o}.tmp {n}; exit {UPDATE_NO_ROOM}; }}; mv {o}.tmp {o}; fi",
+        f"if [ ! -d {o} ]; then rm -rf {o}.tmp; mkdir -p {o}.tmp; {{ cp -p {d}/ariel-run {d}/libs/nid_names.tsv {o}.tmp/ && "
+        f"if [ -d {od} ]; then cp -rp {od} {o}.tmp/; else mkdir {o}.tmp/{HOT_OPTIONS}; fi; }} || {{ rm -rf {o}.tmp {n}; exit {UPDATE_NO_ROOM}; }}; mv {o}.tmp {o}; fi",
         f"chmod 755 {n}/ariel-run",
-        *[f"mv {n}/{f} {places[f]}" for f in HOT_FILES],
+        *[f"mv {n}/{f} {places[f]}" for f in HOT_FILES], folder.format(f"{n}/{HOT_OPTIONS}"),
         f"rm -rf {n}",
         f"echo {commit} > {HOT_STAMP}",
         *final,
@@ -793,9 +866,10 @@ def log_verdict(rc, stopped, tail):
     return False, f"ariel-logcat ended with exit {rc}"
 
 
-def hot_verdict(rc, lines, shas=None):
+def hot_verdict(rc, lines, shas=None, options=()):
     """(ok, what) of the board's answer: ok only with exit 0, the closing line, and, for a swap,
-    each file in place hashing to what was sent (shas, in HOT_FILES order)."""
+    each file in place hashing to what was sent (shas, in the order of HOT_FILES and then options), with
+    no other option file."""
     if rc == HOT_TITLE_RUNNING:
         return False, "a title is running on the board: close it (Home) and run 'ariel hot' again; nothing was swapped"
     if rc == HOT_NOT_ARIELOS:
@@ -812,12 +886,18 @@ def hot_verdict(rc, lines, shas=None):
         if m:
             placed[m.group(1)] = m.group(2)
     if shas is None:
-        if any(l == "ARIEL-HOT: restored: the image files" for l in lines) and set(placed) == set(HOT_FILES):
-            return True, "restored: the image's files"
+        if set(placed) >= set(HOT_FILES):
+            if HOT_RESTORED in lines:
+                return True, "restored: the image's files"
+            if HOT_RESTORED_PART in lines:
+                return True, (f"restored: the image's {' and '.join(HOT_FILES)}. NOT the option files: the copy of the image's "
+                              f"files was made by an older 'ariel hot', without {HOT_OPTIONS}/, so that folder was left as it "
+                              "is; the board's next boot brings the image's back")
         return False, "the board did not confirm the restore"
     if not any(l.startswith("ARIEL-HOT: done:") for l in lines):
         return False, "the board did not say done"
-    wrong = [f for f, s in zip(HOT_FILES, shas) if placed.get(f) != s]
+    sent = dict(zip([*HOT_FILES, *options], shas))
+    wrong = [f for f in sorted({*sent, *placed}) if placed.get(f) != sent.get(f)]
     if wrong:
         return False, f"the board says done, but {', '.join(wrong)} in place do(es) not hash to what was sent"
     return True, "swapped: the next title the launcher starts runs it (until the board's next boot)"
@@ -867,18 +947,27 @@ def hot_launcher_verdict(rc, lines, sha=None):
 
 def hot_files(hot_dir=None, names=HOT_FILES):
     """[(name, bytes, sha256)] of the last `os/build.sh hot` (or hot-launcher, with its names),
-    each checked against its SHA256SUMS."""
+    each checked against its SHA256SUMS: the names, then every option file the build listed. A listed
+    file with any other name is refused, and so is a build of ariel-run with no option file (the swap
+    would take the image's away)."""
     hot_dir = Path(hot_dir or HOT_DIR)
     sums = hot_dir / "SHA256SUMS"
     if not sums.is_file():
         raise Fail(f"no {sums}: nothing built yet (ariel hot builds it; os/build.sh hot, hot-launcher)", EXIT_USAGE)
     want = {}
     for line in sums.read_text(encoding="utf-8").splitlines():
-        parts = line.split()
+        parts = line.split(None, 1)
         if len(parts) == 2:
             want[parts[1].lstrip("*")] = parts[0]
+    options = sorted(set(want) - set(names))
+    odd = [n for n in options if not HOT_NAME_RE.match(n)]
+    if odd:
+        raise Fail(f"{sums}: not the name of an option file ({HOT_OPTIONS}/<letters, digits, _ and ->.json): {', '.join(odd)}", EXIT_USAGE)
+    if names == HOT_FILES and not options:
+        raise Fail(f"{sums} lists no option file ({HOT_OPTIONS}/): built by an older os/build.sh? Build again "
+                   "(ariel hot without --no-build)", EXIT_USAGE)
     out = []
-    for name in names:
+    for name in [*names, *options]:
         f = hot_dir / name
         if not f.is_file() or name not in want:
             raise Fail(f"{f}: missing, or not in {sums}", EXIT_USAGE)
@@ -2058,14 +2147,14 @@ class Ariel:
                        f"(the build's output: {CAPTURES / 'os-build.log'})")
         return self._sync(efi)
 
-    def _send(self, argv, efi, size, decide=None):
-        """ssh with the file on its stdin; its exit code. Nothing is written, and no bar drawn,
+    def _send(self, argv, load, decide=None):
+        """ssh with load(the board's lines)'s bytes (the file) on its stdin; its exit code. Nothing is written, and no bar drawn,
         before the board's script says 'ARIEL-UPDATE: the running system is': until then ssh may
         be asking for the password (it reads that from the console, not from stdin). Then
         decide(the board's lines) gives None to go on ('go', then the file) or a Fail: 'stop' is
         written, the board's script ends with nothing received, and the Fail is raised. The lines
         the board prints go to stdout, above the bar."""
-        prog = Progress(size, self.live())
+        prog = Progress(0, self.live())
         ready, ended = threading.Event(), threading.Event()
         said = []                                  # the board's lines, for the verdict
         p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
@@ -2092,7 +2181,12 @@ class Ariel:
             rc = p.wait()
             t.join()
             return rc, False, said
-        refusal = decide(list(said)) if decide else None
+        refusal, data = decide(list(said)) if decide else None, b""
+        if not refusal:
+            try:
+                data = load(list(said))
+            except Fail as e:
+                refusal = e
         try:
             p.stdin.write(b"stop\n" if refusal else b"go\n")
             if refusal:
@@ -2106,14 +2200,15 @@ class Ariel:
         # The bytes counted are those handed to ssh (its buffer is small): 100 % means "all
         # handed over"; the board's ariel-update lines that follow are the real confirmation.
         sent = 0
+        prog.total = len(data)
         prog.t0 = time.monotonic()                 # the rate counts from the first byte, not the password
         prog.advance(0, force=True)
         try:
-            with open(efi, "rb") as f:
-                for block in iter(lambda: f.read(1 << 20), b""):
-                    p.stdin.write(block)
-                    sent += len(block)
-                    prog.advance(sent)
+            for at in range(0, len(data), 1 << 20):
+                block = data[at:at + (1 << 20)]
+                p.stdin.write(block)
+                sent += len(block)
+                prog.advance(sent)
             p.stdin.close()
         except OSError:
             pass                                   # ssh went away: its exit code tells
@@ -2161,7 +2256,11 @@ class Ariel:
         target, opts = image_target(getattr(self.a, "board", None), user=user, batch=self.ci)
         u, h = target.rsplit("@", 1)
         reboot = getattr(self.a, "reboot", False)
-        script = update_remote_script(efi.name, sha, reboot)
+        fonts = boot_fonts(efi)
+        script = update_remote_script(efi.name, sha, reboot, size if fonts else None)
+        if not fonts:
+            Out.warn(f"no {efi.with_suffix('.fonts').name} beside it (built before 2026-12-28): the fonts on the "
+                     "board's boot partition are not checked")
         image = image_commit_stamp(efi)
         Out.step(f"the image's commit: {image if image else 'none (no ' + efi.with_suffix('.commit').name + ')'}")
         if not self.env_from:
@@ -2170,7 +2269,8 @@ class Ariel:
         Out.note(f"  (a password asked here is the image's default login's: {password}; a key in the "
                  "pendrive's ARIEL/authorized_keys turns it off)")
         Out.rule()
-        rc, ready, said = self._send(["ssh", *opts, "-T", target, script], efi, size,
+        rc, ready, said = self._send(["ssh", *opts, "-T", target, script],
+                                     lambda lines: update_tar(efi, fonts, lines) if fonts else efi.read_bytes(),
                                      decide=lambda lines: self._forward(lines, image, efi))
         Out.rule()
         # The verdict is ariel-update's own last word (rootfs-overlay/usr/bin/ariel-update): "done:"
@@ -2250,11 +2350,12 @@ class Ariel:
         user, _ = os_login()
         target, opts = image_target(getattr(self.a, "board", None), user=user, batch=True)
         shas = None if restore else [s for _, _, s in files]
+        options = [] if launcher else [n for n, _, _ in files if n not in HOT_FILES]
         if launcher:
             script = hot_launcher_script(shas[0] if shas else None, commit)
             stdin = b"" if restore else files[0][1]
         else:
-            script = hot_remote_script(shas, commit)
+            script = hot_remote_script(shas, commit, options)
             stdin = b"" if restore else hot_tar(files)
         what = f"putting the image's {what_built} back on" if restore else f"swapping {what_built} on"
         Out.step(f"{what} {target}" + (", then the running launcher ended and started again" if launcher else ""))
@@ -2265,7 +2366,7 @@ class Ariel:
         if launcher:
             ok, what = hot_launcher_verdict(r.returncode, said, shas[0] if shas else None)
         else:
-            ok, what = hot_verdict(r.returncode, said, shas)
+            ok, what = hot_verdict(r.returncode, said, shas, options)
         if ok:
             Out.ok(what)
             return EXIT_OK

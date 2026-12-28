@@ -100,6 +100,19 @@ if [ "$(head -n1 "$nf")" = "Copyright 2015 The Chromium Authors" ] && tail -n1 "
    && ! grep -q '\*/\|^ \*' "$nf" && grep -q '^Copyright 2001-2023 Xiph.Org' "$t/tg/usr/share/licenses/libopus-mappings/NOTICE.txt"; then
     pass "2 the notices cut from their source files ($(wc -l < "$nf") lines for Chromium's)"
 else fail "2 the notice: $(head -n1 "$nf") ... $(tail -n1 "$nf")"; fi
+# FreeType's hash functions and the CJK fonts: their own copyright lines, the OFL unchanged after Adobe's
+owned() {   # TARGET: 0 when both texts are complete
+    local h="$1/usr/share/licenses/freetype-hash/LICENSE.freetype-hash" o="$1/usr/share/licenses/noto-system-fonts/LICENSE.noto-fonts"
+    grep -q '^Copyright 2000 Computing Research Labs, New Mexico State University$' "$h" && grep -q 'Francesco Zappa Nardelli$' "$h" \
+        && grep -q '^The above copyright notice and this permission notice shall be included in$' "$h" && grep -q 'DEALINGS IN THE SOFTWARE\.$' "$h" \
+        && grep -q '^Copyright 2014-2021 Adobe ' "$o" && tail -c "$(stat -L -c %s "$tree/shell/font/OFL.txt")" "$o" | cmp -s - "$tree/shell/font/OFL.txt"
+}
+owned "$t/tg" && pass "2 FreeType's hash notice whole; Adobe's line before the unchanged OFL text" || fail "2 the hash notice or the fonts' text"
+sed '/^entry | noto-system-fonts /s#system/libs/LICENSE.noto-fonts#shell/font/OFL.txt#' "$list" > "$t/list-ofl"
+if ! run "$script" "$L" "$tree" "$t/list-ofl"; then fail "control: the fonts' text swapped: $(tail -n1 "$t/out.log")"
+elif owned "$t/tg" 2>/dev/null; then fail "control: the fonts' text without Adobe's line passed"
+else pass "control: the fonts' text without Adobe's line, the judge sees it"; fi
+run "$script" "$L" "$tree" "$list"
 grep -q 'THIRD-PARTY.md: [0-9]* rows decided' "$t/out.log" && pass "2 every THIRD-PARTY.md row decided ($(sed -n 's/.*THIRD-PARTY.md: \([0-9]*\) rows.*/\1/p' "$t/out.log"))" \
     || fail "2 the THIRD-PARTY.md check"
 if [ "$t/tg/usr/share/licenses/aaa/COPYING" -ef "$t/tg/usr/share/licenses/bbb/COPYING" ] \

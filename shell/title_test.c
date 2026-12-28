@@ -14,7 +14,8 @@
  *    release, a hold reported once at 1.0 s and its release silent, the title never ended by
  *    Home; title_close() ends it (the callback once, SIGTERM, no code). Control: the same hold in
  *    legacy mode must end the title.
- * 4. ARIEL_PERF_FD and ARIEL_DIALOG_FD (system/libs/dialog_page.h): each memfd inherited and named,
+ * 4. ARIEL_PERF_FD, ARIEL_DIALOG_FD (system/libs/dialog_page.h) and ARIEL_OPTION_FD
+ *    (system/loader/option_file.h; more in title_tune_test): each memfd inherited and named,
  *    the variable unset with none. Controls: a child given no memfd is seen.
  *
  * Exit: 0 every check and every control as expected, 1 otherwise.
@@ -64,13 +65,14 @@ static void cleanup(struct title_run *r)
 	}
 }
 
+#define WORDS 16
 static bool spawn(struct title_run *r, const char *cmdline)
 {
 	static char buf[256];
-	static char *argv[TITLE_MAX_ARGS];
+	static char *argv[WORDS];
 	title_init(r);
 	snprintf(buf, sizeof buf, "%s", cmdline);
-	return title_split(buf, argv, TITLE_MAX_ARGS) > 0 && !title_spawn(r, argv, -1);
+	return title_split(buf, argv, WORDS) > 0 && !title_spawn(r, argv, -1);
 }
 
 static bool spawn_sh(struct title_run *r, const char *script)
@@ -94,6 +96,14 @@ static bool spawn_sh_dialog(struct title_run *r, const char *script, int dialog_
 	char *argv[] = { "/bin/sh", "-c", (char *)script, NULL };
 	title_init(r);
 	r->dialog_fd = dialog_fd;
+	return !title_spawn(r, argv, -1);
+}
+
+static bool spawn_sh_option(struct title_run *r, const char *script, int option_fd)
+{
+	char *argv[] = { "/bin/sh", "-c", (char *)script, NULL };
+	title_init(r);
+	r->option_fd = option_fd;
 	return !title_spawn(r, argv, -1);
 }
 
@@ -290,11 +300,11 @@ int main(void)
 	printf("== title.h: the command split\n");
 	{
 		char a[] = "./tests/graphics/cube_kms --seconds 30", b[] = "  ./x   a  ", c[] = "   ", d[64];
-		char *v[TITLE_MAX_ARGS];
-		expect(title_split(a, v, TITLE_MAX_ARGS) == 3 && !strcmp(v[0], "./tests/graphics/cube_kms") && !strcmp(v[1], "--seconds") &&
+		char *v[WORDS];
+		expect(title_split(a, v, WORDS) == 3 && !strcmp(v[0], "./tests/graphics/cube_kms") && !strcmp(v[1], "--seconds") &&
 		       !strcmp(v[2], "30") && !v[3], "\"./tests/graphics/cube_kms --seconds 30\" -> 3 words");
-		expect(title_split(b, v, TITLE_MAX_ARGS) == 2 && !strcmp(v[0], "./x") && !strcmp(v[1], "a"), "extra spaces");
-		expect(title_split(c, v, TITLE_MAX_ARGS) == -1, "blank -> -1");
+		expect(title_split(b, v, WORDS) == 2 && !strcmp(v[0], "./x") && !strcmp(v[1], "a"), "extra spaces");
+		expect(title_split(c, v, WORDS) == -1, "blank -> -1");
 		snprintf(d, sizeof d, "a b c d");
 		expect(title_split(d, v, 4) == -1, "more words than the table -> -1");
 	}
@@ -421,6 +431,26 @@ int main(void)
 		unsetenv(ARIEL_DIALOG_FD_ENV);
 		expect(!(spawn_sh_dialog(&r, has, -1) && settle(&r, 0, false, 2000) && result_is(&r, "exit 0")),
 		       "control: a child given no page is seen (the check fails)");
+		if (fd >= 0)
+			close(fd);
+	}
+
+	printf("== what became of a title's Patches (ARIEL_OPTION_FD, sdk/PROPOSAL-title-speed-options.md, step 4b)\n");
+	{
+		struct title_run r;
+		const int fd = memfd_create("ariel-option-test", MFD_CLOEXEC);
+		const char *has = "test -n \"$ARIEL_OPTION_FD\" && test -z \"$ARIEL_DIALOG_FD\" && "
+		                  "test -r /dev/fd/$ARIEL_OPTION_FD && printf AOP >&$ARIEL_OPTION_FD";
+		char got[4] = { 0 };
+		expect(fd >= 0 && spawn_sh_option(&r, has, fd) && settle(&r, 0, false, 2000) && result_is(&r, "exit 0") &&
+		       pread(fd, got, 3, 0) == 3 && !strcmp(got, "AOP"),
+		       "the child has the variable (and not the page's), its writes land in the launcher's memfd");
+		setenv(TITLE_OPTION_FD_ENV, "99", 1);   /* the launcher's own environment must not leak */
+		expect(spawn_sh_option(&r, "test -z \"$ARIEL_OPTION_FD\"", -1) && settle(&r, 0, false, 2000) &&
+		       result_is(&r, "exit 0"), "nothing asked for: the variable unset in the child");
+		unsetenv(TITLE_OPTION_FD_ENV);
+		expect(!(spawn_sh_option(&r, has, -1) && settle(&r, 0, false, 2000) && result_is(&r, "exit 0")),
+		       "control: a child given no file is seen (the check fails)");
 		if (fd >= 0)
 			close(fd);
 	}

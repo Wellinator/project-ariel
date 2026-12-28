@@ -47,9 +47,8 @@ unmodified (Ariel's own loader and libraries, no conversion).
     `title-d` (hand-off `next_prompt-title-d.md` there); the title F track (opened 2026-11-24)
     works in `D:\BC-250\Project Ariel-title-f` on `title-f` (hand-off `next_prompt-title-f.md`
     there; paused 2026-12-16, resumed 2026-12-18, libSceAgcDriver claimed again);
-    the title G track (opened 2026-12-16 in `D:\BC-250\Project Ariel-title-g` on `title-g`,
-    paused the same day) was closed by the author on 2026-12-28 with nothing landed: the branch
-    is kept as a record only (`TODO/part3-title-g-closed.md`);
+    the title G track (opened 2026-12-16, paused the same day) was closed by the author on 2026-12-28, none of
+    its library code landed: the branch is kept as a record only (`TODO/part3-title-g-closed.md`);
     the title I track (hardware ray tracing, opened 2026-12-23) works in
     `D:\BC-250\Project Ariel-title-i` on `title-i` (hand-off `next_prompt-title-i.md` there);
     the power track (the GPU clock the PS5's way, opened 2026-11-26) works in
@@ -93,6 +92,7 @@ unmodified (Ariel's own loader and libraries, no conversion).
 | The mini system (Phase 6, ArielOS): origin, layers, memory plan, cost against the PS5 | `docs/MINI-SYSTEM.md` |
 | Sources, RADV reference tools, commands, machine traps, parallel tracks | `docs/WORKFLOW.md` (the index of its parts: `docs/WORKFLOW/`); development aids (dumps, `--pad-control`, diagnosis switches): `docs/WORKFLOW/development-aids.md` |
 | Finished work in full detail | `docs/HISTORY.md`, each area's `README.md` (the layout: `README.md`) |
+| A title's Patches (speed options): the parts, the file format, how to add one | `docs/TITLE-PATCHES.md` |
 | The graphics pipeline so far | `tests/graphics/README.md`, `sdk/PROPOSAL-*.md`, `sdk/include/ariel/draw.h` |
 | The system UI: users, screens, what the renderer can draw, brand | `PRODUCT.md` |
 | The system UI's design system: tokens, components, rules | `DESIGN.md` |

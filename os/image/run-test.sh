@@ -15,6 +15,8 @@
 #      <root>/user/app, the launcher's default library (ARIEL_ROOT, system/libs/root_rule.h), is
 #      listed by ariel_launcher --dump with the installed titles.conf: 1 title from the folder,
 #      3 in all.
+#   5. ariel-run --check-fonts from the target's tree: its 12 small fonts open, and each CJK font, which no
+#      boot partition gives here, is named as not opened, exit 1. Control: one byte of a small font changed is seen.
 #   Controls: ariel-run without /usr/lib on the library path must not load; the same folder with
 #   the titles.conf minus its "game =" line is not listed (the launcher's "not listed" line, 2
 #   titles); a TLS symbol count of the check run on the launcher (no TLS) must fail.
@@ -101,5 +103,17 @@ if [ "$rc" = 0 ] && grep -qF "[library] 1 titles in $games not listed: no \"game
 else
     fail "control: the folder without a \"game =\" line (exit $rc)"; grep -F '[library]' <<<"$msg"; grep '^\[dump\]\|^\[error\]' <<<"$msg"
 fi
+
+# 5. The fonts, under their paths in the image: the target's fonts folder at /system/ariel/fonts would need root here,
+# so ARIEL_FONTS names it, and the CJK fonts, not in it, are the ones that must be named.
+msg="$(ARIEL_FONTS="$sys/fonts" on_target system/ariel-run --check-fonts 2>&1)"; rc=$?
+if [ "$rc" = 1 ] && grep -q "12 of the system's 15 font files opened" <<<"$msg" && [ "$(grep -c 'NotoSansCJK.*cannot be opened' <<<"$msg")" = 3 ]; then
+    pass "--check-fonts: the image's 12 small fonts open, the three CJK fonts named as missing here"
+else fail "--check-fonts (exit $rc)"; tail -5 <<<"$msg"; fi
+cp -r "$sys/fonts" "$tmp/fonts"; printf 'X' | dd of="$tmp/fonts/NotoSansThai-Bold.ttf" bs=1 seek=9000 conv=notrunc status=none
+msg="$(ARIEL_FONTS="$tmp/fonts" on_target system/ariel-run --check-fonts 2>&1)"
+if grep -q "11 of the system's 15 font files opened" <<<"$msg" && grep -q 'NotoSansThai-Bold.ttf is damaged' <<<"$msg"; then
+    pass "control: a small font with one byte changed is named as damaged"
+else fail "control: a changed font"; tail -5 <<<"$msg"; fi
 
 [ "$bad" -eq 0 ]

@@ -238,7 +238,8 @@ differed screen to screen).
   `ACTS`, `promptGlyph`, `paintPrompts`) fills every slot from the last input used, so a
   screen never draws a glyph itself. The actions: `ok` (bottom / Enter), `back` (right / Esc),
   `fav` and `space` (top / F, Space), `del` (left / Backspace), `secs` (both shoulders / Q E),
-  `done` (right trigger / R), `home` (Home / H).
+  `done` (right trigger / R), `read` (the right stick, up and down / Shift and the arrows),
+  `home` (Home / H).
 - **The row:** right-aligned, ending at x 1824, on the y 964 line, 48 px tall, `hint-gap`
   (40 px) between hints, 14 px between a glyph and its verb. Every verb in ink, Label type,
   one weight. **The order is by role, left to right:** Home, the secondary actions, Sections,

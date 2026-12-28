@@ -26,6 +26,7 @@ SS_RETURNED="$SS_RUN/system-returned"   # the previous system came back: which o
 esp="${ARIEL_UPDATE_ESP:-$SS_MNT}"
 boot="$esp/EFI/BOOT"
 ss_mounted=0
+ss_joined=0
 ss_locked=0
 
 ss_mount() {   # $1: ro or rw
@@ -39,11 +40,24 @@ ss_mount() {   # $1: ro or rw
     while grep -q " $SS_MNT " /proc/mounts; do
         umount "$SS_MNT" 2>/dev/null || { ss_why="a stopped update left the boot partition mounted, and in use"; return 1; }
     done
-    mount -t vfat -o "$1" "$ss_dev" "$SS_MNT" 2>/dev/null || { ss_why="the boot partition $ss_dev does not mount"; return 1; }
+    mount -t vfat -o "$1" "$ss_dev" "$SS_MNT" 2>/dev/null || { ss_why="the boot partition $ss_dev does not mount (a title that is running may hold it: close it and try again)"; return 1; }
     ss_mounted=1
+}
+# As ss_mount rw, for a small write that reads nothing back (a try's counter, a mark): a title with a system font
+# open holds the partition read only (system/libs/font_files.c), and the kernel then refuses a mount to write. It is
+# joined read only and made writable until ss_umount, as PID 1 does for the launcher's log (os/init/init.c).
+ss_join() {
+    ss_mount rw && return 0
+    ss_mount ro || return 1
+    ss_joined=1
+    mount -t vfat -o remount,rw "$ss_dev" "$SS_MNT" 2>/dev/null && return 0
+    ss_umount
+    ss_why="the boot partition $ss_dev is held read only and cannot be made writable"
+    return 1
 }
 ss_umount() {
     [ "$ss_mounted" = 1 ] || return 0
+    [ "$ss_joined" = 0 ] || { mount -t vfat -o remount,ro "$ss_dev" "$SS_MNT" 2>/dev/null; ss_joined=0; }
     umount "$SS_MNT" && ss_mounted=0
 }
 # Unmounted and mounted again: what is read next comes from the drive, not from memory.

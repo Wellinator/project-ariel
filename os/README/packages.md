@@ -285,6 +285,13 @@ Result 2026-11-19, without the board:
   launcher has 0 TLS symbols).
 - `test`: 0 failures, 35 PASS. `board-plan-smoke`: 0 failures, 16 PASS.
 
+**The system's fonts and the titles' option files** (2026-12-28). The package also installs `system/title-options/*.json` beside
+`ariel-run` and the 12 small Noto files in `/system/ariel/fonts`; the three CJK files go to the image's boot partition
+(`ARIEL/fonts/`, `sdk/PROPOSAL-font.md`, Amendment 1). FreeType and the fonts are downloaded once into Buildroot's
+download folder (`/dl/ariel-run`) and hashed at every build. `check-image.py` compares each file with the tree's list, on both
+sides (controls 12k). Updates: [boot-fonts.md](boot-fonts.md). Measured before the two systems' layout: the resident system 56.6 MiB of its
+64, `rootfs.cpio` 77.9 MiB, the `.efi` 43,181,056 bytes, 163,407,360 bytes free on the boot partition, the `.img.xz` 76.7 MB.
+
 Not judged offline: a title running on the image (the GPU and the screen: the board, queue step 6),
 decoding and TLS on the image.
 
@@ -370,7 +377,10 @@ it ships and the list Settings > System's About page reads (step 2, the launcher
   `libc_stdio.c`). In the SDK's `libariel.a`, since 2026-12-22: Mesa's guardband (MIT, `draw.c`) and
   SDL's game controller mappings (Zlib, `pad.c`); their texts are `system/libs/LICENSE.mesa-guardband` and
   `LICENSE.sdl`, copies of the notices at the end of those two files, because the image build does not
-  mount `sdk/` under the tree. Their files are read from the packages' site, the tree
+  mount `sdk/` under the tree. Since 2026-12-28, also in `ariel-run`: FreeType (`system/libs/LICENSE.freetype`), its
+  hash functions, which have a notice of their own (MIT, `LICENSE.freetype-hash`), and the system's fonts
+  (`LICENSE.noto-fonts`: Adobe's copyright line for the CJK files, then `OFL.txt` unchanged). Their files are read from
+  the packages' site, the tree
   (`/work/tree`; `LICENSE` and `THIRD-PARTY.md` mounted there for this). The list also holds a
   `row` line for every `THIRD-PARTY.md` table row (its first `` `path` ``): shipped with its entry,
   or not shipped with why (among them `clearstate_*.h`: only `tests/graphics/draw_ib_test.c`, not built for

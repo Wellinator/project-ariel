@@ -28,11 +28,21 @@
  *   title's handler (the handler may call the same library and wait on that lock forever). Those
  *   sections are bracketed by ariel_defer_begin/end (process.h); a signal arriving inside is
  *   recorded and raised again when the outermost section ends. Waits open the bracket
- *   (ariel_defer_open/close) so a blocked thread can still be stopped, as on the console. AnyPS5
- *   defers the same way (TimedWait.cpp:455-490). Covered so far: kernel_sync.c (event flags,
- *   semaphores), kernel_equeue.c (the equeue calls), kernel_apr.c (its submit and wait),
- *   agc_shader.c (the shader dump) and kernel_direct.c (every section under its memory lock g_mem,
+ *   (ariel_defer_open/close) while they sleep so a blocked thread can still be stopped, as on the
+ *   console. The handler may also end the thread (scePthreadExit): the waits of process.h ("Waits")
+ *   hold no lock at that moment and are undone by the thread's exit work. Before the handler runs, the
+ *   wait it interrupts is told (its `interrupted`), so a wake meant for one thread goes to one that is
+ *   asleep. AnyPS5 defers the same way (TimedWait.cpp:455-490). Covered so far: kernel_sync.c (event
+ *   flags, semaphores), pthread_sync.c (the objects; not the attributes' registries), pthread_thread.c
+ *   (every section under the registry's lock or a thread's), sync_on_address.c, kernel_equeue.c (the
+ *   title's own equeue calls; not the events other libraries add, trigger or close), kernel_apr.c (its
+ *   submit and wait), agc_shader.c (the shader dump) and kernel_direct.c (every section under its memory lock g_mem,
  *   since 2026-12-02: allocation, maps, releases, reservations, queries, the quarantine's drain).
+ *   Not covered: the C library's own locks (the heap's in the create and destroy calls, stdout's in
+ *   the log lines), where a handler that ends the thread would leave them locked; and a thread's first
+ *   and last moments, before its entry is called and after it returned, where a handler must not end it.
+ *   kernel_apr.c opens its wait with its lock still held, inside a glibc condition wait, so a
+ *   handler may not end the thread there.
  *   The other libraries' locks are open (TODO/part3-queue-history-optional.md).
  * - Faults (4, 8, 10, 11): the handler is recorded; delivery is not supplied yet, a fault still
  *   ends the run through the loader's fault report (trap.c), which names the handler it did not
@@ -145,6 +155,13 @@ static void on_raise(int sig, siginfo_t *si, void *ucv)
 	struct ps5_ucontext pc;
 	memset(&pc, 0, sizeof pc);
 	from_host(&uc->uc_mcontext, &pc.mc);
+	/* the raise is open: in a wait of process.h's the thread is in its sleep, no lock held */
+	struct ariel_wait *w = __atomic_load_n(&at->waiting, __ATOMIC_RELAXED);
+	if (w && w->interrupted) {
+		ariel_defer_begin();
+		w->interrupted(w);
+		ariel_defer_end();
+	}
 	h(SIG_RAISED, &pc);
 	to_host(&pc.mc, &uc->uc_mcontext);
 	at->errno_bsd = saved_bsd;

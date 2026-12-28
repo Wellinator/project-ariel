@@ -33,6 +33,9 @@
  *   glibc's pthread_once encodes its state differently.
  * Thread identity is glibc's pthread_self(): the thread pointer the title runs on is the
  * loader's (option 3A), and the title's threads will be glibc threads Ariel starts.
+ * - Every sleep on an object of this file is process.h's ("Waits"), and every stretch that holds an
+ *   object's lock is inside ariel_defer_begin/end, so a title's exception handler can end its thread
+ *   in any of them. The title's mutexes are glibc's (mutex_block).
  * Nothing here uses __thread (option 3A: the loader's only TLS is the title's block).
  */
 #define _GNU_SOURCE
@@ -41,6 +44,7 @@
 #include <linux/futex.h>
 #include <pthread.h>
 #include <sched.h>
+#include <search.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -53,6 +57,7 @@
 
 /* FreeBSD errno values (threads_sync_objects.md, "Error convention") */
 #define BSD_EPERM       1
+#define BSD_ESRCH       3
 #define BSD_EDEADLK     11
 #define BSD_ENOMEM      12
 #define BSD_EBUSY       16
@@ -117,13 +122,15 @@ static void *resolve(void **slot, uintptr_t destroyed, uintptr_t max_static, cre
 			return NULL;
 		if (v > max_static)
 			return (void *)v;
+		ariel_defer_begin();    /* the heap's lock */
 		void *o = create(v);
-		if (!o)
-			return NULL;
-		if (atomic_compare_exchange_strong_explicit(s, &v, (uintptr_t)o, memory_order_acq_rel,
-							    memory_order_acquire))
+		bool ours = o && atomic_compare_exchange_strong_explicit(s, &v, (uintptr_t)o, memory_order_acq_rel,
+									 memory_order_acquire);
+		if (o && !ours)
+			drop(o);        /* another thread created it first */
+		ariel_defer_end();
+		if (ours || !o)
 			return o;
-		drop(o);        /* another thread created it first */
 	}
 }
 
@@ -300,6 +307,28 @@ static void mutex_took(struct ariel_mutex *x, pthread_t self)
 	x->count = 1;
 }
 
+/* The glibc lock of a mutex found taken; dl (CLOCK_MONOTONIC) NULL: no deadline. A title's handler may
+ * end the thread here. glibc's lock keeps no record of who sleeps on it, but an unlock wakes one
+ * sleeper only: a thread that ends just after it was the one woken passes the wake on, or the other
+ * sleepers would stay asleep on a free lock (glibc's lock is its futex word). A priority-inheritance
+ * lock is handed over by the kernel. A handler that ends the thread between the lock and the owner's
+ * mark leaves the mutex locked for good, as a thread that ends holding it does. */
+static void mutex_abandon(struct ariel_wait *w)
+{
+	struct ariel_mutex *x = w->obj;
+	if (x->protocol != 1)
+		ariel_futex_wake((uint32_t *)&x->m.__data.__lock, 1);
+}
+
+static int mutex_block(struct ariel_mutex *x, const struct timespec *dl)
+{
+	struct ariel_wait w;
+	ariel_wait_enter(&w, x, mutex_abandon);
+	int e = dl ? pthread_mutex_clocklock(&x->m, CLOCK_MONOTONIC, dl) : pthread_mutex_lock(&x->m);
+	ariel_wait_leave(&w);
+	return e;
+}
+
 static int mutex_lock(struct ariel_mutex **slot)
 {
 	if (!slot)
@@ -323,7 +352,7 @@ static int mutex_lock(struct ariel_mutex **slot)
 		for (int i = 0; i < ADAPTIVE_SPINS; i++)
 			if (!pthread_mutex_trylock(&x->m))
 				goto took;
-	int e = pthread_mutex_lock(&x->m);
+	int e = pthread_mutex_trylock(&x->m) ? mutex_block(x, NULL) : 0;
 	if (e)
 		return map_linux(e);
 took:
@@ -368,7 +397,7 @@ static int mutex_timedlock(struct ariel_mutex **slot, unsigned usec)
 	}
 	if (r >= 0)
 		return r;
-	int e = pthread_mutex_clocklock(&x->m, CLOCK_MONOTONIC, &dl);
+	int e = pthread_mutex_trylock(&x->m) ? mutex_block(x, &dl) : 0;
 	if (e)
 		return map_linux(e);
 	mutex_took(x, self);
@@ -456,7 +485,9 @@ int ariel_pthread_mutex_timedlock(struct ariel_mutex **m, const struct ps5_times
  * title's pthread_barrier_t is one pointer (sys/sys/_pthreadtypes.h), here to an Ariel object; the
  * attribute is not read (one process). A round releases when its count-th thread arrives; that
  * thread gets PTHREAD_BARRIER_SERIAL_THREAD, the others 0. Rounds are numbered, so a thread that
- * arrives for the next round is never released by the previous one. Not a cancellation point.
+ * arrives for the next round is never released by the previous one. Not a cancellation point. A thread
+ * that a title's handler ends inside the wait still counts as arrived, as on FreeBSD (its round
+ * completes with the others), but destroy does not wait for it to leave.
  * BARRIER_MUTATION (test builds only, system/Makefile): 1 = every released thread answers serial. */
 #ifndef BARRIER_MUTATION
 #define BARRIER_MUTATION 0
@@ -465,13 +496,13 @@ int ariel_pthread_mutex_timedlock(struct ariel_mutex **m, const struct ps5_times
 
 struct ps5_barrier {
 	pthread_mutex_t lk;
-	pthread_cond_t released;        /* broadcast when a round completes */
-	pthread_cond_t drained;         /* broadcast when the last released thread has left wait */
+	struct ariel_waitq sleepers;    /* woken when a round completes */
+	struct ariel_wait *destroyer;   /* woken when the last released thread has left wait */
 	unsigned need;                  /* the count given to init */
 	unsigned arrived;               /* in the current round */
+	unsigned ended;                 /* of those, the threads that ended inside wait */
 	uint64_t rounds;                /* rounds completed */
 	unsigned leaving;               /* released threads not yet out of wait */
-	bool closing;                   /* a destroy waits for `leaving` to reach 0 */
 };
 
 int ariel_pthread_barrier_init(struct ps5_barrier **slot, const void *attr, unsigned count)
@@ -484,11 +515,34 @@ int ariel_pthread_barrier_init(struct ps5_barrier **slot, const void *attr, unsi
 	if (!b)
 		return BSD_ENOMEM;
 	pthread_mutex_init(&b->lk, NULL);
-	pthread_cond_init(&b->released, NULL);
-	pthread_cond_init(&b->drained, NULL);
 	b->need = count;
 	*slot = b;                      /* a slot already holding a barrier is overwritten (FreeBSD) */
 	return 0;
+}
+
+struct barrier_waiter {
+	struct ariel_wait w;
+	uint64_t round;
+};
+
+/* one released thread is out; b->lk held */
+static void barrier_left(struct ps5_barrier *b)
+{
+	if (--b->leaving == 0 && b->destroyer)
+		ariel_wait_wake(b->destroyer);
+}
+
+static void barrier_abandon(struct ariel_wait *aw)
+{
+	struct barrier_waiter *w = (struct barrier_waiter *)aw;
+	struct ps5_barrier *b = aw->obj;
+	pthread_mutex_lock(&b->lk);
+	ariel_waitq_remove(&b->sleepers, &w->w);
+	if (b->rounds == w->round)
+		b->ended++;
+	else
+		barrier_left(b);
+	pthread_mutex_unlock(&b->lk);
 }
 
 int ariel_pthread_barrier_wait(struct ps5_barrier **slot)
@@ -497,22 +551,36 @@ int ariel_pthread_barrier_wait(struct ps5_barrier **slot)
 	struct ps5_barrier *b = slot ? *slot : NULL;
 	if (!b)
 		return BSD_EINVAL;
+	ariel_defer_begin();
 	pthread_mutex_lock(&b->lk);
 	if (++b->arrived == b->need) {
-		b->arrived = 0;
 		b->rounds++;
-		b->leaving += b->need - 1;
-		pthread_cond_broadcast(&b->released);
+		b->leaving += b->need - 1 - b->ended;
+		b->arrived = b->ended = 0;
+		ariel_waitq_wake_all(&b->sleepers);
 		pthread_mutex_unlock(&b->lk);
+		ariel_defer_end();
 		return PS5_BARRIER_SERIAL_THREAD;
 	}
-	uint64_t round = b->rounds;
-	while (b->rounds == round)
-		pthread_cond_wait(&b->released, &b->lk);
-	if (--b->leaving == 0 && b->closing)
-		pthread_cond_broadcast(&b->drained);
+	struct barrier_waiter w = { .round = b->rounds };
+	ariel_wait_enter(&w.w, b, barrier_abandon);
+	ariel_waitq_add(&b->sleepers, &w.w, NULL);
+	while (b->rounds == w.round)
+		ariel_wait_sleep(&w.w, &b->lk, CLOCK_MONOTONIC, NULL);
+	ariel_waitq_remove(&b->sleepers, &w.w);
+	barrier_left(b);
 	pthread_mutex_unlock(&b->lk);
+	ariel_wait_leave(&w.w);
+	ariel_defer_end();
 	return BARRIER_MUTATION == 1 ? PS5_BARRIER_SERIAL_THREAD : 0;
+}
+
+static void barrier_destroy_abandon(struct ariel_wait *w)
+{
+	struct ps5_barrier *b = w->obj;
+	pthread_mutex_lock(&b->lk);
+	b->destroyer = NULL;
+	pthread_mutex_unlock(&b->lk);
 }
 
 /* EBUSY while a round has waiters, or while another destroy is under way (FreeBSD); otherwise waits
@@ -523,20 +591,24 @@ int ariel_pthread_barrier_destroy(struct ps5_barrier **slot)
 	struct ps5_barrier *b = slot ? *slot : NULL;
 	if (!b)
 		return BSD_EINVAL;
+	ariel_defer_begin();
 	pthread_mutex_lock(&b->lk);
-	if (b->arrived || b->closing) {
+	if (b->arrived || b->destroyer) {
 		pthread_mutex_unlock(&b->lk);
+		ariel_defer_end();
 		return BSD_EBUSY;
 	}
-	b->closing = true;
+	struct ariel_wait w;
+	ariel_wait_enter(&w, b, barrier_destroy_abandon);
+	b->destroyer = &w;
 	while (b->leaving)
-		pthread_cond_wait(&b->drained, &b->lk);
+		ariel_wait_sleep(&w, &b->lk, CLOCK_MONOTONIC, NULL);
 	*slot = NULL;
 	pthread_mutex_unlock(&b->lk);
-	pthread_cond_destroy(&b->released);
-	pthread_cond_destroy(&b->drained);
+	ariel_wait_leave(&w);
 	pthread_mutex_destroy(&b->lk);
 	free(b);
+	ariel_defer_end();
 	return 0;
 }
 
@@ -544,25 +616,100 @@ int ariel_pthread_barrier_destroy(struct ps5_barrier **slot)
 
 #define COND_DESTROYED  1u
 
-/* The wait is on c with the cond's own lock lk, not on the title's mutex: a waiter releases the
- * title's mutex only once it holds lk, and signal / broadcast take lk, so no wakeup is lost; and a
- * waiter leaves its cancel registration (threads-cancel.md) before it takes the title's mutex
- * again, as AnyPS5's WaitLock does (Pthread/include/Cancel.hpp), so scePthreadCancel never waits on
- * a mutex its caller may hold. */
+/* Each waiter sleeps on a record of its own (struct cond_waiter, on its stack), linked in the cond's
+ * list, so a wakeup is given to one chosen thread: Signal the first in the list (arrival order;
+ * FreeBSD's order is a tunable, thr_sleepq.c:133-136), Broadcast each of them,
+ * scePthreadCondSignalto the named one (research/clean-room/title-i-libkernel.md, section 2). The
+ * model is FreeBSD release/11.0.0's user-space wait queue (lib/libthr/thread/thr_cond.c
+ * cond_wait_user, thr_sleepq.c): the waker takes the waiter off the queue, and being off the queue
+ * is what "woken" means; a waiter that gives up (a cancel, then the deadline, in that order,
+ * thr_cond.c cond_wait_user's loop) takes itself off.
+ *
+ * Invariants, all under the cond's own lock lk:
+ * (a) A record is in the list exactly while its thread waits with no outcome. It enters before the
+ *     title's mutex is released, and leaves in the same hold of lk that settles the outcome.
+ * (b) The outcome is settled once: woken by a waker (w->woken set, off the list), or given up by the
+ *     waiter itself, which looks at w->woken first. So a wakeup is never given to a thread that timed
+ *     out or was cancelled, and a thread that was given one returns 0.
+ * (c) The waiter leaves its wait only with lk held and w->woken set or its record unlinked by itself.
+ *     A waker finds a record only through the list and wakes it before it releases lk, so it never
+ *     touches a record whose thread has gone on; nobody but the canceller touches the record without lk.
+ * (d) The canceller (pthread_thread.c cancel_wake) wakes the record only while the registration
+ *     stands, under the thread's cancel_lk; the waiter ends its registration (ariel_cancel_wait_end,
+ *     or a begin that answered true) before the record dies.
+ * (e) Lock order: the title's mutex, then lk, then cancel_lk. No path takes the title's mutex with
+ *     lk held, and the liveness query of Signalto (the registry's and the thread's locks) comes
+ *     before lk. scePthreadCancel never needs lk, nor a mutex its caller may hold.
+ * (f) The raise is deferred while lk or cancel_lk is held, and open while the waiter sleeps or blocks
+ *     on the title's mutex.
+ * Interleavings:
+ * 1. A waker holds the title's mutex while a thread goes to wait. The waiter takes lk before it
+ *    releases that mutex and is in the list by then (a); the waker that gets the mutex and then lk
+ *    finds it, whether it is asleep yet or not: a wake sent before the sleep stays in the record's
+ *    word. No lost wakeup.
+ * 2. The deadline passes while a waker works. Waker first in lk: w->woken is set, and the waiter,
+ *    whose sleep answers ETIMEDOUT, sees it first and returns 0. Waiter first: it is off the
+ *    list, the wait is ETIMEDOUT, Signal goes to the next one and Signalto answers EPERM, also while
+ *    the waiter still waits for the title's mutex.
+ * 3. A cancel and a wakeup. Woken first (in lk): the wait returns 0 and the cancel stays pending for
+ *    the thread's next cancellation point (FreeBSD thr_cond.c:182-188: a cancelled thread got no
+ *    wakeup, and a cancel never loses one). Cancel first: the waiter unlinks itself and ends holding
+ *    the title's mutex; it had no wakeup, so there is none to pass on. scePthreadCancel returns once
+ *    the waiter has been through begin / end, which it does with lk held, so a Signalto after it
+ *    finds the waiter gone.
+ * 4. A cancel lands between a waiter's begin and its sleep: its wake stays in the record's word, the
+ *    sleep ends at once; the waiter calls begin again after every wakeup that settled nothing.
+ * 5. Two wakers: the first unlinks the record, so the second never counts it as a waiter (Signal
+ *    takes another one, Signalto answers EPERM), whether the woken thread has run or not.
+ * 6. Broadcast gives a wakeup to the threads in the list when it holds lk; one that arrives later
+ *    waits for the next.
+ * 7. The woken thread destroys the cond while the waker is still in Signal: it cannot return from
+ *    its wait before the waker releases lk, the waker's last access; "waiters" stays as it was, from
+ *    before the wait until the title's mutex is held again, so destroy answers EBUSY as before.
+ * 8. A title's exception handler interrupts the wait and calls scePthreadExit: by (f) the thread then
+ *    holds neither lk nor cancel_lk, and the exit work takes its records off their lists
+ *    (cond_abandon) before its stack goes, so no waker touches dead memory. Handlers nest, so a
+ *    thread's records are a chain (process.h, "Waits"). A wakeup given before the exit is spent.
+ *    A handler that jumps out of the wait and lets the thread go on is not handled (POSIX
+ *    leaves that undefined).
+ *
+ * COND_MUTATION (test_threads' controls, never in a build Ariel runs): 1 Signalto wakes every
+ * waiter, 2 Signalto wakes the first waiter whoever was named, 3 an unknown thread is answered as one
+ * that does not wait (EPERM), 4 a woken thread counts as waiting until it runs, 5 a woken thread with
+ * a cancel pending passes its wakeup on and ends, 6 a waiter that timed out stays in the list until
+ * it has the title's mutex, 7 a thread that exits inside a wait leaves its record there.
+ * COND_TEST_HOOKS (test_threads only): cond_test_wakes counts the wakeups given, each of which must
+ * become one wait that returns 0; cond_test_hook() is called on a woken thread, lk held, before it
+ * ends its cancel registration, so a test can cancel it there (interleaving 3). */
+#ifndef COND_MUTATION
+#define COND_MUTATION 0
+#endif
+#ifdef COND_TEST_HOOKS
+atomic_ulong cond_test_wakes;
+void (*cond_test_hook)(void);
+#define COND_WAKE_GIVEN() atomic_fetch_add(&cond_test_wakes, 1)
+#define COND_WOKEN_HOOK() do { if (cond_test_hook) cond_test_hook(); } while (0)
+#else
+#define COND_WOKEN_HOOK() ((void)0)
+#define COND_WAKE_GIVEN() ((void)0)
+#endif
+
+struct cond_waiter {
+	struct ariel_wait w;            /* first */
+	const struct ps5_thread *self;  /* the title's handle; NULL on a thread Ariel did not start */
+	bool woken;
+};
+
 struct ariel_cond {
-	pthread_cond_t c;
 	pthread_mutex_t lk;
+	struct ariel_waitq sleepers;    /* the threads that wait, oldest first */
 	int clock;                      /* the PS5 clock id: 0 realtime, 4 monotonic */
-	atomic_int waiters;
+	atomic_int waiters;             /* threads inside cond_wait, the woken ones too (destroy's EBUSY) */
 };
 
 static void *cond_create(uintptr_t init)
 {
 	struct ariel_cond *c = calloc(1, sizeof *c);
-	if (c && pthread_cond_init(&c->c, NULL)) {
-		free(c);
-		return NULL;
-	}
 	if (c)
 		pthread_mutex_init(&c->lk, NULL);
 	return c;
@@ -571,9 +718,18 @@ static void *cond_create(uintptr_t init)
 static void cond_free(void *o)
 {
 	struct ariel_cond *c = o;
-	pthread_cond_destroy(&c->c);
 	pthread_mutex_destroy(&c->lk);
 	free(c);
+}
+
+/* give w its wakeup; lk held, w in the list. The wake is the last access to *w */
+static void cond_wake(struct ariel_cond *c, struct cond_waiter *w)
+{
+	if (COND_MUTATION != 4)
+		ariel_waitq_remove(&c->sleepers, &w->w);
+	w->woken = true;
+	COND_WAKE_GIVEN();
+	ariel_wait_wake(&w->w);
 }
 
 static struct ariel_cond *cond_get(struct ariel_cond **slot)
@@ -717,20 +873,63 @@ static int cond_signal(struct ariel_cond **slot, int all)
 	struct ariel_cond *c = cond_get(slot);
 	if (!c)
 		return BSD_EINVAL;
+	ariel_defer_begin();
 	pthread_mutex_lock(&c->lk);
-	int e = all ? pthread_cond_broadcast(&c->c) : pthread_cond_signal(&c->c);
+	for (struct ariel_wait *w = c->sleepers.first, *next; w; w = all ? next : NULL) {
+		next = w->next;
+		cond_wake(c, (struct cond_waiter *)w);
+	}
 	pthread_mutex_unlock(&c->lk);
-	return map_linux(e);
+	ariel_defer_end();
+	return 0;
 }
 
-/* dl NULL: no deadline. A cancellation point (threads-cancel.md; AnyPS5 Pthread/src/Cond.cpp:122-127,
- * 152, 165): a pending cancel ends the wait at once; the thread passes the wakeup on to one other
- * waiter and exits holding the title's mutex */
-static int cond_wait(struct ariel_cond **cslot, struct ariel_mutex **mslot, clockid_t clock,
-		     const struct timespec *dl, const char *point)
+/* scePthreadCondSignalto (research/clean-room/title-i-libkernel.md 2.1; no FreeBSD counterpart): the
+ * cond is judged first, then the thread (NULL EINVAL, measured on a PS5 13.60; unknown or finished
+ * ESRCH, FreeBSD thr_list.c _thr_find_thread without dead threads), then whether it waits on this
+ * cond now (EPERM, measured). A thread that ends after the liveness query is simply not found. */
+static int cond_signalto(struct ariel_cond **slot, struct ps5_thread *thread)
 {
-	if (!cslot || !mslot)
+	if (!slot)
 		return BSD_EINVAL;
+	struct ariel_cond *c = cond_get(slot);
+	if (!c || !thread)
+		return BSD_EINVAL;
+	if (!ariel_thread_is_live(thread))
+		return COND_MUTATION == 3 ? BSD_EPERM : BSD_ESRCH;
+	ariel_defer_begin();
+	pthread_mutex_lock(&c->lk);
+	struct cond_waiter *w = (struct cond_waiter *)c->sleepers.first;
+	while (w && w->self != thread)
+		w = (struct cond_waiter *)w->w.next;
+	if (COND_MUTATION == 2 && w)
+		w = (struct cond_waiter *)c->sleepers.first;
+	int e = w ? 0 : BSD_EPERM;
+	if (w)
+		cond_wake(c, w);
+	while (COND_MUTATION == 1 && w && c->sleepers.first)
+		cond_wake(c, (struct cond_waiter *)c->sleepers.first);
+	pthread_mutex_unlock(&c->lk);
+	ariel_defer_end();
+	return e;
+}
+
+/* the exit work, on a thread that ends inside its wait (interleaving 8) */
+static void cond_abandon(struct ariel_wait *w)
+{
+	struct ariel_cond *c = w->obj;
+	if (COND_MUTATION == 7)
+		return;
+	pthread_mutex_lock(&c->lk);
+	ariel_waitq_remove(&c->sleepers, w);
+	pthread_mutex_unlock(&c->lk);
+	atomic_fetch_sub(&c->waiters, 1);
+}
+
+/* the wait, the raise deferred: 0, a FreeBSD errno, or -1: act on a cancel */
+static int cond_wait_deferred(struct ariel_cond **cslot, struct ariel_mutex **mslot, clockid_t clock,
+			      const struct timespec *dl)
+{
 	struct ariel_cond *c = cond_get(cslot);
 	if (!c)
 		return BSD_EINVAL;
@@ -747,25 +946,65 @@ static int cond_wait(struct ariel_cond **cslot, struct ariel_mutex **mslot, cloc
 	unsigned count = x->count;
 	x->count = 0;
 	atomic_store_explicit(&x->owner, (pthread_t)0, memory_order_relaxed);
+	struct cond_waiter w = { .self = ariel_thread()->self };
 	atomic_fetch_add(&c->waiters, 1);
+	ariel_wait_enter(&w.w, c, cond_abandon);
 	pthread_mutex_lock(&c->lk);
+	ariel_waitq_add(&c->sleepers, &w.w, NULL);
 	pthread_mutex_unlock(&x->m);
 	int e = 0;
-	bool cancel = ariel_cancel_wait_begin(&c->c);
-	if (!cancel) {
-		e = dl ? pthread_cond_clockwait(&c->c, &c->lk, clock, dl) : pthread_cond_wait(&c->c, &c->lk);
-		cancel = ariel_cancel_wait_end();
+	bool cancel = ariel_cancel_wait_begin(&w.w);
+	while (!cancel && !e) {
+		int r = ariel_wait_sleep(&w.w, &c->lk, clock, dl);
+		if (w.woken) {                  /* first: a wakeup given is never lost (2, 3) */
+			COND_WOKEN_HOOK();
+			break;
+		}
+		cancel = ariel_cancel_wait_begin(&w.w);
+		if (!cancel)
+			e = r;                  /* ETIMEDOUT; 0 = nothing settled, sleep again */
 	}
-	if (cancel)
-		pthread_cond_signal(&c->c);     /* the wakeup passed on (Cond.cpp:122-127) */
+	if (!cancel) {
+		bool due = ariel_cancel_wait_end(&w.w); /* one that arrived too late stays pending */
+		if (COND_MUTATION == 5 && due && w.woken) {
+			cancel = true;
+			if (c->sleepers.first)
+				cond_wake(c, (struct cond_waiter *)c->sleepers.first);
+		}
+	}
+	if (COND_MUTATION != 6 || !e)
+		ariel_waitq_remove(&c->sleepers, &w.w); /* gave up; a woken one is off the list already */
 	pthread_mutex_unlock(&c->lk);
-	pthread_mutex_lock(&x->m);
-	atomic_fetch_sub(&c->waiters, 1);
+	if (pthread_mutex_trylock(&x->m)) {
+		int depth = ariel_defer_open(); /* another thread can hold it for as long as it likes */
+		mutex_block(x, NULL);
+		ariel_defer_close(depth);
+	}
 	atomic_store_explicit(&x->owner, self, memory_order_relaxed);
 	x->count = count;
-	if (cancel)
+	if (COND_MUTATION == 6 && e) {
+		pthread_mutex_lock(&c->lk);
+		ariel_waitq_remove(&c->sleepers, &w.w);
+		pthread_mutex_unlock(&c->lk);
+	}
+	ariel_wait_leave(&w.w);
+	atomic_fetch_sub(&c->waiters, 1);
+	return cancel ? -1 : map_linux(e);
+}
+
+/* dl NULL: no deadline. A cancellation point (research/clean-room/pthread.md 3.5): a cancel that finds
+ * the thread with no wakeup ends the wait at once, and the thread exits holding the title's mutex */
+static int cond_wait(struct ariel_cond **cslot, struct ariel_mutex **mslot, clockid_t clock,
+		     const struct timespec *dl, const char *point)
+{
+	if (!cslot || !mslot)
+		return BSD_EINVAL;
+	ariel_defer_begin();
+	int e = cond_wait_deferred(cslot, mslot, clock, dl);
+	ariel_defer_end();
+	if (e < 0)
 		ariel_cancel_exit(point);
-	return map_linux(e);
+	return e;
 }
 
 int scePthreadCondInit(struct ariel_cond **c, void *const *a, const char *name)
@@ -774,6 +1013,8 @@ int scePthreadCondDestroy(struct ariel_cond **c)
 { ARIEL_CALL_HOT("%p", (void *)c); return sce(cond_destroy(c)); }
 int scePthreadCondSignal(struct ariel_cond **c)
 { ARIEL_CALL_HOT("%p", (void *)c); return sce(cond_signal(c, 0)); }
+int scePthreadCondSignalto(struct ariel_cond **c, struct ps5_thread *thread)
+{ ARIEL_CALL_HOT("%p, %p", (void *)c, (void *)thread); return sce(cond_signalto(c, thread)); }
 int scePthreadCondBroadcast(struct ariel_cond **c)
 { ARIEL_CALL_HOT("%p", (void *)c); return sce(cond_signal(c, 1)); }
 int scePthreadCondWait(struct ariel_cond **c, struct ariel_mutex **m)
@@ -830,7 +1071,7 @@ int ariel_pthread_cond_timedwait(struct ariel_cond **c, struct ariel_mutex **m, 
  * already holds a read, no writer waits; a read unlock is one compare-and-swap of count - 1. Only
  * the read unlock that takes the count to 0 while a writer waits takes r->lk, to wake it.
  * Everything else (a reader refused by the fast path, every writer, every write unlock) runs under
- * r->lk with r->cv, as before. Invariants:
+ * r->lk, its waits in r->sleepers. Invariants:
  * (a) WRITE_OWNER and WRITE_WAITERS change only under r->lk; only the reader count changes outside.
  * (b) WRITE_WAITERS is set while waiting_writers > 0 (set by the writer under r->lk before it reads
  *     the count; cleared by the last waiting writer when it gets the lock, in the same
@@ -843,13 +1084,14 @@ int ariel_pthread_cond_timedwait(struct ariel_cond **c, struct ariel_mutex **m, 
  *    reader's decrement is a compare-and-swap on the same word. Decrement first: the writer reads
  *    count 0 and takes the lock without waiting. WRITE_WAITERS first: the decrement's compare-and-swap
  *    returns a word with WRITE_WAITERS set and count 1, so the reader takes r->lk, which it gets
- *    only once the writer is inside pthread_cond_wait (which releases r->lk atomically), and
- *    broadcasts. A writer that sees count > 0 is therefore always woken by the last decrement.
+ *    only once the writer gave it up to sleep, its record in r->sleepers, and wakes everyone
+ *    there (a wake sent before the sleep stays in the record). A writer that sees count > 0 is
+ *    therefore always woken by the last decrement.
  * 2. A reader waits behind a writer (owner or waiting). It found WRITE_OWNER or WRITE_WAITERS set
  *    under r->lk; both are cleared only under r->lk (a), by the write unlock (broadcast) or by a
  *    writer giving up (broadcast), or WRITE_WAITERS by a writer that takes the lock (then
  *    WRITE_OWNER holds the reader, and the later unlock broadcasts). The reader re-checks under
- *    r->lk before pthread_cond_wait, so a change cannot fall between its check and its sleep.
+ *    r->lk before it sleeps, so a change cannot fall between its check and its sleep.
  * 3. A fast-path reader races a writer's compare-and-swap of WRITE_OWNER: (c), one of the two
  *    compare-and-swaps fails and retries from the new word (the reader then sees WRITE_OWNER and
  *    goes to the slow path, or the writer sees count > 0 and waits as in 1).
@@ -869,10 +1111,14 @@ int ariel_pthread_cond_timedwait(struct ariel_cond **c, struct ariel_mutex **m, 
  *    only r->lk, which destroy no longer holds, so the wait is short and bounded. The increment is
  *    seen by destroy: it precedes the release compare-and-swap, and every later change of the word
  *    is a read-modify-write, so destroy's read of a free word (under r->lk) carries it.
+ * 6. A title's handler ends a thread asleep here: the exit work (rw_abandon) takes its record out and,
+ *    for a writer, does what a writer giving up does. The read locks it holds stay held, and
+ *    r->wakers is raised only with the raise deferred, so destroy never waits for a dead thread.
  * RW_MUTATION (test_sync's controls, never in a build Ariel runs): 1 the fast and slow read paths
  * ignore WRITE_OWNER, 2 the last read unlock does not wake a waiting writer, 3 a writer reads the
  * word before it sets WRITE_WAITERS (interleaving 1 reversed), 4 destroy does not wait for r->wakers
- * (interleaving 5). RW_TEST_HOOKS (test_sync only): rw_test_hook(where) is called at 1, after a read
+ * (interleaving 5), 5 an attribute's destroy leaves the old value in the slot, 6 it answers 0 for a
+ * value that is no live attribute. RW_TEST_HOOKS (test_sync only): rw_test_hook(where) is called at 1, after a read
  * unlock's compare-and-swap, and 2, where a writer has set WRITE_WAITERS and reads the word (with
  * mutation 3, after the read and before the bit), so a test can hold a thread in those windows;
  * rw_test_keep keeps a destroyed object's memory (so mutation 4's late reader locks memory that is
@@ -893,7 +1139,7 @@ struct ariel_rwlock {
 	_Atomic uint32_t state;         /* WRITE_OWNER | WRITE_WAITERS | read locks held, all threads */
 	_Atomic uintptr_t writer;       /* the owning pthread_t, 0 = none; written only by its owner */
 	pthread_mutex_t lk;             /* the slow path: writers, waits, wakeups */
-	pthread_cond_t cv;              /* waited with CLOCK_MONOTONIC deadlines */
+	struct ariel_waitq sleepers;    /* all woken at every change, each looks again */
 	unsigned waiting_writers;       /* under lk */
 	_Atomic unsigned wakers;        /* read unlocks between the last decrement and its wake (5) */
 };
@@ -903,19 +1149,13 @@ static void *rw_create(uintptr_t init)
 	struct ariel_rwlock *r = calloc(1, sizeof *r);
 	if (!r)
 		return NULL;
-	pthread_condattr_t ca;
-	pthread_condattr_init(&ca);
-	pthread_condattr_setclock(&ca, CLOCK_MONOTONIC);
 	pthread_mutex_init(&r->lk, NULL);
-	pthread_cond_init(&r->cv, &ca);
-	pthread_condattr_destroy(&ca);
 	return r;
 }
 
 static void rw_free(void *o)
 {
 	struct ariel_rwlock *r = o;
-	pthread_cond_destroy(&r->cv);
 	pthread_mutex_destroy(&r->lk);
 #ifdef RW_TEST_HOOKS
 	if (rw_test_keep)
@@ -952,6 +1192,29 @@ static int rw_try_read(struct ariel_rwlock *r, int held)
 	return BSD_EBUSY;
 }
 
+struct rw_waiter {
+	struct ariel_wait w;            /* first */
+	bool write;
+};
+
+/* a writer that gives up lets readers in; r->lk held */
+static void rw_writer_gave_up(struct ariel_rwlock *r)
+{
+	if (!--r->waiting_writers)
+		atomic_fetch_and(&r->state, ~RW_WRITE_WAITERS);
+	ariel_waitq_wake_all(&r->sleepers);
+}
+
+static void rw_abandon(struct ariel_wait *w)
+{
+	struct ariel_rwlock *r = w->obj;
+	pthread_mutex_lock(&r->lk);
+	ariel_waitq_remove(&r->sleepers, w);
+	if (((struct rw_waiter *)w)->write)
+		rw_writer_gave_up(r);
+	pthread_mutex_unlock(&r->lk);
+}
+
 /* mode: 0 block, 1 try, 2 deadline */
 static int rw_lock(struct ariel_rwlock **slot, int write, int mode, unsigned usec)
 {
@@ -975,6 +1238,8 @@ static int rw_lock(struct ariel_rwlock **slot, int write, int mode, unsigned use
 		}
 		return BSD_EDEADLK;
 	}
+	const struct timespec *until = mode == 2 ? &dl : NULL;
+	struct rw_waiter w = { .write = write };
 	int e = 0;
 	if (!write) {
 		/* the count is the thread's own: nothing of it is shared between two readers that wait
@@ -982,18 +1247,28 @@ static int rw_lock(struct ariel_rwlock **slot, int write, int mode, unsigned use
 		int *held = &ariel_thread()->rdlock_count;
 		e = rw_try_read(r, *held);
 		if (e == BSD_EBUSY && mode != 1) {
+			ariel_defer_begin();
+			ariel_wait_enter(&w.w, r, rw_abandon);
 			pthread_mutex_lock(&r->lk);
-			while ((e = rw_try_read(r, *held)) == BSD_EBUSY) {
-				int w = mode == 2 ? pthread_cond_timedwait(&r->cv, &r->lk, &dl) : pthread_cond_wait(&r->cv, &r->lk);
-				if (w == ETIMEDOUT) { e = BSD_ETIMEDOUT; break; }
-			}
+			ariel_waitq_add(&r->sleepers, &w.w, NULL);
+			while ((e = rw_try_read(r, *held)) == BSD_EBUSY)
+				if (ariel_wait_sleep(&w.w, &r->lk, CLOCK_MONOTONIC, until)) {
+					e = BSD_ETIMEDOUT;
+					break;
+				}
+			ariel_waitq_remove(&r->sleepers, &w.w);
 			pthread_mutex_unlock(&r->lk);
+			ariel_wait_leave(&w.w);
+			ariel_defer_end();
 		}
 		if (!e)         /* AnyPS5 P/src/Rwlock.cpp:58-62 */
 			++*held;
 		return e;
 	}
+	ariel_defer_begin();
+	ariel_wait_enter(&w.w, r, rw_abandon);
 	pthread_mutex_lock(&r->lk);
+	ariel_waitq_add(&r->sleepers, &w.w, NULL);
 	r->waiting_writers++;
 #if RW_MUTATION != 3
 	atomic_fetch_or(&r->state, RW_WRITE_WAITERS);  /* before the count is read: interleaving 1 */
@@ -1018,18 +1293,18 @@ static int rw_lock(struct ariel_rwlock **slot, int write, int mode, unsigned use
 			continue;       /* a reader passed (it held a read) or left meanwhile */
 		}
 		if (mode == 1) { e = BSD_EBUSY; break; }
-		int w = mode == 2 ? pthread_cond_timedwait(&r->cv, &r->lk, &dl) : pthread_cond_wait(&r->cv, &r->lk);
-		if (w == ETIMEDOUT) { e = BSD_ETIMEDOUT; break; }
+		if (ariel_wait_sleep(&w.w, &r->lk, CLOCK_MONOTONIC, until)) { e = BSD_ETIMEDOUT; break; }
 	}
-	r->waiting_writers--;
-	if (!e)
+	ariel_waitq_remove(&r->sleepers, &w.w);
+	if (!e) {
+		r->waiting_writers--;
 		atomic_store_explicit(&r->writer, self, memory_order_relaxed);
-	else {
-		if (!r->waiting_writers)
-			atomic_fetch_and(&r->state, ~RW_WRITE_WAITERS);
-		pthread_cond_broadcast(&r->cv);  /* a writer giving up lets readers in */
+	} else {
+		rw_writer_gave_up(r);
 	}
 	pthread_mutex_unlock(&r->lk);
+	ariel_wait_leave(&w.w);
+	ariel_defer_end();
 	return e;
 }
 
@@ -1054,11 +1329,13 @@ static int rw_unlock(struct ariel_rwlock **slot)
 	struct ariel_rwlock *r = (struct ariel_rwlock *)v;
 	uintptr_t self = (uintptr_t)pthread_self();
 	if (atomic_load_explicit(&r->writer, memory_order_relaxed) == self) {
+		ariel_defer_begin();
 		pthread_mutex_lock(&r->lk);
 		atomic_store_explicit(&r->writer, 0, memory_order_relaxed);
 		atomic_fetch_and(&r->state, ~RW_WRITE_OWNER);
-		pthread_cond_broadcast(&r->cv);
+		ariel_waitq_wake_all(&r->sleepers);
 		pthread_mutex_unlock(&r->lk);
+		ariel_defer_end();
 		return 0;
 	}
 	uint32_t s = atomic_load_explicit(&r->state, memory_order_relaxed);
@@ -1068,13 +1345,17 @@ static int rw_unlock(struct ariel_rwlock **slot)
 			return BSD_EPERM;
 		/* the compare-and-swap succeeds only on this very word, so the guess is exact */
 		wake = RW_READERS(s) == 1 && (s & RW_WRITE_WAITERS);
-		if (wake)
+		if (wake) {
+			ariel_defer_begin();
 			atomic_fetch_add(&r->wakers, 1);        /* interleaving 5 */
+		}
 		if (atomic_compare_exchange_weak_explicit(&r->state, &s, s - 1, memory_order_release,
 							  memory_order_relaxed))
 			break;
-		if (wake)
+		if (wake) {
 			atomic_fetch_sub(&r->wakers, 1);
+			ariel_defer_end();
+		}
 	}
 	RW_HOOK(1);
 	int *held = &ariel_thread()->rdlock_count;
@@ -1083,10 +1364,11 @@ static int rw_unlock(struct ariel_rwlock **slot)
 	if (wake) {
 #if RW_MUTATION != 2
 		pthread_mutex_lock(&r->lk);
-		pthread_cond_broadcast(&r->cv);
+		ariel_waitq_wake_all(&r->sleepers);
 		pthread_mutex_unlock(&r->lk);
 #endif
 		atomic_fetch_sub_explicit(&r->wakers, 1, memory_order_release);  /* r is not touched after */
+		ariel_defer_end();
 	}
 	return 0;
 }
@@ -1112,10 +1394,12 @@ static int rw_destroy(struct ariel_rwlock **slot)
 		return BSD_EINVAL;
 	if (v) {
 		struct ariel_rwlock *r = (struct ariel_rwlock *)v;
+		ariel_defer_begin();
 		pthread_mutex_lock(&r->lk);
 		uint32_t st = atomic_load(&r->state);
 		int busy = (st & RW_WRITE_OWNER) || RW_READERS(st) || r->waiting_writers;
 		pthread_mutex_unlock(&r->lk);
+		ariel_defer_end();
 		if (busy)
 			return BSD_EBUSY;       /* Ariel's own: AnyPS5 and FreeBSD 11.0 answer 0 (open question 3) */
 #if RW_MUTATION != 4
@@ -1167,6 +1451,67 @@ int ariel_pthread_rwlock_trywrlock(struct ariel_rwlock **r)
  * EINVAL for a null pointer */
 int ariel_pthread_rwlock_tryrdlock(struct ariel_rwlock **r)
 { ARIEL_CALL_HOT("%p", (void *)r); return rw_lock(r, 0, 1, 0); }
+
+/* the rwlock attribute (title I; research/clean-room/title-i-rwlockattr.md). One field, as FreeBSD
+ * release/11.0.0 lib/libthr/thread/thr_private.h:334-336; no setter is implemented, so it is always
+ * the default and rw_init needs nothing from it. The live handles are the keys of a search tree:
+ * destroy takes the slot's value out of it, and a value that is not there is refused unread */
+struct ariel_rwlockattr { int pshared; };       /* 0 = private */
+
+static pthread_mutex_t g_rwattr_lk = PTHREAD_MUTEX_INITIALIZER;
+static void *g_rwattr_live;     /* tsearch's root, under g_rwattr_lk */
+
+static int rwattr_cmp(const void *a, const void *b)
+{
+	return ((uintptr_t)a > (uintptr_t)b) - ((uintptr_t)a < (uintptr_t)b);
+}
+
+/* thr_rwlockattr.c:67-81; the slot's old value is not read */
+static int rwattr_init(struct ariel_rwlockattr **slot)
+{
+	if (!slot)
+		return BSD_EINVAL;
+	ariel_defer_begin();
+	struct ariel_rwlockattr *a = calloc(1, sizeof *a);
+	pthread_mutex_lock(&g_rwattr_lk);
+	bool kept = a && tsearch(a, &g_rwattr_live, rwattr_cmp);
+	pthread_mutex_unlock(&g_rwattr_lk);
+	if (kept)
+		*slot = a;
+	else
+		free(a);
+	ariel_defer_end();
+	return kept ? 0 : BSD_ENOMEM;
+}
+
+/* thr_rwlockattr.c:44-57 (null slot, null handle: EINVAL). Ariel's choices, where FreeBSD would free
+ * a bad pointer: the slot is zeroed, and a value that is no live attribute is EINVAL, left as it is */
+static int rwattr_destroy(struct ariel_rwlockattr **slot)
+{
+	if (!slot || !*slot)
+		return BSD_EINVAL;
+	struct ariel_rwlockattr *a = *slot;
+	ariel_defer_begin();
+	pthread_mutex_lock(&g_rwattr_lk);
+	bool live = tdelete(a, &g_rwattr_live, rwattr_cmp) != NULL;
+	pthread_mutex_unlock(&g_rwattr_lk);
+	if (live) {
+#if RW_MUTATION != 5
+		*slot = NULL;
+#endif
+		free(a);
+	}
+	ariel_defer_end();
+#if RW_MUTATION == 6
+	return 0;
+#endif
+	return live ? 0 : BSD_EINVAL;
+}
+
+int scePthreadRwlockattrInit(struct ariel_rwlockattr **a)
+{ ARIEL_CALL_HOT("%p", (void *)a); return sce(rwattr_init(a)); }
+int scePthreadRwlockattrDestroy(struct ariel_rwlockattr **a)
+{ ARIEL_CALL_HOT("%p", (void *)a); return sce(rwattr_destroy(a)); }
 
 /* ============================ thread-specific data keys ============================ */
 
@@ -1335,7 +1680,7 @@ int ariel_pthread_once(int32_t *once, void (*init)(void))
 
 struct ps5_sem {
 	pthread_mutex_t lk;
-	pthread_cond_t cv;              /* a count was posted (signal), or a cancel (broadcast) */
+	struct ariel_waitq sleepers;    /* a post wakes the first one asleep that no other post has woken */
 	uint32_t gen;                   /* the live ticket's generation; 0 while not in use */
 	uint32_t count;
 	unsigned blocked;               /* threads inside sem_wait / sem_timedwait's wait */
@@ -1362,7 +1707,14 @@ static struct ps5_sem *sem_at(uint32_t idx)
 	return page ? &page[idx % SEM_PAGE_OBJS] : NULL;
 }
 
-/* the live object the title's sem_t names, locked; NULL if none */
+static void sem_unlock(struct ps5_sem *s)
+{
+	pthread_mutex_unlock(&s->lk);
+	ariel_defer_end();
+}
+
+/* the live object the title's sem_t names, locked and the raise deferred (until sem_unlock); NULL if
+ * none */
 static struct ps5_sem *sem_lock(void *sem, uint32_t *idx_out)
 {
 	if (!sem)
@@ -1373,9 +1725,10 @@ static struct ps5_sem *sem_lock(void *sem, uint32_t *idx_out)
 	struct ps5_sem *s = gen ? sem_at(idx) : NULL;
 	if (!s)
 		return NULL;
+	ariel_defer_begin();
 	pthread_mutex_lock(&s->lk);
 	if (s->gen != gen) {
-		pthread_mutex_unlock(&s->lk);
+		sem_unlock(s);
 		return NULL;
 	}
 	if (idx_out)
@@ -1386,6 +1739,7 @@ static struct ps5_sem *sem_lock(void *sem, uint32_t *idx_out)
 /* a free index with a fresh generation, or 0 when the table is full or out of memory */
 static uint32_t sem_claim(uint32_t *gen)
 {
+	ariel_defer_begin();
 	pthread_mutex_lock(&g_sem_table_lk);
 	uint32_t idx = g_sem_free;
 	if (idx) {
@@ -1395,10 +1749,8 @@ static uint32_t sem_claim(uint32_t *gen)
 		if (!atomic_load_explicit(&g_sem_page[p], memory_order_relaxed)) {
 			struct ps5_sem *page = calloc(SEM_PAGE_OBJS, sizeof *page);
 			if (page)
-				for (uint32_t i = 0; i < SEM_PAGE_OBJS; i++) {
+				for (uint32_t i = 0; i < SEM_PAGE_OBJS; i++)
 					pthread_mutex_init(&page[i].lk, NULL);
-					pthread_cond_init(&page[i].cv, NULL);
-				}
 			atomic_store_explicit(&g_sem_page[p], page, memory_order_release);
 		}
 		if (atomic_load_explicit(&g_sem_page[p], memory_order_relaxed))
@@ -1408,15 +1760,18 @@ static uint32_t sem_claim(uint32_t *gen)
 		g_sem_gen = 1;
 	*gen = g_sem_gen;
 	pthread_mutex_unlock(&g_sem_table_lk);
+	ariel_defer_end();
 	return idx;
 }
 
 static void sem_release(uint32_t idx)
 {
+	ariel_defer_begin();
 	pthread_mutex_lock(&g_sem_table_lk);
 	sem_at(idx)->next_free = g_sem_free;
 	g_sem_free = idx;
 	pthread_mutex_unlock(&g_sem_table_lk);
+	ariel_defer_end();
 }
 
 int ariel_sem_init(void *sem, int pshared, unsigned value)
@@ -1429,11 +1784,12 @@ int ariel_sem_init(void *sem, int pshared, unsigned value)
 	if (!idx)
 		return sem_error(BSD_ENOMEM);
 	struct ps5_sem *s = sem_at(idx);
+	ariel_defer_begin();
 	pthread_mutex_lock(&s->lk);
 	s->gen = gen;
 	s->count = value;
 	s->blocked = 0;
-	pthread_mutex_unlock(&s->lk);
+	sem_unlock(s);
 	uint64_t ticket = (uint64_t)gen << 32 | idx;
 	memcpy(sem, &ticket, sizeof ticket);
 	return 0;
@@ -1448,7 +1804,7 @@ int ariel_sem_destroy(void *sem)
 		return sem_error(BSD_EINVAL);
 	s->gen = 0;
 	unsigned blocked = s->blocked;
-	pthread_mutex_unlock(&s->lk);
+	sem_unlock(s);
 	memset(sem, 0, sizeof(uint64_t));
 	if (blocked)
 		printf("[warn] sem_destroy %p: %u thread(s) still waiting; they stay blocked (POSIX: undefined)\n",
@@ -1460,14 +1816,63 @@ int ariel_sem_destroy(void *sem)
 
 /* sem_wait and sem_timedwait (timed: abstime on the realtime clock, NULL = no deadline). The order:
  * validity, the cancellation point, a count already there, the time's check, the wait (FreeBSD
- * _sem_clockwait_np). A thread cancelled in the wait takes no count; a post it may have been woken
- * by goes on to another waiter.
+ * _sem_clockwait_np). A thread cancelled in the wait, or ended there by a title's handler, takes no
+ * count; a post it may have been woken by goes on to another waiter (sem_leave). So does a post given to
+ * a thread that a title's handler interrupts (sem_interrupted), and none is given to it while the handler
+ * runs: the count stays for whoever looks first, that thread too when its handler returns.
  * SEM_TEST_HOOKS (test_threads only): sem_test_hook() is called on a cancelled waiter, its decision
  * made, with the semaphore's lock released, so a test can post there: the state of a post that
  * arrives while the waiter is being cancelled (a count there when it acts on the cancel). */
 #ifdef SEM_TEST_HOOKS
 void (*sem_test_hook)(void);
 #endif
+struct sem_waiter {
+	struct ariel_wait w;            /* first */
+	bool posted;                    /* a post woke it, and it has not looked since */
+	bool away;                      /* it runs a title's handler: not asleep, it looks when it is back */
+};
+
+/* a count is there: wake the first waiter asleep that no post has woken yet; s->lk held */
+static void sem_wake_one(struct ps5_sem *s)
+{
+	struct sem_waiter *w = (struct sem_waiter *)s->sleepers.first;
+	while (w && (w->posted || w->away))
+		w = (struct sem_waiter *)w->w.next;
+	if (w) {
+		w->posted = true;
+		ariel_wait_wake(&w->w);
+	}
+}
+
+/* the waiter is out; with no count taken, one that is there goes on to another; s->lk held */
+static void sem_leave(struct ps5_sem *s, struct sem_waiter *w, bool took)
+{
+	ariel_waitq_remove(&s->sleepers, &w->w);
+	s->blocked--;
+	if (!took && s->count)
+		sem_wake_one(s);
+}
+
+static void sem_interrupted(struct ariel_wait *aw)
+{
+	struct sem_waiter *w = (struct sem_waiter *)aw;
+	struct ps5_sem *s = aw->obj;
+	pthread_mutex_lock(&s->lk);
+	w->away = true;
+	__atomic_store_n(&aw->word, 1, __ATOMIC_RELEASE);       /* its sleep ends when the handler returns */
+	if (w->posted && s->count)
+		sem_wake_one(s);
+	pthread_mutex_unlock(&s->lk);
+}
+
+static void sem_abandon(struct ariel_wait *w)
+{
+	struct ps5_sem *s = w->obj;
+	pthread_mutex_lock(&s->lk);
+	sem_leave(s, (struct sem_waiter *)w, false);
+	pthread_mutex_unlock(&s->lk);
+}
+
 static int sem_wait_common(void *sem, bool timed, const struct ps5_timespec *abstime, const char *point)
 {
 	struct ps5_sem *s = sem_lock(sem, NULL);
@@ -1475,7 +1880,12 @@ static int sem_wait_common(void *sem, bool timed, const struct ps5_timespec *abs
 		return sem_error(BSD_EINVAL);
 	int e = 0;
 	struct timespec dl = { 0, 0 };
-	bool cancelled = ariel_cancel_wait_begin(&s->cv);
+	struct sem_waiter w = { .posted = false };
+	ariel_wait_enter(&w.w, s, sem_abandon);
+	w.w.interrupted = sem_interrupted;
+	ariel_waitq_add(&s->sleepers, &w.w, NULL);
+	s->blocked++;
+	bool cancelled = ariel_cancel_wait_begin(&w.w);
 	if (!cancelled && !s->count && timed && abstime) {
 		if (abstime->tv_nsec < 0 || abstime->tv_nsec > 999999999)
 			e = BSD_EINVAL;
@@ -1483,31 +1893,30 @@ static int sem_wait_common(void *sem, bool timed, const struct ps5_timespec *abs
 			dl = (struct timespec){ (time_t)abstime->tv_sec, (long)abstime->tv_nsec };
 	}
 	while (!cancelled && !e && !s->count) {
-		s->blocked++;
-		int r = timed && abstime ? pthread_cond_clockwait(&s->cv, &s->lk, CLOCK_REALTIME, &dl)
-					 : pthread_cond_wait(&s->cv, &s->lk);
-		s->blocked--;
-		cancelled = ariel_cancel_wait_begin(&s->cv);
+		w.posted = false;
+		int r = ariel_wait_sleep(&w.w, &s->lk, CLOCK_REALTIME, timed && abstime ? &dl : NULL);
+		w.away = false;
+		cancelled = ariel_cancel_wait_begin(&w.w);
 		if (!cancelled && r == ETIMEDOUT && !s->count)
 			e = BSD_ETIMEDOUT;
 	}
-	if (cancelled) {
+	if (!cancelled)
+		ariel_cancel_wait_end(&w.w);    /* decided: a cancel arriving now waits for the next point */
 #ifdef SEM_TEST_HOOKS
-		if (sem_test_hook) {
-			pthread_mutex_unlock(&s->lk);
-			sem_test_hook();
-			pthread_mutex_lock(&s->lk);
-		}
-#endif
-		if (s->count && s->blocked)
-			pthread_cond_signal(&s->cv);
+	if (cancelled && sem_test_hook) {
 		pthread_mutex_unlock(&s->lk);
-		ariel_cancel_exit(point);
+		sem_test_hook();
+		pthread_mutex_lock(&s->lk);
 	}
-	ariel_cancel_wait_end();        /* decided above: a cancel arriving now waits for the next point */
-	if (!e)
+#endif
+	bool took = !cancelled && !e;
+	if (took)
 		s->count--;
-	pthread_mutex_unlock(&s->lk);
+	sem_leave(s, &w, took);
+	ariel_wait_leave(&w.w);
+	sem_unlock(s);
+	if (cancelled)
+		ariel_cancel_exit(point);
 	return e ? sem_error(e) : 0;
 }
 
@@ -1534,7 +1943,7 @@ int ariel_sem_trywait(void *sem)
 	bool took = s->count > 0;
 	if (took)
 		s->count--;
-	pthread_mutex_unlock(&s->lk);
+	sem_unlock(s);
 	return took ? 0 : sem_error(BSD_EAGAIN);
 }
 
@@ -1545,13 +1954,12 @@ int ariel_sem_post(void *sem)
 	if (!s)
 		return sem_error(BSD_EINVAL);
 	if (s->count >= PS5_SEM_VALUE_MAX) {
-		pthread_mutex_unlock(&s->lk);
+		sem_unlock(s);
 		return sem_error(BSD_EOVERFLOW);
 	}
 	s->count++;
-	if (s->blocked)
-		pthread_cond_signal(&s->cv);
-	pthread_mutex_unlock(&s->lk);
+	sem_wake_one(s);
+	sem_unlock(s);
 	return 0;
 }
 
@@ -1566,6 +1974,6 @@ int ariel_sem_getvalue(void *sem, int *value)
 	if (!s)
 		return sem_error(BSD_EINVAL);
 	*value = (int)s->count;
-	pthread_mutex_unlock(&s->lk);
+	sem_unlock(s);
 	return 0;
 }

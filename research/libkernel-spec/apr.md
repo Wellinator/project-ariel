@@ -12,7 +12,7 @@ and `sceKernelAprWaitCommandBuffer` (executable).
 ## File ids (implemented 2026-11-07, `system/libs/kernel_apr.c`, test `system/test_files.c`)
 
 - A path goes through the same mounts as `sceKernelOpen` (`kernel_file.c`); it must name an existing
-  regular file, which Ariel opens read only and keeps open for the reads. Ids count from 0
+  regular file ("The files behind the ids" below says when it is open). Ids count from 0
   (`Apr.cpp:118-136`); the same file (device, inode)
   keeps its id, whatever spelling resolved it. The size is the file's size at resolve time.
 - `ToIds`, `ToIdsAndFileSizes` and `WithPrefixToIds[AndFileSizes]` succeed only for the whole list.
@@ -42,6 +42,56 @@ Title A imports five libSceAmpr functions (hash-confirmed C names): `sceAmprComm
   memory the title bound stops the run naming the sizes, where AnyPS5 lets it succeed
   (`Export.cpp:44-89`). Title A binds 1 MiB (`20261107-173800-system`).
 
+### The files behind the ids (2026-12-26)
+
+An id is not a descriptor of the process: nothing in the sources gives the title one, and title I
+resolves several thousand files. Until 2026-12-26 Ariel kept each file open; on the board (soft limit
+1024) the 1024th open failed with EMFILE and the title was told "no such file".
+
+- An id keeps what names its file: the Linux path, device, inode number and creation time (`statx`),
+  the size at resolve time. The creation time tells a file from a later one that was given the same
+  inode number. FAT and exFAT (a USB drive a title plays from) store no inode number, and Linux makes
+  one up each time the file comes back to memory (`iunique`, `fs/fat/inode.c`, `fs/exfat/inode.c`):
+  there the path, in any case, stands for it.
+- What is compared must read the same after Linux drops the file from memory and reads it again. The
+  size is not compared: a file that grew is the same file. The creation time, in Linux 6.18.62:
+
+  | File system | Kept on the drive | Compared |
+  |---|---|---|
+  | ext4 | seconds and nanoseconds (`fs/ext4/ext4.h`, `ext4_encode_extra_time`); inodes of 128 bytes have none, and `statx` says so | whole |
+  | btrfs | seconds and nanoseconds (`otime`, `fs/btrfs/inode.c`) | whole |
+  | exFAT | steps of 10 ms (`fs/exfat/misc.c`, `exfat_set_entry_time`) | steps of 10 ms |
+  | FAT | steps of 10 ms (`fs/fat/misc.c`, `fat_time_unix2fat`) | steps of 10 ms |
+
+  This kernel also cuts exFAT's time in memory to 10 ms (`s_time_gran`, `fs/exfat/super.c`;
+  `timestamp_truncate`, `fs/inode.c`). The time itself can still change on a reload:
+  `exfat_add_entry` takes the entry's time before it searches the directory, `exfat_create` the one in
+  memory after, and only a later write to the file puts that one on the drive
+  (`fs/exfat/namei.c`). So an empty file on FAT or exFAT is known by its path alone; it has no content
+  to take for another's. Not told apart there: a file replaced within the same 10 ms.
+- A read or a stat by id opens the file when it is not open. At most 32 (Ariel's choice) are open at
+  one time; one being read is never closed; files of `/app0` go before those of the writable mounts,
+  then the one unused for longest. A resolve leaves no `/app0` file open. The open runs without APR's
+  lock, so on a slow drive the other threads' resolves and size queries go on.
+- **Cost**: a read of a file that is not open adds `open`, `statx` and the `close` of another. Measured
+  in Docker with a warm cache, when each reopen also had an `fstatfs` (since removed: the resolve
+  already knows the mount's kind): 59.9 us per 4 KiB read over 16 files, all open, and 71.5 us over
+  1000 files, so 11.6 us per read that opens. There is no figure for a slow drive (USB, cold cache).
+- **`/app0`** is read only: a file gone, or another one in its place, is a fault of the drive or
+  of somebody outside the title, and the run stops naming the file.
+- **Writable mounts**: a resolved file stays open while there is room, so an id goes on reading what it
+  resolved after the title deletes or replaces the file, as before. Once more than 32 such files have
+  been in use it may have been closed; then a file gone or replaced stops the run by name. What the
+  console does is unknown (no source); the content of another file is never read for the first. A
+  file renamed keeps its id when resolved by the new name, which the id then takes.
+- With no descriptor left (EMFILE, ENFILE) APR closes one of its own and tries again; when it has none
+  the run stops, naming the path and the cause. It is never ENOENT to the title.
+- Test (`test_ampr`, "descriptors", "changed", "exfat"): 3000 files under a limit of 256. Controls:
+  `APR_PATH_MUTATION` 8 (every file kept open), 9 (the file opened again not compared), 10 (a file in
+  use closed), 11 (an id looked up with the raise not deferred: a handler that ends the thread leaves
+  the lock held; test "handler"), 12 (the open under the lock; "slow open"), 13 (exFAT times compared
+  as read; "exfat").
+
 ## Submission (implemented 2026-11-07, `system/libs/kernel_apr.c`)
 
 - `sceKernelAprSubmitCommandBuffer[AndGetId|AndGetResult]`: the recorded bytes are copied and
@@ -52,7 +102,7 @@ Title A imports five libSceAmpr functions (hash-confirmed C names): `sceAmprComm
 - `sceKernelAprWaitCommandBuffer(id)` returns when that submission has run, at once for an id not
   issued (`:803-807, 925-928`). Submit and Wait are deferred sections for raised exceptions
   (`exceptions.md`), the wait opening the bracket.
-- ReadFile: `pread` from the id's descriptor; bytes past the end of the file read as zero
+- ReadFile: `pread` from the id's file; bytes past the end of the file read as zero
   (`Apr.cpp:200-201`). An unknown id, record or read error stops the run (AnyPS5 aborts).
 - Test (`test_files`): two ReadFile records (one running past the end) submitted, waited, compared
   byte for byte; control: the data at the wrong offset is seen as wrong. On the board

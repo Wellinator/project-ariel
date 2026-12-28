@@ -4,12 +4,16 @@
  * natively (sdk/PROPOSAL-title-loader.md, approved 2026-11-07).
  *
  *   ariel-run --load-only [--control wrong-base] [--exec NAME] [--names TSV] TITLE_DIR
- *   ariel-run --until-trap [--run-for SECONDS [--pad-control | --pad-script FILE]] [--display [--fps]] [--flip-rate-cap N] [--log FILE] [--perf-csv FILE] [--dump-shaders DIR] [--profile] [--control data-entry] [--exec NAME] [--names TSV] TITLE_DIR
+ *   ariel-run --until-trap [--run-for SECONDS [--pad-control | --pad-script FILE]] [--display [--fps]] [--flip-rate-cap N] [--title-option ID=VALUE ...] [--log FILE] [--perf-csv FILE] [--dump-shaders DIR] [--profile] [--control data-entry] [--exec NAME] [--names TSV] TITLE_DIR
  *   ariel-run --coverage [--control hide-ariel] [--exec NAME] TITLE_DIR
  *   ariel-run --send SOCKET 'COMMAND'
+ *   ariel-run --check-fonts
  *
  * --coverage (Part III, import coverage before play; CPU only): see coverage() below; the
  * table across titles is tools/coverage.py.
+ *
+ * --check-fonts: each of the system's font files opened where libSceFont opens it and its SHA-256
+ * checked (libs/font_files.c), a line for each. Exit 0 when all are right, 1 when not. No title is read.
  *
  * TITLE_DIR holds the executable (eboot.bin unless --exec) and the modules the title ships in
  * sce_module/ (*.prx, *.sprx; a dumper's backup copies such as *.prx.esbak are skipped). Nothing in
@@ -50,6 +54,12 @@
  * the title had called sceVideoOutSetFlipRate(1, N), a higher rate of the title's own kept
  * (libs/videoout.c flip_rate_turn). The value for the whole run; a cap word (the status page's,
  * a later step) takes its place when set. Another N is a usage error.
+ * --title-option ID=VALUE (any number, up to the system's limit for a command line; also with --load-only; sdk/PROPOSAL-title-speed-options.md, a
+ * deviation the user chooses): an option of this title's option file, written into its modules in
+ * memory after they are read and before they are relocated (loader/option_load.c). An option that does not
+ * fit this title is not applied, the reason is an [option] line, and the title starts as it is. The
+ * lines are repeated at the run's end. --title-option-dir DIR: another folder of option files than
+ * title-options/ beside this program (the tests).
  * --allow-tess: accepted and does nothing: a tessellated draw reaches the GPU in every run since
  * 2026-12-11 (libs/agc_submit.c tess_draw); kept so the commands and plans that give it still run.
  * --dump-shaders DIR: every geometry or hull shader (types 2-7) the title creates is written to DIR
@@ -111,6 +121,7 @@
  * ARIEL_END_FD (set by the launcher, sdk/PROPOSAL-title-end-notice.md): at an abnormal end (a
  * trap, a stop, a fault, exit 1 / 3 / 4 / 5) one end record with Ariel's error code goes to that
  * descriptor (ariel/title_end.h, docs/ERROR-CODES.md); the exit codes stay as above.
+ * ARIEL_OPTION_FD (set by the launcher): what became of each --title-option (loader/option_file.h).
  */
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -132,8 +143,10 @@
 #include "ariel/device.h"
 #include "ariel/title_end.h"
 #include "build_stamp.h"
+#include "font.h"
 #include "frame_ring.h"
 #include "module.h"
+#include "option_load.h"
 #include "pad_control.h"
 #include "process.h"
 #include "trap.h"
@@ -462,7 +475,7 @@ static void summary_exit(const char *why)
 	 * 20261109-164747-system, title B killed by the bench's timeout) */
 	unsigned left = ariel_agc_submit_settle(3000000000ull);
 	if (left) {
-		snprintf(line, sizeof line, "[run] %u queued GPU buffer(s) not carried out within 3 s\n", left);
+		snprintf(line, sizeof line, "[run] %u queued GPU buffer(s) not carried out (waited 3 s at most)\n", left);
 		ariel_status(line);
 	}
 	char calls[96] = "the calls into Ariel's libraries not counted (--profile or ARIEL_CALL_TIME=1)";
@@ -473,6 +486,7 @@ static void summary_exit(const char *why)
 		 (unsigned long long)((mono_ms() - g_start_ms) / 1000u), ariel_agc_submit_buffers(), ariel_videoout_flips(1),
 		 calls);
 	ariel_status(line);
+	trap_note_say();                        /* the title's options (loader/option_load.c) */
 	ariel_agc_submit_report_queues();       /* W4-a: the held buffers, every queue's state */
 	ariel_videoout_report();
 	perf_report();
@@ -1010,10 +1024,8 @@ static int coverage(const char *dir, const char *exec_name, bool hide)
 		for (unsigned k = 0; k < g_mods[i].nimp; k++)
 			wants_internal |= g_mods[i].imp[k].name && !strcmp(g_mods[i].imp[k].name, "libSceLibcInternal");
 	if (wants_internal && libc == 0 && !stub && n < MAX_MODULES) {
-		if (module_load(&g_mods[n], files[0], n + 1))
+		if (module_load_internal(&g_mods[n], files[0], n + 1))
 			return 1;
-		snprintf(g_mods[n].name, sizeof g_mods[n].name, "libSceLibcInternal=libc.prx");
-		g_mods[n].serves = "libSceLibcInternal";
 		n++;
 	}
 	printf("[cover] %s: the executable and %u module file(s):", dir, nf);
@@ -1086,6 +1098,7 @@ int main(int argc, char **argv)
 	for (unsigned i = 0; i < sizeof ends / sizeof ends[0]; i++)
 		if (r == ends[i].exit) {
 			fflush(stdout);
+			trap_note_say();
 			trap_end(ends[i].code, ends[i].subject, "the log's last [error] / [check] / [return] lines tell why");
 		}
 	return r;
@@ -1095,7 +1108,8 @@ static int run_main(int argc, char **argv)
 {
 	const char *exec_name = "eboot.bin", *ctl = "", *names = NULL, *log = NULL, *perf_csv = NULL;
 	bool load_only = false, until_trap = false, cover = false, pad_control = false;
-	const char *send_sock = NULL, *pad_script = NULL;
+	const char *send_sock = NULL, *pad_script = NULL, *option_dir = NULL;
+	bool options = false;
 	unsigned run_seconds = 0;
 	int flip_rate_cap = 0;
 	bool flip_rate_cap_bad = false;
@@ -1110,6 +1124,8 @@ static int run_main(int argc, char **argv)
 		{ "profile", no_argument, 0, 'p' }, { "coverage", no_argument, 0, 'C' },
 		{ "pad-control", no_argument, 0, 'K' }, { "send", required_argument, 0, 'S' },
 		{ "pad-script", required_argument, 0, 'X' }, { "flip-rate-cap", required_argument, 0, 'R' },
+		{ "title-option", required_argument, 0, 'O' }, { "title-option-dir", required_argument, 0, 'Q' },
+		{ "check-fonts", no_argument, 0, 'N' },
 		{ 0, 0, 0, 0 } };
 	for (int o; (o = getopt_long(argc, argv, "", opts, NULL)) != -1;) {
 		switch (o) {
@@ -1130,6 +1146,17 @@ static int run_main(int argc, char **argv)
 		case 'K': pad_control = true; break;
 		case 'S': send_sock = optarg; break;
 		case 'X': pad_script = optarg; break;
+		case 'O':
+			options = true;
+			if (option_load_arg(optarg)) {
+				fprintf(stderr, "[error] --title-option: out of memory\n");
+				return 1;
+			}
+			break;
+		case 'Q': option_dir = optarg; break;
+		case 'N':
+			setvbuf(stdout, NULL, _IOLBF, 0);
+			return ariel_font_files_check() ? 1 : 0;
 		case 'R':       /* 0, 1 or 2, nothing else */
 			flip_rate_cap = optarg[0] >= '0' && optarg[0] <= '2' && !optarg[1] ? optarg[0] - '0' : 0;
 			flip_rate_cap_bad = !(optarg[0] >= '0' && optarg[0] <= '2' && !optarg[1]);
@@ -1167,7 +1194,7 @@ static int run_main(int argc, char **argv)
 	if (cover) {
 		const bool hide = !strcmp(ctl, "hide-ariel");
 		if (optind != argc - 1 || load_only || until_trap || (*ctl && !hide) || log || run_seconds || g_ariel.display ||
-		    g_ariel.dump_shaders || perf_csv || g_profile) {
+		    g_ariel.dump_shaders || perf_csv || g_profile || options || option_dir) {
 			fprintf(stderr, "usage: %s --coverage [--control hide-ariel] [--exec NAME] TITLE_DIR\n", argv[0]);
 			return 1;
 		}
@@ -1192,7 +1219,7 @@ static int run_main(int argc, char **argv)
 	    ((run_seconds || g_ariel.display || perf_csv || g_ariel.dump_shaders || g_profile || flip_rate_cap) &&
 	     !until_trap) || flip_rate_cap_bad) {
 		fprintf(stderr, "usage: %s --load-only [--control wrong-base] | --until-trap [--run-for SECONDS] [--display [--fps]]\n"
-			"       [--flip-rate-cap 0|1|2] [--log FILE] [--perf-csv FILE] [--dump-shaders DIR] [--profile] [--pad-control | --pad-script FILE (with --run-for)]"
+			"       [--flip-rate-cap 0|1|2] [--title-option ID=VALUE ...] [--title-option-dir DIR] [--log FILE] [--perf-csv FILE] [--dump-shaders DIR] [--profile] [--pad-control | --pad-script FILE (with --run-for)]"
 			"       [--control data-entry] [--exec NAME] [--names TSV] TITLE_DIR\n", argv[0]);
 		return 1;
 	}
@@ -1334,10 +1361,8 @@ static int run_main(int argc, char **argv)
 		ariel_libc_stdio_init();       /* __stdinp / __stdoutp / __stderrp, __srget (libs/libc_stdio.c) */
 	} else if (wants_internal && has_libc && n < MAX_MODULES) {
 		snprintf(path, sizeof path, "%s/libc.prx", sub);
-		if (module_load(&mods[n], path, n + 1))
+		if (module_load_internal(&mods[n], path, n + 1))
 			return 1;
-		snprintf(mods[n].name, sizeof mods[n].name, "libSceLibcInternal=libc.prx");
-		mods[n].serves = "libSceLibcInternal";
 		internal = n++;
 		printf("[title] libSceLibcInternal: a second instance of libc.prx (module id %u)\n", internal + 1);
 		/* its __stdinp / __stdoutp / __stderrp: Ariel's pointers, aimed at this instance's FILE
@@ -1364,6 +1389,10 @@ static int run_main(int argc, char **argv)
 	} else if (wants_internal) {
 		printf("[title] libSceLibcInternal is imported but there is no libc.prx to stand in for it\n");
 	}
+
+	/* the user's options: every module of the start is copied, none is relocated yet (at any later
+	 * place option_load.c applies none) */
+	option_load_apply(option_dir, dir, exec_name, mods, n);
 
 	unsigned max_imports = 0;
 	for (unsigned i = 0; i < n; i++) {

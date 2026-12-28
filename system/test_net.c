@@ -61,6 +61,7 @@ int sceNetCtlRegisterCallback(void (*func)(int event, void *arg), void *arg, int
 int sceNetCtlUnregisterCallback(int cid);
 int sceNetCtlCheckCallback(void);
 int sceNetCtlGetNatInfo(void *info);
+int sceNetCtlInit(void);
 void sceNetCtlTerm(void);
 int sceNetCtlGetResult(int event, int *result);
 struct ariel_net_link { char ifname[IF_NAMESIZE]; uint32_t addr; int wireless; uint32_t mask; int has_mask; };
@@ -1007,6 +1008,42 @@ static int slot_writes(void (*cb)(int, void *), void *arg, int *id)
 	return r;
 }
 
+/* the exit status of one sceNetCtlInit in a fork: 7 when it stops, 0 when it answers 0 */
+static int init_in_fork(void)
+{
+	fflush(stdout);
+	pid_t p = fork();
+	if (p == 0)
+		_exit(sceNetCtlInit() ? 1 : 0);
+	int st = 0;
+	waitpid(p, &st, 0);
+	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+
+/* sceNetCtlInit with title I's own order: Init, GetInfo(14) later, Term at its shutdown. The caller
+ * ran every other function without Init first. */
+static void check_net_ctl_init(void)
+{
+	const char *route = ariel_net_ctl_route;
+	struct ctl_seen a = { 0 };
+	int cid = -1;
+	char info[256];
+	expect("a callback registered before Init", sceNetCtlRegisterCallback(ctl_callback, &a, &cid), 0);
+	expect("Init", sceNetCtlInit(), 0);
+	expect("Init runs no callback", a.calls, 0);
+	expect("the callback registered before Init is checked", sceNetCtlCheckCallback() == 0 && a.calls == 1, 1);
+	expect("a second Init with no Term stops", init_in_fork(), 7);
+	memset(info, 0x5a, sizeof info);
+	expect("after Init, no link: GetInfo(14) NOT_CONNECTED", sceNetCtlGetInfo(14, info), (int)0x80412108);
+	expect("... the info untouched", info[0] == 0x5a && info[255] == 0x5a, 1);
+	ariel_net_ctl_route = g_route_eth;
+	expect("after Init, a link: GetInfo(14)", sceNetCtlGetInfo(14, info) == 0 && !strcmp(info, "192.168.1.20"), 1);
+	ariel_net_ctl_route = route;
+	sceNetCtlTerm();
+	expect("Init after Term answers", init_in_fork(), 0);
+	expect("the callback is still registered", sceNetCtlUnregisterCallback(cid), 0);
+}
+
 /* libSceNetCtl's callbacks, state and NAT info with no link (research/libSceNetCtl-spec.md) */
 static void check_net_ctl(void)
 {
@@ -1104,6 +1141,8 @@ static void check_net_ctl(void)
 		printf("[net] control (must fail): a second delivery gives %d calls, not 1: seen\n", d.calls);
 	}
 	sceNetCtlUnregisterCallback(dcid);
+
+	check_net_ctl_init();
 }
 
 /* a fake /sys/class/net entry: type, ifindex, address, and the "device" / "wireless" entries */

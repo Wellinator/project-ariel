@@ -1,4 +1,4 @@
-# Phase 3 after the tag: HTILE, and the order after the cube
+# Phase 3 after the tag: HTILE, the occlusion count packets, and the order after the cube
 
 Part of the Phase 3 record: [index](../README.md).
 
@@ -82,6 +82,33 @@ Then `20261105-195544-phase3-htile`: 22/22, no kernel message.
 - Observations (`docs/BOARD-FACTS/hardware-ngg-cp-shaders.md`): Hi-Z rejects every tile when the HTILE says Z range
   [0, 0] (0 pixels drawn of 586 554); the gfx1013 Z-range bug was not reproduced by the probe
   (the workaround stays).
+
+## The occlusion count packets (2026-12-23; offline checks pass, not run on the board)
+
+`pixel_pipe_stat_test.c` (`tests/plans/graphics-pixelpipe.tests`, gfx-ok, one case per command) shows
+whether PIXEL_PIPE_STAT_CONTROL, which the system writes in every title's graphics preamble, and
+PIXEL_PIPE_STAT_DUMP work on gfx1013 and leave ZPASS_DONE as it was
+(`research/libSceAgc-spec/fusion-and-pixel-pipe-stat.md`). Words, sources, the recorded cases and the
+checker: `pixel_pipe_stat.h`.
+
+- The draw: a covering triangle cut by the scissor to 480 x 448 = 215040 pixels, D32, no HTILE, no edge
+  near a pixel center, so the count is exact. The color target is checked per pixel, without the counters.
+- Cases: the control word alone; dumps around the draw (bit 63 in 32 words, the sum exact), also on an
+  unaligned 474 x 436 = 206664; ZPASS_DONE without and with a control word; a second control word between
+  the dumps; begin and end in two submissions, the system's preamble before the end. Controls: half the area,
+  every sample failing the depth test, no dumps; the checker, asked for the full count, must refuse.
+- "Before any control word" is not guaranteed by the program: that state outlives a submission
+  and its process (measured 2026-12-24). Only `pps-zpass-first` and `pps-no-control` (the dumps without the set-up; recorded, not judged), run
+  first after a power cycle and before any title, stand for it.
+- DB_COUNT_CONTROL is RADV's for a precise query (0x11000106), except in `pps-edge-title`: the titles'
+  default (0x11000102, without DISABLE_CONSERVATIVE_ZPASS_COUNTS). No source gives its count in a partly
+  covered tile, so that sum must only not be 0 (the Vulkan rule for a query that is not precise); its
+  difference from `pps-edge`'s exact count is recorded. HTILE is off, unlike in most titles.
+- A second submission is sent only if everything judged in the first was right.
+- Offline (`make check`, `pixel_pipe_stat_check`): the words against hand-made ones and against the
+  library's own writers (linked from `system/libs`), the order of the events in every recorded case, the
+  checker on made-up buffers with its controls, and what each case accepts. Not checked there: the
+  rectangle drawn (the pixels judge it on the board) and which preamble `pps-two-submissions` records.
 
 ## After the cube
 

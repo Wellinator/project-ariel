@@ -1,0 +1,71 @@
+# Does the board take a pixel wave with no live lane that ends with `exp mrtN off, off, off, off done (compr) vm`, an
+# export that has done and enables no component? gfx-ok (render node, no screen, no sudo, no compute).
+# RUN 2026-12-26: yes, 23 cases of 31, all passed (docs/BOARD-FACTS/hardware-ngg-cp-shaders.md, last item).
+#
+# A title ends the no-lane path of 1059 of its 1773 pixel programs so (tools/shader_export_scan.py, 2026-12-26).
+# Measured before: `exp null ... done vm` is fine; a wave that ends with NO export freezes the board, 3 of 3
+# (docs/BOARD-FACTS/hardware-ngg-cp-shaders.md). No case here has such a path: nolane_test reads the shader's code
+# first and refuses any other shape than nolane/nolane_fs.s's, before it opens the device, and `make -C tests/graphics
+# check` runs tools/shader_export_scan.py on every blob.
+#
+# Forms (tests/graphics/nolane/nolane.h; the registers are those of the title's shader headers), with the title's
+# program count: mrt4 597, mrt1 360, mrt0 54, mask1 24 and mask2 16 (mrtz, the sample mask, one and two color targets),
+# mrt1-w32 4 (wave32), depth2 2 and depth1 1 (mrtz, the depth), mrt0-rgb 1 (CB_SHADER_MASK without alpha); null is the
+# measured ending, for comparison. Draws, 480 x 448 = 215040 pixels:
+#   live   no lane killed: the control that this shader and state write every pixel
+#   dead   every lane killed: every wave takes the no-lane path; nothing may be written, depth included
+#   split  killed left of column 259: dead waves and live waves in one draw (its live half is the control of the form)
+#   quads  columns 0..2 of every 8 killed: waves that keep some lanes, whole quads and half quads dead
+#   many   64 draws like dead (over 215000 waves), then a live draw on the right part, in one command buffer
+# nl-ctl-alive draws the live picture and asks the checker for the dead one: it must find all 215040 pixels.
+#
+# ORDER: safest first. RUN ONE CASE PER COMMAND and read the kernel log after each. One submission a case, under 5 s.
+# Every *-dead, *-split, *-quads and *-many case from nl-mrt0-dead on may freeze the board (then: power cycle).
+# After exit 2, a ring timeout or a freeze: STOP, no other case.
+# Expected last lines: "[ok] form F, draw D: the fence came back, colors and depth exact", "[end] exit code 0"
+# (nl-ctl-alive: "[ok] control: ... found every pixel of the draw").
+#
+# Not covered: HTILE, DCC, CMASK, tiled color targets, MSAA, blending, another depth function, the title's vertex
+# stage and inputs, fewer bound targets than the program exports; a pass says the ending itself is taken, in these
+# states.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+# See tests/plans/hello.tests for the mode definitions.
+#
+#!exit 0 = ok (or, for the control, the checker found every pixel)
+#!exit 1 = setup error or a refused shader (nothing ran on the GPU)
+#!exit 2 = fence did not signal: likely GPU hang; no other case
+#!exit 3 = a killed pixel or its depth written, a live one missing, a guard changed, or the control not seen
+#!exit 124 = runner timeout
+
+nl-live             | gfx-ok | 30 | ./tests/graphics/nolane_test --form mrt0 --draw live --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mrt0_fs.asb |
+nl-ctl-alive        | gfx-ok | 30 | ./tests/graphics/nolane_test --form mrt0 --draw dead --control alive --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mrt0_fs.asb |
+nl-null-dead        | gfx-ok | 30 | ./tests/graphics/nolane_test --form null --draw dead --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_null_fs.asb |
+nl-null-split       | gfx-ok | 30 | ./tests/graphics/nolane_test --form null --draw split --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_null_fs.asb |
+nl-mrt0-dead        | gfx-ok | 30 | ./tests/graphics/nolane_test --form mrt0 --draw dead --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mrt0_fs.asb |
+nl-mrt0-split       | gfx-ok | 30 | ./tests/graphics/nolane_test --form mrt0 --draw split --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mrt0_fs.asb |
+nl-mrt0-quads       | gfx-ok | 30 | ./tests/graphics/nolane_test --form mrt0 --draw quads --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mrt0_fs.asb |
+nl-mrt0-many        | gfx-ok | 30 | ./tests/graphics/nolane_test --form mrt0 --draw many --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mrt0_fs.asb |
+nl-mrt0-rgb-split   | gfx-ok | 30 | ./tests/graphics/nolane_test --form mrt0-rgb --draw split --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mrt0_fs.asb |
+nl-mrt1-live        | gfx-ok | 30 | ./tests/graphics/nolane_test --form mrt1 --draw live --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mrt1_fs.asb |
+nl-mrt1-dead        | gfx-ok | 30 | ./tests/graphics/nolane_test --form mrt1 --draw dead --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mrt1_fs.asb |
+nl-mrt1-split       | gfx-ok | 30 | ./tests/graphics/nolane_test --form mrt1 --draw split --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mrt1_fs.asb |
+nl-mrt1-w32-live    | gfx-ok | 30 | ./tests/graphics/nolane_test --form mrt1-w32 --draw live --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mrt1_w32_fs.asb |
+nl-mrt1-w32-dead    | gfx-ok | 30 | ./tests/graphics/nolane_test --form mrt1-w32 --draw dead --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mrt1_w32_fs.asb |
+nl-mrt1-w32-split   | gfx-ok | 30 | ./tests/graphics/nolane_test --form mrt1-w32 --draw split --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mrt1_w32_fs.asb |
+nl-mrt4-live        | gfx-ok | 30 | ./tests/graphics/nolane_test --form mrt4 --draw live --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mrt4_fs.asb |
+nl-mrt4-dead        | gfx-ok | 30 | ./tests/graphics/nolane_test --form mrt4 --draw dead --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mrt4_fs.asb |
+nl-mrt4-split       | gfx-ok | 30 | ./tests/graphics/nolane_test --form mrt4 --draw split --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mrt4_fs.asb |
+nl-mrt4-quads       | gfx-ok | 30 | ./tests/graphics/nolane_test --form mrt4 --draw quads --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mrt4_fs.asb |
+nl-mrt4-many        | gfx-ok | 30 | ./tests/graphics/nolane_test --form mrt4 --draw many --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mrt4_fs.asb |
+nl-mask1-live       | gfx-ok | 30 | ./tests/graphics/nolane_test --form mask1 --draw live --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mask1_fs.asb |
+nl-mask1-split      | gfx-ok | 30 | ./tests/graphics/nolane_test --form mask1 --draw split --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mask1_fs.asb |
+nl-mask2-live       | gfx-ok | 30 | ./tests/graphics/nolane_test --form mask2 --draw live --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mask2_fs.asb |
+nl-mask2-dead       | gfx-ok | 30 | ./tests/graphics/nolane_test --form mask2 --draw dead --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mask2_fs.asb |
+nl-mask2-split      | gfx-ok | 30 | ./tests/graphics/nolane_test --form mask2 --draw split --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mask2_fs.asb |
+nl-mask2-many       | gfx-ok | 30 | ./tests/graphics/nolane_test --form mask2 --draw many --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_mask2_fs.asb |
+nl-depth1-live      | gfx-ok | 30 | ./tests/graphics/nolane_test --form depth1 --draw live --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_depth1_fs.asb |
+nl-depth1-split     | gfx-ok | 30 | ./tests/graphics/nolane_test --form depth1 --draw split --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_depth1_fs.asb |
+nl-depth2-live      | gfx-ok | 30 | ./tests/graphics/nolane_test --form depth2 --draw live --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_depth2_fs.asb |
+nl-depth2-dead      | gfx-ok | 30 | ./tests/graphics/nolane_test --form depth2 --draw dead --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_depth2_fs.asb |
+nl-depth2-split     | gfx-ok | 30 | ./tests/graphics/nolane_test --form depth2 --draw split --vs tests/graphics/tri_uv_vs.asb --ps tests/graphics/nolane_depth2_fs.asb |

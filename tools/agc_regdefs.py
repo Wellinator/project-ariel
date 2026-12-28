@@ -24,6 +24,8 @@ TABLES = {
     "v10i": "agc_defaults_v10_internal",
     "v11p": "agc_defaults_v11_primary",
     "v11i": "agc_defaults_v11_internal",
+    "v7p": "agc_defaults_v7_primary",
+    "v7i": "agc_defaults_v7_internal",
 }
 MAX_SLOTS = 256         # the type entry's slot field is 8 bits wide
 CONTEXT_BASE = 0x28000
@@ -73,7 +75,7 @@ def check(rows):
             raise BadData(f"key: {name} hashes to {type_key(name):#010x}, not {r['key']:#010x}")
         if r["bank"] not in range(4) or not set(r["tables"]) <= set(TABLES):
             raise BadData(f"{r['key']:#010x}: bank {r['bank']}, tables {r['tables']}")
-    for version in ("v8", "v10", "v11"):
+    for version in sorted({t[:-1] for t in TABLES}):
         seen = {}       # one value per offset, across the version's public and internal tables
         for table in (t for t in TABLES if t[:-1] == version):
             groups = groups_of(rows, table)

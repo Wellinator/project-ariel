@@ -92,7 +92,11 @@ struct equeue {
 	uint64_t handle;
 	char name[32];
 	pthread_mutex_t m;
+#ifdef ARIEL_VCLOCK
 	pthread_cond_t cv;              /* CLOCK_MONOTONIC */
+#else
+	struct ariel_waitq sleepers;
+#endif
 	struct eq_event *events;        /* list order = report order */
 	bool closed;
 	int refs;                       /* under g_reg */
@@ -127,11 +131,48 @@ static void eq_put(struct equeue *q)
 			n = e->next;
 			free(e);
 		}
+#ifdef ARIEL_VCLOCK
 		pthread_cond_destroy(&q->cv);
+#endif
 		pthread_mutex_destroy(&q->m);
 		free(q);
 	}
 }
+
+/* The sleep of a wait and the wake of every waiter, q->m held. The waits are process.h's ("Waits"), so a
+ * title's handler can end the thread in one (eq_abandon); on the virtual clock (test_vclock and
+ * the tests like it) they go through the clock seam's condition variable, which that clock runs on. */
+#ifdef ARIEL_VCLOCK
+static void eq_wake(struct equeue *q) { clk_cond_broadcast(&q->cv); }
+static int eq_sleep(struct equeue *q, bool timed, uint64_t until)
+{
+	int depth = ariel_defer_open();
+	int e = timed ? clk_cond_timedwait(&q->cv, &q->m, until) : clk_cond_wait(&q->cv, &q->m);
+	ariel_defer_close(depth);
+	return e;
+}
+#else
+static void eq_wake(struct equeue *q) { ariel_waitq_wake_all(&q->sleepers); }
+static void eq_abandon(struct ariel_wait *w)
+{
+	struct equeue *q = w->obj;
+	pthread_mutex_lock(&q->m);
+	ariel_waitq_remove(&q->sleepers, w);
+	pthread_mutex_unlock(&q->m);
+	eq_put(q);                      /* the wait's own reference */
+}
+static int eq_sleep(struct equeue *q, bool timed, uint64_t until)
+{
+	struct timespec dl = { (time_t)(until / 1000000000u), (long)(until % 1000000000u) };
+	struct ariel_wait w;
+	ariel_wait_enter(&w, q, eq_abandon);
+	ariel_waitq_add(&q->sleepers, &w, NULL);
+	int e = ariel_wait_sleep(&w, &q->m, CLOCK_MONOTONIC, timed ? &dl : NULL);
+	ariel_waitq_remove(&q->sleepers, &w);
+	ariel_wait_leave(&w);
+	return e;
+}
+#endif
 
 static struct eq_event *find(struct equeue *q, uintptr_t ident, int16_t filter, struct eq_event ***link)
 {
@@ -192,7 +233,7 @@ static int eq_add(uint64_t eq, uintptr_t ident, int16_t filter, uint16_t flags, 
 	e->opts = opts;
 	e->ready = ready;
 	if (ready && EQUEUE_MUTATION != 14)     /* a waiter already blocked asks the new descriptor too */
-		clk_cond_broadcast(&q->cv);
+		eq_wake(q);
 out:
 	pthread_mutex_unlock(&q->m);
 	eq_put(q);
@@ -214,7 +255,7 @@ int ariel_equeue_trigger(uint64_t eq, uintptr_t ident, int16_t filter, uint32_t 
 		e->ev.data = data;
 		if (set_udata)
 			e->ev.udata = udata;
-		clk_cond_broadcast(&q->cv);
+		eq_wake(q);
 	}
 	pthread_mutex_unlock(&q->m);
 	eq_put(q);
@@ -233,7 +274,7 @@ int ariel_equeue_trigger_fn(uint64_t eq, uintptr_t ident, int16_t filter,
 	if (e && e->enabled) {
 		fn(&e->ev, e->triggered, arg);
 		e->triggered = true;
-		clk_cond_broadcast(&q->cv);
+		eq_wake(q);
 	}
 	pthread_mutex_unlock(&q->m);
 	eq_put(q);
@@ -275,11 +316,13 @@ static int k_CreateEqueue(uint64_t *out, const char *name)
 	if (!q)
 		return sce(BSD_ENOMEM);
 	pthread_mutex_init(&q->m, NULL);
+#ifdef ARIEL_VCLOCK
 	pthread_condattr_t ca;
 	pthread_condattr_init(&ca);
 	pthread_condattr_setclock(&ca, CLOCK_MONOTONIC);
 	pthread_cond_init(&q->cv, &ca);
 	pthread_condattr_destroy(&ca);
+#endif
 	snprintf(q->name, sizeof q->name, "%s", name);
 	pthread_mutex_lock(&g_reg);
 	q->handle = g_next++;
@@ -306,7 +349,7 @@ static int k_DeleteEqueue(uint64_t eq)
 		}
 	pthread_mutex_lock(&q->m);
 	q->closed = true;
-	clk_cond_broadcast(&q->cv);
+	eq_wake(q);
 	pthread_mutex_unlock(&q->m);
 	pthread_mutex_unlock(&g_reg);
 	eq_put(q);                      /* the waiters hold their own references */
@@ -425,9 +468,7 @@ static int k_WaitEqueue(uint64_t eq, struct kevent_ps5 *ev, int num, int *out, c
 				step = true;
 			}
 		}
-		int depth = ariel_defer_open();
-		int w = timo || step ? clk_cond_timedwait(&q->cv, &q->m, until) : clk_cond_wait(&q->cv, &q->m);
-		ariel_defer_close(depth);
+		int w = eq_sleep(q, timo || step, until);
 		if (w && timo && !step) {       /* timed out: one last look */
 			if (!q->closed)
 				n = collect(q, ev, num);

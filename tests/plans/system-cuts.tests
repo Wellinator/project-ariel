@@ -1,0 +1,124 @@
+# A command buffer of more cuts than one kernel job takes IBs for (system/libs/agc_submit.c, "A job
+# past the kernel's IB limit"; system/cq_probe.c part 3; 2026-12-26). No screen, no sudo.
+#
+# New GPU state, never run on gfx1013 by Ariel:
+#  - graphics ring, past 192 IBs: one IB of the system's calls the title's runs (INDIRECT_BUFFER
+#    without CHAIN, as RADV runs secondary command buffers), runs of 8 dwords at 4-byte alignment,
+#    unpadded;
+#  - compute queue, past 125 IBs: the buffer goes on in a further job with its registers written again;
+#    a DMA_DATA of the system's copies each run just before the CP reads it, for those registers.
+#  - the cuts-called cases (system/cq_probe.c part 4): packets title I writes that were not on the
+#    library's list of packets shown to work in a called IB before these cases: ATOMIC_MEM, LOAD_SH_REG_INDEX,
+#    LOAD_UCONFIG_REG_INDEX, CLEAR_STATE (bodies 1 and 2, the context state's push and pop) and
+#    WAIT_REG_MEM64. No hang of these in a graphics-ring IB2 on GFX10 was found in Mesa 26.2.6, the
+#    kernel or docs/BOARD-FACTS; that is no proof: but for LOAD_SH_REG_INDEX, no such packet in
+#    these forms was found in Mesa's command buffers either. The seven cases of the first run passed on
+#    2026-12-26 and the library takes those packets since. Added after its review,
+#    all six passed on 2026-12-26 at the 2026-12-26 22:44 commit (kernel log unchanged), and the gate is let in since:
+#      clear-state, atomic, all   judged harder (the pushed target differs from submission to submission; the
+#                  label read by the CP inside the buffer), run again;
+#      load-cx     LOAD_CONTEXT_REG_INDEX as offset and value pairs, a title's form (Mesa writes the
+#                  offset and count form only, ac_cmdbuf_cp.c:579);
+#      gate        a rendering wait's gate: WAIT_REG_MEM on a label the CPU writes, then PFP_SYNC_ME, both
+#                  written by Mesa in secondaries (radv_cs.h:179, radv_cs.c:216), the whole not seen in a
+#                  called IB. The CPU opens it after 50 ms;
+#      gate-flip   the same right behind a flip's mark. No screen: the program answers for libSceVideoOut.
+#    Added after the second review of the list, passed on 2026-12-26 at the 2026-12-26 23:19 commit (kernel log unchanged), let in since:
+#      pixel-pipe  EVENT_WRITE of PIXEL_PIPE_STAT_DUMP (0x39), a title's occlusion query, which Mesa writes from
+#                  GFX11 on only. The packet, its set-up and the count work on this chip outside a called IB
+#                  (graphics-pixelpipe, 12 of 12). Two queries around draws of 24000 and 15360 samples: begin,
+#                  draw and end in one run, then each in a run of its own; a draw right before and one right
+#                  after must not be counted. Not in `all`, which stays as it passed.
+#    Added after a further review, passed on 2026-12-26 at the 2026-12-26 23:42 commit (kernel log unchanged; the control's copy: 1024
+#    old pixels of 1024), let in since:
+#      cb-data     EVENT_WRITE of FLUSH_AND_INV_CB_PIXEL_DATA (0x31), a title's write-back of the color caches,
+#                  which Mesa never writes. In one run: a draw of 1024 pixels, the event, a RELEASE_MEM of PS_DONE as
+#                  the title writes it, the wait on its label, a copy of the pixels' memory by the CP; then an
+#                  end-of-pipe release, its wait and a second copy, the one judged. No other packet of the run
+#                  writes the caches back; the system's mark behind the run does, so an event in a
+#                  later run than its draw is not judged. Both waits are on labels the same run releases just
+#                  before. Not in `all`.
+#
+# RUN ONE CASE AT A TIME (`ariel test system-cuts <case>`), in this order (safest first), and READ THE KERNEL LOG AFTER EACH CASE. STOP
+# EVERYTHING, no further case, on any of: a kernel message of amdgpu (a ring timeout, a reset, a
+# page fault), exit 7, an exit that is not 0, a freeze. A hang ends in the 2 s stop (exit 7), then the
+# kernel's ring reset. Announce the run. A wrong result ends its command before its next submission.
+#
+# Expected of a graphics or compute case (one submission with each of the two shaders): 2
+# "[probe] cuts:" lines, each with 0 words wrong twice, 0 guards changed, the release word and the
+# events equal to the releases, 0 out of order; last "[probe] cuts <where>:<N>: 4 checks, 0 bad".
+# The [agcdriver] lines give each job's IBs:
+#   graphics:40    84, as they lie (the start stamp, the preamble, 40 runs and marks, the last run,
+#                  the end stamp)
+#   graphics:100, graphics:400    4 (the start stamp, the preamble, the calls, the end stamp)
+#   compute:40     1 job of 82
+#   compute:100    3 jobs, 124, 125 and 39 (a save, a run and a mark a release but in the last job)
+#   compute:400    10 jobs, 124, eight of 125, 65
+# Expected of draw:100 (two offscreen triangles whose context state other called runs set): one
+# "[probe] cuts:" line with 0 pixels wrong in both targets, 0 guards changed, the release word 100,
+# 100 events, 0 out of order; last "[probe] cuts draw:100: 2 checks, 0 bad"; 4 IBs.
+# Expected of a cuts-called case: three submissions, each with a "[probe] called <packet>, <which>"
+# line, then the packet's own result lines; no [bad] line. In order, with the IBs the [agcdriver]
+# lines must give:
+#   control (NOPs in the packets' place)    4: what a CP that ignores the packets leaves is seen
+#   own IBs (40 releases)                  83: the packets work outside a called IB (gate 85, gate-flip 86,
+#                                          all 88: a gate is two IBs more, a flip one)
+#   called (100 releases)                   4: the answer
+# `atomic` and `all` hand over one more buffer after each of the last two (the pop's block: 83, then 4 IBs).
+# The result lines of the called submission:
+#   clear-state   "target 4 pushed: the draw after the pop 0 pixels wrong, the one after the push 0" (own IBs:
+#                 target 5)
+#   atomic        "the label {1, 0}; as the CP read it right behind the packet {1, 0}, in a later run {1, 0}";
+#                 the pop's block: {0, 1} three times
+#   load-cx       "draws 0 and 0 pixels wrong of <n> inside, the decoy's written 0"
+#   gate          "the GPU held <about 50000> us, opened after <50000 or a little more> us; the fill behind it 0
+#                 words not the value written at the opening, 4096 not the one before it, of 4096; 0 flip(s),
+#                 0 out of place". Held about 0: the CP went past the gate. 4096 and 0 words with the time
+#                 held: the PFP read ahead of it (PFP_SYNC_ME)
+#   gate-flip     the same, with "1 flip(s), 0 out of place"
+#   pixel-pipe    "pixel-pipe, begin and end in the draw's run: 32 of 32 words written, 24000 samples counted of 24000
+#                 drawn, guards 0 changed: ok; 0 pixels wrong" and "... in runs of their own: 32 of 32 words written,
+#                 15360 samples counted of 15360 drawn, guards 0 changed: ok; 0 pixels wrong"; the control's: 0 of 32
+#                 words, 0 samples, "not ready", 0 pixels wrong
+#   cb-data       "the target copied at the end of pipe: 1024 pixels drawn, 0 old, of 1024; at the title's PS_DONE
+#                 label (not judged): <n> drawn, <n> old; the target at the end 0 pixels wrong". The control's: more
+#                 than half old (1024 expected), the target at the end 0 wrong. A control with new pixels ("[bad] ...
+#                 control ...: not what an ignored packet leaves", exit 3): something else writes the
+#                 caches back, the case proves nothing and 0x31 stays a stop
+# Last line:
+#   atomic        "[probe] cuts called:atomic:100: 10 checks, 0 bad"
+#   all           "[probe] cuts called:all:100: 34 checks, 0 bad"
+#   any other     "[probe] cuts called:<packet>:100: 6 checks, 0 bad"
+# "[bad] called <packet>, called: ..." alone (exit 3): the packet does not work in a called IB. "[bad]" in
+# the control or the own IBs: the test's fault or the packet's, no answer about the call. A wait that
+# never ends: "[stop] ... not reach a cut in 2 s" or "... did not signal in 2 s" (exit 7), its waits
+# listed above it. A gate that never opens ends so too: the library opens it before it exits. If a packet
+# fails, do not run `all`; if gate fails, not gate-flip either.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+#
+#!exit 0 = every check held
+#!exit 1 = setup error
+#!exit 3 = a check failed ([bad] lines)
+#!exit 7 = a stop by name ([stop]: the walk, a cut or a fence not reached in 2 s)
+#!exit 124 = runner timeout
+
+cuts-graphics-40         | gfx-ok | 60 | ./system/cq_probe --cuts graphics:40 |
+cuts-graphics-100        | gfx-ok | 60 | ./system/cq_probe --cuts graphics:100 |
+cuts-graphics-400        | gfx-ok | 60 | ./system/cq_probe --cuts graphics:400 |
+cuts-draw-100            | gfx-ok | 60 | ./system/cq_probe --cuts draw:100 |
+cuts-compute-40          | gfx-ok | 60 | ./system/cq_probe --cuts compute:40 |
+cuts-compute-100         | gfx-ok | 60 | ./system/cq_probe --cuts compute:100 |
+cuts-compute-400         | gfx-ok | 60 | ./system/cq_probe --cuts compute:400 |
+cuts-called-atomic       | gfx-ok | 60 | ./system/cq_probe --cuts called:atomic:100 |
+cuts-called-load-sh      | gfx-ok | 60 | ./system/cq_probe --cuts called:load-sh:100 |
+cuts-called-load-uc      | gfx-ok | 60 | ./system/cq_probe --cuts called:load-uc:100 |
+cuts-called-clear-state  | gfx-ok | 60 | ./system/cq_probe --cuts called:clear-state:100 |
+cuts-called-wait-mem     | gfx-ok | 60 | ./system/cq_probe --cuts called:wait-mem:100 |
+cuts-called-wait-cpu     | gfx-ok | 60 | ./system/cq_probe --cuts called:wait-cpu:100 |
+cuts-called-load-cx      | gfx-ok | 60 | ./system/cq_probe --cuts called:load-cx:100 |
+cuts-called-gate         | gfx-ok | 60 | ./system/cq_probe --cuts called:gate:100 |
+cuts-called-gate-flip    | gfx-ok | 60 | ./system/cq_probe --cuts called:gate-flip:100 |
+cuts-called-pixel-pipe   | gfx-ok | 60 | ./system/cq_probe --cuts called:pixel-pipe:100 |
+cuts-called-cb-data      | gfx-ok | 60 | ./system/cq_probe --cuts called:cb-data:100 |
+cuts-called-all          | gfx-ok | 60 | ./system/cq_probe --cuts called:all:100 |

@@ -43,6 +43,16 @@
  *      gives one "[settle]" line) after their own line and before the exit, with the 3 s bound; the
  *      settle line is written. Control: a stop with the stand-in told to give no line fails the
  *      line check (it sees the line, or misses it). What the settle itself does is test_agc_submit's.
+ *      The note (trap_note: the title's options) is written by each end too, once; without one, nothing.
+ *
+ * Small stacks (research/clean-room/title-i-fiber.md, D9):
+ *  11. the sampler's and the close handler's signals leave the interrupted stack alone: a thread on a
+ *      filled buffer of 2 KiB (a fiber's context in title I) takes both, and only its own part of the
+ *      buffer changes. Control: with no alternate stack the same check fails.
+ *  12. an exception raised on a thread while the sampler samples it (kernel_exception.c, the real one):
+ *      the title's handler is given a stack pointer of the thread's own stack and runs there, never on
+ *      the alternate stack. Control: the sampler's signal mask emptied, as it was, and the same check
+ *      sees both in the alternate stack.
  */
 #define _GNU_SOURCE
 #include <pthread.h>
@@ -88,7 +98,12 @@ void ariel_agc_submit_exiting(void) { g_exiting_calls++; }
 static const char *g_name = "TestMain";
 const char *ariel_thread_name(void) { return g_name; }
 static void title_handler(int sig, void *uc) { (void)sig; (void)uc; }
-void *ariel_exception_handler(int bsd_signum) { return bsd_signum == 8 ? (void *)title_handler : NULL; }
+int sceKernelInstallExceptionHandler(int signum, void *handler);
+int sceKernelRaiseException(struct ps5_thread *t, int signum);
+/* what kernel_exception.c needs of the loader and of pthread_thread.c; a thread's handle is its host id */
+static __thread uint8_t g_area[ARIEL_THREAD_AREA] __attribute__((aligned(64)));
+struct ariel_thread *ariel_thread(void) { return (struct ariel_thread *)(void *)g_area; }
+int ariel_thread_kill(struct ps5_thread *t, int hostsig) { return pthread_kill((pthread_t)(uintptr_t)t, hostsig); }
 
 /* every mprotect of this process, counted when it takes execute away from a stub page */
 static uintptr_t g_stub_lo, g_stub_hi;
@@ -276,6 +291,168 @@ static void settle_checks(void)
 	expect("control (must fail): the settle line check sees no line", settled_after(line,
 	       "[trap] Ariel stops the run"), 0);
 	g_settle_quiet = false;
+}
+
+/* the note of the run's end, once, in each kind of end */
+static unsigned noted(void (*end)(void))
+{
+	char out[2048];
+	unsigned n = 0;
+	in_child(end, out, sizeof out);
+	for (const char *p = out; (p = strstr(p, "[option] a made-up note\n")); p++)
+		n++;
+	return n;
+}
+
+static void note_checks(void)
+{
+	expect("note, none given: a stop writes none", noted(stop_title), 0);
+	trap_note("[option] a made-up note\n");
+	expect("note, a trap", noted(call_trap), 1);
+	expect("note, a missing data import", noted(touch_data), 1);
+	expect("note, a stop", noted(stop_title), 1);
+	expect("note, a fault", noted(divide), 1);
+	trap_note(NULL);
+}
+
+/* 11. the thread stands on g_small (its top 16 bytes its own) until g_leave */
+static uint8_t g_small[2048] __attribute__((aligned(16)));
+static volatile int g_standing, g_leave;
+static bool g_no_altstack;
+static void *small_stack_fn(void *arg)
+{
+	(void)arg;
+	if (!g_no_altstack)
+		ariel_altstack_on();
+	__asm__ volatile("movq %%rsp, %%rbx\n\t"
+			 "movq %0, %%rsp\n\t"
+			 "movl $1, %1\n"
+			 "1:	pause\n\t"
+			 "cmpl $0, %2\n\t"
+			 "je 1b\n\t"
+			 "movq %%rbx, %%rsp"
+			 : : "r"(g_small + sizeof g_small - 16), "m"(g_standing), "m"(g_leave) : "rbx", "cc", "memory");
+	return NULL;
+}
+/* the exit code: 0 with the buffer as it was, 1 changed, 2 a signal not handled */
+static void small_stack_child(void)
+{
+	char at[256];
+	pthread_t t;
+	memset(g_small, 0xa5, sizeof g_small);
+	trap_term_init();
+	pthread_create(&t, NULL, small_stack_fn, NULL);
+	while (!g_standing)
+		usleep(100);
+	if (trap_sample(t, (uintptr_t)g_small, (uintptr_t)g_small + sizeof g_small, at, sizeof at))
+		_exit(2);
+	pthread_kill(t, SIGTERM);
+	for (int i = 0; i < 2000 && !trap_term_signal(); i++)
+		usleep(1000);
+	if (trap_term_signal() != SIGTERM)
+		_exit(2);
+	g_leave = 1;
+	pthread_join(t, NULL);
+	for (size_t i = 0; i < sizeof g_small; i++)
+		if (g_small[i] != 0xa5)
+			_exit(1);
+}
+static void small_stack_checks(void)
+{
+	char line[1024];
+	expect("small stack: a sample and SIGTERM leave it alone", in_child(small_stack_child, line, sizeof line), 0);
+	g_no_altstack = true;
+	expect("control (must fail): with no alternate stack the check sees the signals' frames",
+	       in_child(small_stack_child, line, sizeof line), 1);
+	g_no_altstack = false;
+}
+
+/* 12. one thread spins, sampled in a loop, while another raises exception 30 on it without a pause */
+enum { RAISE_SAMPLES = 1000, RAISE_SAMPLES_MAX = 20000 };
+static uintptr_t g_alt_lo, g_own_lo, g_own_hi;
+static bool g_open_mask;                /* the control: the sampler's mask empty */
+static volatile unsigned g_exc_runs, g_exc_rsp_alt, g_exc_frame_alt, g_exc_not_own;    /* the target's alone */
+static volatile int g_raise_stop;
+static void where_handler(int sig, void *uc)
+{
+	(void)sig;
+	uintptr_t rsp = *(const uint64_t *)(const void *)((const uint8_t *)uc + 0xf8), fp = (uintptr_t)__builtin_frame_address(0);
+	g_exc_runs++;
+	g_exc_rsp_alt += rsp - g_alt_lo < ARIEL_ALTSTACK_BYTES;
+	g_exc_frame_alt += fp - g_alt_lo < ARIEL_ALTSTACK_BYTES;
+	g_exc_not_own += rsp < g_own_lo || rsp >= g_own_hi || fp < g_own_lo || fp >= g_own_hi;
+}
+static void *raised_fn(void *arg)
+{
+	pthread_attr_t a;
+	void *base = NULL;
+	size_t size = 0;
+	if (pthread_getattr_np(pthread_self(), &a))
+		return arg;
+	pthread_attr_getstack(&a, &base, &size);
+	pthread_attr_destroy(&a);
+	g_own_lo = (uintptr_t)base, g_own_hi = g_own_lo + size;
+	g_alt_lo = (uintptr_t)ariel_altstack_on();
+	__atomic_store_n(&g_standing, 1, __ATOMIC_RELEASE);
+	while (!g_leave)
+		__builtin_ia32_pause();
+	return arg;
+}
+static void *raiser_fn(void *t)
+{
+	while (!g_raise_stop)
+		sceKernelRaiseException(t, 30);
+	return NULL;
+}
+/* the exit code: 0 nothing in the alternate stack, 1 something, 2 the check did not run */
+static void raised_child(void)
+{
+	char at[256];
+	pthread_t t, r;
+	if (sceKernelInstallExceptionHandler(30, (void *)where_handler) || pthread_create(&t, NULL, raised_fn, NULL))
+		_exit(2);
+	while (!__atomic_load_n(&g_standing, __ATOMIC_ACQUIRE))
+		usleep(100);
+	if (!g_alt_lo || trap_sample(t, g_own_lo, g_own_hi, at, sizeof at))    /* installs the sampler */
+		_exit(2);
+	if (g_open_mask) {
+		struct sigaction sa;
+		sigaction(SIGPROF, NULL, &sa);
+		sigemptyset(&sa.sa_mask);
+		sigaction(SIGPROF, &sa, NULL);
+	}
+	if (pthread_create(&r, NULL, raiser_fn, (void *)(uintptr_t)t))
+		_exit(2);
+	unsigned tried = 0, got = 0;
+	while (tried < RAISE_SAMPLES || (g_open_mask && !g_exc_rsp_alt && tried < RAISE_SAMPLES_MAX)) {
+		tried++;
+		got += !trap_sample(t, g_own_lo, g_own_hi, at, sizeof at);
+	}
+	g_raise_stop = 1;
+	pthread_join(r, NULL);
+	g_leave = 1;
+	pthread_join(t, NULL);
+	printf("[raise] %u samples answered of %u, %u exceptions: rsp in the alternate stack %u, the handler's frame "
+	       "there %u, outside the thread's own stack %u\n", got, tried, g_exc_runs, g_exc_rsp_alt, g_exc_frame_alt,
+	       g_exc_not_own);
+	fflush(stdout);
+	if (got < tried / 2 || !g_exc_runs)
+		_exit(2);
+	_exit(g_exc_rsp_alt || g_exc_frame_alt || g_exc_not_own ? 1 : 0);
+}
+static void raised_checks(void)
+{
+	static char out[65536];
+	const char *l;
+	for (int control = 0; control < 2; control++) {
+		g_open_mask = control;
+		expect(control ? "control (must fail): with the sampler's mask empty the check sees the alternate stack" :
+		       "raise: an exception during a sample is given the thread's own stack and runs on it",
+		       in_child(raised_child, out, sizeof out), control);
+		if ((l = strstr(out, "[raise]")))
+			printf("[trap] %s%s", control ? "control, mask empty: " : "", l + 8);
+	}
+	g_open_mask = false;
 }
 
 static void fault_checks(void)
@@ -621,6 +798,7 @@ static void site_checks(void)
 int main(void)
 {
 	expect("trap_init", trap_init(256, 16), 0);
+	expect("a title's handler for signal 8", sceKernelInstallExceptionHandler(8, (void *)title_handler), 0);
 	uint64_t s0 = trap_func("libSceTestA", "AAAAAAAAAAA");
 	expect("a trap before the finalize", s0 != 0, 1);
 	g_stub_lo = (uintptr_t)s0, g_stub_hi = g_stub_lo + 256 * 32;
@@ -640,14 +818,18 @@ int main(void)
 	expect("... names its own import", strstr(line, "libSceTestA:AAAAAAAAAAA") != NULL, 1);
 
 	fault_checks();
+	small_stack_checks();
+	raised_checks();
 	end_checks();
 	term_checks();
 	sample_checks();
 	kept_checks();
 	g_settle = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
 	expect("the settle stand-in's shared page", g_settle != MAP_FAILED, 1);
-	if (g_settle != MAP_FAILED)
+	if (g_settle != MAP_FAILED) {
 		settle_checks();
+		note_checks();
+	}
 	site_checks();     /* last: its fake modules stay in the table */
 
 	printf("[trap] %d checks, %d bad\n", g_checks, g_bad);

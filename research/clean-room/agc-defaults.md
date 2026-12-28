@@ -57,12 +57,13 @@ source are corrected by hand (section 9).
 
 Title A calls `sceAgcInit_0090(&word, 13)` (A+0x3a4954); title H calls `sceAgcInit(8)` and takes anything
 but 0 as a failure (H+0x27177f). B and F ask for version 10 (F+0xa6495e8, and in every logged run of F),
-E for 12, A, C, D and G for 13 (their own calls).
+E for 12, I for 7, A, C, D and G for 13 (their own calls).
 
 | Version asked | Data | Why |
 |---|---|---|
 | 10, 12 | "v10" | titles B (10) and E (12) look up exactly the same 128 public and 28 internal keys; F (10) looks up 50 of these, 48 public |
 | 11, 13 | "v11" | A, C, D and G (13) look up one other key set: 8 public keys more, 4 internal keys fewer |
+| 7 | "v7" (2026-12-23) | title I (SDK 1.00) looks up 126 public and 21 internal keys: v10's public but `UcMemoryMappingMask` and `CxDualSourceBlendControl`, v8's internal but `CxNggModeCntl` |
 | 8 | internal groups only | the system sends them (below); no title asks a getter for 8 |
 | other | the run stops by name | no table exists, and none is invented |
 
@@ -107,7 +108,7 @@ A+0x3a2296; title B the same, B+0x16babfd). The all-ones pair later goes to the 
 ### Ariel's internal contract
 
 `agc_defaults.h` keeps `struct agc_reg`, `struct agc_def_group` and `agc_internal_groups(version, &n)`
-(8, 10/12, 11/13; NULL otherwise). The arrays keep their names, `agc_defaults_v{10,11}_{primary,internal}`
+(7, 8, 10/12, 11/13; NULL otherwise). The arrays keep their names, `agc_defaults_v{7,10,11}_{primary,internal}`
 and `agc_defaults_v8_internal`, each with `_count`. `agc_defaults_v8_primary` goes: nothing uses it.
 
 The internal groups are also what the system writes after its preamble and before a title's buffer
@@ -153,7 +154,7 @@ list and H's walk would depend on the slot order. That holds in the TSV (0xdb, 0
 
 **Pair order, how it is known.** Kyty's order for each group, with these additions:
 
-- *The depth target.* v10 has Kyty's 16 pairs; B copies 16. v11 has 17; A, C, D and G copy 0x88 bytes.
+- *The depth target.* v10 has Kyty's 16 pairs; B copies 16, and so does I (v7). v11 has 17; A, C, D and G copy 0x88 bytes.
   Title A's own code fixes the position of each: it writes the read and write bases to pairs 2 to 5, their
   high parts to pairs 6 to 9, HTILE's high part to 10, the view to 11, HTILE's base to 12, bits
   19-20 of HTILE_SURFACE to **13**, the size to 14 (A+0x3a8dc2..+0x3a8fa4), the depth clear float to 15 and the
@@ -174,20 +175,23 @@ list and H's walk would depend on the slot order. That holds in the TSV (0xdb, 0
 
 The rule, in order. Column `class` says which applied, `source` where, `reason` why.
 
-| Class | Rows | Entries over the five tables | Rule |
+| Class | Rows | Entries over the seven tables | Rule |
 |---|---|---|---|
-| `kyty` | 597 | 1194 | Kyty's value for the same key and register; a family repeats the first element's. One row, `CxDualSourceBlendControl`, takes that of another key |
-| `kyty-read` | 52 | 104 | Kyty's value read as what it encodes (below) |
+| `kyty` | 597 | 1787 | Kyty's value for the same key and register; a family repeats the first element's. One row, `CxDualSourceBlendControl`, takes that of another key |
+| `kyty-read` | 52 | 156 | Kyty's value read as what it encodes (below) |
 | `clear` | 4 | 8 | no Kyty entry: Linux's GFX10 clear state (`clearstate_gfx10.h`) |
-| `reset` | 6 | 14 | no usable Kyty entry: the reset value in `gc_10_1_0_default.h` |
-| `radv` | 7 | 21 | an internal group: what RADV writes on GFX10 |
-| `choice` | 46 | 87 | Ariel's own, with its reason |
-| | **712** | **1428** | |
+| `reset` | 6 | 18 | no usable Kyty entry: the reset value in `gc_10_1_0_default.h` |
+| `radv` | 7 | 27 | an internal group: what RADV writes on GFX10 |
+| `choice` | 46 | 122 | Ariel's own, with its reason |
+| | **712** | **2118** | |
 
-(A row is one entry, shared by the tables of column `tables`: `v8i`, `v10p`, `v10i`, `v11p`, `v11i`.)
+(A row is one entry, shared by the tables of column `tables`: `v7p`, `v7i`, `v8i`, `v10p`, `v10i`, `v11p`, `v11i`.
+Version 7 added no row: each of its keys had one, and nothing found asks for another value.)
 
 | Table | Groups | Registers in banks 0 / 1 / 2 / 3 |
 |---|---|---|
+| v7 public | 126 | 481 / 159 / 27 / 0 |
+| v7 internal | 21 | 3 / 15 / 0 / 5 |
 | v8 internal | 22 | 4 / 15 / 0 / 5 |
 | v10 public | 128 | 482 / 159 / 28 / 0 |
 | v10 internal | 28 | 9 / 15 / 1 / 5 |
@@ -399,8 +403,8 @@ Each has a real mutant: a build switch, or a changed copy of the TSV, with the c
 | 8 | no value of class `kyty`, `clear` or `reset` differs from its source: run by hand by the reviewer against the three public files, not in `make check` | - |
 
 Existing checks that stay, with new numbers: public groups 137 / 128, internal 24 / 28; register counts v11
-488 / 162 / 29 / 0; context-state list 487 pairs for versions 13 and 12; internal registers sent v8 4 / 15 / 0,
-v10 9 / 15 / 1, v11 8 / 12 / 1, on a compute queue 9, 9, 8. In `test_agc_submit.c` the control for the dispatch
+488 / 162 / 29 / 0; context-state list 487 pairs for versions 13 and 12, 481 for 7; internal registers sent v7 3 / 15 / 0, v8 4 / 15 / 0,
+v10 9 / 15 / 1, v11 8 / 12 / 1, on a compute queue 9, 9, 9, 8. In `test_agc_submit.c` the control for the dispatch
 tunnel must expect a value other than 0; "the graphics preamble alone" now differs in 9 of the 16 SH and uconfig
 registers (engines 2 and 3, the four checksums, RSRC4_GS, RSRC4_HS, GE_PC_ALLOC), the compute preamble in 3 of 9.
 In `test_agc.c` the control of the flat state that relied on SH offset 0x080 needs another SH offset, one whose

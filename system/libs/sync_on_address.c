@@ -8,8 +8,12 @@
  *
  * One process-wide table of waiters keyed by the address alone (any width), hashed into buckets of
  * a mutex and a FIFO list. The value is compared under the bucket mutex, which every waker takes,
- * so a wake cannot fall between the check and the sleep. Each waiter sleeps on its own condvar
- * (CLOCK_MONOTONIC) and returns 0 only after a waker picked it: no spurious wakes. Unaligned
+ * so a wake cannot fall between the check and the sleep. Each waiter sleeps on its own record
+ * (process.h, "Waits") and returns 0 only after a waker picked it: no spurious wakes. FreeBSD takes a
+ * thread off the sleep queue before its handler runs, so a wake reaches another waiter
+ * (sys/kern/subr_sleepqueue.c, sleepq_catch_signals): here a waiter that runs a title's handler is
+ * picked only when no other is left on the address (it keeps its place, so no wake is lost to it), and
+ * one that the handler ends leaves the table and passes on a wake it had been picked for. Unaligned
  * addresses work (the value is read with memcpy), and the 64-bit form compares all 64 bits, which a
  * Linux futex cannot. Timeouts: a pointer to microseconds, null = forever, in/out (the time left,
  * 0 after a timeout); *timeout == 0 is ETIMEDOUT at once. Errors are 0x80020000 | FreeBSD errno:
@@ -32,15 +36,15 @@
 #define NBUCKETS        256
 
 struct waiter {
+	struct ariel_wait w;            /* first */
 	const void *addr;
 	bool woken;
-	pthread_cond_t cv;
-	struct waiter *next;
+	bool away;                      /* it runs a title's handler */
 };
 
 struct bucket {
 	pthread_mutex_t lk;
-	struct waiter *head, *tail;
+	struct ariel_waitq q;
 };
 
 static struct bucket g_buckets[NBUCKETS];
@@ -65,19 +69,42 @@ static uint64_t now_us(void)
 	return (uint64_t)t.tv_sec * 1000000u + (uint64_t)t.tv_nsec / 1000u;
 }
 
-static void unlink_waiter(struct bucket *b, struct waiter *w)
+/* wakes up to want waiters on addr in arrival order, those asleep before those in a title's handler;
+ * b->lk held; returns how many */
+static int wake_on(struct bucket *b, const void *addr, int want)
 {
-	struct waiter *prev = NULL;
-	for (struct waiter *p = b->head; p; prev = p, p = p->next)
-		if (p == w) {
-			if (prev)
-				prev->next = p->next;
-			else
-				b->head = p->next;
-			if (b->tail == p)
-				b->tail = prev;
-			return;
+	int woken = 0;
+	for (int away = 0; away < 2; away++)
+		for (struct waiter *p = (struct waiter *)b->q.first, *next; p && woken < want; p = next) {
+			next = (struct waiter *)p->w.next;
+			if (p->addr != addr || p->away != away)
+				continue;
+			ariel_waitq_remove(&b->q, &p->w);
+			p->woken = true;
+			ariel_wait_wake(&p->w);
+			woken++;
 		}
+	return woken;
+}
+
+static void wait_interrupted(struct ariel_wait *aw)
+{
+	struct bucket *b = aw->obj;
+	pthread_mutex_lock(&b->lk);
+	((struct waiter *)aw)->away = true;
+	__atomic_store_n(&aw->word, 1, __ATOMIC_RELEASE);       /* its sleep ends when the handler returns */
+	pthread_mutex_unlock(&b->lk);
+}
+
+static void wait_abandon(struct ariel_wait *aw)
+{
+	struct waiter *w = (struct waiter *)aw;
+	struct bucket *b = aw->obj;
+	pthread_mutex_lock(&b->lk);
+	ariel_waitq_remove(&b->q, aw);
+	if (w->woken)
+		wake_on(b, w->addr, 1);
+	pthread_mutex_unlock(&b->lk);
 }
 
 static int wait_on(const void *addr, uint64_t expected, unsigned width, unsigned *timeout)
@@ -86,6 +113,7 @@ static int wait_on(const void *addr, uint64_t expected, unsigned width, unsigned
 		return SCE_ETIMEDOUT;
 	if (!addr)
 		return SCE_EFAULT;
+	ariel_defer_begin();
 	pthread_once(&g_once, init_buckets);
 	struct bucket *b = bucket_of(addr);
 	pthread_mutex_lock(&b->lk);
@@ -93,19 +121,13 @@ static int wait_on(const void *addr, uint64_t expected, unsigned width, unsigned
 	memcpy(&v, addr, width);
 	if (v != expected) {
 		pthread_mutex_unlock(&b->lk);
+		ariel_defer_end();
 		return SCE_EAGAIN;
 	}
 	struct waiter w = { .addr = addr };
-	pthread_condattr_t ca;
-	pthread_condattr_init(&ca);
-	pthread_condattr_setclock(&ca, CLOCK_MONOTONIC);
-	pthread_cond_init(&w.cv, &ca);
-	pthread_condattr_destroy(&ca);
-	if (b->tail)
-		b->tail->next = &w;
-	else
-		b->head = &w;
-	b->tail = &w;
+	ariel_wait_enter(&w.w, b, wait_abandon);
+	w.w.interrupted = wait_interrupted;
+	ariel_waitq_add(&b->q, &w.w, NULL);
 	uint64_t start = now_us(), limit = timeout ? *timeout : 0;
 	struct timespec dl;
 	if (timeout) {
@@ -117,15 +139,17 @@ static int wait_on(const void *addr, uint64_t expected, unsigned width, unsigned
 	}
 	int rc = 0;
 	while (!w.woken) {
-		int e = timeout ? pthread_cond_timedwait(&w.cv, &b->lk, &dl) : pthread_cond_wait(&w.cv, &b->lk);
+		int e = ariel_wait_sleep(&w.w, &b->lk, CLOCK_MONOTONIC, timeout ? &dl : NULL);
+		w.away = false;
 		if (e == ETIMEDOUT && !w.woken) {
-			unlink_waiter(b, &w);
+			ariel_waitq_remove(&b->q, &w.w);
 			rc = SCE_ETIMEDOUT;
 			break;
 		}
 	}
 	pthread_mutex_unlock(&b->lk);
-	pthread_cond_destroy(&w.cv);
+	ariel_wait_leave(&w.w);
+	ariel_defer_end();
 	if (timeout) {
 		uint64_t spent = now_us() - start;
 		*timeout = rc ? 0 : (unsigned)(spent >= limit ? 0 : limit - spent);
@@ -157,29 +181,13 @@ int sceKernelSyncOnAddressWait64(uint64_t *addr, uint64_t expected, unsigned *ti
 int sceKernelSyncOnAddressWake(void *addr, int32_t count)
 {
 	ARIEL_CALL_HOT("%p, %d", addr, count);
+	ariel_defer_begin();
 	pthread_once(&g_once, init_buckets);
 	struct bucket *b = bucket_of(addr);
-	int want = count <= 0 ? 1 : count, woken = 0;
 	pthread_mutex_lock(&b->lk);
-	struct waiter *prev = NULL;
-	for (struct waiter *p = b->head; p && woken < want;) {
-		struct waiter *next = p->next;
-		if (p->addr == addr) {
-			if (prev)
-				prev->next = next;
-			else
-				b->head = next;
-			if (b->tail == p)
-				b->tail = prev;
-			p->woken = true;
-			pthread_cond_signal(&p->cv);
-			woken++;
-		} else {
-			prev = p;
-		}
-		p = next;
-	}
+	int woken = wake_on(b, addr, count <= 0 ? 1 : count);
 	pthread_mutex_unlock(&b->lk);
+	ariel_defer_end();
 	return woken;
 }
 

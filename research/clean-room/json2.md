@@ -1,5 +1,7 @@
 # libSceJson2 (`sce::Json`): the behaviour a title sees (clean-room specification)
 
+Title I's rows (2026-12-24) are in [`json2-title-i.md`](json2-title-i.md).
+
 Status: written 2026-12-21 on `main`, step 1 of the clean-room rewrite (`research/clean-room/README.md`)
 of `system/libs/json2.c`, **the whole file**. The read-only audit of 2026-12-08 rates its handler,
 lookup, assignment, parser and decimal-conversion functions H / M-H (close paraphrase of a

@@ -497,4 +497,4 @@ are unchanged (S4 / S5). Titles D and E both run this code.
 
 ## Note of 2026-12-03: S4, the mapping records on trees (landed, review PASS)
 
-`g_maps` and its index `g_by_va` are now `system/libs/kd_maps.h`; detail, tests, controls: `tools/README.md`.
+`g_maps` and its index `g_by_va` are now `system/libs/kd_maps.h`; detail, tests, controls: `tools/README/direct-memory-tables.md`.

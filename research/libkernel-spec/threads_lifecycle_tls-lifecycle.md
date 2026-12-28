@@ -51,11 +51,14 @@ Part of [threads_lifecycle_tls.md](threads_lifecycle_tls.md) (the index).
   routine instead of a host thread exit; Kyty calls the host `pthread_exit`.
 - **Errors**: none.
 - **Ariel**: the exit work (cleanup handlers, destructor list, key destructors, dynamic TLS freed,
-  value published), then `longjmp` to the return point the start routine recorded, which returns
+  value published), then a jump (the compiler's `__builtin_longjmp`; glibc's `longjmp` would run the
+  clean-up of a glibc wait it leaves) to the return point the start routine recorded, which returns
   normally from the glibc thread function. Not `pthread_exit`: glibc's forced unwind would walk
   the title's frames, whose unwind tables glibc does not know (glibc behaviour, not checked in a
   source here; a board test should confirm before relying on either). On the main thread: the
-  process ends with the main-thread rules (open).
+  process ends with the main-thread rules (open). Called by a title's exception handler while the
+  thread is inside a wait, the exit work first takes the thread out of that wait
+  (`system/libs/process.h`, "Waits").
 - **Sources**: AnyPS5 `Thread.cpp:1339-1356`, `819-839`, `1112-1118`; Kyty `Pthread.cpp:2257-2262`,
   `1913-1946`.
 - **Open**: what `scePthreadExit` on the main thread does on the PS5.

@@ -432,8 +432,10 @@ static int fold_case(int rootfd, const char *rel, char *out, size_t outsz)
 				hits++;
 			}
 		closedir(d);
-		if (hits != 1)
+		if (hits != 1) {
+			errno = ENOENT;
 			return -1;
+		}
 		size_t l = strlen(out);
 		snprintf(out + l, outsz - l, "%s%s", l ? "/" : "", found);
 	}
@@ -568,14 +570,30 @@ static long app0_openat(const char *p, const char *rel, int lf, int mode)
 		if (!fold_case(g_app0_fd, rel, folded, sizeof folded)) {
 			printf("[file] \"%s\" found as \"/app0/%s\" (case-insensitive match)\n", p, folded);
 			fd = openat2_beneath(g_app0_fd, folded, lf, mode);
-		} else {
+		} else if (errno != EMFILE && errno != ENFILE) {  /* no descriptor to look with is not "no file" */
 			errno = ENOENT;
 		}
 	}
 	return fd;
 }
 
-static unsigned char g_fd_app0[65536];     /* descriptors opened under /app0 (stat: read only) */
+/* descriptors opened under /app0 (stat: read only). A number's mark is cleared before the number is
+ * given back (every close of a do_open descriptor goes through do_close or ariel_file_close_ro), so
+ * a free number never carries one, whatever opens it next: a device, a socket, a pipe. A duplicate
+ * is the same open file (dup(2)) and takes its source's mark (ariel_file_duplicated) */
+static _Atomic unsigned char g_fd_app0[65536];
+
+static void set_app0_mark(int fd, bool on)
+{
+	if (fd >= 0 && fd < (int)sizeof g_fd_app0)
+		g_fd_app0[fd] = on;
+}
+
+/* kernel_socket.c (fcntl's duplications): `to` is now the open file of `from` */
+void ariel_file_duplicated(int from, int to)
+{
+	set_app0_mark(to, from >= 0 && from < (int)sizeof g_fd_app0 && g_fd_app0[from]);
+}
 
 /* resolve and open; a FreeBSD errno (negative) or the Linux descriptor */
 /* the files the title opened so far and the last one (ariel-run's live status) */
@@ -644,16 +662,40 @@ static int do_open(const char *path, int flags, int mode)
 	}
 	printf("[file] open \"%s\" flags %#x -> fd %ld\n", p, flags, fd);
 	opened(p);
-	if (fd < (long)sizeof g_fd_app0)
-		g_fd_app0[fd] = 1;
+	set_app0_mark((int)fd, true);
 	return (int)fd;
 }
 
-/* kernel_apr.c: open a title path read only through the same mounts; the Linux descriptor or -1 */
+/* kernel_apr.c, share.c: open a title path read only through the same mounts; the Linux descriptor or
+ * a negative FreeBSD errno. It is closed with ariel_file_close_ro, never close(2) */
 int ariel_file_open_ro(const char *path)
 {
-	int fd = do_open(path, 0, 0);
-	return fd < 0 ? -1 : fd;
+	return do_open(path, 0, 0);
+}
+
+/* kernel_apr.c: whether a descriptor of ariel_file_open_ro is a file under /app0 */
+bool ariel_file_is_app0(int fd)
+{
+	return fd >= 0 && fd < (int)sizeof g_fd_app0 && g_fd_app0[fd];
+}
+
+/* kernel_apr.c: open again, by its Linux path, a file ariel_file_open_ro has opened before (app0: what
+ * ariel_file_is_app0 answered then); the descriptor or a negative Linux errno. Not logged and not
+ * counted: the title opens nothing here. O_NONBLOCK: a FIFO now in the file's place must not hang the
+ * open; a regular file ignores it (open(2)) */
+int ariel_file_open_host_ro(const char *host, bool app0)
+{
+	int fd = open(host, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+	if (fd < 0)
+		return -errno;
+	set_app0_mark(fd, app0);
+	return fd;
+}
+
+void ariel_file_close_ro(int fd)
+{
+	set_app0_mark(fd, false);
+	close(fd);
 }
 
 int sceKernelOpen(const char *path, int flags, uint16_t mode)
@@ -689,10 +731,9 @@ static int do_close(int d)
 	/* its read / write events go first, as the reference's close (Stdio.cpp:964, before the host
 	 * close), so a number the host reuses at once never loses a new event (title-e-lot2.md) */
 	ariel_equeue_descriptor_closed(d);
+	set_app0_mark(d, false);        /* before the number is free: another thread may get it at once */
 	if (close(d))
 		return -bsd_errno(errno);
-	if (d >= 0 && d < (int)sizeof g_fd_app0)
-		g_fd_app0[d] = 0;
 	return 0;
 }
 
@@ -837,6 +878,18 @@ static int do_fstat(int d, struct ps5_stat *sb)
 	if (!sb)
 		return -BSD_EFAULT;
 	to_ps5(&s, sb, d >= 0 && d < (int)sizeof g_fd_app0 && g_fd_app0[d]);
+	return 0;
+}
+
+/* kernel_apr.c (sceKernelAprGetFileStat): the same structure for a descriptor it holds, no call
+ * logged; 0, or a FreeBSD errno with *out left alone */
+int ariel_file_stat_fd(int fd, struct ps5_stat *out)
+{
+	struct ps5_stat st;
+	int r = do_fstat(fd, &st);
+	if (r < 0)
+		return -r;
+	*out = st;
 	return 0;
 }
 

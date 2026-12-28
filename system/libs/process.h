@@ -5,8 +5,14 @@
 #ifndef ARIEL_LIBS_PROCESS_H
 #define ARIEL_LIBS_PROCESS_H
 
+#include <errno.h>
+#include <linux/futex.h>
+#include <pthread.h>
 #include <signal.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
+#include <time.h>
+#include <unistd.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -62,6 +68,10 @@ struct ariel_process {
 
 extern struct ariel_process g_ariel;
 
+/* sceKernelGetProcParam for the libSceLibcInternal stand-in alone (kernel_rtld.c): the title's
+ * process parameters without the title's heap replacements and heap settings */
+void *ariel_libc_internal_proc_param(void);
+
 /* The direct-memory figures shared by kernel_memory.c (the told size) and kernel_direct.c (the
  * pool), sdk/PROPOSAL-direct-memory-pool.md S4. The RAM floor: what stays free outside GTT for the
  * title's own process and the page cache, an Ariel figure from S2 (title D's process held 307 MiB
@@ -104,6 +114,7 @@ static inline unsigned ariel_nmods(void) { return __atomic_load_n(&g_ariel.nmods
 #define ARIEL_TLS_BLOCK (2u << 20)
 #define ARIEL_THREAD_AREA 256
 struct ps5_thread;
+struct ariel_wait;
 struct ariel_thread {
 	int errno_bsd;          /* the title's errno, FreeBSD numbers (__error, kernel_time.c) */
 	struct ps5_thread *self;        /* this thread's PS5 thread object (pthread_thread.c) */
@@ -111,19 +122,27 @@ struct ariel_thread {
 	int pending;            /* a raised exception arrived inside one: raise it again at the end */
 	uint32_t sigmask[4];    /* the title's FreeBSD signal mask (kernel_signal.c) */
 	const char *dlerror;    /* the pending dlerror() message, a constant string (kernel_module.c) */
+	struct ariel_fiber_run *fiber;  /* what sceFiberRun left on this thread's stack; NULL: in no fiber (fiber.c) */
 	int errno_net;          /* libSceNet's errno cell, FreeBSD numbers (sceNetErrnoLoc, net.c) */
 	int cancel_type;        /* pthread_setcanceltype: 0 deferred, 2 asynchronous; recorded only */
 	void *altstack_sp;      /* sigaltstack: the title's alternate signal stack (kernel_signal.c); */
 	size_t altstack_size;   /* kept when disabled, as FreeBSD's td_sigstk; */
 	int altstack_on;        /* 0 = SS_DISABLE, a new thread's state (zero-initialized TLS) */
 	int rdlock_count;       /* read locks this thread holds, over all rwlocks (pthread_sync.c) */
+	struct ariel_wait *waiting;     /* this thread's innermost wait ("waits", below) */
 };
 struct ariel_thread *ariel_thread(void);
 
 /* kernel_exception.c: the host signal that carries sceKernelRaiseException, and the deferral of
  * its delivery while the thread holds a lock of Ariel's. begin/end bracket a locked section
  * (nesting allowed); open/close let a wait inside one be interrupted (the thread can be stopped
- * while it blocks) and restore the depth after. */
+ * while it blocks) and restore the depth after. Open only with no lock held and outside glibc's own
+ * waits (ariel_wait_sleep): the handler may never come back (scePthreadExit).
+ * ARIEL_WAIT_MUTATION (test_ksync's controls, never in a build Ariel runs): 1 nothing is deferred,
+ * 2 a thread that ends inside a wait leaves its record there. */
+#ifndef ARIEL_WAIT_MUTATION
+#define ARIEL_WAIT_MUTATION 0
+#endif
 #define ARIEL_RAISE_SIGNAL SIGUSR1
 static inline void ariel_defer_check(struct ariel_thread *t)
 {
@@ -133,12 +152,16 @@ static inline void ariel_defer_check(struct ariel_thread *t)
 static inline void ariel_defer_begin(void)
 {
 	struct ariel_thread *t = ariel_thread();
+	if (ARIEL_WAIT_MUTATION == 1)
+		return;
 	__atomic_store_n(&t->defer, t->defer + 1, __ATOMIC_RELAXED);
 	__atomic_signal_fence(__ATOMIC_SEQ_CST);
 }
 static inline void ariel_defer_end(void)
 {
 	struct ariel_thread *t = ariel_thread();
+	if (ARIEL_WAIT_MUTATION == 1)
+		return;
 	__atomic_signal_fence(__ATOMIC_SEQ_CST);
 	__atomic_store_n(&t->defer, t->defer - 1, __ATOMIC_RELAXED);
 	ariel_defer_check(t);
@@ -157,6 +180,104 @@ static inline void ariel_defer_close(int depth)
 	struct ariel_thread *t = ariel_thread();
 	__atomic_store_n(&t->defer, depth, __ATOMIC_RELAXED);
 	__atomic_signal_fence(__ATOMIC_SEQ_CST);
+}
+
+/* Waits: the one way a title's thread sleeps on an object of Ariel's (condition variables, read/write
+ * locks, barriers, sem_t, scePthreadJoin, the POSIX sleeps, event flags, semaphores, event queues,
+ * waits on an address). The thread puts a record on its own stack, queues it in the object under the
+ * object's lock, and sleeps on the record's futex word with that lock released. A title's exception
+ * handler can interrupt the sleep and never return (scePthreadExit): the raise is deferred everywhere
+ * else in the call, so at that moment the thread holds no lock of Ariel's and is in no glibc wait
+ * (whose condition variable would keep counting it), and all it leaves behind is its records. They
+ * are chained in ariel_thread()->waiting, innermost first (a handler that waits nests its own), and the
+ * exit work (pthread_thread.c) calls each one's abandon, which takes the object's lock and undoes the
+ * wait. A waker reaches a record only through the object's queue and under its lock, and wakes it as
+ * its last access, so it never touches one whose thread has gone.
+ * While the handler runs the thread is not asleep, and it may stay there for long (a stop-the-world), so
+ * a wake that only one waiter gets must not end with it: FreeBSD takes a thread off the sleep queue
+ * before its handler runs. A wait whose wakers choose one waiter sets `interrupted` after
+ * ariel_wait_enter; kernel_exception.c calls it on the innermost wait just before the title's handler,
+ * and the wait marks its record away until its sleep returns. A condition variable sets none: its wakeup
+ * is settled when it is given (research/clean-room/title-i-libkernel.md, section 2). */
+struct ariel_wait {
+	uint32_t word;                  /* the futex: 1 = look again */
+	bool queued;
+	struct ariel_wait *prev, *next; /* in the object's queue, under its lock */
+	void *obj;                      /* the object, for abandon */
+	void (*abandon)(struct ariel_wait *w);  /* on the ending thread, deferred, no lock held */
+	void (*interrupted)(struct ariel_wait *w);      /* a title's handler is about to run; the same; may be NULL */
+	struct ariel_wait *outer;       /* the wait of this thread that a title's handler interrupted */
+	struct ariel_wait *cancel_outer;        /* the same for the cancel registration (pthread_thread.c) */
+};
+struct ariel_waitq { struct ariel_wait *first, *last; };
+
+static inline long ariel_futex_wait(uint32_t *word, uint32_t val, clockid_t clock, const struct timespec *dl)
+{
+	int op = FUTEX_WAIT_BITSET_PRIVATE | (clock == CLOCK_REALTIME ? FUTEX_CLOCK_REALTIME : 0);
+	return syscall(SYS_futex, word, op, val, dl, NULL, FUTEX_BITSET_MATCH_ANY) ? errno : 0;
+}
+static inline void ariel_futex_wake(uint32_t *word, int n)
+{
+	syscall(SYS_futex, word, FUTEX_WAKE_PRIVATE, n, NULL, NULL, 0);
+}
+/* the calling thread's wait begins / ends; the raise deferred */
+static inline void ariel_wait_enter(struct ariel_wait *w, void *obj, void (*abandon)(struct ariel_wait *))
+{
+	struct ariel_thread *t = ariel_thread();
+	*w = (struct ariel_wait){ .obj = obj, .abandon = abandon, .outer = t->waiting };
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
+	__atomic_store_n(&t->waiting, w, __ATOMIC_RELAXED);
+}
+static inline void ariel_wait_leave(struct ariel_wait *w)
+{
+	__atomic_store_n(&ariel_thread()->waiting, w->outer, __ATOMIC_RELAXED);
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
+}
+/* the queue, under the object's lock: w before `at` (NULL: last); remove does nothing when w is out */
+static inline void ariel_waitq_add(struct ariel_waitq *q, struct ariel_wait *w, struct ariel_wait *at)
+{
+	w->next = at;
+	w->prev = at ? at->prev : q->last;
+	*(w->prev ? &w->prev->next : &q->first) = w;
+	*(at ? &at->prev : &q->last) = w;
+	w->queued = true;
+}
+static inline void ariel_waitq_remove(struct ariel_waitq *q, struct ariel_wait *w)
+{
+	if (!w->queued)
+		return;
+	*(w->prev ? &w->prev->next : &q->first) = w->next;
+	*(w->next ? &w->next->prev : &q->last) = w->prev;
+	w->queued = false;
+}
+/* under the object's lock: w's thread looks again */
+static inline void ariel_wait_wake(struct ariel_wait *w)
+{
+	__atomic_store_n(&w->word, 1, __ATOMIC_RELEASE);
+	ariel_futex_wake(&w->word, 1);
+}
+static inline void ariel_waitq_wake_all(struct ariel_waitq *q)
+{
+	for (struct ariel_wait *w = q->first; w; w = w->next)
+		ariel_wait_wake(w);
+}
+/* sleeps until woken or the absolute time dl on `clock` (NULL: none): 0 = look again, or ETIMEDOUT.
+ * lk (may be NULL) is held on entry and on return, and the raise deferred, both given up only for the
+ * sleep. A wake sent before the sleep is kept in the word. The word is cleared with lk held, so the
+ * caller must look at everything a waker may have changed (a registered wait's cancel included:
+ * ariel_cancel_wait_begin again) before it sleeps again. */
+static inline int ariel_wait_sleep(struct ariel_wait *w, pthread_mutex_t *lk, clockid_t clock,
+				   const struct timespec *dl)
+{
+	if (lk)
+		pthread_mutex_unlock(lk);
+	int depth = ariel_defer_open();
+	long e = ariel_futex_wait(&w->word, 0, clock, dl);
+	ariel_defer_close(depth);
+	if (lk)
+		pthread_mutex_lock(lk);
+	__atomic_store_n(&w->word, 0, __ATOMIC_SEQ_CST);
+	return e == ETIMEDOUT ? ETIMEDOUT : 0;
 }
 
 /* pthread_thread.c: the title's executable TLS of the calling thread, .tdata copied and the rest
@@ -204,18 +325,22 @@ int ariel_thread_cpu_clock(int tid, clockid_t *out);
 /* pthread_sync.c: run the calling thread's key destructors (up to 4 passes), at thread exit */
 void ariel_keys_run_destructors(void);
 /* pthread_thread.c: thread cancellation (research/clean-room/pthread.md, section 5). A cancellation
- * point registers the glibc condition it is about to wait on (begin, with the wait's own mutex
- * held; true = a cancel is already pending, nothing registered; called again after a wakeup it
- * re-checks, keeping the registration on false), waits, clears it (end; true = act on the cancel).
+ * point registers the wait it is about to sleep in (begin, with the wait's own lock held; true = a
+ * cancel is already pending, nothing registered; called again after a wakeup it re-checks, keeping
+ * the registration on false), sleeps, ends it (end; true = act on the cancel). Both with the raise
+ * deferred.
  * check acts on a pending cancel, exit acts unconditionally (scePthreadExit with PTHREAD_CANCELED,
  * logged with the point's name). sleep: the POSIX sleeps (a cancel wakes one of any length). On a
  * thread Ariel did not start every call is a no-op. */
-#include <pthread.h>
-bool ariel_cancel_wait_begin(pthread_cond_t *cv);
-bool ariel_cancel_wait_end(void);
+bool ariel_cancel_wait_begin(struct ariel_wait *w);
+bool ariel_cancel_wait_end(struct ariel_wait *w);
 void ariel_cancel_check(const char *point);
 __attribute__((noreturn)) void ariel_cancel_exit(const char *point);
 void ariel_cancel_sleep(uint64_t ns, const char *point);
+/* pthread_thread.c: t is a thread of this run that has neither finished nor been joined
+ * (scePthreadCondSignalto, pthread_sync.c). Takes the registry's lock, then the thread's, the raise
+ * deferred: call it with no lock of a synchronisation object held */
+bool ariel_thread_is_live(struct ps5_thread *t);
 /* kernel_equeue.c: Ariel's own event producers (VideoOut flips, GPU events) on a title's queue.
  * add: adds or updates (ident, filter) with EV_ADD | flags; trigger: marks it triggered with fflags
  * and data (and udata when set_udata), waking the waiters; remove: deletes it. 0 or the SCE code
@@ -248,7 +373,8 @@ void ariel_equeue_descriptor_closed(int fd);
 void ariel_equeue_receive_shut(int fd);
 /* agc_submit.c: waits up to timeout_ns for the GPU buffers a title queued to be carried out; the
  * number left (the loader's import trap and the run's end call it; a stop calls
- * ariel_agc_submit_settle_stop, the worker may be its caller); it closes the queue: a later
+ * ariel_agc_submit_settle_stop, the worker may be its caller). Both end early when only held buffers
+ * that no GPU work left can release remain, named in a [settle] line; it closes the queue: a later
  * submission waits until the exit. Then fix B (research/teardown-freeze.md): a job of the title
  * still unsignaled on a ring keeps the process (its VM) until the kernel times it out, at most 12 s,
  * 24 s for two hung jobs on one ring (its [settle] line printed) */

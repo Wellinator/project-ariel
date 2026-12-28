@@ -240,10 +240,10 @@ static bool cap_order(bool page)
 	cap_menu(&m, 0, page, CAP_ID, 0, &t);
 	bool ok = m.focus == HM_ROW_RESUME;
 	for (unsigned r = 1; r < HM_ROWS; r++)
-		ok &= press(&m, ARIEL_PAD_BUTTON_DOWN, &t) == HM_EV_FOCUS && m.focus == r;
+		ok &= !hm_row_on(&m, r) ? r == HM_ROW_PATCHES : press(&m, ARIEL_PAD_BUTTON_DOWN, &t) == HM_EV_FOCUS && m.focus == r;
 	ok &= press(&m, ARIEL_PAD_BUTTON_DOWN, &t) == HM_EV_NONE && m.focus == HM_ROW_CLOSE;
 	ok &= press(&m, ARIEL_PAD_BUTTON_UP, &t) == HM_EV_FOCUS && m.focus == HM_ROW_RATE_CAP;
-	return ok && HM_ROW_RATE_CAP == HM_ROW_HUD_POSITION + 1 && HM_ROW_CLOSE == HM_ROW_RATE_CAP + 1;
+	return ok && HM_ROW_RATE_CAP == HM_ROW_HUD_POSITION + 1 && HM_ROW_CLOSE == HM_ROW_PATCHES + 1 && HM_ROW_PATCHES == HM_ROW_RATE_CAP + 1;
 }
 
 /* Left / Right from Off: Left stops; Right 1, 2 and stops; Left 1, 0 and stops. */
@@ -916,7 +916,7 @@ static int proto_judge(const struct pstate *p, unsigned k, struct canvas *c, uin
 			J(BOX(p->row[j].box, SET_ROWS_X, SET_ROWS_Y + (int)j * step + (j == last ? HMD_APART : 0), SET_ROW_W, row_h),
 			  "the prototype's row %u on the rule (8 apart, the last %d further)", j, HMD_APART);
 		J(hmd_row_top(&m, HM_ROW_RESUME) == (int)lround(p->row[0].box.y + dy), "Resume at the prototype's first row");
-		J(hmd_row_top(&m, HM_ROW_CLOSE) == (int)lround(p->row[last].box.y + dy) - (int)(last - HM_ROW_CLOSE) * step,
+		J(hmd_row_top(&m, HM_ROW_CLOSE) == (int)lround(p->row[last].box.y + dy) - (int)(last - hm_rows_between(&m, HM_ROW_RESUME, HM_ROW_CLOSE)) * step,
 		  "Close title on the rule, apart");
 		J(p->row[0].focused == (m.focus == HM_ROW_RESUME) && p->row[last].focused == (m.focus == HM_ROW_CLOSE),
 		  "the focused row");
@@ -961,7 +961,7 @@ static int proto_judge(const struct pstate *p, unsigned k, struct canvas *c, uin
 		const struct pbox b = p->row[i].box;
 		const double y = b.y + dy + b.h / 2, x = b.x;
 		/* the drawing's row of the same role (over the M3 rows, the last moves up by the rows it lacks) */
-		const double ry = m.view == HM_ASK || i == 0 ? y : y - (double)(p->nrow - HM_ROWS) * step;
+		const double ry = m.view == HM_ASK || i == 0 ? y : y - (double)(p->nrow - 1u - hm_rows_between(&m, HM_ROW_RESUME, HM_ROW_CLOSE)) * step;
 		PX(x + 6, ry, p->row[i].focused ? on : glass, 2, p->row[i].focused ? "the focused row's fill" : "a row's fill");
 		PX(x - 3, ry, veil, 1, "the veil between a row and its ring");
 		PX(x - 8, ry, p->row[i].focused ? on : veil, 2, p->row[i].focused ? "the focus ring" : "no ring on a rest row");

@@ -15,7 +15,11 @@ cp "$board/ARIEL-README.txt" "$images/ARIEL-README.txt"
 system="$version-$(sha256sum "$images/bzImage" | cut -c1-12)"
 bl_conf > "$images/boot-loader.conf"
 bl_entry "$system" "$version" 1 > "$images/boot-entry.conf"
-sed "s/@VERSION@/$version/g; s/@SYSTEM@/$system/g" "$board/genimage.cfg" > "$images/genimage.cfg"
+# The boot partition's fonts, as the package ariel-run left them (boot-fonts/ and its list).
+fonts=""
+while read -r _ name; do fonts="$fonts file ARIEL/fonts/$name { image = \"boot-fonts/$name\" }\\n"; done < "$images/boot-fonts.sha256"
+[ -n "$fonts" ] || { echo "post-image: no fonts in $images/boot-fonts.sha256" >&2; exit 1; }
+sed "s/@VERSION@/$version/g; s/@SYSTEM@/$system/g; s|^[[:space:]]*@FONTS@\$|$fonts|" "$board/genimage.cfg" > "$images/genimage.cfg"
 support/scripts/genimage.sh -c "$images/genimage.cfg"
 
 cd "$images"

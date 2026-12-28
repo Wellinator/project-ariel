@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 /*
- * Project Ariel - libSceAudioIn (titles H and E), research/clean-room/misc.md 3.4.
+ * Project Ariel - libSceAudioIn (titles H, E and I), research/clean-room/misc.md 3.4; HqOpen:
+ * research/libSceAudioIn-spec.md.
  *
  * The board has no microphone (a known deviation, docs/PS5-ALIGNMENT.md). A port opens as on a
  * console with none plugged in: its silent state reads 1 (no device), and each input waits for
@@ -15,6 +16,7 @@
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include <time.h>
 
@@ -28,6 +30,12 @@
 #define AIN_ERROR_PORT_FULL             ((int)0x80260107u)
 #define AIN_ERROR_NOT_OPENED            ((int)0x80260109u)
 #define AIN_ERROR_BUSY                  ((int)0x8026010Au)
+
+/* test_audio_in's controls: 1 HqOpen takes any argument Open takes; 2 a ninth handle once the ports
+ * are full; 3 HqOpen's port with twice the block; 4 IsPadEmbeddedMic takes any handle; 5 it answers 1 */
+#ifndef AUDIO_IN_MUTATION
+#define AUDIO_IN_MUTATION 0
+#endif
 
 #define AIN_SILENT_DEVICE_NONE  1
 #define AIN_PORTS               8
@@ -118,6 +126,32 @@ int sceAudioInAsyncOpen(int user, uint32_t type, uint32_t index, uint32_t len, u
 	return open_port(type, index, len, freq, param);
 }
 
+/* One of Open's ports. Title I opens its microphone with this or, in its other mode, with Open, and
+ * from there on treats the two handles alike. Only its own arguments are known to be good: what the
+ * console answers to others is in no source read, so they stop the run by name. */
+int sceAudioInHqOpen(int user, uint32_t type, uint32_t index, uint32_t len, uint32_t freq, uint32_t param)
+{
+	ARIEL_CALL("%#x, %u, %u, %u, %u, %#x", (unsigned)user, type, index, len, freq, param);
+#if AUDIO_IN_MUTATION != 1
+	if (type != 1 || index != 0 || len != 128 || freq != 48000 || param != 2) {
+		char why[192];
+		snprintf(why, sizeof why, "libSceAudioIn: HqOpen with type %u, index %u, %u frames, %u Hz, format %#x (only "
+			 "1, 0, 128, 48000, 0x2 is known; no source for the others)\n", type, index, len, freq, param);
+		ariel_stop(why);
+		return AIN_ERROR_INVALID_PARAM;
+	}
+#endif
+#if AUDIO_IN_MUTATION == 3
+	len *= 2;
+#endif
+	int r = open_port(type, index, len, freq, param);
+#if AUDIO_IN_MUTATION == 2
+	if (r == AIN_ERROR_PORT_FULL)
+		r = AIN_HANDLE_BASE + AIN_PORTS;
+#endif
+	return r;
+}
+
 /* one block of silence, returned when its time has passed; a null dest starts the pace over */
 int sceAudioInInput(int handle, void *dest)
 {
@@ -164,6 +198,26 @@ int sceAudioInGetSilentState(int handle)
 	int r = port_of(handle, &i);
 	pthread_mutex_unlock(&g_mx);
 	return r ? r : AIN_SILENT_DEVICE_NONE;
+}
+
+/* 0 for an open port: its microphone is not the pad's own. The 0 is the author's decision (2026-12-27:
+ * the pad's embedded microphone is reported as off / not available) and inferred from the name, not
+ * observed on a console; the handle rule is the other functions'. */
+int sceAudioInIsPadEmbeddedMic(int handle)
+{
+	ARIEL_CALL_HOT("%#x", (unsigned)handle);
+#if AUDIO_IN_MUTATION == 4
+	return 0;
+#endif
+	pthread_mutex_lock(&g_mx);
+	int i;
+	int r = port_of(handle, &i);
+	pthread_mutex_unlock(&g_mx);
+#if AUDIO_IN_MUTATION == 5
+	if (!r)
+		return 1;
+#endif
+	return r;
 }
 
 int sceAudioInClose(int handle)

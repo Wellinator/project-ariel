@@ -393,6 +393,14 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part I, Phase 6: the mini syste
             `docs/BOARD-FACTS/sound-titles-image.md`, "Title A's start on ArielOS"). Open from the
             review: titles B-E not rerun after the 2026-11-24 13:39 commit; the two cache controls run by hand, not built
             into test_unwind; no concurrent-call test. A's ~10 s left at the start: the main menu, held while the author chose (the 2026-11-24 14:59 commit + next commit)
+      - [ ] The titles' option files and the system's fonts in the image, the CJK fonts on the boot partition, both with their
+            update (`sdk/PROPOSAL-font.md`, Amendment 1; `os/README/packages.md`). Built 2026-12-28, checked in QEMU. Reviewed.
+            Left: a QEMU case for the launcher's log not saved while an update holds the boot partition (`os/init/init.c`,
+            `UPDATE_LOCK`); on the board, a title that opens a CJK set, and `ariel sync` on a disk without the fonts.
+            Joined with 0.1.1's two systems the same day (`os/README/boot-fonts.md`): `boot-fonts-test.sh` adapted, not run
+      - [ ] The CJK fonts for a console updated over the network: the release and the updater carry only the `.efi`, so such a console
+            lacks them and a title that opens one stops (`sdk/PROPOSAL-font.md`, "What the update from GitHub must carry"). The
+            author decides before the next version is published
       - [ ] The first launcher run over SSH, the author at the board: the clock state known first, then the
             launcher; `reboot` over SSH returns to Bazzite (seen 2026-11-13, 20 s). **The session's plan ready 2026-11-13** (`os/board-plan.sh`, `os/README/board.md` "The board session"): Bazzite baseline and B1's check, the 4th image boot judged (1-11), A5 with its R / 2 control, the launcher, the watchdog hook (control reboot 0, hook 32), B3's `--probe`; smoke test 16/16 with controls; waiting for the author
     - [x] Audio through the screen: the image has `SND_HDA_INTEL` but not the AMD HDMI/DP codec

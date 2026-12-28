@@ -20,6 +20,7 @@
 #include "library.h"
 #include "move.h"
 #include "page_shapes.h"
+#include "patches.h"
 #include "power.h"
 #include "rate_cap_text.h"
 #include "settings.h"
@@ -646,7 +647,27 @@ struct state {
 	double rate_hz;
 	unsigned rate_gen;
 	unsigned rate_pick;
+	/* The title's Patches (launcher/patches.h; DESIGN/screens.md "Patches"): pt the owner's rows of title pt_title (NULL
+	 * or none: Options has no such item), kept to the page's title by the owner; pt_gen follows pt->gen (state_eq
+	 * compares it). ptop: the screen is open over the page, Options' menu kept open under it (not drawn). */
+	struct patches *pt;
+	unsigned pt_title, pt_gen;
+	bool ptop;
+	bool pt_up;                     /* ptop as the turn began (the owner's, before anything of the turn may close it) */
+	bool pt_lost;                   /* this turn the focus of the open screen, or the screen, went: ui_nav takes no input */
 };
+
+/* The page's Patches at the start of a turn, before its input: p kept to title ti (id NULL: it can have none). */
+static inline void page_patches_turn(struct state *s, struct patches *p, const struct patch_src *src, const char *id, unsigned ti)
+{
+	patches_turn(p);
+	patches_sync(p, src, id);
+	s->pt = p;
+	s->pt_title = ti;
+	s->pt_gen = p->gen;
+	s->ptop = s->ptop && p->n;
+	s->pt_lost = s->pt_up && (p->lost || !s->ptop) && !(p->ctl & PTC_GONE);
+}
 
 /* A token's colour, each channel to the nearest k / 2048 so it is exact in FP16 (launcher/ui.h). */
 static inline float ui_c8(unsigned v) { return (float)((v * 2048u + 127u) / 255u) / 2048.0f; }
@@ -845,22 +866,32 @@ static inline struct home_text_pos home_text_pos(const struct ui_font *f)
 	return p;
 }
 
-/* An action's prompt with its box's corner at the screen's (x, y): the circle's two layers in CSS's order and the
- * button's shape in ink (launcher/prompt.h's regions). */
-static inline void prompt_draw(struct layers *L, const struct lib_geom *g, int x, int y, enum prompt_act act,
-                               const struct ui_theme *th)
+/* A prompt's circle alone, its box's corner at the screen's (x, y): its two layers in CSS's order. */
+static inline void prompt_disc(struct layers *L, const struct lib_geom *g, int x, int y, const struct ui_theme *th)
 {
-	const struct { unsigned region; struct ui_tok tok; } part[] = {
-		{ PROMPT_DISC, th->glass_strong }, { PROMPT_BORDER, th->line }, { PROMPT_NLAYERS + prompt_shapes[act], th->ink },
-	};
+	const struct ui_tok tok[PROMPT_NLAYERS] = { [PROMPT_DISC] = th->glass_strong, [PROMPT_BORDER] = th->line };
 	const unsigned pp = prompt_px(g->lines);
 	unsigned tx, ty;
 	lib_prompt_xy(g, &tx, &ty);
-	for (unsigned i = 0; i < sizeof part / sizeof part[0]; i++) {
+	for (unsigned i = 0; i < PROMPT_NLAYERS; i++) {
 		float col[4];
-		ui_tok_rgba(part[i].tok, col);
-		ui_image_quad(&L->img, x, y, (int)pp, (int)pp, tx + part[i].region * (pp + 1), ty, col);
+		ui_tok_rgba(tok[i], col);
+		ui_image_quad(&L->img, x, y, (int)pp, (int)pp, tx + i * (pp + 1), ty, col);
 	}
+}
+
+/* An action's prompt with its box's corner at the screen's (x, y): the circle and the button's shape in ink
+ * (launcher/prompt.h's regions). */
+static inline void prompt_draw(struct layers *L, const struct lib_geom *g, int x, int y, enum prompt_act act,
+                               const struct ui_theme *th)
+{
+	const unsigned pp = prompt_px(g->lines);
+	unsigned tx, ty;
+	float col[4];
+	prompt_disc(L, g, x, y, th);
+	lib_prompt_xy(g, &tx, &ty);
+	ui_tok_rgba(th->ink, col);
+	ui_image_quad(&L->img, x, y, (int)pp, (int)pp, tx + (PROMPT_NLAYERS + prompt_shapes[act]) * (pp + 1), ty, col);
 }
 
 /* Draws a hint row: each prompt and its verb, in ink (DESIGN.md: one weight, every verb in ink). ox: the grid's
@@ -2139,8 +2170,8 @@ static inline enum ui_nav_res nav_settings(struct state *s, int dx, int dy, bool
 
 static inline unsigned ui_focused(const struct state *s);
 
-/* Options' items at most: the storage actions, then the frame-rate cap */
-#define PAGE_OPTS       (SET_OPTS + 1)
+/* Options' items at most: the storage actions, then the frame-rate cap and the title's Patches */
+#define PAGE_OPTS       (SET_OPTS + 2)
 #define PAGE_CAP_NONE   0xffu   /* state.rate_cap: the title has no setting (a titles.conf entry, no title id) */
 
 /* Title ti's stored frame-rate cap (0..2), or PAGE_CAP_NONE. */
@@ -2174,6 +2205,13 @@ static inline unsigned page_opts(const struct state *s, unsigned nt, struct set_
 		c->label = RCAP_LABEL;
 		rcap_text(cap, s->rate_hz, c->value, sizeof c->value);
 		c->sep = no > 0 || (popt_ctl & POPT_CTL_RULE_ALWAYS);
+		no++;
+	}
+	if (s->pt && s->pt->n && s->pt_title == ti) {   /* opens its own screen: a chevron, no value */
+		struct set_opt *c = &o[no];
+		c->k = SET_ACT_PATCHES;
+		c->label = PATCH_LABEL;
+		c->sep = no > 0 && cap == PAGE_CAP_NONE;
 		no++;
 	}
 	return no;
@@ -2241,6 +2279,12 @@ static inline enum ui_nav_res nav_options(struct state *s, unsigned nt, int dy, 
 			s->rate_pick = rcap_next(page_cap(s, (unsigned)ti));
 			return NAV_RATE_CAP;
 		}
+		if (o[s->pmsel].k == SET_ACT_PATCHES) {
+			patches_open(s->pt);
+			s->pt_gen = s->pt->gen;
+			s->ptop = true;
+			return NAV_MOVED;
+		}
 		s->pmenu = false;
 		s->pask = o[s->pmsel].k;
 		s->pasel = 0;
@@ -2272,6 +2316,8 @@ static inline enum ui_nav_res ui_nav(struct state *s, unsigned nt, int dx, int d
 		s->bell_on = false;
 		s->bar_tab = 0;
 	}
+	if (s->pt_lost)
+		return NAV_NONE;
 	if (s->nlp)                             /* the bell's panel takes every input (left, right and the shoulders: none) */
 		return nav_panel(s, dx, dy, sh, back, ok);
 	if (s->pwr.at != POWER_CLOSED) {        /* the power menu takes every input (left, right and the shoulders: none) */
@@ -2300,6 +2346,15 @@ static inline enum ui_nav_res ui_nav(struct state *s, unsigned nt, int dx, int d
 				return NAV_NONE;
 			s->info = false;
 			return NAV_MOVED;
+		}
+		if (s->ptop && page_copying(s))         /* the progress takes the page */
+			s->ptop = false;
+		if (s->ptop && s->pt) { /* the title's Patches take every input; left, back in Options on their item */
+			const enum patches_ev e = patches_nav(s->pt, dx, dy, back, ok);
+			s->pt_gen = s->pt->gen;
+			if (e == PTN_LEAVE)
+				s->ptop = false;
+			return e == PTN_NONE ? NAV_NONE : NAV_MOVED;
 		}
 		if (s->pmenu || s->pask != SET_ACT_NONE) {
 			if (sh || (dx && !dy && !back && !ok))
@@ -2558,6 +2613,12 @@ static inline unsigned ui_neighbours(const struct state *s, unsigned nt, unsigne
 		 * within the probes after the open). The map moves no title's focus: without it the answer is the same */
 		if (!(s->wgp && (s->wgp->ctl & WGS_CTL_NEIGH_SHARED)))
 			c.wgp = NULL;
+		/* nor the title's Patches, for the same reason: s->pt points at the page's one screen, so the probes stepped the
+		 * real choice right and left in every frame. At the last value the step right does nothing, so it never
+		 * stayed there (the board, 2026-12-28); the last row of a category lost the focus the same way, and focused
+		 * categories were left for the rows. A patch moves no title's focus either */
+		if (!(s->pt && (s->pt->ctl & PTC_NEIGH)))
+			c.pt = NULL;
 		if (ui_nav(&c, nt, in[k][0], in[k][1], in[k][2], false, false) != NAV_MOVED)
 			continue;
 		const unsigned f = ui_focused(&c);
@@ -2598,6 +2659,8 @@ static inline unsigned ui_neighbours(const struct state *s, unsigned nt, unsigne
 #define PAGE_SELECT      "Select"       /* the ok hint on a round button (home.html ACT_HINT) */
 #define PAGE_OPTIONS     "Options"      /* the round button's label (home.html #tp-acts data-a 2) */
 #define PAGE_CHOOSE      "Choose"       /* the ok hint with Options' menu open (home.html layoutPage) */
+#define PAGE_OPEN        "Open"         /* the same on an item that opens a screen (Patches) */
+#define PATCH_CRUMB_W    1180           /* the title's name in Patches' crumb, at most */
 /* Options' menu (.tp-menu: left the Options column's - 8, bottom 452px, width 600px with its padding 8px and border
  * 1px, radius 22px; .it: padding 8px 20px, radius 14px, the value right-aligned, Label) and the question in the
  * action row's place (.tp-store: left 96px, top 548px, width 740px, a column with gap 8px; .sq: padding 0 28px,
@@ -2976,6 +3039,8 @@ static inline void page_menu_draw(struct layers *L, const struct ui_font *f, con
                                   unsigned sel, char foot[][200], const struct ui_theme *th);
 static inline void page_ask_draw(struct layers *L, const struct ui_font *f, const struct lib_geom *g, unsigned h, int ox,
                                  const struct set_ask *a, unsigned sel, const struct ui_theme *th);
+static inline void patches_scene(struct layers *L, const struct ui_font *f, const struct lib_geom *g, unsigned h, int ox,
+                                 const struct title *t, const struct patch_view *v, bool hints, const struct ui_theme *th);
 static inline void page_copy_draw(struct layers *L, const struct ui_font *f, const struct lib_geom *g, unsigned h, int ox,
                                   const struct copy_view *v, unsigned ms, const struct ui_theme *th);
 
@@ -3057,21 +3122,24 @@ static inline void pask_layout(const struct ui_font *f, const struct set_ask *a,
  * rule's top foot_y and nfoot lines. The foot's room is kept whenever the menu holds the cap's item, its rule and note
  * drawn only while that item is focused, so moving the focus moves nothing (the menu grows up from its fixed foot;
  * growing with the focus would move every item under it). */
-struct popt_box { int x, y, w, h, it_h, sep_k, cap_k, foot_y; unsigned nfoot; };
+struct popt_box { int x, y, w, h, it_h, sep_k, cap_k, pt_k, foot_y; unsigned nfoot; };   /* pt_k: Patches' item, its note
+                                                                                  * in the foot too */
 static inline struct popt_box popt_box_lay(const struct page_pos *p, const struct set_opt *o, unsigned no, unsigned nfoot)
 {
 	struct popt_box b;
 	b.it_h = (int)ui_styles[UI_LABEL].line + 2 * POPT_IT_PAD_Y;
 	b.x = p->opt_col_x - POPT_MENU_OUT;
 	b.w = POPT_MENU_W;
-	b.sep_k = b.cap_k = -1;
+	b.sep_k = b.cap_k = b.pt_k = -1;
 	for (unsigned k = 0; o && k < no; k++) {
 		if (o[k].sep)
 			b.sep_k = (int)k;
 		if (o[k].k == SET_ACT_RATE_CAP)
 			b.cap_k = (int)k;
+		if (o[k].k == SET_ACT_PATCHES)
+			b.pt_k = (int)k;
 	}
-	b.nfoot = b.cap_k >= 0 ? nfoot : 0;
+	b.nfoot = b.cap_k >= 0 || b.pt_k >= 0 ? nfoot : 0;
 	const int sep_h = b.sep_k >= 0 ? 2 * POPT_SEP_MY + POPT_SEP_H : 0;
 	const int foot_h = b.nfoot ? POPT_FOOT_MT + POPT_SEP_H + POPT_FOOT_PT + (int)b.nfoot * (int)ui_styles[UI_LABEL].line +
 	                             POPT_FOOT_PB : 0;
@@ -3089,10 +3157,42 @@ static inline int popt_item_y(const struct popt_box *b, unsigned k)
 }
 /* The frame-rate cap's note in the foot, wrapped to the foot's text width at a screen h lines tall (the atlas's widths
  * are the screen's): its lines, into out. */
-static inline unsigned popt_foot_wrap(const struct ui_font *f, unsigned h, char out[][200])
+static inline unsigned popt_note_wrap(const struct ui_font *f, unsigned h, const char *note, char out[][200])
 {
 	const int w = POPT_MENU_W - 2 * (PS_EDGE_W + POPT_MENU_PAD) - 2 * POPT_FOOT_PX;
-	return notice_wrap(f, UI_LABEL, RCAP_NOTE, (int)((long)w * (long)h / 1080), out, POPT_FOOT_LINES);
+	return notice_wrap(f, UI_LABEL, note, (int)((long)w * (long)h / 1080), out, POPT_FOOT_LINES);
+}
+static inline unsigned popt_foot_wrap(const struct ui_font *f, unsigned h, char out[][200])
+{
+	return popt_note_wrap(f, h, RCAP_NOTE, out);
+}
+/* The foot for the items o: the focused one's note in out (the cap's, or Patches'), its unused lines empty; the count
+ * is the longer note's, so the foot's room does not move with the focus. */
+static inline unsigned popt_foot_lines(const struct ui_font *f, unsigned h, const struct set_opt *o, unsigned no,
+                                       unsigned sel, char out[][200])
+{
+	char pn[POPT_FOOT_LINES][200];
+	unsigned n = popt_foot_wrap(f, h, out);
+	bool cap = false, pt = false;
+	for (unsigned k = 0; k < no; k++) {
+		cap |= o[k].k == SET_ACT_RATE_CAP;
+		pt |= o[k].k == SET_ACT_PATCHES;
+	}
+	if (!pt)
+		return n;
+	const unsigned m = popt_note_wrap(f, h, PATCH_NOTE, pn);
+	n = cap ? n : 0;
+	for (unsigned k = n; k < POPT_FOOT_LINES; k++)
+		out[k][0] = 0;
+	if (sel < no && o[sel].k == SET_ACT_PATCHES) {
+		for (unsigned k = 0; k < POPT_FOOT_LINES; k++) {
+			if (k < m)
+				memcpy(out[k], pn[k], sizeof pn[k]);
+			else
+				out[k][0] = 0;
+		}
+	}
+	return m > n ? m : n;
 }
 
 /* The title page of the focused title (over the backdrop and its scrim, under the bar's status pill and wordmark,
@@ -3118,12 +3218,20 @@ static inline void page_scene(struct layers *L, const struct ui_font *f, const s
 	static struct set_ask ask;
 	const bool asking = no && s->pask != SET_ACT_NONE && set_ask_make(s->set, (int)i, (enum set_act)s->pask, &ask);
 	const bool copying = page_copying(s);   /* no Play, Options nor Information while it copies (DESIGN.md) */
-	const bool menu = no && s->pmenu && !asking && !copying;
+	const bool patches = s->ptop && s->pt && s->pt->n && s->pt_title == i && !copying;
+	const bool menu = no && s->pmenu && !asking && !copying && !patches;
 	const struct page_pos p = page_pos(f, icon, no > 0);
 	char foot[POPT_FOOT_LINES][200];
-	const struct popt_box mb = popt_box_lay(&p, o, no, popt_foot_wrap(f, h, foot));
+	const struct popt_box mb = popt_box_lay(&p, o, no, popt_foot_lines(f, h, o, no, s->pmsel, foot));
 #define S(v) ((int)((long)(v) * (long)h / 1080))
 	ps_draw(L, g, PS_CHEVRON, ox + S(p.crumb_icon_x), S(p.crumb_icon_y), dim);
+	if (patches) {          /* a screen of its own: the crumb says whose, the page's logo, facts and actions are not drawn */
+		char name[200];
+		fit_text(f, UI_BODY, t[i].name, S(PATCH_CRUMB_W), name, sizeof name);
+		ui_text(&L->over, f, UI_BODY, ox + S(p.crumb_x), S(p.crumb_base), name, dim);
+		patches_scene(L, f, g, h, ox, &t[i], &s->pt->v, !s->note, th);
+		return;
+	}
 	ui_text(&L->over, f, UI_BODY, ox + S(p.crumb_x), S(p.crumb_base), PAGE_CRUMB, dim);
 	const unsigned r0[3] = { L->under.n, L->img.n, L->over.n };    /* the risen: the logo, the facts, the action row */
 	page_logo(L, f, g, h, ox, &t[i], white, ink);
@@ -3201,7 +3309,7 @@ static inline void page_scene(struct layers *L, const struct ui_font *f, const s
 	 * Back alone) */
 	const unsigned fa = s->pact == PACT_OPT && !no ? PACT_PLAY : s->pact;
 	struct hint hs[2] = { { PROMPT_BACK, "Back" }, { PROMPT_OK, PAGE_PLAY } };
-	hs[1].verb = asking ? ask.row[s->pasel < ask.n ? s->pasel : 0].hint : copying ? (s->copy->kind != COPY_KIND_DELETE ? PCOPY_CANCEL : PCOPY_CANCEL_D) : menu ? PAGE_CHOOSE
+	hs[1].verb = asking ? ask.row[s->pasel < ask.n ? s->pasel : 0].hint : copying ? (s->copy->kind != COPY_KIND_DELETE ? PCOPY_CANCEL : PCOPY_CANCEL_D) : menu ? (s->pmsel < no && o[s->pmsel].k == SET_ACT_PATCHES ? PAGE_OPEN : PAGE_CHOOSE)
 	             : fa == PACT_PLAY ? PAGE_PLAY : PAGE_SELECT;
 	if (s->info)            /* the sheet covers the hint row and brings its own Back */
 		sheet_scene(L, f, g, h, ox, &t[i], s, th);
@@ -3535,7 +3643,8 @@ static inline void page_menu_draw(struct layers *L, const struct ui_font *f, con
 		const int ry = popt_item_y(&b, (unsigned)b.sep_k) - POPT_SEP_MY - POPT_SEP_H;
 		ui_rect(&L->over, f, ox + S(ix + POPT_SEP_MX), S(ry), S(ix + iw - POPT_SEP_MX) - S(ix + POPT_SEP_MX), one, line);
 	}
-	if (b.cap_k >= 0 && (sel == (unsigned)b.cap_k || (popt_ctl & POPT_CTL_FOOT_ALWAYS)) && b.nfoot) {
+	if (b.nfoot && ((b.cap_k >= 0 && sel == (unsigned)b.cap_k) || (b.pt_k >= 0 && sel == (unsigned)b.pt_k) ||
+	                (popt_ctl & POPT_CTL_FOOT_ALWAYS))) {
 		ui_rect(&L->over, f, ox + S(ix), S(b.foot_y), S(ix + iw) - S(ix), one, line);
 		const int top = b.foot_y + POPT_SEP_H + POPT_FOOT_PT;
 		for (unsigned k = 0; k < b.nfoot; k++)
@@ -3550,6 +3659,8 @@ static inline void page_menu_draw(struct layers *L, const struct ui_font *f, con
 		const float *lc = on ? ground : o[k].off ? dim : ink, *vc = on ? ground : dim;
 		const int base = S(ui_baseline(f, UI_LABEL, iy + POPT_IT_PAD_Y));
 		ui_text(&L->over, f, UI_LABEL, ox + S(ix + POPT_IT_PAD_X), base, o[k].label, lc);
+		if (o[k].k == SET_ACT_PATCHES)
+			ps_draw(L, g, PS_CHEV_R, ox + S(ix + iw - POPT_IT_PAD_X - PS_CHEV_R_PX), S(iy + (b.it_h - PS_CHEV_R_PX) / 2), vc);
 		if (o[k].value[0]) {    /* cut to what the label leaves ("<title> is copying" may be long) */
 			char v[200];
 			fit_text(f, UI_LABEL, o[k].value,
@@ -3642,6 +3753,8 @@ static inline void page_copy_draw(struct layers *L, const struct ui_font *f, con
 
 /* Settings > Advanced's WGP map (launcher/wgp_draw.h: it draws with set_row_draw, ps_nine and notice_wrap above). */
 #include "wgp_draw.h"
+/* a title's Patches on its page (launcher/patches.h) */
+#include "patches_draw.h"
 /* Settings > System's open-source list and licence reader (launcher/about_draw.h: set_row_draw, the storage list's
  * scroll, note_wrap above). */
 #include "about_draw.h"

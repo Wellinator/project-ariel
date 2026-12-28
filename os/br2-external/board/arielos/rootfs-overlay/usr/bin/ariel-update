@@ -27,6 +27,14 @@
 # after three that fail, the loader starts this system again. The running system is in RAM and reads
 # neither file, so nothing is stopped; --reboot: busybox reboot, where PID 1 stops the launcher first.
 #
+# The system fonts too large for the initramfs are on the boot partition too (sdk/PROPOSAL-font.md, Amendment 1).
+# With FILE's list beside it (arielos-<version>.fonts, and the fonts in fonts/), usr/lib/arielos/boot-fonts puts
+# the missing ones there right after step 1 (1b), also when there is nothing else to do; without the list they are
+# not looked at, and that is said.
+#
+# HUP, INT, PIPE and TERM (a dropped SSH session) refuse before step 7, with the half copy and the mount removed: a mount
+# left there would keep a title from its fonts. During the move (2) and from step 7 on they are ignored, and it ends.
+#
 # Exit: 0 installed, or nothing to do; 1 refused; 2 usage. Each line "ARIEL-UPDATE: ..." also goes to
 # /run/ariel/init.log. tools/ariel.py reads "done:", "nothing to do:" and "refused:".
 #
@@ -46,6 +54,13 @@ refuse() {
     exit 1
 }
 nothing() { say "nothing to do: $*"; ss_done; exit 0; }
+# The SSH session dropped, or somebody stopped it. sh runs this once the command that is running has ended.
+stop() {
+    trap '' HUP INT PIPE TERM
+    # It can come between an unmount or a mount and the note of it: mounted again, so that the half copy is in reach.
+    [ "$ss_locked" = 1 ] && ss_mount rw
+    refuse "stopped by a signal"
+}
 
 reboot=0
 [ "$1" = --reboot ] && { reboot=1; shift; }
@@ -55,6 +70,7 @@ if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
 fi
 file="$1"
 want="$2"
+trap stop HUP INT PIPE TERM
 
 # 1. The file and its hash.
 [ -f "$file" ] || refuse "no file $file"
@@ -73,6 +89,14 @@ size="$(wc -c < "$file")"
 version="${file##*/}"
 case "$version" in arielos-*.efi) version="${version#arielos-}"; version="$(ss_version "${version%.efi}")" ;; *) version=unknown ;; esac
 
+# 1b. The fonts it needs, before the system that needs them.
+fonts="${file%.efi}.fonts"
+if [ -f "$fonts" ]; then
+    sh "$SS_LIB/boot-fonts" "$fonts" $((size + 1048576)) || refuse "the system's fonts are not in place"
+else
+    say "no $fonts: the fonts on the boot partition are not checked"
+fi
+
 # 2. The boot partition.
 ss_lock 0 || refuse "another ariel-update is running, or the system is being marked good ($SS_LOCK)"
 ss_mount rw || refuse "$ss_why"
@@ -87,7 +111,9 @@ running="$(ss_running)"
 if ss_is_system "$boot/BOOTX64.EFI"; then
     [ -z "$running" ] || refuse "BOOTX64.EFI was replaced by a system file since this start: restart first"
     [ "$(ss_hash "$boot/BOOTX64.EFI")" != "$want" ] || nothing "the boot partition already holds this system (SHA-256 $want)"
+    trap '' HUP INT PIPE TERM
     ss_move "$(ss_version "$(cat "$SS_ROOT/etc/arielos-version" 2>/dev/null)")" || refuse "$ss_why"
+    trap stop HUP INT PIPE TERM
     running="$(ss_running)"
     say "the boot partition moved to the two systems' layout, the running system is $running"
 fi
@@ -149,7 +175,9 @@ ss_remount || { [ "$ss_mounted" = 1 ] || [ -n "$ARIEL_UPDATE_ESP" ] || part=; re
 back="$(ss_hash "$part")"
 [ "$back" = "$want" ] || refuse "the copy on the boot partition hashes to ${back:-nothing}"
 
-# 7. Its entry.
+# 7. Its entry. From here to the end signals are ignored, by the commands started here too, and a closed output only
+# loses the lines.
+trap '' HUP INT PIPE TERM
 bl_add "$name" "$version" "$number" "$BL_TRIES" || { bl_sweep; bl_remove "$name"; refuse "its entry could not be written"; }
 part=
 say "done: $name is installed, $size bytes, SHA-256 $want; it starts at the next boot, $BL_TRIES times at most before $keep comes back"

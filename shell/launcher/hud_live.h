@@ -246,6 +246,7 @@ struct hud_live {
 	unsigned menu_gen;
 	struct home_menu menu;          /* the thread's copy, the one drawn */
 	unsigned menu_seen;             /* menu_gen when it was taken */
+	unsigned menu_drawn;            /* atomic: menu_seen as last written to the layer (hud_live_menu_drawn) */
 	uint64_t menu_due;              /* a running transition's next drawing (0: none) */
 	bool layer_on;                  /* the layer holds pixels: the HUD is composed under it */
 	unsigned menu_draws;            /* the layer's drawings (the menu, the keyboard or both) */
@@ -531,7 +532,7 @@ static inline bool hud_live_reset_menu(struct hud_live *h, struct ariel_frame_ri
 	h->hud_y = y;
 	h->layer = layer;
 	h->menu_in = h->menu = *closed;
-	h->menu_gen = h->menu_seen = 0;
+	h->menu_gen = h->menu_seen = h->menu_drawn = 0;
 	h->osk_gen = h->osk_seen = 0;   /* the keyboard closed: the loop hands its state over again */
 	h->msg_gen = h->msg_seen = 0;   /* the message too */
 	h->sinfo_gen = h->sinfo_seen = 0;       /* and the saves' details (sinfo_req_in 0: handed again) */
@@ -639,6 +640,11 @@ static inline void hud_live_menu_set(struct hud_live *h, const struct home_menu 
 	h->menu_gen++;
 	pthread_mutex_unlock(&h->mu);
 }
+
+/* The loop's side: the number of the state last handed over (menu_gen changes on this side only), and of the last one the
+ * thread wrote to the screen. */
+static inline unsigned hud_live_menu_handed(const struct hud_live *h) { return h->menu_gen; }
+static inline unsigned hud_live_menu_drawn(struct hud_live *h) { return __atomic_load_n(&h->menu_drawn, __ATOMIC_ACQUIRE); }
 
 /* The loop's side: the banner's new box (b NULL: none up), a title's icon (ic NULL or ic->px 0: none), the store's entry id, its first pop-up t_in and its end
  * (CLOCK_MONOTONIC ns), drawn by the thread at its next turn; the box is copied. */
@@ -1057,6 +1063,7 @@ static inline bool hud_live_step(struct hud_live *h, uint64_t now)
 			for (unsigned y = 0; y < HUD_H; y++)
 				memcpy(h->dst + (size_t)y * h->pitch, h->comp + (size_t)y * HUD_W, HUD_W * 4u);
 		if (menu) {
+			__atomic_store_n(&h->menu_drawn, h->menu_seen, __ATOMIC_RELEASE);
 			struct timespec t1;
 			clock_gettime(CLOCK_MONOTONIC, &t1);
 			const uint64_t d = (uint64_t)((int64_t)(t1.tv_sec - t0.tv_sec) * 1000000000ll + t1.tv_nsec - t0.tv_nsec);

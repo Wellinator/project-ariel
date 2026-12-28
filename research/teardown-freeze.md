@@ -96,7 +96,12 @@ holds no TLS of its own) does not carry out the rest of its own queue (counted a
 other queues are empty, waits for its own last submission's fence for the rest of the bound; a job
 that can never finish (a wrong wait, run 12's and screen2's 2 s stop) still stays on the ring: fix
 B. The queues' lock only by trylock, so a fault on a thread holding it ends at the bound instead of
-deadlocking. The title's other threads keep running during the settle (at most 3 s): a second stop
+deadlocking. Since 2026-12-27 the settle ends before its 3 s when no GPU work left can release the
+held buffers (`settle_held`: every job's fence seen signaled, only buffers held on the CPU left, three
+more write-backs done; a `[settle] held buffer(s)` line names them). A CPU thread of the title could
+still write such a label within the 3 s: its buffer is then dropped, not carried out, with nothing of
+it on a ring.
+The title's other threads keep running during the settle (at most 3 s): a second stop
 may interleave its report, and the first end record is the one kept. One `[settle]` line per stop:
 buffers finished, left, on the caller's own queue and its last fence, the time. Host tests:
 `test_agc_submit` (run 15's shape on a title-thread stop and on a graphics-worker stop, a buffer at

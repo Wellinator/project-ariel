@@ -4,7 +4,7 @@ Scope: the libSceNetCtl functions Ariel supplies (`system/libs/net_ctl.c`): `sce
 (since batch 3, title A) and the six title C needed next, `sceNetCtlRegisterCallback`,
 `sceNetCtlUnregisterCallback`, `sceNetCtlCheckCallback`, `sceNetCtlGetState`,
 `sceNetCtlGetNatInfo`, `sceNetCtlTerm`, title E's `sceNetCtlGetResult` (2026-11-25) and title E's
-`GetInfo` codes 14 and 15 (2026-11-30). The
+`GetInfo` codes 14 and 15 (2026-11-30), title I's `sceNetCtlInit` (2026-12-24). The
 library is the title's view of the console's network connection: whether it has an IP address,
 the connection's details, the NAT type, and callbacks that report a change. Class B of the coverage table (`docs/DECISIONS.md`, 2026-11-09).
 
@@ -110,14 +110,16 @@ None of them was measured on a PS5 by this project. Evidence levels per `docs/PS
   the interface has no netmask, which a Linux interface with an IPv4 address always has).
 - `int sceNetCtlGetNatInfo(SceNetCtlNatInfo *info)`: null `INVALID_ADDR`; a size word other than
   16 `INVALID_SIZE`; with no link `NOT_CONNECTED`, the rest untouched; with a link it stops.
-- `void sceNetCtlTerm(void)`: nothing; the callbacks stay. AnyPS5's note: a no-op in the module
-  it read.
+- `int sceNetCtlInit(void)` (title I, NID `gky0+oaNM4k`, below): 0; a second one with no Term
+  between stops the run, named.
+- `void sceNetCtlTerm(void)`: nothing a title sees; the callbacks stay. AnyPS5's note: a no-op in
+  the module it read. In Ariel it also clears the mark that names a second Init.
 - `int sceNetCtlGetResult(int eventType, int *errorCode)` (title E, NID `0cBgduPRR+M`, below): a
   null `errorCode` `INVALID_ADDR`, before the event type is read; event types 1 to 3
   (DISCONNECTED to IPOBTAINED, the numbering the callbacks receive) write 0 and answer 0; any
   other type stops the run, named.
 
-The library is found initialized: title C imports no `sceNetCtlInit` (AnyPS5's note lists five
+The library is found initialized, Init or not: title C imports no `sceNetCtlInit` (AnyPS5's note lists five
 other titles that register and check callbacks without it), so no call answers
 `NOT_INITIALIZED` (`0x80412101`).
 
@@ -188,6 +190,34 @@ other titles that register and check callbacks without it), so no call answers
 - **Not known.** The console's answer for an address with no netmask: no source, so it stops,
   named.
 
+## Title I: sceNetCtlInit (2026-12-24)
+
+- **Title I's calls** (`eboot.bin`, SDK 1.00, read statically; its three NetCtl imports are Init,
+  Term and GetInfo, one call site each):
+  1. `+0x1894bc4`, in the start-up on the main thread: `sceNetCtlInit()`, no argument set up, the
+     answer not read. The next call, by tail jump, starts libSceRudp: `sceSysmoduleLoadModule(0x21)`,
+     `sceRudpInit(buffer, 0x400)`, `sceRudpSetEventHandler`, `sceRudpEnableInternalIOThread(0x4000,
+     500)`; a negative answer of any of these is logged.
+  2. `+0x1894c0f`: `sceNetCtlGetInfo(14, info)`, the answer not read: the info's text, when its first
+     byte is not 0, becomes a string that goes to `sceNetInetPton(AF_INET)`. With no link the info
+     is untouched, so the title then reads its own uninitialized stack; that is the title's code.
+  3. `+0x1894bda`, at shutdown: `sceNetCtlTerm()`, after libSceRudp's end.
+  It registers no callback and never asks the state.
+- **The answer 0.** Kyty `4733b7e` `source/emulator/src/Network.cpp:1366-1371`: no parameter, answers
+  0, does nothing else. Rank 6 (one emulator alone), so weak. The call site (rank 2) agrees on the
+  shape (no argument) and gives no evidence on the answer. No console error code for Init is known.
+- **What Init starts in Ariel: nothing.** The callback slots are static, and every function reads the
+  board's link when it is called; there is no service, memory or thread to make ready. The
+  functions answer the same before Init (titles that never call it rely on that, above), so Init
+  has nothing a title could observe but its answer. A callback registered before Init stays.
+- **A second Init with no Term between**: no source (Kyty keeps no state, so its 0 there is
+  not evidence), so it stops, named. After a Term, Init answers 0 again (Kyty, rank 6).
+  Term without Init: as before, nothing.
+- **Test** (`check_net_ctl_init`, at the end of `check_net_ctl`, which ran the rest without Init):
+  a callback registered before Init kept and not run by it, Init 0, a second one stopping in a
+  fork, `GetInfo(14)` with no link and with one, Term, Init after Term 0. Control:
+  `NET_CTL_MUTATION=2` (`test_net_m6`), a second Init answering 0, must fail that one check.
+
 ## Test
 
 `system/test_net.c` (`check_net_ctl`, run by `make -C system check`): the state, title C's
@@ -221,6 +251,8 @@ the compute-queue group (lot 12c).
 
 ## Open
 
+- `sceNetCtlInit`: its answer on a console rests on one emulator; the answers to a second Init, and
+  to an Init on a library the system already initialized, are not known. Not run on the board yet.
 - Title E's NetCtl callback calls `GetResult` only for an event 0, which no source numbers: the
   console's event numbering for that case is not known (above).
 

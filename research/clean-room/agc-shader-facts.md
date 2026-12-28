@@ -36,7 +36,7 @@ Verdicts: **keep** (code stays, its comment takes the new basis), **change** (th
 | F5 | cx[1]: the shader's own pair with GS_EN, else {0x29b, by primType} (534) | A geometry program declares its own output; without one the output follows the input. Mesa decides the same way (`radv_pipeline_graphics.h:247-258`) | keep, none |
 | F6 | Hull shader: stages OR-ed; no GS_EN in either: the hull's output pair; uc[1] the hull's (386-396) | The stages register holds one bit per stage of the whole pipeline (gfx10.json), so two halves combine by OR. The tessellated output comes from the tessellator (`radv_cmd_buffer.c:2098-2118`); D's hull headers carry it (dump: hull pair 2, no GS_EN in hull or domain). uc[1]: inference, the vertex stage in front of the hull takes the user VGPRs; D's tessellated draws ran with it. Check: agrees | keep, none |
 | F7 | GS_EN only in the hull's stages: the table's value (390-396, 555-570) | **None.** A hull header that turns on a GS contradicts itself. Never seen: 0 of D's calls (`TODO/part3-title-d.md`), none in the headers read | **change** to a named stop. None seen |
-| F8 | The table by primType (411-417) | Section 2 | **rewrite**; type 17 gives 3, types 8, 14, 15 and 22 up stop. None seen |
+| F8 | The table by primType (411-417) | Section 2 | **rewrite**; type 17 gives 3 with PRIMGEN_EN, 2 without; types 8, 14, 15 and 22 up stop. 17: title I (2026-12-26) |
 | F9 | The "AnyPS5's order" counter, its log line, `ariel_agc_prim_hull_differ` (428-443, 553-570) | Not a fact: it compares two projects. F7's stop replaces it | **rewrite**: removed; `ariel_agc_prim_state_report` may keep the count of hull calls in neutral words |
 | F10 | `sceAgcUpdatePrimState`: with neither GS_EN nor HS_EN the output primitive in cx[1] is replaced; the type in uc[2] is replaced (574-596) | JM+0x9a10, D+0x4ef0, G+0x71e530. G creates with type 0 (G+0x6c55d0) and updates later (caller G+0x6b94c4), so it must find its place in the same arrays. GS_EN / HS_EN: F5 and F6, those pipelines do not take the output from the type. Same table as F8 | **rewrite**: replace the whole 6-bit fields (gfx10.json: OUTPRIM_TYPE 0-5, PRIM_TYPE 0-5), today 3 and 5 bits. None: no written value uses the extra bits |
 | F11 | `sceAgcGetGsPrimPayload`: only the first SPI_SHADER_IDX_FORMAT pair counts (603-607, 619-624) | 8 or 0: format 2 is two 32-bit components (gfx10.json SPI_SHADER_32_GR; navi10 SPI_SHADER_2COMP), 8 bytes; 0 otherwise is a rank-6 fact. Repeated pair: the pairs are register writes, so the **last** one is what the chip would hold. The check differs from today's rule and from this one in one case each (section 5, item 3) | **change**. None: 251 of 251 type-2 shaders of D's dump and all eboot headers have one pair, format 1 |
@@ -76,7 +76,7 @@ Input names: gfx10.json `VGT_DI_PRIM_TYPE`, navi10:14097-14118. GFX10 outputs: 0
 | 10, 11 | line list, strip with adjacency | 1 | 1 | RADV | G passes them through |
 | 12, 13 | triangle list, strip with adjacency | 2 | 2 | RADV | G passes them through |
 | 16 | triangles with W flags | 2 | 2 | by name: triangles | not seen |
-| 17 | rectangle list | 4 | **3** | RADV on this chip: RECTLIST gives 3 (also `radv_cmd_buffer.c:7269-7277`). Check: favours today's 4 | not seen; Kyty draws it (`GraphicsRender.cpp`, auto draw), so some title used it |
+| 17 | rectangle list | 4 | **3** with PRIMGEN_EN, 2 without | RADV, `radv_pipeline_graphics.h:216-217`: `is_ngg ? V_028A6C_RECTLIST : V_028A6C_TRISTRIP`, no chip condition; RECTLIST is 3 in `gfx10.json:930`. Drawn right on the board (section 7, T1). Check: favours 4 | I: literal 17 at I+0x1baa537 (with its own shader I+0x26ce140) and I+0x1bcfe6a (its clears); Kyty draws it (`GraphicsRender.cpp`, auto draw) |
 | 18 | line loop | 1 | 1 | `radv_cmd_buffer.c:7269-7277` | not seen |
 | 19, 20 | quad list, strip | 2 | 2 | filled quads: RADV gives 2; Kyty draws 19 filled | not seen |
 | 21 | polygon | 2 | 2 | by name: a filled polygon | not seen |
@@ -128,7 +128,7 @@ Vertices that fit, without and with oversubscription, each `/ V x W` with intege
 ### 4.1 Primitive state (replaces 163-260, 647-655)
 
 - Table: one check for each type of section 2, on create and on update; stops for 8, 14, 15, 22 in a
-  child process. Control: type 17 expected as 4 fails once.
+  child process. Type 17 with and without PRIMGEN_EN; its control (AGC_SHADER_MUTATION 33) gives 2 with it.
 - Hull, gs pair 3, hull pair 1, primType 9: no GS_EN: 1. GS_EN in gs: 3. GS_EN in both: 3. GS_EN in
   the hull alone: stop. Remove the `any` column and the differ counts.
 - The case with primType 17 (line 249) is unchanged: its value is the hull's.
@@ -209,7 +209,8 @@ Control 6 becomes "the high default for every f16 input" and must fail entry 2.
 
 **Decided 2026-12-22 (the main session):** 1 to 5 and 7 to 10 as recommended. **6: a named stop for type 17**, not 3:
 no title asks for it, the check disagrees with 3 and no GFX10 source defines 4, so either value would be a guess;
-board test T1 decides it later. Wherever this file says 17 gives 3, read a named stop. The marked passages were cut
+board test T1 decides it later. (Amended 2026-12-26: 3 again, with PRIMGEN_EN; title I asks for it and T1 has its answer,
+section 7.) The marked passages were cut
 in this commit: the implementer starts from the tree as it is.
 
 **Implemented 2026-12-22.** F12's Mesa line: `src/amd/common/ac_shader_util.c:888-904`,
@@ -240,8 +241,17 @@ Documents to update with the code: `docs/PS5-ALIGNMENT.md` (the interpolant offs
 
 ## 7. Board checks
 
-- **T1, type 17**: one rectangle list, 3 vertices, output 3, then the same with 4. Expected with 3: a
-  full rectangle, judged by pixel readback. 4 is undefined on GFX10 and may hang: last, alone.
+- **T1, type 17**: one rectangle list, 3 vertices, output 3. Expected: a full rectangle, judged by pixel
+  readback. **Answered on 2026-12-26 by a run already made, no new test.** In RADV's matched configuration
+  (`RADV_DEBUG=nohiz,nonggc`, linear target) `loadOp CLEAR` is one `DRAW_INDEX_AUTO` of 3 vertices with
+  `VGT_PRIMITIVE_TYPE` 17, `VGT_GS_OUT_PRIM_TYPE` 3, PRIMGEN_EN and PRIMGEN_PASSTHRU_EN
+  (`tools/radv-compare/radv_ref/cu_draws_matched_ibs.txt:1025-1147`, `:1656`: title I's stages, plus ES_EN and
+  MAX_PRIMGRP_IN_WAVE). `20261106-134359-phase5-cubes` ran it on the board: each judged frame had its own clear
+  color, and all 598,828 / 598,932 judged pixels were right, those outside the cubes included; a rectangle drawn as
+  one triangle leaves half of them old. The command buffer is from the PC's Mesa 26.2.6, the board's was 26.2.4.
+- **Output 4 is not run**: no GFX10 source defines it, it may hang, and nothing needs it. Not known: what the
+  console's own library writes there (the local module check favours 4). A title that reads the pair back would
+  see the difference; title I only sends it to the GPU.
 - **T2, type 7**: the same readback with output 3. Board logs have titles' calls with it; whether a picture was
   judged was not verified.
 - The other changes reach no call seen, so a title run proves only that nothing broke: one short run

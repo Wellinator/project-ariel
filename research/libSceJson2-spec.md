@@ -251,3 +251,9 @@ the lookups after terminate, and every block back. New controls: the handler's (
 swapped, and the shared null where the fallback is due, must both be seen as different. Four mutants
 of `json2.c` built by hand (arguments swapped, no fallback, the error flag ignored, a record not
 freed) each failed the test (3, 5, 1 and 5 checks). Not run on the board.
+
+## Title I's rows (2026-12-24, 2026-12-26)
+
+`set(double)`, `initialize(const InitParameter *)`, the global null-access callback, `Value(const Value &)`,
+`referValue(const String &)`, `toString` (a string Value only; every other type is a named stop) and the six functions of
+`Array::iterator`: [`clean-room/json2-title-i.md`](clean-room/json2-title-i.md), test `test_json2_title_i`.

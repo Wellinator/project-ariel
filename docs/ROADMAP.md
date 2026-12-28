@@ -88,6 +88,13 @@ The system update and fixes only (the number: `docs/DECISIONS.md`, 2026-12-27). 
 **Published on 2026-12-28.** The same day the board updated itself to it from the launcher's screen,
 from the real GitHub. The next version is 0.2.0 (`docs/DECISIONS.md`, 2026-12-27: a new feature).
 
+## The next version
+
+| Item | State |
+|---|---|
+| Patches: speed options per title, off by default | in; `docs/TITLE-PATCHES.md`, `sdk/PROPOSAL-title-speed-options.md` |
+| The system's fonts (libSceFont), the CJK ones on the boot partition | in; not brought by an update over the network, open: `os/README/boot-fonts.md` |
+
 ## The order
 
 ### 1. Phase 3: done (tag `phase3-done`, 2026-11-05)

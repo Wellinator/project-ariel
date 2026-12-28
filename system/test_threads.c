@@ -9,6 +9,7 @@
  * .tdata in EXE_MEMSZ, and a fake module 2 with its own TLS image.
  */
 #define _GNU_SOURCE
+#include <fcntl.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdatomic.h>
@@ -53,6 +54,7 @@ int scePthreadAttrGetstackaddr(handle *, void **);
 int scePthreadAttrGetstacksize(handle *, size_t *);
 int scePthreadAttrGetstack(handle *, void **, size_t *);
 int scePthreadAttrGetguardsize(handle *, size_t *);
+int scePthreadAttrSetstack(handle *, void *, size_t);
 int scePthreadGetthreadid(void);
 int ariel_pthread_detach(handle);
 int ariel_pthread_attr_init(handle *);
@@ -107,10 +109,12 @@ int ariel_sched_get_priority_max(int);
 int ariel_pthread_setcanceltype(int, int *);
 int scePthreadSetspecific(int, const void *);
 
+#define S_EPERM ((int)0x80020001u)
 #define S_ESRCH ((int)0x80020003u)
 #define S_EDEADLK ((int)0x8002000Bu)
 #define S_EINVAL ((int)0x80020016u)
 #define S_EOPNOTSUPP ((int)0x8002002Du)
+#define S_ETIMEDOUT ((int)0x8002003Cu)
 #define S_ENAMETOOLONG ((int)0x8002003Fu)
 
 static int g_bad, g_checks;
@@ -232,7 +236,8 @@ static void *t_exit(void *arg)
 	return NULL;
 }
 
-static volatile int g_release, g_joiner_started;
+static atomic_int g_release;
+static volatile int g_joiner_started;
 static void *t_wait(void *arg)
 {
 	while (!g_release)
@@ -564,22 +569,109 @@ static void *t_cexitwait(void *a)
 	return (void *)9;
 }
 
+static int g_watchdog_fd;                /* the log, also while the stress has stdout elsewhere */
 static void *cancel_watchdog(void *a)
 {
 	(void)a;
 	sleep(CANCEL_WATCHDOG_S);
-	printf("[bad] cancellation tests still running after %d s (a hang)\n", CANCEL_WATCHDOG_S);
-	fflush(stdout);
+	dprintf(g_watchdog_fd, "[bad] cancellation and cond tests still running after %d s (a hang)\n", CANCEL_WATCHDOG_S);
 	_exit(1);
 }
 
-static void cancel_tests(void)
+/* scePthreadAttrSetstack (research/clean-room/title-i-libkernel.md 1.5): the sce name's results, then
+ * title I's shape: its own mapping, the lowest 16 KiB made PROT_NONE as its guard, the rest the stack */
+#define OWN_GUARD 0x4000u
+#define OWN_STACK 0x10000u
+
+struct own_stack_seen { long long guard; uint8_t *base; int ends; };
+
+static __attribute__((noinline)) void *t_own_guard(void *arg)
 {
+	struct own_stack_seen *o = arg;
+	uint8_t here;
+	handle a = NULL;
+	size_t gs = 0;
+	uint8_t *lo = o->base + OWN_GUARD, *hi = lo + OWN_STACK;
+	if (!scePthreadAttrInit(&a) && !scePthreadAttrGet(scePthreadSelf(), &a) &&
+	    !scePthreadAttrGetguardsize(&a, &gs))
+		o->guard = (long long)gs;
+	scePthreadAttrDestroy(&a);
+	/* the frame near the top, and the lowest bytes, right above the title's guard, writable */
+	o->ends = &here > hi - 0x4000 && &here < hi;
+	for (int i = 0; i < 64; i++)
+		((volatile uint8_t *)lo)[i] = (uint8_t)i;
+	return NULL;
+}
+
+/* 1 when /proc/self/maps shows [p, p + n) with no access */
+static int no_access(const uint8_t *p, size_t n)
+{
+	FILE *f = fopen("/proc/self/maps", "r");
+	char line[512], prot[8];
+	unsigned long lo, hi;
+	int ok = 0;
+	while (f && fgets(line, sizeof line, f))
+		if (sscanf(line, "%lx-%lx %7s", &lo, &hi, prot) == 3 && lo <= (uintptr_t)p && hi >= (uintptr_t)p + n)
+			ok = !strncmp(prot, "---", 3);
+	if (f)
+		fclose(f);
+	return ok;
+}
+
+static void setstack_tests(void)
+{
+	handle a = NULL, zero = NULL, t = NULL;
+	void *addr = NULL;
+	size_t size = 0;
+	uint8_t *base = mmap(NULL, OWN_GUARD + OWN_STACK, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (base == MAP_FAILED || mprotect(base, OWN_GUARD, PROT_NONE)) {
+		printf("[bad] setstack: no memory for the test\n");
+		g_bad++;
+		return;
+	}
+	uint8_t *stack = base + OWN_GUARD;
+	expect("setstack: null attribute pointer EINVAL", scePthreadAttrSetstack(NULL, stack, OWN_STACK), S_EINVAL);
+	expect("setstack: null handle EINVAL", scePthreadAttrSetstack(&zero, stack, OWN_STACK), S_EINVAL);
+	expect("setstack: attr init", scePthreadAttrInit(&a), 0);
+	expect("setstack: 16384 bytes", scePthreadAttrSetstack(&a, stack, 16384), 0);
+	expect("setstack: null address EINVAL", scePthreadAttrSetstack(&a, NULL, OWN_STACK), S_EINVAL);
+	expect("setstack: 16383 bytes EINVAL", scePthreadAttrSetstack(&a, base, 16383), S_EINVAL);
+	expect("setstack: getstack", scePthreadAttrGetstack(&a, &addr, &size), 0);
+	expect("setstack: the address kept after the refusals", (intptr_t)addr, (intptr_t)stack);
+	expect("setstack: the size kept after the refusals", (long long)size, 16384);
+	/* the attribute's own guard size is not 0 (the default), so the thread's 0 is the title's stack's */
+	size_t gs = 0;
+	expect("setstack: the attribute's guard size", (long long)(scePthreadAttrGetguardsize(&a, &gs), gs), 0x1000);
+	struct own_stack_seen o = { .guard = -1, .base = base };
+	expect("setstack: the title's mapping", scePthreadAttrSetstack(&a, stack, OWN_STACK), 0);
+	expect("setstack: create", scePthreadCreate(&t, &a, t_own_guard, &o, "own-guard"), 0);
+	expect("setstack: join", scePthreadJoin(t, NULL), 0);
+	expect("setstack: both ends of the buffer used", o.ends, 1);
+	expect("setstack: the thread's guard size is 0", o.guard, 0);
+	expect("setstack: the title's guard still PROT_NONE", no_access(base, OWN_GUARD), 1);
+	expect("setstack: the stack above it is not (control)", no_access(stack, OWN_STACK), 0);
+	expect("setstack: attr destroy", scePthreadAttrDestroy(&a), 0);
+	munmap(base, OWN_GUARD + OWN_STACK);
+}
+
+/* what the cancellation tests, the Signalto tests and the cond stress share; once a run */
+static void cancel_setup(void)
+{
+	static bool done;
+	if (done)
+		return;
+	done = true;
+	g_watchdog_fd = dup(1);
 	pthread_t wd;
 	pthread_create(&wd, NULL, cancel_watchdog, NULL);
 	pthread_detach(wd);
 	g_ariel.thread_dtors = NULL;    /* the exit-order note buffer is the lifecycle tests' */
 	expect("cancel: key", scePthreadKeyCreate(&g_ckey, cancel_dtor), 0);
+}
+
+static void cancel_tests(void)
+{
+	cancel_setup();
 	handle h = NULL, h2 = NULL;
 	void *v = NULL;
 
@@ -775,6 +867,638 @@ static void cancel_tests(void)
 	expect("  its own value 9, not 1", (intptr_t)xv, 9);
 }
 
+/* ================== scePthreadCondSignalto (research/clean-room/title-i-libkernel.md, 2.5) ==================
+ * The numbers are that table's rows. Every wait here is timed, so a lost wakeup is a wrong result, not
+ * a hang. A waiter says it is ready with the title's mutex held; once the test has had that mutex, the
+ * waiter has released it inside its wait, and so counts as waiting. */
+int scePthreadCondSignal(handle *);
+int scePthreadCondSignalto(handle *, handle);
+int scePthreadCondTimedwait(handle *, handle *, unsigned);
+int scePthreadCondDestroy(handle *);
+int scePthreadMutexInit(handle *, handle *, const char *);
+int scePthreadMutexattrInit(handle *);
+int scePthreadMutexattrSettype(handle *, int);
+#define ST_BOUND_US 3000000u            /* a wait nothing ends */
+#define ST_QUIET_US 100000              /* a thread that must sleep on is looked at after this */
+
+struct swait {
+	handle h, *cond, *mtx;
+	unsigned usec, usec2;           /* the wait's time; a second wait right after it, 0 = none */
+	int depth;                      /* the times it locks the mutex */
+	bool point;                     /* a cancellation point (usleep) after it all */
+	atomic_int out;                 /* its first wait returned */
+	int rc, rc2, unlocks, extra;    /* the waits' results; unlocks that answered 0; one unlock too many */
+	struct cslot s;
+};
+
+static void *t_swait(void *a)
+{
+	struct swait *w = a;
+	scePthreadSetspecific(g_ckey, &w->s);
+	for (int i = 0; i < w->depth; i++)
+		scePthreadMutexLock(w->mtx);
+	w->s.unlock_on_exit = w->mtx;   /* cancelled in the wait: the key destructor holds the mutex */
+	atomic_store(&w->s.ready, 1);
+	w->rc = scePthreadCondTimedwait(w->cond, w->mtx, w->usec);
+	atomic_store(&w->out, 1);
+	if (w->usec2)
+		w->rc2 = scePthreadCondTimedwait(w->cond, w->mtx, w->usec2);
+	w->s.unlock_on_exit = NULL;
+	for (int i = 0; i < w->depth; i++)
+		w->unlocks += scePthreadMutexUnlock(w->mtx) == 0;
+	w->extra = scePthreadMutexUnlock(w->mtx);
+	if (w->point)
+		ariel_usleep(1000);
+	atomic_store(&w->s.after, 1);
+	return (void *)5;
+}
+
+/* start it and see it waiting */
+static void swait_start(struct swait *w, handle *cond, handle *mtx, unsigned usec)
+{
+	w->cond = cond;
+	w->mtx = mtx;
+	w->usec = usec;
+	w->rc = w->rc2 = w->extra = w->s.unlock_result = -1;
+	if (!w->depth)
+		w->depth = 1;
+	expect("signalto: create a waiter", scePthreadCreate(&w->h, NULL, t_swait, w, "s-wait"), 0);
+	while (!atomic_load(&w->s.ready))
+		usleep(200);
+	scePthreadMutexLock(mtx);
+	scePthreadMutexUnlock(mtx);
+}
+
+static void broadcast_all(handle *cond, handle *mtx)
+{
+	scePthreadMutexLock(mtx);
+	expect("signalto: broadcast", scePthreadCondBroadcast(cond), 0);
+	scePthreadMutexUnlock(mtx);
+}
+
+/* a waiter ends with its own value, its wait having answered rc */
+static void swait_done(const char *who, struct swait *w, int rc)
+{
+	char what[128];
+	snprintf(what, sizeof what, "signalto: %s: ended", who);
+	expect(what, ended_value(what, w->h, &w->s), 5);
+	snprintf(what, sizeof what, "signalto: %s: its wait's result", who);
+	expect(what, w->rc, rc);
+	snprintf(what, sizeof what, "signalto: %s: the mutex held exactly as before (unlocks)", who);
+	expect(what, w->unlocks, w->depth);
+	snprintf(what, sizeof what, "signalto: %s: one unlock more EPERM", who);
+	expect(what, w->extra, S_EPERM);
+}
+
+static int recursive_mutex(handle *m)
+{
+	handle a = NULL;
+	return scePthreadMutexattrInit(&a) || scePthreadMutexattrSettype(&a, 2) || scePthreadMutexInit(m, &a, "s-rec");
+}
+
+/* row 10: one waiter and the thread that signals it take turns */
+#define ROUNDS 200
+static handle g_rm, g_rc;
+static int g_rturn, g_rdepth, g_rbad;
+static void *t_rounds(void *a)
+{
+	(void)a;
+	for (int i = 0; i < ROUNDS; i++) {
+		for (int d = 0; d < g_rdepth; d++)
+			scePthreadMutexLock(&g_rm);
+		g_rturn = 1;
+		g_rbad += scePthreadCondTimedwait(&g_rc, &g_rm, 2000000) != 0;
+		for (int d = 0; d < g_rdepth; d++)
+			g_rbad += scePthreadMutexUnlock(&g_rm) != 0;
+	}
+	return NULL;
+}
+
+/* pthread_sync.c's COND_TEST_HOOKS hook: a woken waiter stops here, still in its cancel registration,
+ * for the time the test needs to cancel it (scePthreadCancel returns only once the waiter has gone on) */
+extern void (*cond_test_hook)(void);
+static atomic_int g_woken_at;
+static void hold_woken_waiter(void)
+{
+	atomic_store(&g_woken_at, 1);
+	usleep(100000);
+}
+
+/* a handler that ends its thread inside a condition wait, as a title's exception handler can (a host
+ * signal here: the exceptions are test_ksync's) */
+struct xwait { handle h, *cond, *mtx; pthread_t host; atomic_int ready; };
+static void exit_in_handler(int sig) { (void)sig; scePthreadExit((void *)7); }
+static void *t_xwait(void *a)
+{
+	struct xwait *w = a;
+	w->host = pthread_self();
+	scePthreadMutexLock(w->mtx);
+	atomic_store(&w->ready, 1);
+	scePthreadCondWait(w->cond, w->mtx);
+	return NULL;
+}
+
+static void exit_in_wait(handle *cond, handle *mtx)
+{
+	struct xwait w = { .cond = cond, .mtx = mtx };
+	void *v = NULL;
+	expect("exit in a wait: create", scePthreadCreate(&w.h, NULL, t_xwait, &w, "x-wait"), 0);
+	while (!atomic_load(&w.ready))
+		usleep(200);
+	scePthreadMutexLock(mtx);
+	scePthreadMutexUnlock(mtx);
+	usleep(ST_QUIET_US);            /* asleep in the wait */
+	expect("exit in a wait: the handler sent", pthread_kill(w.host, SIGUSR2), 0);
+	expect("exit in a wait: joined", scePthreadJoin(w.h, &v), 0);
+	expect("exit in a wait: with the handler's value", (intptr_t)v, 7);
+}
+
+static void exit_in_wait_tests(void)
+{
+	handle c = NULL, m = NULL;
+	struct sigaction sa = { .sa_handler = exit_in_handler }, old;
+	sigaction(SIGUSR2, &sa, &old);
+	exit_in_wait(&c, &m);
+	int before = g_bad;
+	expect("exit in a wait: nobody waits: destroy", scePthreadCondDestroy(&c), 0);
+	if (g_bad != before) {          /* its record is still there: a wakeup would write to dead memory */
+		sigaction(SIGUSR2, &old, NULL);
+		return;
+	}
+	c = NULL;
+	exit_in_wait(&c, &m);
+	struct swait b = { 0 };
+	swait_start(&b, &c, &m, ST_BOUND_US);
+	expect("exit in a wait: signal", scePthreadCondSignal(&c), 0);
+	swait_done("exit in a wait: the live waiter gets it", &b, 0);
+	expect("exit in a wait: destroy", scePthreadCondDestroy(&c), 0);
+	sigaction(SIGUSR2, &old, NULL);
+}
+
+static void signalto_tests(void)
+{
+	cancel_setup();
+	handle m = NULL, c = NULL, h = NULL;
+
+	/* rows 1, 2: the target alone, wherever it stands in the order of arrival */
+	static const int targets[] = { 1, 2, 0 };
+	for (int k = 0; k < 3; k++) {
+		struct swait w[3] = { 0 };
+		int t = targets[k];
+		char what[96];
+		for (int i = 0; i < 3; i++)
+			swait_start(&w[i], &c, &m, ST_BOUND_US);
+		scePthreadMutexLock(&m);
+		snprintf(what, sizeof what, "signalto: waiter %d of 3: 0", t + 1);
+		expect(what, scePthreadCondSignalto(&c, w[t].h), 0);
+		usleep(20000);
+		expect("signalto: the target is held back by the mutex", atomic_load(&w[t].out), 0);
+		scePthreadMutexUnlock(&m);
+		usleep(ST_QUIET_US);
+		snprintf(what, sizeof what, "signalto: the target (%d of 3) woke", t + 1);
+		expect(what, atomic_load(&w[t].out), 1);
+		snprintf(what, sizeof what, "signalto: the others sleep on (target %d of 3)", t + 1);
+		expect(what, atomic_load(&w[(t + 1) % 3].out) + atomic_load(&w[(t + 2) % 3].out), 0);
+		broadcast_all(&c, &m);
+		for (int i = 0; i < 3; i++)
+			swait_done(i == t ? "the target" : "another waiter", &w[i], 0);
+	}
+
+	/* row 3: the answers, on a cond never used before (a zero slot), then a destroyed one */
+	handle z = NULL, dead = NULL, unknown = (handle)(uintptr_t)0x12345;
+	struct cslot fin = { 0 };
+	g_release = 0;
+	expect("signalto: create (idle)", scePthreadCreate(&h, NULL, t_wait, NULL, "s-idle"), 0);
+	expect("signalto: create (returns)", scePthreadCreate(&dead, NULL, t_creturn, &fin, "s-ret"), 0);
+	expect("signalto: finished", wait_ended(&fin, CANCEL_WAIT_MS), 1);
+	usleep(20000);                  /* past the publication of its value */
+	expect("signalto: a zero slot, a live thread that does not wait: EPERM", scePthreadCondSignalto(&z, h), S_EPERM);
+	expect("signalto: the zero slot was made a cond", (uintptr_t)z > 1, 1);
+	expect("signalto: null cond EINVAL", scePthreadCondSignalto(NULL, h), S_EINVAL);
+	expect("signalto: null thread EINVAL", scePthreadCondSignalto(&z, NULL), S_EINVAL);
+	expect("signalto: unknown thread ESRCH", scePthreadCondSignalto(&z, unknown), S_ESRCH);
+	expect("signalto: finished, unjoined thread ESRCH", scePthreadCondSignalto(&z, dead), S_ESRCH);
+	expect("signalto: join", scePthreadJoin(dead, NULL), 0);
+	expect("signalto: joined thread ESRCH", scePthreadCondSignalto(&z, dead), S_ESRCH);
+	expect("signalto: the caller itself EPERM", scePthreadCondSignalto(&z, scePthreadSelf()), S_EPERM);
+	expect("signalto: cond destroy", scePthreadCondDestroy(&z), 0);
+	expect("signalto: destroyed cond, unknown thread EINVAL", scePthreadCondSignalto(&z, unknown), S_EINVAL);
+	expect("signalto: destroyed cond, idle thread EINVAL", scePthreadCondSignalto(&z, h), S_EINVAL);
+	g_release = 1;
+	expect("signalto: join (idle)", scePthreadJoin(h, NULL), 0);
+
+	/* row 4: a thread that waits on another cond */
+	{
+		struct swait a = { 0 };
+		handle y = NULL;
+		swait_start(&a, &c, &m, ST_BOUND_US);
+		scePthreadMutexLock(&m);
+		expect("signalto: the target waits on another cond: EPERM", scePthreadCondSignalto(&y, a.h), S_EPERM);
+		scePthreadMutexUnlock(&m);
+		usleep(ST_QUIET_US);
+		expect("signalto: it sleeps on there", atomic_load(&a.out), 0);
+		scePthreadMutexLock(&m);
+		expect("signalto: named on its own cond: 0", scePthreadCondSignalto(&c, a.h), 0);
+		scePthreadMutexUnlock(&m);
+		swait_done("the other cond's waiter", &a, 0);
+	}
+
+	/* row 5: woken is no longer waiting, though it has not run; and nothing is kept for later */
+	for (int k = 0; k < 3; k++) {
+		static const char *const first[] = { "Signalto", "Signal", "Broadcast" };
+		struct swait a = { .usec2 = 100000 };
+		char what[96];
+		swait_start(&a, &c, &m, ST_BOUND_US);
+		scePthreadMutexLock(&m);
+		snprintf(what, sizeof what, "signalto: %s first: 0", first[k]);
+		expect(what, k == 0 ? scePthreadCondSignalto(&c, a.h) : k == 1 ? scePthreadCondSignal(&c)
+							     : scePthreadCondBroadcast(&c), 0);
+		snprintf(what, sizeof what, "signalto: again after %s, the target not run yet: EPERM", first[k]);
+		expect(what, scePthreadCondSignalto(&c, a.h), S_EPERM);
+		scePthreadMutexUnlock(&m);
+		swait_done("the target woken once", &a, 0);
+		expect("signalto: its next wait got nothing: ETIMEDOUT", a.rc2, S_ETIMEDOUT);
+	}
+
+	/* row 6: the deadline passes with the mutex held, before the wake (Signalto, then Signal, each with
+	 * the timed-out thread first in line) and after it */
+	for (int k = 0; k < 2; k++) {
+		struct swait a = { 0 }, b = { 0 };
+		swait_start(&a, &c, &m, 50000);
+		swait_start(&b, &c, &m, ST_BOUND_US);
+		scePthreadMutexLock(&m);
+		usleep(200000);
+		if (k == 0)
+			expect("signalto: timed out, not back yet: EPERM", scePthreadCondSignalto(&c, a.h), S_EPERM);
+		else
+			expect("signalto: signal with a timed-out waiter first in line", scePthreadCondSignal(&c), 0);
+		scePthreadMutexUnlock(&m);
+		usleep(ST_QUIET_US);
+		if (k == 0)
+			expect("signalto: timed out: the other waiter sleeps on", atomic_load(&b.out), 0);
+		else
+			expect("signalto: timed out: the signal went to the thread still waiting", atomic_load(&b.out), 1);
+		broadcast_all(&c, &m);
+		swait_done("timed out first", &a, S_ETIMEDOUT);
+		swait_done("waiting behind a timed-out one", &b, 0);
+	}
+	{
+		struct swait d = { 0 };
+		swait_start(&d, &c, &m, 300000);
+		scePthreadMutexLock(&m);
+		expect("signalto: before the deadline: 0", scePthreadCondSignalto(&c, d.h), 0);
+		usleep(500000);
+		scePthreadMutexUnlock(&m);
+		swait_done("woken first, the deadline passed for the mutex", &d, 0);
+	}
+
+	/* row 7: woken, then cancelled: the wait returns 0, the cancel acts at the next point, nobody else
+	 * wakes (decision D1: Signal and Broadcast too) */
+	for (int k = 0; k < 3; k++) {
+		static const char *const how[] = { "Signalto", "Signal", "Broadcast" };
+		struct swait a = { .point = true }, b = { 0 };
+		char what[96];
+		swait_start(&a, &c, &m, ST_BOUND_US);
+		if (k < 2)
+			swait_start(&b, &c, &m, ST_BOUND_US);
+		scePthreadMutexLock(&m);
+		atomic_store(&g_woken_at, 0);
+		cond_test_hook = hold_woken_waiter;
+		snprintf(what, sizeof what, "signalto: %s, then a cancel: 0", how[k]);
+		expect(what, k == 0 ? scePthreadCondSignalto(&c, a.h) : k == 1 ? scePthreadCondSignal(&c)
+							     : scePthreadCondBroadcast(&c), 0);
+		for (int i = 0; i < CANCEL_WAIT_MS && !atomic_load(&g_woken_at); i++)
+			usleep(1000);
+		expect("signalto: the woken thread runs, in its registration still", atomic_load(&g_woken_at), 1);
+		expect("signalto: cancel the woken thread: 0", scePthreadCancel(a.h), 0);
+		cond_test_hook = NULL;
+		scePthreadMutexUnlock(&m);
+		expect("signalto: the woken thread ends at its next point with 1",
+		       ended_value("signalto: woken and cancelled: ended", a.h, &a.s), CANCELED);
+		snprintf(what, sizeof what, "signalto: woken by %s, then cancelled: its wait returned 0", how[k]);
+		expect(what, a.rc, 0);
+		expect("signalto: ... holding the mutex", a.unlocks, 1);
+		expect("signalto: ... and nothing past the next point ran", atomic_load(&a.s.after), 0);
+		if (k == 2)
+			continue;
+		usleep(ST_QUIET_US);
+		snprintf(what, sizeof what, "signalto: %s, then a cancel: the wakeup went to nobody else", how[k]);
+		expect(what, atomic_load(&b.out), 0);
+		broadcast_all(&c, &m);
+		swait_done("the other waiter", &b, 0);
+	}
+
+	/* row 8: cancelled, then named */
+	{
+		struct swait a = { 0 }, b = { 0 };
+		swait_start(&a, &c, &m, ST_BOUND_US);
+		swait_start(&b, &c, &m, ST_BOUND_US);
+		scePthreadMutexLock(&m);
+		expect("signalto: cancel the waiter: 0", scePthreadCancel(a.h), 0);
+		expect("signalto: cancelled, not ended yet: EPERM", scePthreadCondSignalto(&c, a.h), S_EPERM);
+		scePthreadMutexUnlock(&m);
+		expect("signalto: cancelled first: joins with 1",
+		       ended_value("signalto: cancelled first: ended", a.h, &a.s), CANCELED);
+		expect("signalto: ... its wait did not return", atomic_load(&a.out), 0);
+		expect("signalto: ... it held the mutex at exit", a.s.unlock_result, 0);
+		usleep(ST_QUIET_US);
+		expect("signalto: cancelled first: the other waiter sleeps on", atomic_load(&b.out), 0);
+		broadcast_all(&c, &m);
+		swait_done("the other waiter", &b, 0);
+	}
+
+	/* row 9: a recursive mutex locked twice */
+	{
+		struct swait a = { .depth = 2 };
+		handle r = NULL;
+		expect("signalto: a recursive mutex", recursive_mutex(&r), 0);
+		swait_start(&a, &c, &r, ST_BOUND_US);
+		scePthreadMutexLock(&r);
+		expect("signalto: recursive: 0", scePthreadCondSignalto(&c, a.h), 0);
+		scePthreadMutexUnlock(&r);
+		swait_done("recursive, two levels", &a, 0);
+	}
+
+	/* row 10 */
+	expect("signalto: rounds: a recursive mutex", recursive_mutex(&g_rm), 0);
+	handle rec = g_rm;
+	for (int k = 0; k < 2; k++) {
+		g_rm = k ? rec : NULL;
+		g_rdepth = 1 + k;
+		g_rturn = g_rbad = 0;
+		int refused = 0;
+		expect("signalto: create (rounds)", scePthreadCreate(&h, NULL, t_rounds, NULL, "s-rounds"), 0);
+		for (int i = 0; i < ROUNDS; ) {
+			scePthreadMutexLock(&g_rm);
+			if (g_rturn) {
+				g_rturn = 0;
+				refused += scePthreadCondSignalto(&g_rc, h) != 0;
+				i++;
+			}
+			scePthreadMutexUnlock(&g_rm);
+		}
+		expect("signalto: join (rounds)", scePthreadJoin(h, NULL), 0);
+		expect(k ? "signalto: rounds, recursive: every call 0" : "signalto: rounds: every call 0", refused, 0);
+		expect(k ? "signalto: rounds, recursive: every wait 0" : "signalto: rounds: every wait 0", g_rbad, 0);
+	}
+	expect("signalto: every waiter gone: cond destroy", scePthreadCondDestroy(&c), 0);
+	exit_in_wait_tests();
+}
+
+/* ---- the stress: every wakeup accounted for ----
+ * Three conds at once, four waiters each, each cond with its mutex (locked once or twice, recursive):
+ * X: no deadlines, no cancels, every wake made with the mutex held, so the test knows how many threads
+ *    are asleep and what each Signal, Broadcast and Signalto must do;
+ * Y: deadlines and cancels, woken by Signalto only: each thread's waits that returned 0 are exactly the
+ *    Signaltos that answered 0 for it;
+ * Z: deadlines, cancels and all three wakes, some without the mutex.
+ * Over the three, the waits that returned 0 are exactly the wakeups the library gave (COND_TEST_HOOKS).
+ * At the end each waiter gets one last wake, and must end: a thread left asleep lost its wakeup. */
+extern atomic_ulong cond_test_wakes;
+#define STRESS_MS 3000
+#define ST_WAITERS 4
+#define ST_WAKERS 2                     /* for each cond */
+
+struct st_waiter {
+	struct st_cond *g;
+	_Atomic handle h;
+	atomic_int done;                /* the incarnation running now has ended */
+	atomic_ulong zero, given;       /* waits that returned 0; Signaltos that answered 0 for it */
+	int in_wait, depth;             /* under g->m */
+	unsigned rng;
+};
+struct st_cond {
+	char kind;
+	handle c, m;
+	int stop, asleep;               /* under m; asleep: X's model */
+	unsigned long model;            /* the wakes X's model expects, under m */
+	atomic_ulong timeouts, cancels, wrong;
+	struct st_waiter w[ST_WAITERS];
+};
+static struct st_cond g_st[3];
+static atomic_int g_st_stop;
+static int g_stkey;
+
+static unsigned st_rand(unsigned *s)
+{
+	*s = *s * 1103515245u + 12345u;
+	return *s >> 16;
+}
+
+static void st_dtor(void *v)
+{
+	struct st_waiter *w = v;
+	if (w->in_wait) {               /* cancelled in the wait: every level of the mutex is held */
+		w->in_wait = 0;
+		for (int i = w->depth; i > 0; i--)
+			if (scePthreadMutexUnlock(&w->g->m))
+				atomic_fetch_add(&w->g->wrong, 1);
+	}
+	atomic_store(&w->done, 1);
+}
+
+static void *t_st_waiter(void *a)
+{
+	struct st_waiter *w = a;
+	struct st_cond *g = w->g;
+	scePthreadSetspecific(g_stkey, w);
+	for (;;) {
+		int depth = 1 + st_rand(&w->rng) % 2;
+		bool timed = g->kind != 'X' && st_rand(&w->rng) % 3;
+		for (int i = 0; i < depth; i++)
+			scePthreadMutexLock(&g->m);
+		if (g->stop) {
+			for (int i = 0; i < depth; i++)
+				scePthreadMutexUnlock(&g->m);
+			return NULL;
+		}
+		w->depth = depth;
+		w->in_wait = 1;
+		g->asleep++;
+		int r = timed ? scePthreadCondTimedwait(&g->c, &g->m, st_rand(&w->rng) % 300)
+			      : scePthreadCondWait(&g->c, &g->m);
+		w->in_wait = 0;
+		if (r == 0)
+			atomic_fetch_add(&w->zero, 1);
+		else
+			atomic_fetch_add(timed && r == S_ETIMEDOUT ? &g->timeouts : &g->wrong, 1);
+		for (int i = 0; i < depth; i++)
+			if (scePthreadMutexUnlock(&g->m))
+				atomic_fetch_add(&g->wrong, 1);
+		if (scePthreadMutexUnlock(&g->m) != S_EPERM)
+			atomic_fetch_add(&g->wrong, 1);
+		if (g->kind != 'X' && st_rand(&w->rng) % 4 == 0)
+			ariel_usleep(st_rand(&w->rng) % 100);   /* a cancellation point outside the wait */
+	}
+}
+
+/* one Signalto; X's model is judged with the mutex held */
+static void st_signalto(struct st_cond *g, struct st_waiter *w)
+{
+	int r = scePthreadCondSignalto(&g->c, atomic_load(&w->h));
+	if (r == 0)
+		atomic_fetch_add(&w->given, 1);
+	else if (r != S_EPERM && !(r == S_ESRCH && g->kind != 'X'))
+		atomic_fetch_add(&g->wrong, 1);
+	if (g->kind != 'X')
+		return;
+	if ((g->asleep == ST_WAITERS && r) || (g->asleep == 0 && !r))
+		atomic_fetch_add(&g->wrong, 1);
+	if (r == 0)
+		g->asleep--, g->model++;
+}
+
+static void *t_st_waker(void *a)
+{
+	struct st_cond *g = a;
+	unsigned rng = (unsigned)now_ns() ^ (unsigned)(uintptr_t)g;
+	while (!atomic_load(&g_st_stop)) {
+		unsigned op = st_rand(&rng) % 8, i = st_rand(&rng) % ST_WAITERS;
+		bool hold = g->kind == 'X' || st_rand(&rng) % 4;
+		if (hold)
+			scePthreadMutexLock(&g->m);
+		if (g->kind == 'Y' || op < 4) {
+			st_signalto(g, &g->w[i]);
+		} else if (op < 7) {
+			atomic_fetch_add(&g->wrong, scePthreadCondSignal(&g->c) != 0);
+			if (g->kind == 'X' && g->asleep)
+				g->asleep--, g->model++;
+		} else {
+			atomic_fetch_add(&g->wrong, scePthreadCondBroadcast(&g->c) != 0);
+			if (g->kind == 'X')
+				g->model += g->asleep, g->asleep = 0;
+		}
+		if (hold)
+			scePthreadMutexUnlock(&g->m);
+		if (st_rand(&rng) % 4 == 0)
+			usleep(st_rand(&rng) % 60);
+	}
+	return NULL;
+}
+
+static int st_start(struct st_waiter *w)
+{
+	handle h = NULL;
+	atomic_store(&w->done, 0);
+	int r = scePthreadCreate(&h, NULL, t_st_waiter, w, "st-wait");
+	atomic_store(&w->h, h);
+	return r;
+}
+
+/* cancels Y's and Z's waiters, joins each and starts it again */
+static void *t_st_canceller(void *a)
+{
+	(void)a;
+	unsigned rng = (unsigned)now_ns();
+	while (!atomic_load(&g_st_stop)) {
+		struct st_cond *g = &g_st[1 + st_rand(&rng) % 2];
+		struct st_waiter *w = &g->w[st_rand(&rng) % ST_WAITERS];
+		bool hold = st_rand(&rng) % 2;
+		handle h = atomic_load(&w->h);
+		void *v = NULL;
+		if (hold)
+			scePthreadMutexLock(&g->m);
+		int r = scePthreadCancel(h);
+		if (hold)
+			scePthreadMutexUnlock(&g->m);
+		if (r || scePthreadJoin(h, &v) || v != (void *)CANCELED)
+			atomic_fetch_add(&g->wrong, 1);
+		atomic_fetch_add(&g->cancels, 1);
+		if (st_start(w))
+			atomic_fetch_add(&g->wrong, 1);
+		usleep(st_rand(&rng) % 3000);
+	}
+	return NULL;
+}
+
+static void cond_stress(void)
+{
+	cancel_setup();
+	expect("cond stress: key", scePthreadKeyCreate(&g_stkey, st_dtor), 0);
+	/* scePthreadCancel prints two lines a call: not in the log for this part */
+	fflush(stdout);
+	int out = dup(1), null = open("/dev/null", O_WRONLY);
+	dup2(null, 1);
+	close(null);
+	unsigned long wakes0 = atomic_load(&cond_test_wakes);
+	int started = 0;
+	handle wk[3 * ST_WAKERS] = { 0 }, cn = NULL;
+	for (int k = 0; k < 3; k++) {
+		struct st_cond *g = &g_st[k];
+		g->kind = "XYZ"[k];
+		started += recursive_mutex(&g->m) != 0;
+		for (int i = 0; i < ST_WAITERS; i++) {
+			g->w[i].g = g;
+			g->w[i].rng = (unsigned)now_ns() + 977u * i;
+			started += st_start(&g->w[i]) != 0;
+		}
+		for (int i = 0; i < ST_WAKERS; i++)
+			started += scePthreadCreate(&wk[k * ST_WAKERS + i], NULL, t_st_waker, g, "st-wake") != 0;
+	}
+	started += scePthreadCreate(&cn, NULL, t_st_canceller, NULL, "st-cancel") != 0;
+	usleep(STRESS_MS * 1000);
+	atomic_store(&g_st_stop, 1);
+	scePthreadJoin(cn, NULL);
+	for (int i = 0; i < 3 * ST_WAKERS; i++)
+		scePthreadJoin(wk[i], NULL);
+	/* the last wakes, one for each thread that waits */
+	int left[3] = { 0 };
+	for (int k = 0; k < 3; k++) {
+		struct st_cond *g = &g_st[k];
+		scePthreadMutexLock(&g->m);
+		g->stop = 1;
+		if (g->kind == 'Y') {
+			for (int i = 0; i < ST_WAITERS; i++)
+				st_signalto(g, &g->w[i]);
+		} else {
+			atomic_fetch_add(&g->wrong, scePthreadCondBroadcast(&g->c) != 0);
+			g->model += g->asleep;
+		}
+		scePthreadMutexUnlock(&g->m);
+		for (int i = 0; i < ST_WAITERS; i++) {
+			int ms = 0;
+			while (!atomic_load(&g->w[i].done) && ms++ < CANCEL_WAIT_MS)
+				usleep(1000);
+			if (atomic_load(&g->w[i].done))
+				scePthreadJoin(atomic_load(&g->w[i].h), NULL);
+			else
+				left[k]++;
+		}
+	}
+	fflush(stdout);
+	dup2(out, 1);
+	close(out);
+	unsigned long total = 0;
+	expect("cond stress: every thread started", started, 0);
+	for (int k = 0; k < 3; k++) {
+		struct st_cond *g = &g_st[k];
+		unsigned long zero = 0, timeouts = atomic_load(&g->timeouts), cancels = atomic_load(&g->cancels);
+		char what[96];
+		for (int i = 0; i < ST_WAITERS; i++) {
+			unsigned long z = atomic_load(&g->w[i].zero);
+			zero += z;
+			snprintf(what, sizeof what, "cond stress: %c%d: waits that returned 0 = Signaltos that answered 0", g->kind, i);
+			if (g->kind == 'Y')
+				expect(what, z, atomic_load(&g->w[i].given));
+		}
+		total += zero;
+		snprintf(what, sizeof what, "cond stress: %c: threads left asleep", g->kind);
+		expect(what, left[k], 0);
+		snprintf(what, sizeof what, "cond stress: %c: wrong answers", g->kind);
+		expect(what, atomic_load(&g->wrong), 0);
+		snprintf(what, sizeof what, "cond stress: %c: waits woken, and timeouts and cancels where it has them", g->kind);
+		expect(what, zero && (g->kind == 'X' || (timeouts && cancels)), 1);
+		if (g->kind == 'X')
+			expect("cond stress: X: waits that returned 0 = the wakes made on sleeping threads", zero, g->model);
+		snprintf(what, sizeof what, "cond stress: %c: cond destroy", g->kind);
+		if (!left[k])
+			expect(what, scePthreadCondDestroy(&g->c), 0);
+		printf("[threads] cond stress %c: %lu woken, %lu timed out, %lu cancelled\n", g->kind, zero, timeouts, cancels);
+	}
+	expect("cond stress: every wakeup given became one wait that returned 0", total,
+	       atomic_load(&cond_test_wakes) - wakes0);
+}
+
 int main(int argc, char **argv)
 {
 	setvbuf(stdout, NULL, _IOLBF, 0);
@@ -798,6 +1522,12 @@ int main(int argc, char **argv)
 	if (ariel_threads_init_main())
 		return 1;
 	handle main_h = scePthreadSelf();
+	/* `test_threads setstack`: those tests alone (PTHREAD_TITLE_STACK_MUTATION's control runs them) */
+	if (argc > 1 && !strcmp(argv[1], "setstack")) {
+		setstack_tests();
+		printf("[threads] setstack: %d expectations, %d wrong\n", g_checks, g_bad);
+		return g_bad != 0;
+	}
 	/* `test_threads cancel`: the cancellation tests alone (the library controls run them) */
 	if (argc > 1 && !strcmp(argv[1], "cancel")) {
 		cancel_tests();
@@ -805,9 +1535,22 @@ int main(int argc, char **argv)
 		return g_bad != 0;
 	}
 
+	/* `test_threads signalto`: scePthreadCondSignalto alone (COND_MUTATION's controls run it);
+	 * `test_threads cond-stress`: the cond stress alone */
+	if (argc > 1 && (!strcmp(argv[1], "signalto") || !strcmp(argv[1], "cond-stress"))) {
+		if (argv[1][0] == 's')
+			signalto_tests();
+		else
+			cond_stress();
+		printf("[threads] %s: %d expectations, %d wrong\n", argv[1], g_checks, g_bad);
+		return g_bad != 0;
+	}
+
 	/* control: expect() must see the .tdata read 8 bytes off (tp - size - 8) */
 	int control_ok = !expect("control (must fail)", !memcmp(title_tls() - 8, TDATA, EXE_FILESZ), 1);
 	g_bad -= !control_ok ? 0 : 1;
+
+	setstack_tests();
 
 	/* attributes: defaults and setters (Summary table) */
 	handle a = NULL;
@@ -1196,6 +1939,9 @@ int main(int argc, char **argv)
 		       *g_settled, bare ? 0 : 1);
 	}
 	cancel_tests();
+	signalto_tests();
+	cond_stress();
+	expect("the main thread's deferral balanced", ariel_thread()->defer, 0);
 	printf("[threads] %d expectations, %d wrong; control %s\n", g_checks - 1, g_bad,
 	       control_ok ? "failed as it must" : "DID NOT FAIL");
 	return g_bad || !control_ok;

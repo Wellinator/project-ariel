@@ -23,7 +23,8 @@ chmod 0755 "$target/usr/lib/arielos/net-pick" "$target/usr/lib/arielos/gpu-clock
 chmod 0644 "$target/usr/lib/arielos/gpu-clock" "$target/etc/mdev.conf"
 # The system update, on the PATH of an SSH session (TODO/part1-phase6-image.md "Image 0.4", item 7), and what
 # it shares with the start of a new system (sdk/PROPOSAL-system-update.md, point 3).
-chmod 0755 "$target/usr/bin/ariel-update" "$target/usr/lib/arielos/system-boot"
+chmod 0755 "$target/usr/bin/ariel-update" "$target/usr/lib/arielos/system-boot" \
+    "$target/usr/lib/arielos/boot-fonts"
 chmod 0644 "$target/usr/lib/arielos/system-slots" "$target/usr/lib/arielos/boot-loader"
 # The default login (etc/arielos-login, "<user> <password>"): a second name of uid 0 with root's
 # home and shell, and its SHA-512 crypt hash with a fixed salt (the same image from the same

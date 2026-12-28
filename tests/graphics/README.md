@@ -13,4 +13,4 @@ The record is split by subject; the parts are in `README/`:
 - [`README/steps-4-5-cube.md`](README/steps-4-5-cube.md): step 4 (varyings, texture in the PS, depth as a texture), step 5 (the textured cube, offscreen and on screen, the review after 5c).
 - [`README/canonical-va-ngg.md`](README/canonical-va-ngg.md): canonical addresses, the NGG vertex stage (shaderc, `.asb` v6, the board).
 - [`README/blend-mips.md`](README/blend-mips.md): blending; mip levels and tiled textures (descriptors, `tools/texc`, implicit LOD, the font atlas shape).
-- [`README/htile.md`](README/htile.md): HTILE (CPU and board), and "After the cube" (why the legacy VS came first, the order of work).
+- [`README/htile.md`](README/htile.md): HTILE (CPU and board), the occlusion count packets, and "After the cube" (why the legacy VS came first, the order of work).

@@ -5,11 +5,15 @@
  * stand-in children and a scripted clock.
  *
  *   title_split()  the titles.conf command split on spaces, in place (no shell: the launcher
- *                  runs as root)
+ *                  runs as root); title_argv() the same into a table made for it, with room for
+ *                  the words the launcher adds. The words have no limit but the system's: execve
+ *                  takes a quarter of the stack's limit in all (2 MiB with the usual 8 MiB) and
+ *                  128 KiB in one word (execve(2)); past it the child ends with 127
  *   title_spawn()  fork + execv in its own process group; the display fd (the lease) is passed
  *                  inherited, its number in ARIEL_DISPLAY_FD (sdk/include/ariel/device.h); the
  *                  frame records' shared block (perf_fd) the same way, in ARIEL_PERF_FD
- *                  (system/libs/frame_ring.h)
+ *                  (system/libs/frame_ring.h), the dialog page (dialog_fd) in ARIEL_DIALOG_FD and
+ *                  the file for what became of the title's Patches (option_fd) in ARIEL_OPTION_FD
  *   title_poll()   one step at time 'now' with Home held or not: reaps the child (waitpid,
  *                  non-blocking), sends SIGKILL kill_ns after SIGTERM if it is still alive, and
  *                  reads Home:
@@ -55,9 +59,9 @@
 
 #define TITLE_HOME_HOLD_NS  1000000000ull
 #define TITLE_KILL_AFTER_NS 2000000000ull
-#define TITLE_MAX_ARGS      16
 #define TITLE_PERF_FD_ENV   "ARIEL_PERF_FD"   /* = ARIEL_PERF_FD_ENV (system/libs/frame_ring.h) */
 #define TITLE_DIALOG_FD_ENV "ARIEL_DIALOG_FD" /* = ARIEL_DIALOG_FD_ENV (system/libs/dialog_page.h) */
+#define TITLE_OPTION_FD_ENV "ARIEL_OPTION_FD" /* = ARIEL_OPTION_FD_ENV (system/loader/option_file.h) */
 
 enum title_state { TITLE_IDLE, TITLE_RUNNING, TITLE_ENDING, TITLE_DONE };
 enum title_event { TITLE_EV_NONE, TITLE_EV_ENDING, TITLE_EV_KILLED, TITLE_EV_DONE,
@@ -84,6 +88,8 @@ struct title_run {
 	                                   variable unset in the child) */
 	int dialog_fd;                  /* the dialog page's memfd the child inherits (-1: none, the
 	                                   variable unset in the child) */
+	int option_fd;                  /* the memfd for what became of its Patches (launcher/title_tune_look.h)
+	                                   the child inherits (-1: none, the variable unset in the child) */
 	char end_rec[ARIEL_END_RECORD_MAX + 1];  /* what the child wrote there, read at TITLE_DONE */
 };
 
@@ -106,18 +112,32 @@ static inline int title_split(char *cmd, char **argv, int max)
 	return n ? n : -1;
 }
 
+/* The command's words in a table (the caller's to free) with room for extra more and the NULL.
+ * NULL: an empty command, or out of memory. */
+static inline char **title_argv(char *cmd, size_t extra, int *argc)
+{
+	const size_t max = strlen(cmd) / 2 + 2;         /* a word and its space, the last word, the NULL */
+	char **argv = malloc((max + extra) * sizeof *argv);
+	if (argv && (*argc = title_split(cmd, argv, (int)max)) < 0) {
+		free(argv);
+		argv = NULL;
+	}
+	return argv;
+}
+
 static inline void title_init(struct title_run *r)
 {
 	*r = (struct title_run){ .pid = -1, .state = TITLE_IDLE, .hold_ns = TITLE_HOME_HOLD_NS,
 	                         .kill_ns = TITLE_KILL_AFTER_NS, .end_fd = -1,
-	                         .perf_fd = -1, .dialog_fd = -1 };
+	                         .perf_fd = -1, .dialog_fd = -1, .option_fd = -1 };
 }
 
 /* fork + execv. display_fd >= 0: inherited by the child (close-on-exec cleared there) and named
  * in ARIEL_DISPLAY_FD. The end record's pipe: its write end inherited the same way and named in
  * ARIEL_END_FD, its read end kept (non-blocking). r->perf_fd >= 0: inherited the same way and named
  * in ARIEL_PERF_FD (the "ARIEL_PERF_FD" of system/libs/frame_ring.h); else that variable unset.
- * r->dialog_fd the same way in ARIEL_DIALOG_FD (system/libs/dialog_page.h). 0, or -1 if fork failed (an exec failure is
+ * r->dialog_fd the same way in ARIEL_DIALOG_FD (system/libs/dialog_page.h), r->option_fd in
+ * ARIEL_OPTION_FD (system/loader/option_file.h). 0, or -1 if fork failed (an exec failure is
  * the child's exit 127). */
 static inline int title_spawn(struct title_run *r, char *const argv[], int display_fd)
 {
@@ -169,6 +189,14 @@ static inline int title_spawn(struct title_run *r, char *const argv[], int displ
 				_exit(126);
 		} else {
 			unsetenv(TITLE_DIALOG_FD_ENV);
+		}
+		if (r->option_fd >= 0) {
+			char v[16];
+			snprintf(v, sizeof v, "%d", r->option_fd);
+			if (fcntl(r->option_fd, F_SETFD, 0) || setenv(TITLE_OPTION_FD_ENV, v, 1))
+				_exit(126);
+		} else {
+			unsetenv(TITLE_OPTION_FD_ENV);
 		}
 		signal(SIGINT, SIG_DFL);
 		signal(SIGTERM, SIG_DFL);

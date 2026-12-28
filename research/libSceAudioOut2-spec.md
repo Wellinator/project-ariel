@@ -71,11 +71,12 @@ the monotonic clock and nothing is heard, which the run prints.
   Since 2026-12-07 (the author's decision) every context plays through one mixer: section "Several
   contexts: one mixer". Until then only the first context could hold a port that plays.
 - Ariel stops the run on a grain that is not 256..2048 frames in steps of 256, more than `0x20`
-  ports, more than `0x80` object ports or a queue depth above `0x10`. Source: the 13.60 module's
-  low-latency path as AnyPS5 `1891347` reads it (`src/AudioOut2Low.cpp:14-20`, rank 4), which
-  answers `0x8026800d` (grain) and `0x80268001` (the others) there. The standard ContextCreate's
-  checks have no source (AnyPS5's own `:368` bound is its 250 ms queue), so Ariel answers no error:
-  it sizes its tables from these bounds and stops past them. Titles A, D and F are inside them.
+  ports, more than `0x100` object ports (`0x80` until 2026-12-23) or a queue depth above `0x10`.
+  Source: the 13.60 module's low-latency path as AnyPS5 `1891347` reads it
+  (`src/AudioOut2Low.cpp:14-20`, rank 4), which answers `0x8026800d` (grain) and `0x80268001` (the
+  others) there, but for the object ports: `0x80` there, `0x100` here from title I (section "Title I"). The
+  standard ContextCreate's checks have no source (AnyPS5's own `:368` bound is its 250 ms queue),
+  so Ariel answers no error: it sizes its tables from these bounds and stops past them.
 - `Destroy(handle)`: the ports go with the context; the last context closes the SDK port (it plays
   out what it holds); an unknown handle answers `0x80260503`.
 - **Title A**: `max_ports` 10, `max_object_ports` 64, `guarantee_object_ports` 0, queue depth 2,
@@ -121,13 +122,13 @@ the monotonic clock and nothing is heard, which the run prints.
   `src/core/libraries/audio/audioout.cpp:98-101`); under the fold below both pairs go to their own
   side at -3 dB, so that swap would not be heard. Until 2026-12-07 it stopped the run.
 - A context holds `max_ports + max_object_ports` ports: the low-latency path's memory holds that
-  many port slots (`AudioOut2Low.cpp:23`), so object ports are a pool beside `max_ports`. Which
-  port type is an object port has no source, so Ariel does not tell them apart: any port takes a
-  slot of the sum (a known deviation: a console may refuse a 17th bed port on 16). A port past the
-  sum stops the run (the console's answer is not known). A port handle carries its context's slot
-  (bits 8 and up) and its own (bits 0-7), plus 1.
-- Ariel stops the run on another type and on a rate other than 48000 Hz (whether the console
-  resamples is not known).
+  many port slots (`AudioOut2Low.cpp:23`), so object ports are a pool beside `max_ports`. Type
+  `0x100` is an object port (title I), but how the console counts the two kinds has no source: any
+  port takes a slot of the sum (a known deviation: a console may refuse a 17th bed port on 16). A
+  port past the sum stops the run (the console's answer is not known). A port handle carries its
+  context's slot (bits 9 and up) and its own (bits 0-8), plus 1.
+- Types 2 and `0x100`: section "Title I". Ariel stops the run on another type and on a rate other
+  than 48000 Hz (whether the console resamples is not known).
 - The stereo fold (not the console's downmix, which no source gives; the levels since 2026-12-21:
   `research/clean-room/av-audio.md` 3.11): L R C LFE Ls Rs Lb Rb Ltf Rtf Ltb Rtb; C and the surround
   pairs at -3 dB (0.7071, ITU-R BS.775-3), the height channels at -3 dB (Ariel's own choice), each
@@ -135,6 +136,11 @@ the monotonic clock and nothing is heard, which the run prints.
 - `Destroy(handle)`: an unknown handle answers `0x80260503`.
 - **Title A**: two ports, type 0 and type 1, both `0x200` (stereo float), 48000 Hz, flags 0, the
   user from UserCreate.
+
+## Title I
+
+256 object ports in a context, object ports (type `0x100`), type 2 ports, the mix's cost and their
+tests (2026-12-23): `research/libSceAudioOut2-spec/title-i.md`.
 
 ## sceAudioOut2PortGetState (`gatEUKG+Ea4`, lot 11, 2026-11-10)
 
@@ -336,7 +342,7 @@ facts: `private/games/titleF-logs/static/audioout2-mix-facts.md`.
 - **Ports.** The PortCreate stop for a port that plays on a context other than the first is gone;
   contexts with only vibration ports (type 6) push silence through the mixer.
 - **The table.** Ports are kept per context, `max_ports + max_object_ports` slots allocated at
-  ContextCreate (at most 0x20 + 0x80 = 160, PortCreate); a port's PCM queue is allocated when the
+  ContextCreate (at most 0x20 + 0x100 = 288, PortCreate); a port's PCM queue is allocated when the
   port is created. Title F's 11 + 5 + 16 + 128 = 160 ports fit. A ring costs `(depth + 1) x grain x 8`
   bytes (title F: 16 KB, 16 KB, 20 KB).
 
@@ -395,7 +401,7 @@ mono / object-port path (`+0x67d752b`, not reached in run `20261207-seventh`) se
 `{1, one float, 4}`, `{0, the slot, grain x 4}` and `{8, u32}`; object ports also ids 2, 3 and 8
 (their meaning not known).
 
-## Test (`system/test_audio_out2.c`, 201 checks, in `make -C system check`)
+## Test (`system/test_audio_out2.c`, 206 checks, in `make -C system check`)
 
 Supported attributes (2026-12-07, 17 checks): handles 0 and -1 answer `0x80268010`, also with two
 null outputs (the handle first); two null outputs `0x80268001`; nothing written on an error; both
@@ -414,7 +420,7 @@ fails.
 Several contexts, one mixer (2026-12-07, 26 checks, each case in a child killed after 10 s; the
 fake device can hold its write, as a full device would): title F's haptics context (handle 2, no
 second device open, a type 6 port, its pushed grain heard as 1024 frames of silence); a type 0, 1
-and 3 port on a second context heard (control: type 2 still stops); title F's pair, a 1024-grain
+and 3 port on a second context heard (control: type 5 still stops); title F's pair, a 1024-grain
 depth-1 stereo context and a 512-grain depth-4 `0x880` context pushing on two threads, the device
 held until both rings fill: every frame of each heard once, some summed, nothing else, blocks of
 256 (control: a device that heard one context alone fails the check); one context that stops
@@ -422,7 +428,7 @@ pushing does not starve the other; backpressure: a Push waits while the held dev
 full (also that check's control); the system's speech mixed into the blocks (control: the context
 alone is not what came out); `0x880` taken, 8 channels, folded to the device words (control: the
 LFE folded in is seen); 16 + 128 ports give 144 slots, a freed slot is taken again (control: the
-145th stops); the bounds (0x20 / 0x80 / 0x10 / 2048 taken, one past each and grain 384 stop); the
+145th stops); the bounds (0x20 / 0x100 / 0x10 / 2048 taken, one past each and grain 384 stop); the
 port open while a context lives, closed with the last (the speech detached), opened by the next;
 32 contexts and the 33rd stops; without a device a second context with a main port on its own
 clock, nothing written (control: 30 pushes in no time are not a kept clock). Mutants (by hand, each

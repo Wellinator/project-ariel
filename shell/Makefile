@@ -33,6 +33,11 @@
 #                 word and a library title's command line, with controls (mutations by hand)
 #   on_screen_test CPU: launcher/on_screen.h, what PID 1 is told (no monitor, the first frame), with controls
 #   picture_test  CPU: launcher/picture.h on sdk/src/display.c, the picture for each mode, a refused scaling, with controls
+#   patches_tune_test CPU: launcher/patches_tune.h, the Patches screen over title_tune.h's real functions and files;
+#                 check-patches-tune runs it and its controls
+#   title_tune_test CPU: launcher/title_tune.h and title_tune_look.h, a title's Patches (sdk/PROPOSAL-title-speed-options.md
+#                 step 4): the rows, the choices, the look on its job, the hashes kept, the start's words, the answer to it; check-title-tune
+#                 runs it and its controls; check-title-answer the launcher's code against a real ariel-run
 #   appdb_test    CPU: launcher/appdb.h, the launcher's reader and writer of the PS5's app.db and appinfo.db
 #                 (SQLite, sdk/PROPOSAL-appdb.md), on files under /tmp, with controls
 #   ui_img_fs.asb the covers' pixel shader (shell/ui_img.frag, aco/ui_img_fs.*)
@@ -164,7 +169,7 @@
 #   make check      CPU only: pad_test, pad_sony_test, pad_sdl_test and its controls, ui_cpu_test, ui_layout_test, ui_test --ref-only, the rebuilt table = the
 #                   versioned one, title_test, lease_test, hud_test, menu_test, osk_test, osk_draw_test, msg_draw_test, save_draw_test, dialog_test, osk_pad_test, osk_move_test, msg_pad_test, hold_test, home_open_test,
 #                   audio_test, png_test,
-#                   param_test, played_test, title_opts_test, appdb_test, dialog_host_run_test, pad_ctl_test and its controls
+#                   param_test, played_test, title_opts_test, title_tune_test, patches_tune_test and their controls, appdb_test, dialog_host_run_test, pad_ctl_test and its controls
 
 CC      ?= gcc
 SDK     := ../sdk
@@ -175,12 +180,12 @@ LDLIBS  += $(SDK)/build/libariel.a $(shell pkg-config --libs $(PKGS)) -lm
 PACK    := python3 ../tools/asb_pack.py
 FONTC   := ../tools/fontc
 
-PROGS   := slow_drive_test notify_test notif_draw_test notif_set_test notif_live_test notif_list_test icons_test pad_ctl_test about_test update_screen_test about_data_test usb_sign_test usb_state_test usb_reg_test ariel_copy ariel_report ariel_report_ctl ariel-system-update update_manifest_test update_certs update_run_test report_run_test copy_run_test copy_draw_test copy_show_test copy_store_test wgp_screen_test gclk_row_test pad_test pad_sony_test pad_sdl_test pad_dump ui_cpu_test ui_layout_test ui_test blur_test ariel_launcher title_test lease_test hud_test menu_test osk_test osk_draw_test msg_draw_test save_draw_test dialog_test osk_pad_test osk_move_test msg_pad_test hold_test home_open_test audio_test tone png_test param_test reg_sched_test reg_usb_test run_end_test on_screen_test picture_test power_test played_test title_opts_test appdb_test ariel-dialog-host dialog_host_run_test
+PROGS   := patches_test patches_tune_test slow_drive_test notify_test notif_draw_test notif_set_test notif_live_test notif_list_test icons_test pad_ctl_test about_test update_screen_test about_data_test usb_sign_test usb_state_test usb_reg_test ariel_copy ariel_report ariel_report_ctl ariel-system-update update_manifest_test update_certs update_run_test report_run_test copy_run_test copy_draw_test copy_show_test copy_store_test wgp_screen_test gclk_row_test pad_test pad_sony_test pad_sdl_test pad_dump ui_cpu_test ui_layout_test ui_test blur_test ariel_launcher title_test lease_test hud_test menu_test osk_test osk_draw_test msg_draw_test save_draw_test dialog_test osk_pad_test osk_move_test msg_pad_test hold_test home_open_test audio_test tone png_test param_test reg_sched_test reg_usb_test run_end_test on_screen_test picture_test power_test played_test title_opts_test title_tune_test appdb_test ariel-dialog-host dialog_host_run_test
 BLOBS   := ui_vs.asb ui_fs.asb ui_img_fs.asb ui_shafts_fs.asb ui_dust_vs.asb ui_dust_fs.asb ui_move_vs.asb \
           ui_move_fs.asb ui_move_img_fs.asb ui_blur_across.asb ui_blur_comp.asb
-UI_H    := launcher/ui.h launcher/ui_gpu.h launcher/backdrop.h launcher/shafts.h launcher/dust.h launcher/move.h launcher/afn.h ../tests/graphics/blend_ref.h
+UI_H    := launcher/ui.h launcher/ui_gpu.h launcher/backdrop.h launcher/shafts.h launcher/dust.h launcher/move.h launcher/afn.h launcher/patches.h launcher/patches_sample.h ../tests/graphics/blend_ref.h
 LIB_H   := launcher/library.h launcher/shadow.h launcher/place.h launcher/slow_at.h launcher/slow_io.h launcher/copy_shapes.h launcher/icons.h launcher/usb_sign.h launcher/usb_state.h launcher/brand.h launcher/prompt.h launcher/pill.h launcher/png.h launcher/param.h ../system/libs/title_id_rule.h
-HOME_H  := launcher/home.h launcher/rate_cap_text.h launcher/layout.h launcher/backdrop.h launcher/page_shapes.h launcher/dirsize.h launcher/settings.h launcher/nest_view.h launcher/copy_run.h launcher/report_run.h \
+HOME_H  := launcher/home.h launcher/patches_draw.h launcher/rate_cap_text.h launcher/layout.h launcher/backdrop.h launcher/page_shapes.h launcher/dirsize.h launcher/settings.h launcher/nest_view.h launcher/copy_run.h launcher/report_run.h \
           launcher/wgp_screen.h launcher/wgp_draw.h ../system/libs/wgp_map.h ../system/libs/wgp_var.h ../system/libs/wgp_file.h \
           launcher/gclk_row.h ../system/libs/gpu_clock.h launcher/about_screen.h launcher/about_draw.h launcher/about.h \
           launcher/update_screen.h launcher/update_draw.h launcher/update_run.h ../system/libs/update_state.h net_address.h \
@@ -247,8 +252,13 @@ blur_test: blur_test.c launcher/backdrop.h $(UI_H) $(LIB_H) $(SDK)/build/libarie
 PAD_CTL_SRC := ../system/libs/pad_control.c
 PAD_CTL_H   := launcher/pad_ctl.h ../system/libs/pad_control.h launcher/home_menu.h launcher/dialog_host.h
 
-ariel_launcher: launcher/launcher.c launcher/update_run.h ../system/libs/update_state.h net_address.h launcher/lib_look.h launcher/drive_space.h launcher/place_look.h launcher/title_follow.h launcher/copy_wait.h launcher/copy_nested.h launcher/damaged.h launcher/ssd_guard.h $(PAD_CTL_SRC) $(PAD_CTL_H) launcher/title.h launcher/notify.h ../system/libs/gpu_clock.h ../system/libs/wgp_file.h ../system/libs/wgp_var.h launcher/dialog_host.h launcher/osk.h launcher/osk_pad.h launcher/osk_move.h launcher/msg_pad.h launcher/msg_draw.h launcher/save_draw.h launcher/save_list.h ../system/libs/savedata_param.h ../system/libs/dialog_page.h launcher/lease.h launcher/overlay_probe.h launcher/hud.h launcher/hud_draw.h launcher/hud_live.h launcher/notif_live.h launcher/notif_draw8.h launcher/home_menu.h launcher/notif_list.h launcher/home_menu_draw.h launcher/notif_panel.h launcher/icons.h launcher/hold.h launcher/home_open.h launcher/canvas.h ../system/libs/frame_ring.h launcher/sound.h launcher/register.h launcher/usb_reg.h launcher/run_end.h launcher/on_screen.h launcher/picture.h ../system/libs/launcher_start.h launcher/played.h launcher/appdb.h launcher/title_options.h ../system/libs/process.h ../system/libs/root_rule.h $(HOME_H) $(UI_H) $(LIB_H) $(SDK)/include/ariel/pad.h $(SDK)/include/ariel/audio.h $(SDK)/build/libariel.a
-	$(CC) $(CFLAGS) -pthread $(shell pkg-config --cflags $(PKGS) sqlite3) -o $@ $< $(PAD_CTL_SRC) $(LDLIBS) -lz $(shell pkg-config --libs sqlite3)
+# a title's option file is read by the runtime's own reader (system/loader/option_file.c); OpenSSL's SHA-256, as the runtime's
+TUNE_SRC := ../system/loader/option_file.c ../system/libs/json_read.c
+TUNE_INC := -I../system/libs
+TUNE_H   := launcher/title_tune.h launcher/title_tune_look.h ../system/loader/option_file.h ../system/libs/json_read.h ../system/libs/title_id_rule.h
+
+ariel_launcher: launcher/launcher.c launcher/update_run.h ../system/libs/update_state.h net_address.h launcher/lib_look.h launcher/drive_space.h launcher/place_look.h launcher/title_follow.h launcher/copy_wait.h launcher/copy_nested.h launcher/damaged.h launcher/ssd_guard.h $(PAD_CTL_SRC) $(PAD_CTL_H) launcher/title.h launcher/notify.h ../system/libs/gpu_clock.h ../system/libs/wgp_file.h ../system/libs/wgp_var.h launcher/dialog_host.h launcher/osk.h launcher/osk_pad.h launcher/osk_move.h launcher/msg_pad.h launcher/msg_draw.h launcher/save_draw.h launcher/save_list.h ../system/libs/savedata_param.h ../system/libs/dialog_page.h launcher/lease.h launcher/overlay_probe.h launcher/hud.h launcher/hud_draw.h launcher/hud_live.h launcher/notif_live.h launcher/notif_draw8.h launcher/home_menu.h launcher/notif_list.h launcher/home_menu_draw.h launcher/notif_panel.h launcher/icons.h launcher/hold.h launcher/home_open.h launcher/canvas.h ../system/libs/frame_ring.h launcher/sound.h launcher/register.h launcher/usb_reg.h launcher/run_end.h launcher/on_screen.h launcher/picture.h ../system/libs/launcher_start.h launcher/played.h launcher/appdb.h launcher/title_options.h launcher/patches_tune.h $(TUNE_H) $(TUNE_SRC) ../system/libs/process.h ../system/libs/root_rule.h $(HOME_H) $(UI_H) $(LIB_H) $(SDK)/include/ariel/pad.h $(SDK)/include/ariel/audio.h $(SDK)/build/libariel.a
+	$(CC) $(CFLAGS) $(TUNE_INC) -pthread $(shell pkg-config --cflags $(PKGS) sqlite3 libcrypto) -o $@ $< $(PAD_CTL_SRC) $(TUNE_SRC) $(LDLIBS) -lz $(shell pkg-config --libs sqlite3 libcrypto)
 
 # the test and its controls: PAD_CTL_MUTATION 1 (no injection), 2 (the merge drops the real pad), 3 (the file
 # not looked for), 4 (the injected Home dropped), 6 (the overlay ignored in `frame`), 7 (its colour taken as not
@@ -373,6 +383,17 @@ played_test: played_test.c launcher/played.h
 title_opts_test: title_opts_test.c launcher/title_options.h launcher/title.h ../system/libs/frame_ring.h $(SDK)/include/ariel/device.h $(SDK)/build/libariel.a
 	$(CC) $(CFLAGS) $(shell pkg-config --cflags $(PKGS)) -o $@ $< $(LDLIBS)
 
+# TITLE_TUNE_MUTATION 1..12 and 14..43 (the list in launcher/title_tune.h); 13: the choices' file at its old 64 KiB
+TUNE_MUTS := 1:default 2:migrate 3:changed 4:kept 5:hash 6:words 7:other 8:vanished 9:running 10:told 11:thread 12:game 13:grow 14:held 15:nul 16:texts 17:open 18:choices \
+             19:folder 20:written 21:retry 22:lost 23:revised 24:content 25:fsync 26:title 27:half 28:start 29:late \
+             30:common 31:applies 32:two 33:unread 34:memory 35:range 36:unread \
+             37:value 38:gone 39:index 40:value 41:value 42:two 43:order
+TUNE_FLAG = $$(case $$m in 13) echo -DTOPTS_CAP=65536u;; 15) echo -DTITLE_OPTIONS_MUTATION=22;; 25) echo "-DTOPTS_SYNC(f)=0";; esac)
+title_tune_test: title_tune_test.c $(TUNE_H) $(TUNE_SRC) launcher/title_options.h launcher/slow_io.h launcher/slow_at.h launcher/title.h ../system/libs/frame_ring.h $(SDK)/build/libariel.a
+	$(CC) $(CFLAGS) $(TUNE_INC) -pthread $(shell pkg-config --cflags $(PKGS) libcrypto) -o $@ $< $(TUNE_SRC) $(LDLIBS) $(shell pkg-config --libs libcrypto)
+	for m in $(foreach m,$(TUNE_MUTS),$(firstword $(subst :, ,$(m)))); do $(CC) $(CFLAGS) $(TUNE_INC) -pthread -DTITLE_TUNE_MUTATION=$$m $(TUNE_FLAG) \
+		$(shell pkg-config --cflags $(PKGS) libcrypto) -o title_tune_test_m$$m $< $(TUNE_SRC) $(LDLIBS) $(shell pkg-config --libs libcrypto) || exit 1; done
+
 appdb_test: appdb_test.c launcher/appdb.h launcher/played.h
 	$(CC) $(CFLAGS) $(shell pkg-config --cflags sqlite3) -o $@ $< $(shell pkg-config --libs sqlite3)
 
@@ -430,6 +451,7 @@ check: all
 	./lease_test
 	./hud_test
 	./menu_test
+	./patches_test
 	./osk_test
 	./osk_draw_test
 	./msg_draw_test
@@ -446,6 +468,9 @@ check: all
 	./param_test
 	./played_test
 	./title_opts_test
+	$(MAKE) --no-print-directory check-title-tune
+	$(MAKE) --no-print-directory check-title-answer
+	$(MAKE) --no-print-directory check-patches-tune
 	./appdb_test
 	./dialog_host_run_test
 	$(MAKE) --no-print-directory check-pad-ctl
@@ -476,6 +501,31 @@ check-reg-sched: reg_sched_test
 	cat /tmp/reg_sched_test_m.log; exit 1; fi; \
 	echo "[ok] reg_sched mutant $$n: $$bad failed $$k check(s), as it must"; done; \
 	rm -f /tmp/reg_sched_test_m.log
+
+# A title's Patches (launcher/title_tune.h): the test, then each control, which must fail its own key
+check-patches-tune: patches_tune_test
+	./patches_tune_test
+	@for m in $(PTU_MUTS); do n=$${m%%:*}; k=$${m#*:}; \
+	./patches_tune_test_m$$n > /tmp/patches_tune_test_m.log 2>&1; status=$$?; \
+	bad=$$(grep -c "^FAIL \[$$k\]" /tmp/patches_tune_test_m.log); \
+	if [ $$status -ne 3 ] || [ $$bad -eq 0 ]; then echo "[bad] patches_tune control $$n ($$k): not seen"; \
+	cat /tmp/patches_tune_test_m.log; exit 1; fi; \
+	echo "[ok] patches_tune control $$n ($$k): $$bad failed $$k check(s), as it must"; done; \
+	rm -f /tmp/patches_tune_test_m.log
+
+check-title-tune: title_tune_test
+	./title_tune_test
+	@for m in $(TUNE_MUTS); do n=$${m%%:*}; k=$${m#*:}; \
+	./title_tune_test_m$$n > /tmp/title_tune_test_m.log 2>&1; status=$$?; \
+	bad=$$(grep -c "^FAIL \[$$k\]" /tmp/title_tune_test_m.log); \
+	if [ $$status -ne 3 ] || [ $$bad -eq 0 ]; then echo "[bad] title_tune control $$n ($$k): not seen"; \
+	cat /tmp/title_tune_test_m.log; exit 1; fi; \
+	echo "[ok] title_tune control $$n ($$k): $$bad failed $$k check(s), as it must"; done; \
+	rm -f /tmp/title_tune_test_m.log
+
+# What became of a title's Patches at a start, end to end: the launcher's code (title_tune_test --start) and a real ariel-run
+check-title-answer: title_tune_test titles
+	python3 -I ../tools/title_option_answer_test.py ./title_tune_test ../system/ariel-run
 
 # The launcher's remote control channel (launcher/pad_ctl.h): the test on the launcher's sources, then each
 # control, which must fail its own checks
@@ -560,15 +610,24 @@ msg_draw_test: msg_draw_test.c hint_judge.h launcher/msg_draw.h launcher/dialog_
 save_draw_test: save_draw_test.c hint_judge.h launcher/save_draw.h launcher/save_list.h launcher/msg_draw.h launcher/dialog_host.h launcher/osk.h launcher/home_menu_draw.h launcher/notif_panel.h launcher/icons.h launcher/home_menu.h launcher/notif_list.h launcher/rate_cap_text.h launcher/title_options.h launcher/canvas.h launcher/layout.h launcher/prompt.h launcher/brand.h ../system/libs/dialog_page.h ../system/libs/savedata_param.h ../system/libs/frame_ring.h $(UI_H)
 	$(CC) $(CFLAGS) -o $@ $< -lz -lm
 
+# PATCHES_TUNE_MUTATION (the list in launcher/patches_tune.h) and the check that must fail
+PTU_MUTS := 1:gen 2:range 3:value 4:memory 5:close 6:wrap 7:last 8:tried 9:told 10:updated
+patches_tune_test: patches_tune_test.c launcher/patches_tune.h launcher/layout.h launcher/osk_move.h $(TUNE_H) $(TUNE_SRC) launcher/title_options.h launcher/slow_io.h launcher/slow_at.h ../system/libs/frame_ring.h $(UI_H) $(SDK)/build/libariel.a
+	for m in "" 1 2 3 4 5 6 7 8 9 10; do $(CC) $(CFLAGS) $(TUNE_INC) -pthread $${m:+-DPATCHES_TUNE_MUTATION=$$m} $(shell pkg-config --cflags $(PKGS) libcrypto) \
+		-o $@$${m:+_m$$m} $< $(TUNE_SRC) $(LDLIBS) $(shell pkg-config --libs libcrypto) -lz -lm || exit 1; done
+
 osk_draw_test: osk_draw_test.c launcher/osk_draw.h launcher/osk.h launcher/home_menu_draw.h launcher/notif_panel.h launcher/icons.h launcher/home_menu.h launcher/notif_list.h launcher/rate_cap_text.h launcher/title_options.h launcher/canvas.h launcher/layout.h launcher/prompt.h launcher/brand.h ../system/libs/frame_ring.h $(UI_H)
+	$(CC) $(CFLAGS) -o $@ $< -lz -lm
+
+patches_test: patches_test.c launcher/home_menu.h launcher/home_menu_draw.h launcher/home_open.h launcher/osk_pad.h $(HOME_H) $(UI_H) $(LIB_H)
 	$(CC) $(CFLAGS) -o $@ $< -lz -lm
 
 menu_test: menu_test.c hint_judge.h launcher/home_menu.h launcher/notif_list.h launcher/home_menu_draw.h launcher/notif_panel.h launcher/icons.h launcher/rate_cap_text.h launcher/title_options.h launcher/canvas.h launcher/layout.h ../system/libs/frame_ring.h $(SDK)/include/ariel/pad.h $(UI_H)
 	$(CC) $(CFLAGS) -o $@ $< -lz -lm
 
 clean:
-	$(RM) $(PROGS) reg_sched_test_m1 reg_sched_test_m2 reg_sched_test_m3 reg_sched_test_m4 reg_sched_test_m5 reg_sched_test_m6 about_data_test_c1 about_data_test_c2 about_data_test_c4 about_data_test_c8 about_data_test_c16 about_data_test_c32 about_data_test_c64 about_data_test_c128 about_data_test_c256 about_data_test_c512 about_data_test_c1024 pad_ctl_test_m1 pad_ctl_test_m2 pad_ctl_test_m3 pad_ctl_test_m4 pad_ctl_test_m6 pad_ctl_test_m7 pad_ctl_test_m8 pad_ctl_test_m9 pad_sdl_test_m1 pad_sdl_test_m2 pad_sdl_test_m3 pad_sdl_test_m4 pad_sdl_test_m5 pad_sdl_test_m6 pad_sdl_test_m7 pad_sdl_test_m8 pad_sdl_test_m9 pad_sdl_test_m10 $(BLOBS) font/ui.r8 font/hud.r8
+	$(RM) $(PROGS) patches_tune_test_m[0-9] patches_tune_test_m10 $(foreach m,$(TUNE_MUTS),title_tune_test_m$(firstword $(subst :, ,$(m)))) reg_sched_test_m1 reg_sched_test_m2 reg_sched_test_m3 reg_sched_test_m4 reg_sched_test_m5 reg_sched_test_m6 about_data_test_c1 about_data_test_c2 about_data_test_c4 about_data_test_c8 about_data_test_c16 about_data_test_c32 about_data_test_c64 about_data_test_c128 about_data_test_c256 about_data_test_c512 about_data_test_c1024 pad_ctl_test_m1 pad_ctl_test_m2 pad_ctl_test_m3 pad_ctl_test_m4 pad_ctl_test_m6 pad_ctl_test_m7 pad_ctl_test_m8 pad_ctl_test_m9 pad_sdl_test_m1 pad_sdl_test_m2 pad_sdl_test_m3 pad_sdl_test_m4 pad_sdl_test_m5 pad_sdl_test_m6 pad_sdl_test_m7 pad_sdl_test_m8 pad_sdl_test_m9 pad_sdl_test_m10 $(BLOBS) font/ui.r8 font/hud.r8
 
 FORCE:
 
-.PHONY: all check check-system-update check-pad-sdl check-pad-ctl check-about-data check-reg-sched clean titles FORCE
+.PHONY: all check check-system-update check-pad-sdl check-pad-ctl check-about-data check-reg-sched check-title-tune check-title-answer check-patches-tune clean titles FORCE

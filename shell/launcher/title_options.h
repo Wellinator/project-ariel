@@ -17,8 +17,9 @@
  * (here "PPSA01234 flip_rate_cap 1"). A missing file, or no line for a title, is 0 (off). A value that is not
  * exactly 0, 1 or 2 reads as 0. Two lines for one title and option: the later one counts, and a set keeps only
  * the first, rewritten. Every other line (another option, a line this launcher does not know) is kept as it is
- * on each rewrite: the same file is meant to hold other options later (S11's CU choice). A file larger than
- * TOPTS_CAP - 1 bytes is not Ariel's: it is read up to its last whole line and never rewritten (a set holds in memory only).
+ * on each rewrite: the same file holds the title's Patches ("PPSA01234 render-size 1080p", launcher/title_tune.h).
+ * The text has no size of its own; TOPTS_CAP only guards against a damaged file, which would be read whole into
+ * memory: a larger one is read up to its last whole line and never rewritten (a set holds in memory only).
  *
  * Writing (launcher/played.h's rules): read once at the launcher's start and kept in memory; written whole when a
  * value is set, to "<file>.tmp", flushed to the disk (fsync) and renamed over the file (a reader never sees half
@@ -46,19 +47,30 @@
 #include "../../system/libs/frame_ring.h"
 
 #define TOPTS_FILE      "/system_data/priv/mms/ariel-title-options"
-#define TOPTS_CAP       65536u          /* the file's text at most (a few hundred titles' lines fit many times) */
+#ifndef TOPTS_CAP
+#define TOPTS_CAP       (16u << 20)     /* the file's text at most: some 400,000 lines */
+#endif
 #define TOPTS_RATE_CAP  "flip_rate_cap"
 #define TOPTS_RATE_MAX  2u              /* the console's limit: sceVideoOutSetFlipRate's rates 0..2 */
 
-struct title_opts {
-	bool disk;                      /* a file behind it (the default library); false: memory only */
+/* title_tune_test's control: a build without it (the file's bytes may then reach the disk after its new name) */
+#ifndef TOPTS_SYNC
+#define TOPTS_SYNC(f)   fsync(fileno(f))
+#endif
+
+struct title_opts {                     /* all zero before its first load */
+	bool disk;                      /* a file behind it (the default library); false: memory only, on purpose with path
+	                                 * "", else because the file could not be read and must not be written over */
 	bool frozen;                    /* the file was larger than TOPTS_CAP: never rewritten */
+	bool pending;                   /* changed in memory, to be saved soon (launcher/title_tune.h); any save clears it */
+	bool unsaved;                   /* the last save of the file failed (never set with path "") */
 	bool sudo;
 	uid_t uid;
 	gid_t gid;
 	char path[4096];
 	size_t len;                     /* text's bytes, whole lines each ending in '\n' */
-	char text[TOPTS_CAP];
+	size_t cap;                     /* text's room */
+	char *text;                     /* NULL: none yet */
 };
 
 static inline void title_opts_path(char *out, size_t n, const char *root)
@@ -82,15 +94,51 @@ static inline const char *topts_match(const char *a, const char *e, const char *
 	return a + il + ol + 2;
 }
 
-/* The options from the text (len bytes): whole lines kept, a last line without '\n' given one. */
-static inline void topts_take(struct title_opts *o, const char *text, size_t len)
+/* The next line of the text from *at, as [a, e) without its '\n'. false: no more. */
+static inline bool topts_line(const struct title_opts *o, size_t *at, const char **a, const char **e)
 {
-	if (len > TOPTS_CAP - 1)
-		len = TOPTS_CAP - 1;
-	memcpy(o->text, text, len);
-	o->len = len;
-	if (len && o->text[len - 1] != '\n')
-		o->text[o->len++] = '\n';
+	if (*at >= o->len)
+		return false;
+	*a = o->text + *at;
+	const char *nl = memchr(*a, '\n', o->len - *at);
+	*e = nl ? nl : o->text + o->len;
+	*at = (size_t)(*e - o->text) + 1;
+	return true;
+}
+
+/* Text being made, in memory that grows. */
+struct topts_buf { char *p; size_t n, cap; bool failed; };
+static inline void topts_put(struct topts_buf *b, const char *s, size_t n)
+{
+	if (!n)
+		return;
+	if (!b->failed && b->n + n > b->cap) {
+		size_t cap = b->cap ? b->cap : 4096;
+		while (cap < b->n + n)
+			cap *= 2;
+		char *t = realloc(b->p, cap);
+		if (t)
+			b->p = t, b->cap = cap;
+		else
+			b->failed = true;
+	}
+	if (b->failed)
+		return;
+	memcpy(b->p + b->n, s, n);
+	b->n += n;
+}
+/* The options' text is b's from here. false, and nothing changed: out of memory, or past TOPTS_CAP. */
+static inline bool topts_adopt(struct title_opts *o, struct topts_buf *b)
+{
+	if (b->failed || b->n >= TOPTS_CAP) {
+		free(b->p);
+		return false;
+	}
+	free(o->text);
+	o->text = b->p;
+	o->len = b->n;
+	o->cap = b->cap;
+	return true;
 }
 
 /* The options of root's file (root NULL: none, memory only). A missing file: none, 0. 0, or -1 (read error: none,
@@ -98,7 +146,7 @@ static inline void topts_take(struct title_opts *o, const char *text, size_t len
 static inline int title_opts_load(struct title_opts *o, const char *root, bool sudo, uid_t uid, gid_t gid, char *note,
                                   size_t notesz)
 {
-	o->disk = o->frozen = false;
+	o->disk = o->frozen = o->unsaved = o->pending = false;
 	o->sudo = sudo;
 	o->uid = uid;
 	o->gid = gid;
@@ -119,45 +167,46 @@ static inline int title_opts_load(struct title_opts *o, const char *root, bool s
 		o->disk = false;
 		return -1;
 	}
-	char *buf = malloc(TOPTS_CAP);
-	size_t len = buf ? fread(buf, 1, TOPTS_CAP - 1, f) : 0;      /* room for a last line's '\n' */
-	const bool err = !buf || ferror(f);
-	if (!err && len == TOPTS_CAP - 1 && fgetc(f) != EOF) {      /* larger: up to its last whole line, never rewritten */
-		while (len && buf[len - 1] != '\n')
-			len--;
+	struct topts_buf b = { 0 };
+	char part[16384];
+	for (size_t k; b.n < TOPTS_CAP && !b.failed && (k = fread(part, 1, sizeof part, f)) > 0;)
+		topts_put(&b, part, k);
+	const bool err = b.failed || ferror(f);
+	fclose(f);
+	if (!err && b.n && b.n < TOPTS_CAP && b.p[b.n - 1] != '\n')
+		topts_put(&b, "\n", 1);
+	if (b.n >= TOPTS_CAP) {                 /* larger: up to its last whole line, never rewritten */
+		b.n = TOPTS_CAP - 1;
+		while (b.n && b.p[b.n - 1] != '\n')
+			b.n--;
 		o->frozen = true;
 	}
-	fclose(f);
-	if (err) {
-		free(buf);
+	if (err || b.failed) {
 		snprintf(note, notesz, "%s: not read (%s): every option off, in memory only", o->path,
-		         buf ? "read error" : "out of memory");
+		         b.failed ? "out of memory" : "read error");
+		free(b.p);
 		o->disk = false;
 		return -1;
 	}
-	topts_take(o, buf, len);
-	free(buf);
+	topts_adopt(o, &b);
 	unsigned lines = 0;
 	for (size_t i = 0; i < o->len; i++)
 		lines += o->text[i] == '\n';
 	snprintf(note, notesz, "%s: %u lines%s", o->path, lines,
-	         o->frozen ? " (larger than 64 KiB: read up to there, never rewritten)" : "");
+	         o->frozen ? " (too large: read up to there, never rewritten)" : "");
 	return 0;
 }
 
 /* The stored value of a title's option (the later line of two), its start and length, else NULL. */
 static inline const char *topts_value(const struct title_opts *o, const char *id, const char *opt, size_t *vl)
 {
-	const char *found = NULL;
-	for (size_t a = 0; a < o->len;) {
-		const char *nl = memchr(o->text + a, '\n', o->len - a);
-		const size_t e = nl ? (size_t)(nl - o->text) : o->len;
-		const char *v = topts_match(o->text + a, o->text + e, id, opt);
+	const char *found = NULL, *a, *e;
+	for (size_t at = 0; topts_line(o, &at, &a, &e);) {
+		const char *v = topts_match(a, e, id, opt);
 		if (v) {
 			found = v;
-			*vl = (size_t)(o->text + e - v);
+			*vl = (size_t)(e - v);
 		}
-		a = e + 1;
 	}
 	return found;
 }
@@ -171,94 +220,91 @@ static inline unsigned title_opts_rate_cap(const struct title_opts *o, const cha
 	return v && vl == 1 && v[0] >= '0' && v[0] <= '0' + (int)TOPTS_RATE_MAX ? (unsigned)(v[0] - '0') : 0u;
 }
 
-/* The options to the file: its folders made (each one made here owned by uid:gid under sudo), "<path>.tmp"
+/* text to the file path: its folders made (each one made here owned by o's uid:gid under sudo), "<path>.tmp"
  * written, flushed (fsync) and renamed over it. 0, or -1 and why in note (the .tmp removed). */
-static inline int title_opts_save(const struct title_opts *o, char *note, size_t notesz)
+static inline int topts_write(const struct title_opts *o, const char *path, const char *text, size_t len, char *note,
+                              size_t notesz)
 {
-	if (!o->disk) {
-		snprintf(note, notesz, "in memory only (not the default library)");
-		return -1;
-	}
-	if (o->frozen) {
-		snprintf(note, notesz, "%s larger than 64 KiB: not rewritten, in memory only", o->path);
-		return -1;
-	}
 	char dir[4096], tmp[4200];
-	snprintf(dir, sizeof dir, "%s", o->path);
+	snprintf(dir, sizeof dir, "%s", path);
 	for (char *s = dir + 1; (s = strchr(s, '/')); s++) {    /* mkdir -p of the file's folder */
 		*s = 0;
 		if (mkdir(dir, 0755) == 0 && o->sudo && chown(dir, o->uid, o->gid)) {}
 		*s = '/';
 	}
-	snprintf(tmp, sizeof tmp, "%s.tmp", o->path);
+	snprintf(tmp, sizeof tmp, "%s.tmp", path);
 	FILE *f = fopen(tmp, "wb");
 	bool ok = f != NULL;
-	if (ok && o->len)
-		ok = fwrite(o->text, 1, o->len, f) == o->len;
-	if (ok && (fflush(f) || fsync(fileno(f))))
+	if (ok && len)
+		ok = fwrite(text, 1, len, f) == len;
+	if (ok && (fflush(f) || TOPTS_SYNC(f)))
 		ok = false;
 	if (f && fclose(f))
 		ok = false;
 	int own = 0;
 	if (ok && o->sudo && chown(tmp, o->uid, o->gid))
 		own = errno;
-	if (!ok || rename(tmp, o->path)) {
+	if (!ok || rename(tmp, path)) {
 		const int e = errno;
-		snprintf(note, notesz, "%s: %s: %s", o->path, f ? "writing or renaming its .tmp" : "creating its .tmp",
+		snprintf(note, notesz, "%s: %s: %s", path, f ? "writing or renaming its .tmp" : "creating its .tmp",
 		         strerror(e));
 		unlink(tmp);
 		return -1;
 	}
-	snprintf(note, notesz, "%s saved%s%s", o->path, own ? " (its owner not set: " : "", own ? strerror(own) : "");
-	if (own)
-		snprintf(note + strlen(note), notesz - strlen(note), ")");
+	const int k = snprintf(note, notesz, "%s saved%s%s", path, own ? " (its owner not set: " : "", own ? strerror(own) : "");
+	if (own && k > 0 && (size_t)k < notesz)
+		snprintf(note + k, notesz - (size_t)k, ")");
+	return 0;
+}
+
+/* The options to their file (topts_write). 0, or -1 and why in note. */
+static inline int title_opts_save(struct title_opts *o, char *note, size_t notesz)
+{
+	o->pending = false;
+	if (!o->disk && !o->path[0]) {
+		snprintf(note, notesz, "in memory only (not the default library)");
+		return -1;
+	}
+	o->unsaved = true;
+	if (!o->disk) {
+		snprintf(note, notesz, "%s could not be read at the start: not rewritten, in memory only", o->path);
+		return -1;
+	}
+	if (o->frozen) {
+		snprintf(note, notesz, "the file is too large: not rewritten, in memory only");
+		return -1;
+	}
+	if (topts_write(o, o->path, o->text, o->len, note, notesz))
+		return -1;
+	o->unsaved = false;
 	return 0;
 }
 
 /* Sets a title's option in memory: its first line rewritten, later ones of the same title and option dropped,
- * else a line added at the end. false when the id is not fit or the text would pass TOPTS_CAP. */
+ * else a line added at the end; value NULL: no line of it left. false when the id is not fit, the text would pass
+ * TOPTS_CAP or there is no memory. */
 static inline bool topts_set(struct title_opts *o, const char *id, const char *opt, const char *value)
 {
 	if (!topts_id_ok(id))
 		return false;
-	char line[512];
-	const int ll = snprintf(line, sizeof line, "%s %s %s\n", id, opt, value);
-	if (ll <= 0 || (size_t)ll >= sizeof line)
+	char line[2048];        /* the longest: launcher/title_tune.h's TUNE_FOR */
+	const int ll = value ? snprintf(line, sizeof line, "%s %s %s\n", id, opt, value) : 0;
+	if (ll < 0 || (size_t)ll >= sizeof line)
 		return false;
-	char *out = malloc(TOPTS_CAP);
-	if (!out)
-		return false;
-	size_t n = 0;
-	bool done = false, fits = true;
-	for (size_t a = 0; a < o->len && fits;) {
-		const char *nl = memchr(o->text + a, '\n', o->len - a);
-		const size_t e = nl ? (size_t)(nl - o->text) : o->len;
-		const bool m = topts_match(o->text + a, o->text + e, id, opt) != NULL;
-		if (!m || !done) {
-			const char *src = m ? line : o->text + a;
-			const size_t sl = m ? (size_t)ll : e + 1 - a;
-			fits = n + sl < TOPTS_CAP;
-			if (fits) {
-				memcpy(out + n, src, sl);
-				n += sl;
-			}
-			done |= m;
+	struct topts_buf b = { 0 };
+	bool done = false;
+	const char *a, *e;
+	for (size_t at = 0; topts_line(o, &at, &a, &e);)
+		if (!topts_match(a, e, id, opt)) {
+			topts_put(&b, a, (size_t)(e - a));
+			topts_put(&b, "\n", 1);
+		} else if (!done) {
+			topts_put(&b, line, (size_t)ll);
+			done = true;
 		}
-		a = e + 1;
-	}
-	if (fits && !done) {
-		fits = n + (size_t)ll < TOPTS_CAP;
-		if (fits) {
-			memcpy(out + n, line, (size_t)ll);
-			n += (size_t)ll;
-		}
-	}
-	if (fits) {
-		memcpy(o->text, out, n);
-		o->len = n;
-	}
-	free(out);
-	return fits;
+	if (!done)
+		topts_put(&b, line, (size_t)ll);
+	return topts_adopt(o, &b);
 }
 
 /* Stores a title's frame-rate cap (v above 2 stored as 0) and saves the file. 0, or -1 and why in note: the id is

@@ -134,14 +134,13 @@ Part of the [libSceAgc specification](../libSceAgc-spec.md) (index).
 - **EVENT_INDEX** (bits 8-11): 4 for CS/VS/PS_PARTIAL_FLUSH (7, 15, 16), as mesa
   `ac_cmdbuf.h` `ac_cmdbuf_event_write_predicate` and AnyPS5 (`0x400`) both write; no console
   row covers them. 0 for the rest, as the console rows.
-- **PIXEL_PIPE_STAT_CONTROL/DUMP** (0x38, 0x39): AnyPS5 writes index 1 and the address (three
-  body dwords, GetSize 16), mesa writes CONTROL with index 1 and no address (`ac_cmdbuf.c`) and
-  DUMP with an address only on GFX11 (`radv_query.c`). No console row: the run stops on them,
-  as on a type above 0x3f.
+- **PIXEL_PIPE_STAT_DUMP** (0x39): since 2026-12-23, index 1 and the address, 4 dwords
+  (`fusion-and-pixel-pipe-stat.md`). **PIXEL_PIPE_STAT_CONTROL** (0x38): the run stops, as on a
+  type above 0x3f.
 - **Title A** (`eboot.bin+0x3ad9e1`): `sceAgcDcbEventWrite(buf, 0x10, NULL)`, a
   PS_PARTIAL_FLUSH after the "Sync" marker.
 - Ariel (`agc_cb.c`) writes as above. Test (`test_agc_cb.c`, 89 checks with the others): the
-  three console rows, index 4 on the three partial flushes, stops on 0x38, 0x39 and 0x40, no
+  three console rows, index 4 on the three partial flushes, stops on 0x38, 0x40 and (until 2026-12-23) 0x39, no
   stop on 0x3f; control: one console word changed gives exactly one mismatch.
 
 ## sceAgcDcbSetIndexSize_0600

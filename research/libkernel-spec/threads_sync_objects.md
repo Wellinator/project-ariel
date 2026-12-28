@@ -134,6 +134,8 @@ Kyty `Pthread.cpp` = `source/emulator/src/Kernel/Pthread.cpp`, `Pthread.h` =
 | scePthreadRwlockTrywrlock | libkernel | A libc | adapt | Non-blocking write; EBUSY |
 | scePthreadRwlockUnlock | libkernel | A libc | adapt | Release the caller's write or one read (whoever took it); EPERM with no reader or under another's write |
 | scePthreadRwlockWrlock | libkernel | A libc | adapt | Write lock; EDEADLK if caller holds write |
+| scePthreadRwlockattrDestroy | libkernel | I exe | adapt | Title I's (2026-12-28), not in the 46: `research/clean-room/title-i-rwlockattr.md` |
+| scePthreadRwlockattrInit | libkernel | I exe | adapt | Title I's (2026-12-28), not in the 46: `research/clean-room/title-i-rwlockattr.md` |
 | scePthreadSetspecific | libkernel | A, B exe+libc | host | `pthread_setspecific(key - 1, v)`; EINVAL for unknown key |
 
 "exe+libc" = imported by the executable and by the title's `libc.prx`; "libc" = by `libc.prx`

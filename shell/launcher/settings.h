@@ -733,8 +733,9 @@ static inline void settings_build(const struct sys_facts *f, struct settings *s)
  * question; home.html optList, askRows, sWhy; sdk/PROPOSAL-title-copy.md 5). An answer starts ariel_copy (the
  * launcher, launcher/copy_run.h; set_ask_target names its target). SET_ACT_CANCEL is the question on the page of the
  * title copying (home.html askRows "cancel"). SET_ACT_RATE_CAP is the title's own setting after the storage actions,
- * the frame-rate cap (launcher/home.h page_opts; it asks nothing, Confirm steps its value). ---- */
-enum set_act { SET_ACT_NONE, SET_ACT_MOVE, SET_ACT_DELETE, SET_ACT_COPY, SET_ACT_CANCEL, SET_ACT_RATE_CAP };
+ * the frame-rate cap (launcher/home.h page_opts; it asks nothing, Confirm steps its value);
+ * SET_ACT_PATCHES, after it, opens the title's Patches (launcher/patches.h). ---- */
+enum set_act { SET_ACT_NONE, SET_ACT_MOVE, SET_ACT_DELETE, SET_ACT_COPY, SET_ACT_CANCEL, SET_ACT_RATE_CAP, SET_ACT_PATCHES };
 #define SET_OPTS     2
 #define SET_ASK_ROWS (1 + SET_ROWS_MAX)
 #define SET_FAT_MAX  (1ull << 32)       /* FAT keeps a file's size in 32 bits (launcher/dirsize.h): 4 GiB is too large */

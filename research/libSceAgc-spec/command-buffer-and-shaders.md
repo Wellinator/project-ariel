@@ -166,11 +166,21 @@ Part of the [libSceAgc specification](../libSceAgc-spec.md) (index).
   VGT_GS_OUT_PRIM_TYPE, the output of primType}`; `uc[0]` GE_CNTL, `uc[1]` GE_USER_VGPR_EN, `uc[2] =
   {0x242 VGT_PRIMITIVE_TYPE, primType}` (offsets: mesa `gfx10.json` 0x28a6c, 0x30908). The output of
   each primitive type, with its source, is in `research/clean-room/agc-shader-facts.md` section 2 (Amended
-  2026-12-22: it replaces the table that was here). The types with no name and the rectangle list
-  (17) stop the run. Both arrays null: 0 and nothing written. The pairs are copied with the offsets
+  2026-12-22: it replaces the table that was here). The types with no name stop the run. The
+  **rectangle list (17)**, since 2026-12-26: 3 (RECTLIST) when the stages have PRIMGEN_EN (bit 13), 2
+  without (Mesa 26.2.6 `radv_pipeline_graphics.h:216-217`, `gfx10.json:930`); the board drew it so
+  (that file, section 7, T1). Both arrays null: 0 and nothing written. The pairs are copied with the offsets
   the header holds (AnyPS5 refuses other offsets for three of them).
 - **Title A** calls it after each geometry shader with a null hull shader and primType 4 (a
   triangle list).
+- **Title I** (2026-12-26) has nine call sites, all with a null hull shader. Two use 17, each for a
+  draw of 3 vertices: its rectangle pass (`eboot.bin+0x1baa440`, six callers, among them its context-state
+  passes) and its target clear (`+0x1bceff0`). The first uses the title's own built-in shader
+  (`+0x26ce140`, code `+0x26da500`, not a fused one): three corners from the vertex index, `exp prim v0`
+  as the GPU hands it (PRIMGEN_PASSTHRU_EN), stages 0x02002000, no GS_EN, GE_CNTL 0x7640 with
+  ES_VERTS_PER_SUBGRP 59, which the rule below lowers to 0x6c40. RADV applies the same rule to its
+  own rectangle lists (GE_CNTL 0xf680 with 128). The 568 other whole geometry shaders in the executable
+  with no GS_EN have PRIMGEN_EN and the passthrough too, so none reaches the 2.
 - **With a hull shader** (title D, the first, 2026-11-22; the title's call path and how the
   references differed then: `research/libSceAgc-tessellation-notes.md`). Amended 2026-12-22: the rule
   and its sources are `research/clean-room/agc-shader-facts.md` F4 to F7. The hull shader's

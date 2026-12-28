@@ -233,6 +233,9 @@ def test_hot():
         (libs / "nid_names.tsv").write_bytes(b"image names")
         new = [("ariel-run", b"new run", hashlib.sha256(b"new run").hexdigest()),
                ("nid_names.tsv", b"new names", hashlib.sha256(b"new names").hexdigest())]
+        optd = sysd / "title-options"
+        opt = lambda name, data: (f"title-options/{name}.json", data, hashlib.sha256(data).hexdigest())
+        options = lambda: {f.name: f.read_bytes() for f in optd.iterdir()} if optd.is_dir() else None
 
         def run(script, stdin=b"", running=False, broken=()):
             """the script on the fake tree; 'broken': commands replaced by one that fails"""
@@ -291,6 +294,72 @@ def test_hot():
         rc, out = run(ariel.hot_remote_script(None))
         check(rc == 0 and "nothing to restore" in out and ariel.hot_verdict(rc, out.splitlines())[0],
               "hot: --restore with nothing swapped says so")
+
+        # the titles' option files: a set swapped and restored with the program, whatever the image had
+        def swap_opts(files, **kw):
+            names, hashes = [n for n, _, _ in files[2:]], [s for _, _, s in files]
+            rc, out = run(ariel.hot_remote_script(hashes, "abc1234", names), ariel.hot_tar(files), **kw)
+            return rc, out, ariel.hot_verdict(rc, out.splitlines(), hashes, names)[0]
+        one, two = new + [opt("PPSA00001", b"{1}"), opt("PPSA00002", b"{2}")], new2 + [opt("PPSA00003", b"{3}")]
+        rc, out, ok = swap_opts(one)
+        check(rc == 0 and ok and options() == {"PPSA00001.json": b"{1}", "PPSA00002.json": b"{2}"},
+              "hot: an image with no option files gets the build's, their hashes in place said")
+        rc, out = run(ariel.hot_remote_script(None))
+        check(rc == 0 and ariel.hot_verdict(rc, out.splitlines())[0] and options() is None
+              and (sysd / "ariel-run").read_bytes() == b"image run",
+              "hot: --restore takes the option files away again when the image had none")
+        optd.mkdir()
+        (optd / "PPSA00009.json").write_bytes(b"{image}")
+        rc, out, ok = swap_opts(one)
+        rc2, out2, ok2 = swap_opts(two)
+        check(ok and ok2 and options() == {"PPSA00003.json": b"{3}"} and (sysd / "ariel-run").read_bytes() == b"newer",
+              "hot: a second swap leaves only its own option files")
+        (optd / "PPSA00001.json").write_bytes(b"{1}")
+        left = out2.splitlines() + [f"ARIEL-HOT: in place: title-options/PPSA00001.json {one[2][2]}"]
+        check(not ariel.hot_verdict(0, left, [s for _, _, s in two], [two[2][0]])[0],
+              "hot: an option file of another build left in place: not ok (control)")
+        rc, out = run(ariel.hot_remote_script(None))
+        check(rc == 0 and options() == {"PPSA00009.json": b"{image}"} and not (tmp / "ariel-hot-orig").exists()
+              and not [p for p in sysd.iterdir() if p.name.startswith("title-options.")],
+              "hot: --restore puts the image's own option files back, nothing left beside them")
+        # a copy of the image's files made by an older tool: no option folder in it, and what the image had is not known
+        for name, had in (("the image's", b"{image}"), ("a build's", b"{3}")):
+            for p in optd.iterdir():
+                p.unlink()
+            (optd / "PPSA00009.json").write_bytes(had)
+            orig = tmp / "ariel-hot-orig"
+            shutil.rmtree(orig, ignore_errors=True)
+            orig.mkdir()
+            (orig / "ariel-run").write_bytes(b"image run")
+            (orig / "nid_names.tsv").write_bytes(b"image names")
+            (sysd / "ariel-run").write_bytes(b"new run")
+            rc, out = run(ariel.hot_remote_script(None))
+            ok, what = ariel.hot_verdict(rc, out.splitlines())
+            check(rc == 0 and ok and "NOT the option files" in what and options() == {"PPSA00009.json": had}
+                  and (sysd / "ariel-run").read_bytes() == b"image run" and ariel.HOT_RESTORED not in out.splitlines(),
+                  f"hot: --restore from an older tool's copy leaves {name} option files alone and says so")
+        rc, out, ok = swap_opts(one)
+        rc2, out2 = run(ariel.hot_remote_script(None))
+        check(ok and "NOT the option files" in ariel.hot_verdict(rc2, out2.splitlines())[1] and options() is not None,
+              "hot: after it a new swap does not take that folder for the image's")
+        s, orig = ariel.hot_remote_script(None), f"{ariel.HOT_ORIG}/{ariel.HOT_OPTIONS}"
+        there = f"{ariel.HOT_BOARD_DIR}/{ariel.HOT_OPTIONS}.hot"
+        cut = s.replace(f"if [ -d {orig} ]", "if true").replace(f"cp -rp {orig} {there}", f"mkdir {there}")
+        rc, out = run(cut)
+        check(s.count(f"if [ -d {orig} ]") == 2 and f"cp -rp {orig}" not in cut and rc == 0 and options() is None,
+              "hot: without that question the restore loses the folder (control)")
+        shutil.rmtree(optd, ignore_errors=True)
+        optd.mkdir()
+        (optd / "PPSA00009.json").write_bytes(b"{image}")
+        (sysd / "ariel-run").write_bytes(b"image run")
+        shutil.rmtree(tmp / "ariel-hot-orig", ignore_errors=True)
+        bad = one[:3] + [(one[3][0], b"{2}", "f" * 64)]
+        rc, out, ok = swap_opts(bad)
+        check(rc == 1 and not ok and options() == {"PPSA00009.json": b"{image}"} and (sysd / "ariel-run").read_bytes() == b"image run",
+              "hot: one option file with a wrong hash: nothing swapped, the program neither (control)")
+        check(fails(ariel.hot_remote_script, shas + [sha], "abc1234", ["title-options/../x.json"]) is not None,
+              "hot: an option file's name that leaves the folder: refused (control)")
+        shutil.rmtree(tmp / "ariel-hot-orig", ignore_errors=True)
         (sysd / "ariel-run").unlink()
         rc, out = run(swap(new), tar)
         check(rc == ariel.HOT_NOT_ARIELOS and not ariel.hot_verdict(rc, out.splitlines(), shas)[0],
@@ -306,7 +375,19 @@ def test_hot():
         for name, data, _ in new:
             (hd / name).write_bytes(data)
         (hd / "SHA256SUMS").write_text("".join(f"{s}  {n}\n" for n, _, s in new), encoding="utf-8")
-        check([f[2] for f in ariel.hot_files(hd)] == [s for _, _, s in new], "hot: the build's files read with their hashes")
+        check("no option file" in str(fails(ariel.hot_files, hd)), "hot: a build with no option file: refused (control)")
+        (hd / "title-options").mkdir()
+        (hd / "title-options" / "PPSA00001.json").write_bytes(b"{1}")
+        with open(hd / "SHA256SUMS", "a", encoding="utf-8") as f:
+            f.write(f"{one[2][2]}  {one[2][0]}\n")
+        check([(f[0], f[2]) for f in ariel.hot_files(hd)] == [(n, s) for n, _, s in one[:3]],
+              "hot: the build's files and every option file it listed read with their hashes")
+        listed = (hd / "SHA256SUMS").read_text(encoding="utf-8")
+        for odd in ("PPSA00002.v2.json", "PPSA 00002.json"):
+            (hd / "title-options" / odd).write_bytes(b"{2}")
+            (hd / "SHA256SUMS").write_text(listed + f"{one[3][2]}  title-options/{odd}\n", encoding="utf-8")
+            check(odd in str(fails(ariel.hot_files, hd)), f"hot: an option file named '{odd}' is refused by name, not left out (control)")
+        (hd / "SHA256SUMS").write_text(listed, encoding="utf-8")
         (hd / "ariel-run").write_bytes(b"changed")
         check(fails(ariel.hot_files, hd) is not None, "hot: a file changed after its build: refused (control)")
 
@@ -1023,6 +1104,111 @@ def test_update_script_sh():
           and ariel.board_commit_said(["x"]) == (True, None), "update: the board's commit line parsed")
 
 
+def test_update_fonts():
+    """ariel sync with a list of fonts beside the system file: what is sent, and the board's script run by a
+    real sh with the image's own boot-fonts, on a fake board whose mount is a link to a folder."""
+    sha256 = lambda b: hashlib.sha256(b).hexdigest()
+    sh = shutil.which("sh")
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        out, etc, run, tmp, lib, fake, esp = (root / n for n in ("out", "etc", "run", "tmp", "lib", "bin", "esp"))
+        for p in (out / "fonts", etc, run, tmp, lib, fake, esp / "ARIEL" / "fonts"):
+            p.mkdir(parents=True)
+        efi = out / "arielos-9.efi"
+        efi.write_bytes(b"MZ new system")
+        check(ariel.boot_fonts(efi) == [], "fonts: a system file with no list beside it has none")
+        fonts = {"A-Light-11111111.ttc": b"light" * 99, "A-Bold-22222222.ttc": b"bold" * 99}
+        for n, b in fonts.items():
+            (out / "fonts" / n).write_bytes(b)
+        lst = out / "arielos-9.fonts"
+        lst.write_text("".join(f"{sha256(b)}  {n}\n" for n, b in fonts.items()), newline="\n")
+        rows = ariel.boot_fonts(efi)
+        check(rows == [(n, sha256(b)) for n, b in fonts.items()], "fonts: the list beside the system file read")
+        names = lambda said: tarfile.open(fileobj=io.BytesIO(ariel.update_tar(efi, rows, said))).getnames()
+        always = ["arielos-9.efi", "arielos-9.fonts", "boot-fonts"]
+        say = lambda n, b: f"{ariel.BOOT_FONT_LINE} {sha256(b)} {n}"
+        check(names([]) == always + [f"fonts/{n}" for n in fonts], "fonts: a board that says none gets all")
+        check(names([say(n, b) for n, b in fonts.items()]) == always, "fonts: a board that has them gets none again")
+        check(names([say("A-Light-11111111.ttc", fonts["A-Light-11111111.ttc"]), say("A-Bold-22222222.ttc", b"damaged")])
+              == always + ["fonts/A-Bold-22222222.ttc"], "fonts: one with another hash on the board is sent (control)")
+        (out / "fonts" / "A-Bold-22222222.ttc").write_bytes(b"x")
+        check(fails(ariel.update_tar, efi, rows, []) is not None, "fonts: a file that is not the one listed is refused here (control)")
+        (out / "fonts" / "A-Bold-22222222.ttc").write_bytes(fonts["A-Bold-22222222.ttc"])
+        script = ariel.update_remote_script("arielos-9.efi", sha256(efi.read_bytes()), False, efi.stat().st_size)
+        check('"' not in script and "'" not in script, "fonts: no quote character in the board's script")
+        if not sh or not shutil.which("sha256sum") or not shutil.which("tar"):
+            print("SKIP fonts: no sh, sha256sum or tar here (the script's run is not judged)")
+            return
+        (run / "esp-dev").write_text("/dev/fake\n", newline="\n")
+        prog = {"mount": f'eval "m=\\${{$#}}"; [ -e {root.as_posix()}/busy ] && exit 1; rmdir "$m"; cp -r {esp.as_posix()} "$m"\n',
+                "umount": f'rm -rf {esp.as_posix()}; cp -r "$1" {esp.as_posix()}; rm -rf "$1"; mkdir "$1"\n',
+                "ariel-update": f'cp "$1" {root.as_posix()}/got; echo ARIEL-UPDATE: done: $2\n', "sync": "exit 0\n"}
+        for n, body in prog.items():
+            (fake / n).write_text("#!/bin/sh\n" + body, newline="\n")
+            (fake / n).chmod(0o755)
+        places = {k: v.as_posix() + "/" for k, v in (("/etc/", etc), ("/run/ariel/", run), ("/tmp/", tmp), ("/usr/lib/arielos/", lib))}
+        script = on_fake_tree(script, places)
+        # the program sent, moved to the fake tree; a file is no block device here
+        board_bf = on_fake_tree(ariel.BOOT_FONTS.read_text(encoding="utf-8"), places).replace("[ -b ", "[ -n ")
+        envp = dict(os.environ, PATH=fake.as_posix() + os.pathsep + os.environ.get("PATH", ""))
+        real_bf, ariel.BOOT_FONTS = ariel.BOOT_FONTS, root / "boot-fonts"
+        ariel.BOOT_FONTS.write_text(board_bf, encoding="utf-8", newline="\n")
+        try:
+            def go(said=()):
+                (root / "got").unlink(missing_ok=True)
+                r = subprocess.run([sh, "-c", script], input=b"go\n" + ariel.update_tar(efi, rows, said), capture_output=True, env=envp)
+                return r.returncode, r.stdout.decode().splitlines()
+            on_esp = lambda: {f.name: f.read_bytes() for f in (esp / "ARIEL" / "fonts").iterdir()}
+            (esp / "ARIEL" / "fonts" / "A-Bold-22222222.ttc").write_bytes(b"damaged")
+            rc, said = go()
+            check(rc == 0 and on_esp() == fonts and (root / "got").read_bytes() == efi.read_bytes()
+                  and not (tmp / "ariel-update.d").exists(),
+                  "fonts: a board older than boot-fonts: the one sent writes them, then its own ariel-update runs")
+            check(say("A-Bold-22222222.ttc", b"damaged") in said and said.index(say("A-Bold-22222222.ttc", b"damaged"))
+                  < next(i for i, l in enumerate(said) if l.startswith("ARIEL-UPDATE: the running system is")),
+                  "fonts: the board says what it holds before the ready line")
+            rc, said = go([say(n, b) for n, b in fonts.items()])
+            check(rc == 0 and (root / "got").exists() and any("all 2 are on the boot partition" in l for l in said),
+                  "fonts: nothing sent for a board that has them, the system replaced")
+            if shutil.which("flock"):       # a board of 0.1.1: the two systems' lock is a file that stays
+                (lib / "system-slots").write_text("")
+                (run / "update.lock").write_text("")
+                (esp / "ARIEL" / "fonts" / "A-Bold-22222222.ttc").unlink()
+                rc, said = go()
+                check(rc == 0 and on_esp() == fonts and (root / "got").exists() and (run / "update.lock").is_file(),
+                      "fonts: a board of 0.1.1, its lock file there: written, not refused by it")
+                (lib / "system-slots").unlink()
+                (run / "update.lock").unlink()
+            else:
+                print("SKIP fonts: no flock here (a board of 0.1.1 is not judged)")
+            (esp / "ARIEL" / "fonts" / "A-Light-11111111.ttc").unlink()
+            rc, said = go([say(n, b) for n, b in fonts.items()])
+            check(rc == 1 and not (root / "got").exists() and not (tmp / "ariel-update.d").exists(),
+                  "fonts: a font missing and not sent: refused, the system not replaced (control)")
+            # the session dropped while the board reads its fonts: the last hash ends with the signal of a closed pipe
+            real_sum = Path(shutil.which("sha256sum")).as_posix()
+            (fake / "sha256sum").write_text(f'#!/bin/sh\n"{real_sum}" "$@"\n[ -e {root.as_posix()}/drop ] && kill -PIPE $(cat {root.as_posix()}/drop)\nexit 0\n',
+                                            newline="\n")
+            (fake / "sha256sum").chmod(0o755)
+            look = run / "fonts-look"
+            def dropped(text):
+                r = subprocess.run([sh, "-c", f"echo $$ > {root.as_posix()}/drop; {text}"], input=b"", capture_output=True, env=envp)
+                (root / "drop").unlink()
+                left = (look / "ARIEL").exists()
+                shutil.rmtree(look, ignore_errors=True)
+                return r.returncode, left
+            traps = [p for p in script.split("; ") if p.startswith("trap look_end")]
+            check(dropped(script) == (1, False), "fonts: the session dropped while the board looks: its mount is removed")
+            rc, left = dropped(script.replace(traps[0], "true"))
+            check(len(traps) == 1 and rc != 0 and left, "fonts: without the trap the mount stays (control)")
+            (fake / "sha256sum").unlink()
+            (root / "busy").write_text("")
+            check(go()[0] == 1 and not (root / "got").exists(),
+                  "fonts: a boot partition that does not mount: refused, the system not replaced (control)")
+        finally:
+            ariel.BOOT_FONTS = real_bf
+
+
 def test_progress():
     P = ariel.Progress
     check(P.bar_text(0, 30_500_000, 0) == "[..........]   0%  0.0 / 30.5 MB  0.0 MB/s", "progress: the bar at 0 %")
@@ -1514,7 +1700,7 @@ def test_frames():
 
 def main():
     for t in (test_frame, test_frames, test_env, test_target, test_plan_classes, test_tables, test_junit, test_args, test_arielos,
-              test_update, test_update_script_sh, test_on_fake_tree, test_hot, test_status_stamps, test_hot_launcher, test_os_volume, test_log, test_off, test_progress, test_build_runner):
+              test_update, test_update_script_sh, test_update_fonts, test_on_fake_tree, test_hot, test_status_stamps, test_hot_launcher, test_os_volume, test_log, test_off, test_progress, test_build_runner):
         t()
     if FAILED:
         print(f"[FAIL] ariel_test: {len(FAILED)} check(s) failed")
