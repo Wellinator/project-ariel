@@ -103,8 +103,8 @@ reading, commits not recorded except amithm3's; ps5upload's FAQ was read again a
   nothing could be tested except on a package made for the test.
 - **1C (decided): 1A plus P3**, opening images packed by the community's tools. Never store packages: no Sony
   key is used, searched for or accepted. A PS5 store package is refused by its header byte; a PS4 one because
-  its image does not open. `PROJECT.md` "Limits" ("does not obtain, decrypt or distribute games") needs a line
-  saying this, worded by the author. The owner's-own-copies rule does not change.
+  its image does not open. `PROJECT.md` "Limits" ("does not obtain, decrypt or distribute games") says so
+  since 2026-12-28, in words the author approved. The owner's-own-copies rule does not change.
 
 ### 2. How a title is installed
 
