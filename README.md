@@ -44,7 +44,7 @@ Ariel is made of three parts that live in this repository:
   console.
 - The system updates itself from this project's releases and keeps your saves and games. When a new
   version does not start, the previous one comes back by itself. On the board, the update from 0.1.0 by
-  hand and the way back were tried; an update installed by 0.1.1 itself was not yet.
+  hand, one by the new updater and the way back were tried; one from the launcher's screen was not yet.
 - A few PS5 titles already run from the launcher, unmodified; others are being brought up one
   missing library at a time. The list is on the site's
   [compatibility page](https://wellinator.github.io/project-ariel/#compat).

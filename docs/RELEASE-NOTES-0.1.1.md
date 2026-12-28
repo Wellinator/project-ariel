@@ -18,7 +18,8 @@ ArielOS can now update itself. ArielOS is system software for the AMD BC-250: it
 - On the board: the published 0.1.0, with real saves and a game, was updated by the manual step below to a development image of 0.1.1. Every file of the saves and games partitions was the same afterwards.
 - On the board: on a drive prepared with a system that panics as it starts, that system was tried three times, then 0.1.0 came back by itself.
 - Only on a PC, in an emulator: a whole update through the launcher's screen, against a stand-in for GitHub.
-- **Not seen yet on the board:** an update installed by 0.1.1 itself, from the screen or by hand, and the way back when it is the launcher that fails. An update from the real GitHub needs a published version with the update files, and this is the first.
+- On the board: the new updater, run by hand in that development image, installed 0.1.1 beside it in 11 seconds. 0.1.1 started and was accepted, a game opened, and the 1509 files of saves and settings were the same.
+- **Not seen yet on the board:** an update from the launcher's screen, and the way back when it is the launcher that fails. An update from the real GitHub needs a published version with the update files, and this is the first.
 
 ### What the updates do not do
 

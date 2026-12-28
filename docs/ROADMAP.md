@@ -80,12 +80,12 @@ seen on the board and what was not: `docs/RELEASE-NOTES-0.1.1.md`.
 
 | Item | State |
 |---|---|
-| The system updates itself, with a way back | in; the update from the published 0.1.0 and the way back seen on the board 2026-12-28; `sdk/PROPOSAL-system-update.md` |
+| The system updates itself, with a way back | in; the update from the published 0.1.0, one by the new updater (by hand) and the way back seen on the board 2026-12-28; `sdk/PROPOSAL-system-update.md` |
 | The launcher on 4K, 1440p and 720p screens | in; the scaling seen on the board 2026-12-28, no such screen seen; `sdk/PROPOSAL-display-plane.md`, amendment 1 |
 | A monitor that comes late; a restart after a kernel panic | in; the first tested in QEMU only; `os/README/boot-system.md` |
 | libSceAcm's panner jobs | in; CPU tests only; `research/libSceAcm-spec.md` |
 
-**What remains:** the board's final test of the image built from the release commit, then the
+**What remains:** the
 publication (`docs/RELEASE.md`, "Checklist: a version", steps 4 to 10). An update from the launcher's
 screen against the real GitHub can only be seen once this version is published.
 

@@ -162,7 +162,9 @@ Each with a test, a control and the review gate. All but the board parts of 1 an
    published 0.1.0 on the author's old drive, its real saves and a 1.8 GB game, updated to 0.1.1-dev (70b9014) by `scp` and
    0.1.0's own `ariel-update --reboot`: 49 s from the copy's start to SSH again; the system then moved itself to the loader's
    layout, and the next restart came through it. All 1509 files of the data partition and 335 of the games partition had the
-   same SHA-256 before the update, after it and after that restart. Left: an update from the screen on the board, which
+   same SHA-256 before the update, after it and after that restart. The same day 0.1.1's own `ariel-update`, by hand in that
+   system, installed the 0.1.1 image of 2200163 beside it in 11 s: one restart, marked good after 60 s, the 1509 data files
+   the same, About shows 0.1.1 and a game opened (the author). Left: an update from the screen on the board, which
    needs a published release with a manifest (the page asked GitHub and said that there is none yet).
 7. After 0.1.1: **the USB folder** (point 5), and **the SSD** (QEMU, with steps 8 and 9 of the
    paused install).

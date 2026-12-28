@@ -247,7 +247,7 @@ day, `docs/DECISIONS.md`). Phases 0-5 and the Phase 7 MVP are closed with tags.
     (`drm_atomic_helper.c`, amdgpu_dm, `drm_lease.c`) and why the recovery modeset does not end it,
     offline; then a proposal with a board case ready (`docs/BOARD-FACTS/input-and-display.md`, "The system's overlay
     beside a leased title's flips")
-  - [ ] **0.1.1**: the board's final test of the release commit's image, then the publication
+  - [ ] **0.1.1**: the publication (the image of 2200163 passed on the board 2026-12-28; only documents changed since)
     (`docs/ROADMAP.md`, "0.1.1"; `docs/RELEASE.md`, "Checklist: a version", steps 4 to 10)
   - [ ] The system update: an update from the screen on the board, once 0.1.1 is published (the first with a manifest)
     (`sdk/PROPOSAL-system-update.md` step 6; the rest of step 6 passed on 2026-12-28)
