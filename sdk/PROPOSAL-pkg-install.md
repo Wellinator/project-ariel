@@ -116,7 +116,9 @@ from the source drive, which is what ShadowMountPlus does, not the PS5's install
 - **2A (a first step for packages only): unpack** into a title folder, through `ariel_copy`'s machinery. Works with the
   library, Delete and Storage as they are, and is the deviation already accepted for installed titles
   (`docs/PS5-ALIGNMENT.md`, "plain folders where the console mounts images"): a title sees only `/app0`. It uses the
-  same reading code 2C needs (P3, P4b).
+  same reading code 2C needs (P3, P4b). Limit: a changed-blocks (`\x7FLIH`) update replaces 64 KiB blocks of the base's
+  image and fits only the exact base it was made for (amithm3 README, sections 1, 2), so it cannot be applied to an
+  unpacked folder once the base package is gone (our inference). Such updates need 2C, or the base package kept.
 - 2B: mount it on the source drive, with no copy. Fast, but the title stops when the drive is pulled; not the
   PS5's installer.
 
