@@ -168,7 +168,8 @@ Done on the board on 2026-12-28 with a development image of 0.1.1 (`sdk/PROPOSAL
 
 This first update runs 0.1.0's own `ariel-update`, so **it has no way back by itself**. A power cut
 between its two last renames leaves no `EFI/BOOT/BOOTX64.EFI`, and the drive does not start. The old
-system is then `BOOTX64.OLD` beside it, to be renamed on a PC. On Windows, in an admin PowerShell (not
+system is then `BOOTX64.OLD` beside it, to be renamed on a PC. **If Windows offers to format a partition, choose Cancel: it holds your saves.**
+On Windows, in an admin PowerShell (not
 tried on a PC yet), with the USB disk's number `<n>` from `Get-Disk`:
 
 ```powershell

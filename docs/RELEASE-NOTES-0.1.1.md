@@ -16,9 +16,9 @@ ArielOS can now update itself. ArielOS is system software for the AMD BC-250: it
 ### What was tested of the updates
 
 - On the board: the published 0.1.0, with real saves and a game, was updated by the manual step below to a development image of 0.1.1. Every file of the saves and games partitions was the same afterwards.
-- On the board: a system made to fail was tried three times, then 0.1.0 came back by itself.
+- On the board: on a drive prepared with a system that panics as it starts, that system was tried three times, then 0.1.0 came back by itself.
 - Only on a PC, in an emulator: a whole update through the launcher's screen, against a stand-in for GitHub.
-- **Not seen yet:** an update through the screen on the board from the real GitHub. It needs a published version with the update files, and this is the first.
+- **Not seen yet on the board:** an update installed by 0.1.1 itself, from the screen or by hand, and the way back when it is the launcher that fails. An update from the real GitHub needs a published version with the update files, and this is the first.
 
 ### What the updates do not do
 
@@ -49,7 +49,7 @@ ArielOS can now update itself. ArielOS is system software for the AMD BC-250: it
 
 It prints `done` and restarts into 0.1.1. If it prints `refused`, 0.1.0 is still in place and the line says why. Leave the launcher on for a few minutes after the first start: the system then moves to the new layout, and later updates have the way back.
 
-**If the power is cut** at the wrong moment, between two renames at the end, the drive does not start. On a PC, in the folder `EFI/BOOT` of the `ARIELBOOT` partition, rename `BOOTX64.OLD` to `BOOTX64.EFI`: 0.1.0 starts again. Windows hides that partition: [how to open it](https://github.com/Wellinator/project-ariel/blob/v0.1.1/os/README/board.md), "Updating without writing the drive again".
+**If the power is cut** at the wrong moment, between two renames at the end, the drive does not start. On a PC, in the folder `EFI/BOOT` of the `ARIELBOOT` partition, rename `BOOTX64.OLD` to `BOOTX64.EFI`: 0.1.0 starts again. **If Windows offers to format a partition, choose Cancel: it holds your saves.** Windows hides that partition: [how to open it](https://github.com/Wellinator/project-ariel/blob/v0.1.1/os/README/board.md), "Updating without writing the drive again".
 
 ## What works (seen on the board, on 0.1.0 or later)
 

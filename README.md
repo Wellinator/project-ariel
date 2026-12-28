@@ -43,8 +43,8 @@ Ariel is made of three parts that live in this repository:
 - Pressing Home takes you back to the launcher while the game stays open behind it, as on a
   console.
 - The system updates itself from this project's releases and keeps your saves and games. When a new
-  version does not start, the previous one comes back by itself. Both were tried on the board, but
-  not yet an update through the launcher's screen from a real release.
+  version does not start, the previous one comes back by itself. On the board, the update from 0.1.0 by
+  hand and the way back were tried; an update installed by 0.1.1 itself was not yet.
 - A few PS5 titles already run from the launcher, unmodified; others are being brought up one
   missing library at a time. The list is on the site's
   [compatibility page](https://wellinator.github.io/project-ariel/#compat).

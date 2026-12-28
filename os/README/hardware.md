@@ -215,8 +215,8 @@ ArielOS again.
   (judgement 8 above), run twice. Image 0.4-dev rebuilt, not written, not booted.
 - Not covered: the kernel's own boot (amdgpu's probe included); until 2026-11-19 also the init's
   disk stage (the first boot's grow has no time bound), covered since PID 1 arms the watchdog
-  before the bring-up. `PANIC_TIMEOUT` stays 0, so a panic after PID 1's mounts is reset by the
-  watchdog and one before it waits.
+  before the bring-up. `PANIC_TIMEOUT` was 0 then; since 0.1.1 it is 10 (`os/kernel/arielos.fragment`),
+  so a panic restarts the board after 10 s.
 - On Bazzite, read 2026-11-13 (`docs/BOARD-FACTS/sound-titles-image.md`, "The image's hardware"): `sp5100_tco`
   **probes** on this FCH with the `sb800` layout (MMIO `0xfed80b00`, heartbeat 60 s), identity
   `SP5100 TCO timer` (the one judgement 11 expects), `bootstatus` 0; Bazzite's systemd does not
