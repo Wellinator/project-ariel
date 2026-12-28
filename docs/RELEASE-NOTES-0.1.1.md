@@ -15,13 +15,12 @@ ArielOS can now update itself, and your saves, settings and games stay.
 
 This once, by hand, from a PC on the same network. Nothing is erased, but this one update has **no way back**: copy your saves (`/user/home`) first, close any game, and do not cut the power.
 
-1. Download `arielos-0.1.1.efi` and `arielos-update.txt` below. The `sha256` line of the text file is the `<SHA256>` of step 2.
-2. In a terminal, in the download's folder (password `ariel`, unless you added a key):
+1. Download `arielos-0.1.1.efi` and `arielos-update.txt` below.
+2. In **FileZilla**, connect to `sftp://<address>`, user `ariel`, password `ariel` (unless you added a key), and copy `arielos-0.1.1.efi` into the folder `/tmp`.
+3. FileZilla cannot start the installation. Paste this one line in PowerShell, with the 64 characters of the `sha256` line of `arielos-update.txt` in place of `<SHA256>`:
 
    ```
-   scp arielos-0.1.1.efi ariel@<address>:/tmp/
-   ssh ariel@<address>
-   ariel-update --reboot /tmp/arielos-0.1.1.efi <SHA256>
+   ssh ariel@<address> ariel-update --reboot /tmp/arielos-0.1.1.efi <SHA256>
    ```
 
 `refused` means that 0.1.0 is still in place. After `done` and the restart, leave the launcher on for a few minutes. If the drive does not start after a power cut, [this repairs it](https://github.com/Wellinator/project-ariel/blob/v0.1.1/os/README/board.md) ("Updating without writing the drive again"). If Windows offers to format a partition, choose Cancel: it holds your saves.
