@@ -86,7 +86,7 @@ The system update and fixes only (the number: `docs/DECISIONS.md`, 2026-12-27). 
 | libSceAcm's panner jobs | in; CPU tests only; `research/libSceAcm-spec.md` |
 
 **Published on 2026-12-28.** The same day the board updated itself to it from the launcher's screen,
-from the real GitHub. The next version is 0.2.0 (`docs/DECISIONS.md`, 2026-12-27: a new feature).
+from the real GitHub. The next version's number is set when what goes into it is known (`docs/DECISIONS.md`, 2026-12-27).
 
 ## The order
 
