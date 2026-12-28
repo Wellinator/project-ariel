@@ -1,7 +1,7 @@
 # systemd-boot as ArielOS's boot loader: facts and a QEMU trial (2026-12-26)
 
 Step 1 of `sdk/PROPOSAL-system-update.md`. **Answer: systemd-boot fits, on the evidence of its source
-and of QEMU + OVMF. Not proven on the board's firmware** (last section).
+and of QEMU + OVMF. The board's firmware starts it and lets it count (2026-12-28)** (last section but one).
 
 Source read: systemd **v256.17**, the version Buildroot 2025.02.19 pins; the archive's SHA-256 is the
 one in `package/systemd/systemd.hash` (`72568721...7cbcb`). `file:line` below is in its
@@ -153,7 +153,12 @@ read as absent (a one-shot choice that can no longer be deleted would be obeyed 
 libraries only the rest of systemd needs. The panic timeout is 10 s. The tests and what a power cut
 leaves: `os/README/boot-system.md`.
 
-## Only the board can prove
+## What only the board could prove
+
+**On the board, 2026-12-28**: a USB drive with a system that panics (`rdinit=/broken panic=5`, 3 tries) before the
+published 0.1.0. The author saw three failures, each restarted by itself, then the launcher. Read over SSH afterwards: the
+entry's name ends in `+0-3`, and the running system's command line has `ariel.system=0.1.0`. So the first two points
+below are proven, and of the third that a panic's restart comes back to the same drive. The rest was not looked at.
 
 - That its firmware starts the loader from `EFI/BOOT/BOOTX64.EFI` and that `DeviceHandle` is the ESP there.
 - **That its FAT driver renames** (the counter really goes down on the drive). If not, no way back.

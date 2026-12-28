@@ -483,14 +483,14 @@ What it does not cover:
   three tries end and the reason said is `no-start`.
 - **The first update from 0.1.0 has no way back until the move**: `BOOTX64.EFI` is the new system alone.
   **A 0.1.0 system file installed on the new layout always reverts** at the fourth start: it cannot mark itself good.
-- **The firmware must let the loader rename a file**, or the counter never goes down. Not proven on the board yet.
+- **The firmware must let the loader rename a file**, or the counter never goes down. The board's does (2026-12-28, `research/system-update-loader.md`).
 - **The hash proves the transfer, not the origin** (no signature: the proposal's 2B).
 
 Tests: selftest check 17 (`image/update-test.sh`: a folder as the boot partition, a cut before, inside and after every
 write but those of a `failed` after an `again` (reasoned through in the review only), the refusals, each rule taken out and seen), 28 (`init/trial_test.c`) and `os/build.sh test-update OLD.img.xz`
 (`image/update-boot-test.sh`: QEMU, from the published 0.1.0).
 
-Result 2026-12-27, not on the board. At 70b9014: check 17, 108 passed; 28, 0 bad; in QEMU (no KVM)
+Result 2026-12-27, in QEMU only. At 70b9014: check 17, 108 passed; 28, 0 bad; in QEMU (no KVM)
 `test-update`, all 15 cases in one run, 71 passed, 0 failed, 37 min (limit 900 s a start: a loaded PC took 374 s
 to `ready` before; [the test](kernel-image/image-and-boot-test.md), "The update test"): every case back to the system it names, with its `why`; a panicking system with two entries gave
 way after 5 starts, and with a start's number used twice never (the control). The stand-in plays the launcher but in
