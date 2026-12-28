@@ -19,12 +19,18 @@ PS4 title is a later stage, outside this track (section 5).
 
 - The PS4 package container is documented by the community; the field layout used in section 3
   is the one the PS4 developer wiki gives for "PKG files" (psdevwiki.com/ps4), **taken from memory
-  in the session of 2026-12-15, not re-read**. Task P1 reads and cites it (page, date); until then
-  section 3's offsets count only as what was observed to be consistent (rank 4, not a source).
-- 2026-12-28: psdevwiki answered HTTP 403, not read. An independent reader (docs.rs `orbis-pkg` 0.1.0,
-  licence not checked) agrees with section 3's offsets, except the name of `0x0C`.
-- The PS5 package: LibProsperoPKG `docs/ps5-pkg-format.md` (GPL-3.0, facts only, read through a
-  summary: P1 reads it again); what the six files showed is in section 3.1.
+  in the session of 2026-12-15, not re-read**.
+- 2026-12-28: psdevwiki answered HTTP 403, not read. No fact below rests on it.
+- **The sources P2 uses** (read 2026-12-28; `tools/pkg/pkgread.py` is Ariel's own code):
+
+| Short name | What | Licence |
+|---|---|---|
+| OP | crate `orbis-pkg` 0.1.0, `src/header.rs`, `src/entry.rs` (repository commit `2b12e72`) | MIT OR Apache-2.0 (its `Cargo.toml`) |
+| PI | crate `ps4-pkg-info` 0.1.2, `src/lib.rs` (repository commit `8ca7002`) | MIT (its `Cargo.toml`) |
+| LP | LibProsperoPKG, `docs/ps5-pkg-format.md`, commit `f495686` (2026-12-27) | GPL-3.0: facts only |
+| SP | shadPS4 `8317cf4`, `src/core/file_format/pfs.h` | GPL-2.0-or-later: facts only |
+| MS | Microsoft, "exFAT file system specification", section 3.1 (`learn.microsoft.com/en-us/windows/win32/fileio/exfat-specification`, the three fields checked through a search summary 2026-12-28; they agree with the three images held) | public specification |
+
 - **Licence trap:** most package tools of the scene are GPL (`research/appdb-spec.md` lists
   several, `ps5-pkg-manager` among them). The rule of the GPL rewrite applies
   (`docs/DECISIONS.md`, 2026-12-08): facts only, no code and no tables from a GPL source; every
@@ -34,7 +40,29 @@ PS4 title is a later stage, outside this track (section 5).
 
 Title P: a PS4 open-world title, the author's own dump as an FPKG, version 1.00, 85.3 GB
 (79.4 GiB). Read only (header, entry table, 8 bytes of each entry, 1 MiB samples of the image);
-nothing extracted or decrypted. Script outside the repository; to be rewritten as a tool at P2.
+nothing extracted or decrypted. The tool since 2026-12-28: `tools/pkg/pkgread.py`.
+
+Fields P2 reads. "Observed" = consistent on the files held (four PS4, six PS5).
+
+| Field | Place | Source |
+|---|---|---|
+| Container magic, type | `0x00`, `0x04` (1 on PS4, `0x20001` on PS5) | OP, LP; observed |
+| Entry count, repeated in 2 bytes; table; area of the entries (place, size) | `0x10`, `0x16`; `0x18`; `0x20`, `0x28` | OP, LP; observed: the two counts agree, no entry passes the area's end |
+| Content id; content type | `0x40` (36 bytes); `0x74` | OP, LP; observed |
+| Image place, size; package size | `0x410`, `0x418`; `0x430` | OP, LP; observed: `0x430` is the file's size (PS4), or the size without the installation data (PS5) |
+| Entry row: id, name, flags 1 (bit 31 = encrypted), flags 2, place, size; 32 bytes | the table | OP, LP; observed |
+| Entries `0x1000` `param.sfo`, `0x1200` `icon0.png`, `0x2000` `param.json` | the table | OP and PI (PS4), LP (PS5); observed |
+| `param.sfo`: key table, value table, count; 16-byte rows | `0x08`, `0x0C`, `0x10`; from `0x14` | PI; observed |
+| The number format `0x0404` in a row (2 bytes at `+2`) | row | observed (PI reads its high byte only) |
+| `CATEGORY`: `gd` application, `gp` its patch, `ac` additional content | `param.sfo` | PI; observed on one, one and two files |
+| PS5 content types `0x20` application, `0x21`, `0x22` add-on | `0x74` | LP; `0x21` observed |
+| PS5 first block (little-endian): byte `0x05`, superblock's place `0x20`, container's place `0x58` | first block | LP; observed, except `0x80` (store) |
+| Image superblock (little-endian): magic, mode, bit `0x4` = encrypted | `+0x08`, `+0x1C` | SP; observed: `0x0D` on all ten |
+| A PS5 image left in clear although its mode is `0x0D`: a fixed 16-byte text in the seed's place | superblock `+0x370` | LP section 4.1, single source; **not observed** |
+| A split PS5 package: `_0`, `_1`, ... hold the first block and the image, `_sc` the container | file names | LP section 10, single source; not observed |
+| `param.json`: `localizedParameters`, `titleName`, `contentVersion` | entry `0x2000` | `shell/launcher/param.h`; observed |
+
+Not found in any source read: how a PS5 update is told from a base title.
 
 Consistency checks (what makes the layout below believable before P1 cites it): every entry's
 offset lands on data of the kind its name says (PNG signature, `\0PSF`, XML, `RIFF`, `DDS `); the
@@ -73,16 +101,21 @@ decryption (P3) and its file system (P4).
 
 ### 3.1 Observed on six PS5 packages (add-ons, 2026-12-28)
 
-Headers of all six; the entry table of two. Nothing extracted or decrypted.
+Headers, entry tables and image superblocks of all six. Nothing extracted or decrypted.
 
 | What | Value |
 |---|---|
 | First block | `7F 46 49 48` (`\x7FFIH`) at 0; byte `0x05` = 0 |
-| Image superblock | at `0x30000`: version 2, the PFS magic; mode word (`+0x1C`) `0x0D`, encrypted (two of six read) |
-| Container | `\x7FCNT` at `0x80000`, big-endian, type `0x20001`, 15 entries (two of six listed), DRM type `0x10`, content type `0x21` |
+| Image superblock | at `0x30000`: version 2, the PFS magic; mode word (`+0x1C`) `0x0D`, encrypted; the seed (`+0x370`) is not the clear-image text |
+| Container | `\x7FCNT` at `0x80000`, big-endian, type `0x20001`, 15 entries, DRM type `0x10`, content type `0x21` |
 | In clear | `0x2000` `param.json`, `0x1200` PNG, `0x1280` DDS, `0x1001` `plgx` |
 | Flags 1 bit 31 set | ids `0x0400`, `0x0401` |
 | After the container | an XML with the package's configuration and digests |
+
+**Who encrypted them is not settled.** LP says a fake-signed package's image is in clear and that
+"packages of the publishing tools are encrypted" (sections 3.5 and 4.1). By that, these six look like
+output of Sony's publishing tools (byte `0x05` = 0, "debugging"), not of a community packer. One source,
+nothing on the files confirms it; P3 has to settle it before any image is opened.
 
 The four PS4 packages held (title P, its update, two add-ons) have the mode word `0x0D` too.
 

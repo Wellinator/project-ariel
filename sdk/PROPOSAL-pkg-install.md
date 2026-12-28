@@ -17,6 +17,9 @@ debug-style packages: made from a decrypted dump, then packed again with an encr
 metadata and art are in clear; every game file is inside the encrypted image. That encryption is the
 community packing tool's, not Sony's store encryption (the author; the header byte agrees for the six
 PS5 files, and a PS4 header cannot show it). Installing them needs plan P3.
+**Doubt found at P2 (2026-12-28), for the author:** the PS5 format document says community (fake-signed) packages
+have a clear image and that encrypted ones come from Sony's publishing tools; the six PS5 files are encrypted
+(`research/pkg-install.md`, section 3.1). Single source; to be settled before P3.
 
 The author does hold PS5 titles in a form Ariel may be able to read with no decryption: **three
 exFAT disk images**. Only their boot sector was read (`EXFAT` in clear); their files were not listed.
@@ -24,7 +27,7 @@ exFAT disk images**. Only their boot sector was read (`EXFAT` in clear); their f
 ## Facts
 
 Rank = `docs/PS5-ALIGNMENT.md`, "Evidence levels". "Observed" = read on the author's files on
-2026-12-28 with `private/work/pkg/*.py`: headers of all ten, entry tables of eight (the four PS4, two PS5), plus the whole
+2026-12-28, now with `tools/pkg/pkgread.py`: headers, entry tables and image superblocks of all ten, plus the whole
 contents of the six small PS5 files for entropy; nothing extracted or decrypted.
 
 ### The author's files
@@ -34,11 +37,12 @@ contents of the six small PS5 files for entropy; nothing extracted or decrypted.
 | 1 | PS4 base title (`CATEGORY` gd), 1.00 | `\x7FCNT`, content type `0x1A` | encrypted |
 | 1 | PS4 update (`CATEGORY` gp) | `\x7FCNT`, `0x1A`, flags `0x62300000` | encrypted |
 | 2 | PS4 add-ons (`CATEGORY` ac) | `\x7FCNT`, `0x1B` | encrypted, 640 KiB |
-| 6, about 1 MB each | PS5 add-ons of one title | `\x7FFIH`, byte `0x05` = 0; `\x7FCNT` at `0x80000`, `0x21` | encrypted (mode read on 2 of 6; near-8-bit entropy in all 6) |
+| 6, about 1 MB each | PS5 add-ons of one title | `\x7FFIH`, byte `0x05` = 0; `\x7FCNT` at `0x80000`, `0x21` | encrypted (mode `0x0D` and near-8-bit entropy in all 6) |
 | 3 | PS5 titles as disk images | `EXFAT` boot sector | no container encryption at the boot sector |
 
 - "Encrypted": the image superblock's mode word (image + `0x1C`) is `0x0D`. Bit `0x4` is
-  "encrypted" (level 3: shadPS4 `8317cf4`, `src/core/file_format/pfs.h:16-22`, GPL-2.0, fact only).
+  "encrypted" (level 3: shadPS4 `8317cf4`, `src/core/file_format/pfs.h:16-22`, GPL-2.0, fact only). A PS5 image
+  can be in clear with that same mode word, marked by a text in its superblock (LibProsperoPKG, not seen on a file).
 - `research/pkg-install.md` section 1 said the author holds PS5 homebrew packages. None was found in the
   folders searched; the PS5 ones found are add-ons (corrected there on 2026-12-28).
 
@@ -46,7 +50,7 @@ contents of the six small PS5 files for entropy; nothing extracted or decrypted.
 
 | Fact | Source |
 |---|---|
-| PS4: big-endian `\x7FCNT` header; the offsets of `research/pkg-install.md` section 3 agree with an independent reader (except the name of `0x0C`) | docs.rs `orbis-pkg` 0.1.0 `header.rs` (licence not checked); observed |
+| PS4: big-endian `\x7FCNT` header; the offsets of `research/pkg-install.md` section 3 agree with an independent reader (except the name of `0x0C`) | docs.rs `orbis-pkg` 0.1.0 `header.rs` (MIT OR Apache-2.0); observed |
 | PS5: a 64 KiB little-endian `\x7FFIH` block, the image, a big-endian `\x7FCNT` container, then install data; entry `0x2000` = `param.json` | LibProsperoPKG `docs/ps5-pkg-format.md` (GPL-3.0, fact only); magics, container and `0x2000` observed on the six |
 | PS5 byte `0x05`: `0x80` store, `0x00` debug or fake-signed | same document, single source; the six have `0x00`, no store package was seen |
 | PS5 content types: `0x20` application, `0x21` add-on, `0x22` add-on without data | same; `0x21` observed |
@@ -133,6 +137,8 @@ Only Package Installer is in the first version. The other stock entries of the P
 
 - **Package row**: file, storage, size, name, version, icon, platform (PS5 / PS4), kind (base / update / add-on /
   disk image), verdict (`ready`, or a reason below).
+  A PS5 update is not told from a base title yet (P2: no source read says how); the row says `application`.
+  Until P4a a disk image has the PC reader's own verdict `contents-not-read`.
 - **Job**: `queued`, `checking`, `installing` (bytes done / total, file), `finishing`, `done`, `cancelled`,
   `failed <reason>`. One job at a time, paused while a title runs, as the copy (`sdk/PROPOSAL-title-copy.md` 3A).
 - **Reasons**: `encrypted-store`, `encrypted-image`, `damaged`, `incomplete-split`, `unknown-format`, `update-not-supported`,
@@ -150,7 +156,7 @@ Only Package Installer is in the first version. The other stock entries of the P
 |---|---|---|
 | P0 | Worktree, branch `track/pkg`, hand-off, table row | done 2026-12-28 |
 | P1 | Cite the formats, licences included; list the files of one disk image, read only | every field used has a source or is marked observed |
-| P2 | The reader on the PC: header, kind, name, icon, verdict | the ten files give the table above; controls: wrong magic, cut table, entry past the end, each refused |
+| P2 | The reader on the PC (`tools/pkg/`): header, kind, name, icon, verdict | the ten files give the table above; controls: wrong magic, cut table, entry past the end, each refused |
 | P3 | Open the image of a community package, PS4 and PS5 | the opened image has a valid file table; controls: a wrong key and a store-marked header, each refused |
 | P4a | Install from a disk image: exFAT read, tree unpacked | the tree equals the image's listing and sizes; control: a cut image refused |
 | P4b | The package image (clear, or opened by P3): walk and unpack | a package made for the test; control: a damaged inode refused |

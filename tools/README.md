@@ -118,7 +118,7 @@ on the board), `--keep-going`, `--no-visual`, `--lead N` (the shared-monitor cou
   `tools/claims_test.py` (14 checks on a temporary file) and its `--control`, which accepts an
   overlapping claim and must make the checks fail.
 - **`ariel check`**: `plan_lint` and its self-test, `tools/ariel_test.py`, `tools/claims_test.py`
-  and its control, `tools/remote/ariel-run-os-test.sh` and its control (when the image
+  and `tools/pkg/pkgread_test.py` (the package reader, `tools/pkg/README.md`), each with its control, `tools/remote/ariel-run-os-test.sh` and its control (when the image
   `ariel-os-builder` exists), a build of every area,
   `make check` in `sdk`, `system`, `shell`, `tests/{agc,graphics,loader,perf}`,
   `tools/radv-compare`, `make test` in `tools/fontc` (ariel-dev); `make test` and `make radv-cmp`
