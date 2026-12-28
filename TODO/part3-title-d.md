@@ -1007,10 +1007,14 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part III, title D (a large open
               was longer than 64 KiB, not missing. If it ever stops as empty, the
               bound was not the cause: a walk too early, a read not finished, code the GPU writes, or a
               wrong address are left
-        - [ ] **A raised handler may run with an equeue's or a sync object's lock held** (read in the code,
-              2026-12-28; not seen in a run): the waits in `kernel_equeue.c` and `kernel_sync.c` open the
-              deferred-exception bracket before their own lock is free. A handler that then submits to a
-              full APR queue, whose worker triggers an event on that same equeue, would block both
+        - [x] **A raised handler with an equeue's or a sync object's lock held** (noted 2026-12-28 on the
+              track's older base; not true of this tree): both waits sleep through `ariel_wait_sleep`
+              (`process.h`), which frees the object's lock before it opens the deferred-exception bracket.
+              The old order is left only under `ARIEL_VCLOCK`, a test build
+        - [ ] **An APR wait that a handler ends the thread in** leaks a little (the review of 2026-12-28, by
+              reading): `kernel_apr.c` never takes that waiter off its count (a needless wake at each later
+              change), and a submitter's copied buffer stays. No deadlock, no wrong answer. Fix: register
+              the wait with an abandon callback, as the equeue does
         - [ ] **A crash in the menu, seen twice** (2026-12-28; once in the first five headless runs, once in
               the nine kept of the later ones): SIGSEGV at `eboot.bin+0x23e896b`,
               address 0x18, thread "AvPlayer", inside the title's own code right after

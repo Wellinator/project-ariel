@@ -70,7 +70,8 @@ agree, but they are not a PS5 run.
   fewer pass as before. Such a stop looks for up to 1 s whether the code arrives and says it: if it does,
   the walk reads too early (code that a packet of the same buffer writes cannot arrive, the buffer is not
   on the GPU yet). The cost of no bound: other data left at the address that decodes to an `s_endpgm`
-  past 64 KiB is now taken for the program, where the old bound stopped. Every
+  past 64 KiB is now taken for the program, where the old bound stopped, and a word in it that looks
+  like a read of a flat input is rewritten in the title's memory. Every
   failed scan leaves the program's bytes, as the title wrote them, in
   `/tmp/ariel-flat-slot-<pid>-<va>.bin` (4 KiB past the failure, 1 MiB at most). Title D
   met the first: with the bound gone the same talk passed (the author's play, 2026-12-28). Tests: `test_agc_submit` "flat scan"; controls m67 to m69.

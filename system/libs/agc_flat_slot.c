@@ -444,7 +444,8 @@ static int scan(uint64_t va, uint32_t flat, bool write, struct prog *e, uint64_t
 }
 
 /* the entry of the program at va, if it is the one kept: the same first dwords, and every word
- * rewritten still on P0 */
+ * rewritten still on P0. The caller has checked the first 256 bytes only: a shorter program may be
+ * there now, so a word further on is read only in GPU-visible memory */
 static struct prog *known(uint64_t va)
 {
 	struct prog *e = find(va);
@@ -452,8 +453,12 @@ static struct prog *known(uint64_t va)
 		return NULL;
 	const uint32_t *w = (const uint32_t *)(uintptr_t)va;
 	bool same = !memcmp(w, e->head, sizeof e->head);
-	for (unsigned f = 0; same && f < e->nrd; f++)
-		same = !e->rd[f].rewritten || (w[e->rd[f].dw] & 0xffu) == 2u;
+	uint64_t page = 1;      /* no page checked yet */
+	for (unsigned f = 0; same && f < e->nrd; f++) {
+		const uint64_t off = (uint64_t)e->rd[f].dw * 4u;
+		same = !e->rd[f].rewritten ||
+		       ((off < 256u || visible(va + off, &page)) && (w[e->rd[f].dw] & 0xffu) == 2u);
+	}
 	if (same)
 		return e;
 	free(e->rd);            /* other code there now: forgotten, scanned again */
