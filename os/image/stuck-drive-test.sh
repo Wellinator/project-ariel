@@ -13,6 +13,9 @@
 #            there with no fsync is on the disk after it (read with debugfs, no guest running). Every drive answers
 #   stuck    the same with a USB drive that has unwritten data and stops answering before the restart (QEMU lets 1 byte a
 #            second through): the end is the forced one (sysrq), within 150 s
+#   storage  the console's storage itself stops answering before the restart (the same one-byte QEMU throttle): the
+#            write-back and the console storage's unmount are left at their deadlines (naming /data), then the forced end,
+#            within 150 s
 #   ssd      a copy's window on the internal SSD (a btrfs stand-in) closed by ext1-write end while such a USB drive is
 #            stuck: ended within 60 s, read only again, what was copied read back from the disk
 # Exit 0: all as said.
@@ -72,12 +75,16 @@ boot() {   # $1 name, then QEMU's further arguments; 0 when the system is ready
     done
 }
 stick() { hmp "$1.mon" "block_set_io_throttle stick 1 0 0 0 0 0"; }     # the USB drive stops answering
+storage_stuck() { hmp "$1.mon" "block_set_io_throttle boot 1 0 0 0 0 0"; }  # the console storage stops answering
 # in the guest: the USB drive with 8 MiB not written yet, and its own limit (SCSI, 30 s) far away: its reset cancels the
 # held request, which QEMU does with the whole guest stopped until that request ends
 usb_dirty='echo 0 > /proc/sys/vm/dirty_writeback_centisecs
         mount -o remount,rw /mnt/usb0 && head -c 8388608 /dev/urandom > /mnt/usb0/late && echo usb-dirty
         d=$(sed -n "s|^/dev/\([^ ]*\) /mnt/usb0 .*|\1|p" /proc/mounts)
-        echo 100000 > /sys/block/$d/device/timeout && echo no-reset'
+        echo 100000 > /sys/block/$d/device/timeout && echo no-reset
+        c=$(sed -n "s|^/dev/\([^ ]*\) /mnt/ariel .*|\1|p" /proc/mounts)
+        p=/sys/block/$c; [ -d "$p" ] || p=/sys/block/${c%[0-9]}
+        echo 100000 > "$p/device/timeout" && echo console-no-reset'
 run() {   # $1 name, $2 1: the USB drive stops answering
     local n="$1" stuck="$2" t0 out k
     boot "$n" || return
@@ -86,8 +93,10 @@ run() {   # $1 name, $2 1: the USB drive stops answering
         echo held > /user/held; setsid sh -c "exec 3< /user/held; exec sleep 1000" > /dev/null 2>&1 < /dev/null &
         head -c 1048576 /dev/urandom > /user/save.bin; md5sum < /user/save.bin' 2>&1)"
     k="$(sed -n 's/^\([0-9a-f]\{32\}\) .*/\1/p' <<<"$out")"
-    [ -n "$k" ] && grep -q usb-dirty <<<"$out" && grep -q no-reset <<<"$out" || { ck 1 "$n: the guest's files: $out"; return; }
-    [ "$stuck" = 0 ] || stick "$n"
+    [ -n "$k" ] && grep -q usb-dirty <<<"$out" && grep -q no-reset <<<"$out" && grep -q console-no-reset <<<"$out" ||
+        { ck 1 "$n: the guest's files: $out"; return; }
+    [ "$stuck" != 1 ] || stick "$n"
+    [ "$stuck" != 2 ] || storage_stuck "$n"
     t0=$SECONDS
     # as the launcher asks it (launcher/power.h). busybox's reboot calls sync first (init/halt.c): it would write the file,
     # and wait for the stuck drive
@@ -99,21 +108,30 @@ run() {   # $1 name, $2 1: the USB drive stops answering
     [ "$took" -lt 150 ] || up=1
     sleep 2; kill -9 $qemu_pid 2>/dev/null; wait $qemu_pid 2>/dev/null
     serial "$n" | grep "ARIEL-INIT: \(unmount\|shutdown\)" | sed "s/^/    $n: /"
-    [ "$up" = 0 ] && serial "$n" | grep -q "ARIEL-INIT: unmount FAIL.* /user (Device or resource busy)"
-    ck $? "$n: ended in $took s, /user was busy"
-    if [ "$stuck" = 1 ]; then
+    if [ "$stuck" = 2 ]; then
+        [ "$up" = 0 ] && serial "$n" | grep -q "ARIEL-INIT: unmount FAIL.* /data (its drive does not answer)"
+        ck $? "$n: ended in $took s, the console storage's unmount left at the deadline naming /data"
+        serial "$n" | grep -q "ARIEL-INIT: shutdown: the console's storage is still being written after 30 s"
+        ck $? "$n: the console storage's write-back left at its deadline"
+    else
+        [ "$up" = 0 ] && serial "$n" | grep -q "ARIEL-INIT: unmount FAIL.* /user (Device or resource busy)"
+        ck $? "$n: ended in $took s, /user was busy"
+    fi
+    if [ "$stuck" != 0 ]; then
         serial "$n" | grep -q "ARIEL-INIT: shutdown: a drive holds the kernel's"
         ck $? "$n: the drive held the kernel's restart, the forced one was used"
     fi
     # ARIEL-DATA is partition 2; its journal replayed on the copy, as the next boot's mount does
-    local at; at="$(python3 -I -c 'import struct,sys
+    if [ "$stuck" != 2 ]; then
+        local at; at="$(python3 -I -c 'import struct,sys
 d=open(sys.argv[1],"rb"); d.seek(1024+128+32); print(struct.unpack("<Q",d.read(8))[0]*512)' disk.img)"
-    dd if=disk.img of=data.ext4 bs=1M iflag=skip_bytes,sparse skip="$at" status=none 2>/dev/null ||
-        dd if=disk.img of=data.ext4 bs=1M iflag=skip_bytes skip="$at" status=none
-    e2fsck -fy data.ext4 > fsck.log 2>&1
-    rm -f save.bin; debugfs -R "dump $(debugfs -R 'ls -p /' data.ext4 2>/dev/null | grep -q '/user/' && echo /user)/save.bin save.bin" data.ext4 > /dev/null 2>&1
-    [ -s save.bin ] && [ "$(md5sum < save.bin | cut -c1-32)" = "$k" ]
-    ck $? "$n: the file written with no fsync, after the restart: $(stat -c %s save.bin 2>/dev/null || echo no) bytes of 1048576, $([ -s save.bin ] && [ "$(md5sum < save.bin | cut -c1-32)" = "$k" ] && echo the same || echo NOT the same)"
+        dd if=disk.img of=data.ext4 bs=1M iflag=skip_bytes,sparse skip="$at" status=none 2>/dev/null ||
+            dd if=disk.img of=data.ext4 bs=1M iflag=skip_bytes skip="$at" status=none
+        e2fsck -fy data.ext4 > fsck.log 2>&1
+        rm -f save.bin; debugfs -R "dump $(debugfs -R 'ls -p /' data.ext4 2>/dev/null | grep -q '/user/' && echo /user)/save.bin save.bin" data.ext4 > /dev/null 2>&1
+        [ -s save.bin ] && [ "$(md5sum < save.bin | cut -c1-32)" = "$k" ]
+        ck $? "$n: the file written with no fsync, after the restart: $(stat -c %s save.bin 2>/dev/null || echo no) bytes of 1048576, $([ -s save.bin ] && [ "$(md5sum < save.bin | cut -c1-32)" = "$k" ] && echo the same || echo NOT the same)"
+    fi
 }
 ssd() {
     local n=ssd out t0 took
@@ -142,6 +160,7 @@ ssd() {
 }
 run answers 0
 run stuck 1
+run storage 2
 ssd
 echo "stuck-drive-test: $bad failure(s)"
 [ "$bad" = 0 ]

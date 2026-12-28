@@ -276,9 +276,16 @@ bring-up ends (SSH is already up), PID 1 starts the launcher and keeps it runnin
   `launcher FAIL stopped by SIGKILL: ...`); then dropbear, the unmounts, now a marker of their own
   (`unmount ok`, or `unmount FAIL <mount point> (<error>)`; "not mounted" is not a failure), the
   launcher's log to the ESP, `reboot(2)`. The console's storage is written back first (`syncfs`), and
-  again when it stays mounted because a file is open there. The drives and the SSD are unmounted in child processes,
-  at most 30 s together, the watchdog fed; when one was left, `reboot(2)` has 20 s, then sysrq `b`
+  again when it stays mounted because a file is open there. The drives, the SSD and the console's
+  storage are unmounted in child processes, at most 30 s together, the watchdog fed; the console's
+  storage unmounts its bind mounts and then its backing mount (`/data`, `/system_data`, `/user`,
+  `/mnt/ariel`) in one child that records each mount point's result, so an unmount left at the
+  deadline is reported by the mount point it was on (`unmount FAIL /data (its drive does not
+  answer)`), not by a generic name. When one was left, `reboot(2)` has 20 s, then sysrq `b`
   (`init/in_time.h`, `init/in_time_test.c`, `image/stuck-drive-test.sh`; `shell/docs/slow-drives.md`).
+  In QEMU, `stuck-drive-test.sh` has a `storage` case where the console's storage stops answering
+  (the boot disk throttled): write-back and the console's unmount are left at their deadlines, then
+  the forced restart.
 - **The safe mode**: a file `ARIEL/no-launcher` on the ESP. The bring-up reads it with the ESP,
   the screen says so before `ready`, and PID 1 starts nothing (`ARIEL-INIT: launcher skipped:
   ARIEL/no-launcher`): the text screen and SSH only, as before this step, no GPU state touched.
