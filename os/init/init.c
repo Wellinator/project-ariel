@@ -34,8 +34,10 @@
  *   5. reap orphans, and shut down cleanly on SIGTERM (busybox reboot) and SIGUSR2 (busybox
  *      poweroff): the launcher first (SIGTERM, it ends its title; SIGKILL after 5 s), then SSH, the
  *      mounts, the launcher's log to the ESP, then the kernel's reboot or power off (proposal 5A).
- *      A drive that does not answer cannot hold it: its unmount is given 30 s (in_time.h), and when
- *      one was left the kernel's own shutdown of the devices 20 s, then a restart without it;
+ *      A drive that does not answer cannot hold it: the unmounts of the USB drives, the SSD and
+ *      the console's storage each run in a child given 30 s (in_time.h), the console storage's
+ *      per-mount results kept so a timeout names the mount point; when one was left the kernel's
+ *      own shutdown of the devices 20 s, then a restart without it;
  *   6. the power button (proposal 5A): the ACPI input devices named "Power Button" that report
  *      KEY_POWER (drivers/acpi/button.c:32, 579, 619), opened before the bring-up; a press is the
  *      SIGUSR2 power off. The loop waits in poll(2) on a signalfd and those devices.
@@ -61,6 +63,7 @@
 #include <linux/input.h>
 #include <poll.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/reboot.h>
 #include <sys/signalfd.h>
@@ -730,10 +733,6 @@ static int unmount_do(const void *m)
 	write_back(m);
 	return e;
 }
-static void unmount(const char *m, char *failed, size_t len)
-{
-	unmount_said(m, unmount_do(m), failed, len);
-}
 /* the NVMe SSD's games (usr/lib/arielos/ext1-mount, sdk/PROPOSAL-nvme-games.md step 3), both
  * read only: the bind at /mnt/ext1 first, then the home subvolume it was bound from. During
  * a copy onto the SSD (usr/lib/arielos/ext1-write, step 3b) the ariel folder's read-write
@@ -762,6 +761,36 @@ static unsigned wait_fed(struct in_time *j, unsigned n, int ms)
 	return left;
 }
 static const char *const own[] = { "/data", "/system_data", "/user", "/mnt/ariel" };      /* the console's storage */
+#define OWN_N (sizeof own / sizeof own[0])
+
+/* the console storage's unmount results, shared between PID 1 and the unmounting child: the child
+ * writes each mount point's result in order and the mount it is on, so a child left in a hung
+ * umount still says which mount did not answer */
+struct own_unmount {
+	int rc[OWN_N];                  /* 0, errno, or IN_TIME_STUCK */
+	int at;                         /* the mount point the child is on, -1 before/after */
+};
+
+/* the console's storage released children before parent (the bind mounts, then /mnt/ariel), with
+ * the result of each mount point kept in st when it is shared with PID 1 */
+static int unmount_own(const void *arg)
+{
+	struct own_unmount *st = (struct own_unmount *)arg;
+	int first = 0;
+	for (unsigned i = 0; i < OWN_N; i++) {
+		if (st) {
+			__atomic_store_n(&st->at, (int)i, __ATOMIC_RELEASE);
+			__atomic_store_n(&st->rc[i], IN_TIME_STUCK, __ATOMIC_RELAXED);
+		}
+		const int e = unmount_do(own[i]);
+		if (st)
+			__atomic_store_n(&st->rc[i], e, __ATOMIC_RELEASE);
+		first = first ? first : e;
+	}
+	if (st)
+		__atomic_store_n(&st->at, -1, __ATOMIC_RELEASE);
+	return first & 255;
+}
 static int write_back_own(const void *unused)
 {
 	(void)unused;
@@ -796,19 +825,47 @@ static void shutdown_now(const char *what, int how)
 	in_time_start(&saves, write_back_own, NULL);
 	if (wait_fed(&saves, 1, DRIVES_MS))
 		mark("shutdown: the console's storage is still being written after %d s", DRIVES_MS / 1000);
-	/* the drives and the SSD each in a child, together, and left there at DRIVES_MS */
+	/* the drives, the SSD and the console's storage each in a child, together, and left there at
+	 * DRIVES_MS: PID 1 never waits on an unmount that a dead drive or a holder can block. The
+	 * console's storage releases its children before its parent in one child; the shared results
+	 * name each mount point, and the one a hung child was on when the deadline passed. */
 	char m[8][16], failed[512] = "";
-	struct in_time off[9];
+	struct own_unmount *own_st = mmap(NULL, sizeof *own_st, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS,
+	                                 -1, 0);
+	if (own_st != MAP_FAILED) {
+		for (unsigned i = 0; i < OWN_N; i++)
+			own_st->rc[i] = IN_TIME_STUCK;
+		own_st->at = -1;
+	} else {
+		own_st = NULL;
+	}
+	struct in_time off[10];
 	for (int i = 0; i < 8; i++) {
 		snprintf(m[i], sizeof(m[i]), "/mnt/usb%d", i);
 		in_time_start(&off[i], unmount_do, m[i]);
 	}
 	in_time_start(&off[8], unmount_ssd, NULL);
-	const unsigned left = wait_fed(off, 9, DRIVES_MS);
+	in_time_start(&off[9], unmount_own, own_st);
+	const unsigned left = wait_fed(off, 10, DRIVES_MS);
 	for (int i = 0; i < 9; i++)
 		unmount_said(i < 8 ? m[i] : "the internal SSD", off[i].rc, failed, sizeof(failed));
-	for (unsigned i = 0; i < sizeof(own) / sizeof(own[0]); i++)
-		unmount(own[i], failed, sizeof(failed));
+	if (own_st) {
+		const int at = __atomic_load_n(&own_st->at, __ATOMIC_ACQUIRE);
+		for (unsigned i = 0; i < OWN_N; i++) {
+			const int e = __atomic_load_n(&own_st->rc[i], __ATOMIC_ACQUIRE);
+			if (e == IN_TIME_STUCK) {
+				if ((int)i == at)
+					unmount_said(own[i], IN_TIME_STUCK, failed, sizeof failed);
+				break;
+			}
+			unmount_said(own[i], e, failed, sizeof failed);
+		}
+		if (at < 0 && off[9].rc == IN_TIME_STUCK)
+			unmount_said("the console's storage", IN_TIME_STUCK, failed, sizeof failed);
+		munmap(own_st, sizeof *own_st);
+	} else if (off[9].rc) {
+		unmount_said("the console's storage", off[9].rc, failed, sizeof failed);
+	}
 	if (failed[0])
 		mark("unmount FAIL%s", failed);
 	else
