@@ -21,9 +21,9 @@ dump, added on 2026-12-23 for the ray tracing question (which game it is: `priva
 ## Steps
 
 - [x] The track opened, the first stop named (2026-12-23)
-- [ ] Take title G's reviewed work first (`title-g` of 2026-12-16: libkernel `scePthreadAttrSetguardsize` and the rwlock
-      attribute; the classes of libSceFiber, libSceFont and others; `tools/shader_bvh_scan.py`): merge the branch, solve
-      its conflicts with `main`, run its targeted tests
+- [ ] Title G's libkernel functions (`scePthreadAttrSetguardsize` and the rwlock attribute), by the clean-room method if
+      this title needs them: `title-g` is not to be merged (its track closed 2026-12-28 with nothing landed, its code is
+      pre-clean-room; `TODO/part3-title-g-closed.md`)
 - [ ] `scePthreadAttrSetstack` and libkernel's other missing functions, from a source
 - [ ] The programs that hold the ray tracing instructions: which they are, their node format and descriptor (T#) as the
       executable builds them, against Mesa's gfx10.3 BVH encoding

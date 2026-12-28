@@ -13,18 +13,27 @@
  * Judged: the six functions' checks, codes and their order; what each refusal leaves behind (the
  * buffer, the batch info, the reverb's ring); the job words and descriptors; the named stops
  * (each run in a child process, its reason read back); ContextDestroy's semantics; title D's
- * panner shape. Not judged: anything a console's audio processor does with a job.
+ * panner shape; what the worker computes for title D's form of job ("What the panner computes"),
+ * against one ramp over the whole buffer written here. Not judged: whether a console's audio
+ * processor computes the same (no console was measured).
  *
  * Controls: the checks are written against a table of six functions (struct lib). Each control
  * runs one check, in a child process, against a defective stand-in (a wrapper that really calls
- * the library and then breaks one thing) and must see at least one fault.
+ * the library and then breaks one thing; where a batch must be computed wrongly, one that computes
+ * it here with one flaw) and must see at least one fault.
  */
+#include <pthread.h>
+#include <semaphore.h>
+#include <signal.h>
+#include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "process.h"
@@ -688,13 +697,6 @@ static void check_panner_null_buffer(const struct lib *L)
 
 /* title D's shape: per 256-sample block, stereo sources to 6 channels, modes 0, no inputs, a
  * 0x400-byte buffer; six jobs fit, the seventh is refused with its first word written */
-static struct pan *title_d_buffer(const struct lib *L, int jobs)
-{
-	struct pan *p = pan_make(2, 6, 0x400, 0, 0x400);
-	for (int i = 0; i < jobs; i++)
-		pan_call(L, p);
-	return p;
-}
 static void check_panner_title_d(const struct lib *L)
 {
 	struct pan *p = pan_make(2, 6, 0x400, 0, 0x400);
@@ -749,15 +751,7 @@ static void check_start(const struct lib *L)
 	if (b1 == 0 || b2 == 0 || b3 == 0 || b1 == b2 || b2 == b3 || b1 == b3)
 		fault("start: three batches, three numbers, none 0", "they are not");
 
-	struct pan *p = title_d_buffer(&REAL, 1);
-	struct start_case s1 = { c, 1, { &p->info }, 1 }, s0 = { c, 0, { &p->info }, 1 };
-	struct start_case s2 = { c, 2, { &empty, &p->info }, 1 };
 	g_L = L;
-	expect_stop("start: a panner job, count 1", body_start, &s1, "buffer 0 holds a panner job");
-	expect_stop("start: a panner job, count 0 with a list", body_start, &s0,
-		    "2 sources (mode 0) to 6 channels (mode 0)");
-	expect_stop("start: a panner job in the second buffer", body_start, &s2, "buffer 1 holds a panner job");
-	expect_stop("start: the panner job's first gains (title D's layout)", body_start, &s1, "first gain 0.5 to 0.75");
 	binfo_t foreign = { mem(0x100, FILL), 8, 0x100 };
 	put8(foreign.buffer, 0, 0x4242);
 	struct start_case sf = { c, 1, { &foreign }, 1 }, sn = { c, 2, { 0 }, 0 }, sz = { c, 2, { &empty, NULL }, 1 };
@@ -791,6 +785,438 @@ static void check_wait(const struct lib *L)
 	expect_stop("wait: a number past the last given", body_wait, &wn, "never given");
 	g_L = &REAL;
 	L->destroy(c);
+}
+
+/* ---- what the worker computes -------------------------------------------------------------- */
+
+/*
+ * A bus mixed in blocks of 256 samples, one job per block, as title D builds it: the same sources'
+ * matrices for every block, the targets of block b at (b + 1) / blocks of the way from the start
+ * gains to the end gains. The reference is ONE ramp over all F = 256 * blocks samples.
+ *
+ * Exact, tolerance 0: the gains are k / 4 below 2, the samples integers from -3 to 3, and F is
+ * at most 1024, so every gain is a multiple of 2^-12, and so is every product and sum. The largest
+ * sum is under 168 * 3 * 2 + 4 < 2^10, so no value needs more than 22 of a float's 24 bits: nothing
+ * rounds, whatever the order of the sum and with or without fused multiply-add.
+ */
+#define BLOCK 256
+#define GUARD 32                      /* floats before and after each output (128 bytes: alignment) */
+#define ROW   256                     /* bytes per matrix row and parameter record, padding included */
+#define MIX_BLOCKS 4
+struct mix {
+	uint32_t ns, nc, blocks;
+	float *samples;                 /* ns * F, in pages of its own (the gate) */
+	size_t samples_bytes;
+	float *out, *want_out;          /* nc * (GUARD + F + GUARD) */
+	uint8_t *mat, *want_mat, *par;  /* ns rows; ns rows per block */
+	const void **src[MIX_BLOCKS], **plist[MIX_BLOCKS], **mlist;
+	void **olist[MIX_BLOCKS];
+	uint8_t *buf[2];                /* batch buffers */
+	binfo_t info[2];
+};
+static float gain_from(uint32_t s, uint32_t c) { return (float)((s * 5 + c * 3) % 8) / 4; }
+static float gain_to(uint32_t s, uint32_t c) { return (float)((s * 3 + c * 7 + 1) % 8) / 4; }
+static size_t mix_out_floats(const struct mix *m) { return (size_t)m->nc * (m->blocks * BLOCK + 2 * GUARD); }
+static float *mix_out(const struct mix *m, float *base, uint32_t c)
+{
+	return base + (size_t)c * (m->blocks * BLOCK + 2 * GUARD) + GUARD;
+}
+/* `held`: the outputs hold sound before the batch, else silence */
+static struct mix *mix_make(uint32_t ns, uint32_t nc, uint32_t blocks, int held)
+{
+	struct mix *m = mem(sizeof *m, 0);
+	uint32_t f = blocks * BLOCK;
+	m->ns = ns;
+	m->nc = nc;
+	m->blocks = blocks;
+	m->samples_bytes = ((size_t)ns * f * sizeof(float) + 4095) & ~(size_t)4095;
+	m->samples = mmap(NULL, m->samples_bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (m->samples == MAP_FAILED) {
+		printf("[bad] out of memory\n");
+		exit(1);
+	}
+	for (uint32_t s = 0; s < ns; s++)
+		for (uint32_t n = 0; n < f; n++)
+			m->samples[(size_t)s * f + n] = (float)((int)((n * 11 + s * 5 + n / 7) % 7) - 3);
+	m->out = mem(mix_out_floats(m) * sizeof(float), FILL);
+	m->want_out = mem(mix_out_floats(m) * sizeof(float), FILL);
+	m->mat = mem((size_t)ns * ROW, FILL);
+	m->want_mat = mem((size_t)ns * ROW, FILL);
+	m->par = mem((size_t)ns * ROW * blocks, FILL);
+	m->mlist = mem(ns * 8, 0);
+	for (uint32_t s = 0; s < ns; s++) {
+		m->mlist[s] = m->mat + (size_t)s * ROW;
+		for (uint32_t c = 0; c < nc; c++) {
+			float from = gain_from(s, c), to = gain_to(s, c);
+			memcpy(m->mat + (size_t)s * ROW + 4 * c, &from, 4);
+			memcpy(m->want_mat + (size_t)s * ROW + 4 * c, &to, 4);
+		}
+	}
+	for (uint32_t b = 0; b < blocks; b++) {
+		m->src[b] = mem(ns * 8, 0);
+		m->plist[b] = mem(ns * 8, 0);
+		m->olist[b] = mem(nc * 8, 0);
+		for (uint32_t s = 0; s < ns; s++) {
+			uint8_t *record = m->par + ((size_t)b * ns + s) * ROW;
+			m->src[b][s] = m->samples + (size_t)s * f + b * BLOCK;
+			m->plist[b][s] = record;
+			put4(record, 0, 0);
+			for (uint32_t c = 0; c < nc; c++) {
+				float target = gain_from(s, c) + (float)(b + 1) / (float)blocks * (gain_to(s, c) - gain_from(s, c));
+				memcpy(record + 4 + 4 * c, &target, 4);
+			}
+		}
+		for (uint32_t c = 0; c < nc; c++)
+			m->olist[b][c] = mix_out(m, m->out, c) + b * BLOCK;
+	}
+	for (uint32_t c = 0; c < nc; c++)
+		for (uint32_t n = 0; n < f; n++) {
+			double sum = held ? (double)((int)((n + c) % 9) - 4) : 0.0;
+			mix_out(m, m->out, c)[n] = (float)sum;
+			for (uint32_t s = 0; s < ns; s++) {
+				double from = gain_from(s, c), to = gain_to(s, c);
+				sum += m->samples[(size_t)s * f + n] * (from + (n + 1) * (to - from) / f);
+			}
+			mix_out(m, m->want_out, c)[n] = (float)sum;
+		}
+	for (int i = 0; i < 2; i++) {
+		m->buf[i] = mem(0x400, FILL);
+		m->info[i] = (binfo_t){ m->buf[i], 0, 0x400 };
+	}
+	return m;
+}
+static void mix_free(struct mix *m)
+{
+	munmap(m->samples, m->samples_bytes);
+	for (uint32_t b = 0; b < m->blocks; b++) {
+		free(m->src[b]);
+		free(m->plist[b]);
+		free(m->olist[b]);
+	}
+	free(m->out);
+	free(m->want_out);
+	free(m->mat);
+	free(m->want_mat);
+	free(m->par);
+	free(m->mlist);
+	free(m->buf[0]);
+	free(m->buf[1]);
+	free(m);
+}
+/* the jobs of blocks from..to-1 into buffer i */
+static void mix_jobs(const struct lib *L, struct mix *m, int i, uint32_t from, uint32_t to)
+{
+	for (uint32_t b = from; b < to; b++)
+		code("mix: a job is built", L->panner(&m->info[i], m->ns, m->src[b], 0, 0, m->nc, m->plist[b],
+						      (const void *const *)m->mlist, NULL, m->olist[b]), 0);
+}
+/* every byte of the outputs, their guards and the matrices, padding included */
+static void mix_verify(const char *what, const struct mix *m)
+{
+	char w[160];
+	snprintf(w, sizeof w, "%s: the outputs and their guards", what);
+	same(w, (const uint8_t *)m->out, (const uint8_t *)m->want_out, mix_out_floats(m) * sizeof(float));
+	snprintf(w, sizeof w, "%s: the matrices and their padding", what);
+	same(w, m->mat, m->want_mat, (size_t)m->ns * ROW);
+}
+/* title D's call: count 0, a list of one, its info gone when the start has returned */
+static uint32_t mix_start(const struct lib *L, uint32_t context, struct mix *m, int i)
+{
+	uint32_t number = 0;
+	binfo_t info = m->info[i];
+	const binfo_t *list[1] = { &info };
+	code("mix: the start", L->start(context, 0, list, NULL, &number), 0);
+	memset(&info, 0xEE, sizeof info);
+	__asm__ volatile("" : : "r"(&info) : "memory");     /* the overwrite is really written */
+	return number;
+}
+
+/* title D's shape: stereo to 6 channels, a 0x400-byte buffer, one job per block */
+static void check_mix_blocks(const struct lib *L)
+{
+	uint32_t context = 0;
+	L->create(&context);
+	for (uint32_t blocks = 1; blocks <= MIX_BLOCKS; blocks *= 2) {
+		struct mix *m = mix_make(2, 6, blocks, 0);
+		char w[64];
+		snprintf(w, sizeof w, "mix: title D's shape, %u blocks", blocks);
+		mix_jobs(L, m, 0, 0, blocks);
+		uint32_t number = mix_start(L, context, m, 0);
+		code(w, L->wait(context, number, 0xffffffff), 0);
+		mix_verify(w, m);
+		mix_free(m);
+	}
+	L->destroy(context);
+}
+/* outputs that already hold sound: the mix is added to it; two buffers in one batch, count 2 */
+static void check_mix_added(const struct lib *L)
+{
+	uint32_t context = 0, number = 0;
+	L->create(&context);
+	struct mix *m = mix_make(2, 6, 2, 1);
+	mix_jobs(L, m, 0, 0, 1);
+	mix_jobs(L, m, 1, 1, 2);
+	const binfo_t *list[2] = { &m->info[0], &m->info[1] };
+	berr_t err;
+	uint8_t zero[32] = { 0 };
+	memset(&err, 0x5a, sizeof err);
+	code("mix added: the start, two buffers", L->start(context, 2, list, &err, &number), 0);
+	same("mix added: the error record is zeroed", err.b, zero, 32);
+	code("mix added: the wait, timeout 0", L->wait(context, number, 0), 0);
+	mix_verify("mix added to sound already there", m);
+	mix_free(m);
+	L->destroy(context);
+}
+/* the size of a full bus: 168 sources to 8 channels, 2 blocks */
+static void check_mix_large(const struct lib *L)
+{
+	uint32_t context = 0;
+	struct timespec a, b;
+	L->create(&context);
+	struct mix *m = mix_make(168, 8, 2, 0);
+	mix_jobs(L, m, 0, 0, 2);
+	clock_gettime(CLOCK_MONOTONIC, &a);
+	uint32_t number = mix_start(L, context, m, 0);
+	code("mix large: the wait", L->wait(context, number, 0xffffffff), 0);
+	clock_gettime(CLOCK_MONOTONIC, &b);
+	mix_verify("mix large, 168 sources to 8 channels", m);
+	printf("[acm] 168 sources to 8 channels, 2 blocks: %.3f ms from the start to the wait's return (information, "
+	       "not a check)\n", (double)(b.tv_sec - a.tv_sec) * 1e3 + (double)(b.tv_nsec - a.tv_nsec) / 1e6);
+	mix_free(m);
+	L->destroy(context);
+}
+
+/*
+ * The gate: holds the worker inside a batch with no timing. The mix's samples are made unreadable,
+ * so the worker faults at its first sample and its handler sleeps until the gate opens; the load
+ * then runs again. The gate opens when the test's thread really blocks, seen by the wrapped
+ * pthread_cond_wait (-Wl,--wrap): a call that returns without blocking returns with the gate still
+ * closed and the outputs untouched, every time.
+ */
+static struct mix *g_gated;
+static sem_t g_gate;
+static atomic_int g_gate_open, g_fault_on_caller;
+static pthread_t g_tester;
+static __thread int g_block_opens;      /* this thread's next block opens the gate */
+static void gate_open(void)
+{
+	if (!atomic_exchange(&g_gate_open, 1))
+		sem_post(&g_gate);
+}
+static void on_fault(int sig, siginfo_t *si, void *context)
+{
+	(void)context;
+	uintptr_t at = (uintptr_t)si->si_addr, from = g_gated ? (uintptr_t)g_gated->samples : 0;
+	if (!g_gated || at < from || at >= from + g_gated->samples_bytes) {
+		signal(sig, SIG_DFL);           /* a real fault: again, and fatal */
+		return;
+	}
+	if (pthread_equal(pthread_self(), g_tester))
+		atomic_store(&g_fault_on_caller, 1);    /* computed by the caller: nothing to hold */
+	else
+		while (sem_wait(&g_gate) != 0)
+			;
+	mprotect(g_gated->samples, g_gated->samples_bytes, PROT_READ | PROT_WRITE);
+}
+static void gate_close(struct mix *m)
+{
+	struct sigaction sa = { .sa_sigaction = on_fault, .sa_flags = SA_SIGINFO };
+	g_gated = m;
+	g_tester = pthread_self();
+	sem_init(&g_gate, 0, 0);
+	atomic_store(&g_gate_open, 0);
+	atomic_store(&g_fault_on_caller, 0);
+	sigaction(SIGSEGV, &sa, NULL);
+	mprotect(m->samples, m->samples_bytes, PROT_NONE);
+	alarm(60);                              /* a gate nobody opens ends the test, it does not hang it */
+}
+int __real_pthread_cond_wait(pthread_cond_t *c, pthread_mutex_t *m);
+int __wrap_pthread_cond_wait(pthread_cond_t *c, pthread_mutex_t *m);
+int __wrap_pthread_cond_wait(pthread_cond_t *c, pthread_mutex_t *m)
+{
+	if (g_block_opens)
+		gate_open();
+	return __real_pthread_cond_wait(c, m);
+}
+static int wait_opening(const struct lib *L, uint32_t context, uint32_t number)
+{
+	g_block_opens = 1;
+	int r = L->wait(context, number, 0xffffffff);
+	g_block_opens = 0;
+	return r;
+}
+/* after a check: the gate opens in any case, and the library's queue is really empty */
+static void gate_end(uint32_t context, uint32_t last)
+{
+	gate_open();
+	sceAcmBatchWait(context, last, 0xffffffff);
+	alarm(0);
+	signal(SIGSEGV, SIG_DFL);
+	g_gated = NULL;
+}
+
+/* the wait returns only when the batch is done, and the start does not compute */
+static void check_wait_blocks(const struct lib *L)
+{
+	uint32_t context = 0;
+	L->create(&context);
+	struct mix *m = mix_make(2, 6, 2, 0);
+	mix_jobs(L, m, 0, 0, 2);
+	gate_close(m);
+	uint32_t number = mix_start(L, context, m, 0);
+	eq("wait blocks: the start computed nothing itself", (uint64_t)atomic_load(&g_fault_on_caller), 0);
+	code("wait blocks: the wait", wait_opening(L, context, number), 0);
+	mix_verify("wait blocks: when the wait returned", m);
+	gate_end(context, number);
+	mix_free(m);
+	L->destroy(context);
+}
+/* one ramp of 4 blocks split over two batches, the second started, and its info overwritten, while
+ * the first is held; then waited for in either order. An empty batch behind them finishes last. */
+static void check_two_batches(const struct lib *L)
+{
+	for (int second_first = 0; second_first < 2; second_first++) {
+		const char *what = second_first ? "two batches, the second waited for first" : "two batches, waited for in order";
+		uint32_t context = 0, empty = 0;
+		L->create(&context);
+		struct mix *m = mix_make(2, 6, 4, 1);
+		mix_jobs(L, m, 0, 0, 2);
+		mix_jobs(L, m, 1, 2, 4);
+		gate_close(m);
+		uint32_t n1 = mix_start(L, context, m, 0), n2 = mix_start(L, context, m, 1);
+		eq("two batches: two numbers", n1 != 0 && n2 != 0 && n1 != n2, 1);
+		code(what, wait_opening(L, context, second_first ? n2 : n1), 0);
+		for (uint32_t c = 0; c < m->nc; c++)
+			same("two batches: the first's blocks when the first wait returned", (const uint8_t *)mix_out(m, m->out, c),
+			     (const uint8_t *)mix_out(m, m->want_out, c), 2 * BLOCK * sizeof(float));
+		code(what, L->wait(context, second_first ? n1 : n2, 0xffffffff), 0);
+		mix_verify(what, m);
+		gate_end(context, n2);
+		mix_free(m);
+
+		m = mix_make(2, 6, 1, 0);
+		mix_jobs(L, m, 0, 0, 1);
+		gate_close(m);
+		mix_start(L, context, m, 0);
+		code("an empty batch behind a pending one: the start", L->start(context, 0, NULL, NULL, &empty), 0);
+		code("an empty batch behind a pending one: the wait", wait_opening(L, context, empty), 0);
+		mix_verify("an empty batch behind a pending one: the pending one is done", m);
+		gate_end(context, empty);
+		mix_free(m);
+		L->destroy(context);
+	}
+}
+static void check_destroy_pending(const struct lib *L)
+{
+	uint32_t context = 0, other = 0;
+	L->create(&context);
+	L->create(&other);
+	struct mix *m = mix_make(2, 6, 2, 0);
+	mix_jobs(L, m, 0, 0, 2);
+	gate_close(m);
+	uint32_t number = mix_start(L, context, m, 0);
+	g_block_opens = 1;
+	code("destroy with a batch pending: another context's does not wait", L->destroy(other), 0);
+	eq("destroy with a batch pending: ... the gate is still closed", (uint64_t)atomic_load(&g_gate_open), 0);
+	code("destroy with a batch pending", L->destroy(context), 0);
+	g_block_opens = 0;
+	mix_verify("destroy with a batch pending: when the destroy returned", m);
+	code("destroy with a batch pending: a wait afterwards", wait_opening(L, context, number), E_CONTEXT);
+	/* a live context for the last wait, whatever the destroy under test did */
+	uint32_t live = 0;
+	sceAcmContextCreate(&live);
+	gate_end(live, number);
+	sceAcmContextDestroy(live);
+	mix_free(m);
+}
+/* a fork with a batch pending: done once, in the parent, before the fork; the child has a worker
+ * of its own */
+struct fork_case {
+	uint32_t context, number;
+	struct mix *pending, *next;
+};
+static void body_forked(void *arg)
+{
+	struct fork_case *f = arg;
+	int bad = g_bad;
+	g_block_opens = 0;
+	code("fork: the child waits for the parent's batch", sceAcmBatchWait(f->context, f->number, 0xffffffff), 0);
+	mix_verify("fork: the parent's batch in the child", f->pending);
+	mix_jobs(&REAL, f->next, 0, 0, 2);
+	uint32_t number = mix_start(&REAL, f->context, f->next, 0);
+	code("fork: the child's own batch", sceAcmBatchWait(f->context, number, 0xffffffff), 0);
+	mix_verify("fork: the child's own batch", f->next);
+	if (g_bad == bad)
+		printf("[acm] the forked child held\n");
+}
+static void check_fork(void)
+{
+	struct fork_case f = { 0, 0, mix_make(2, 6, 2, 0), mix_make(3, 2, 2, 1) };
+	sceAcmContextCreate(&f.context);
+	mix_jobs(&REAL, f.pending, 0, 0, 2);
+	gate_close(f.pending);
+	f.number = mix_start(&REAL, f.context, f.pending, 0);
+	g_block_opens = 1;                      /* the fork itself blocks until the batch is done */
+	expect_runs("fork with a batch pending", body_forked, &f, "the forked child held");
+	g_block_opens = 0;
+	gate_end(f.context, f.number);
+	mix_verify("fork: the parent's batch in the parent", f.pending);
+	mix_free(f.pending);
+	mix_free(f.next);
+	sceAcmContextDestroy(f.context);
+}
+
+/* the panner jobs whose arithmetic is not known: each a stop at the start, naming the point and
+ * the job. Their samples and outputs are addresses only: nothing may read them */
+static void check_panner_stops(const struct lib *L)
+{
+	static const struct { const char *what; int k; const char *needle; } r[] = {
+		{ "start: source mode 1", 0, "buffer 0 holds a panner job (job 0 of 0x20 bytes of job words) with source mode 1:" },
+		{ "start: source mode 2", 1, "with source mode 2:" },
+		{ "start: output mode 1", 2, "with output mode 1:" },
+		{ "start: an inputs list (of nulls)", 3, "with an inputs list:" },
+		{ "start: parameter word 1 at the last source", 4, "with parameter word 1 at source 1:" },
+		{ "start: a second job with output mode 1", 5, "(job 1 of 0x40 bytes of job words) with output mode 1:" },
+		{ "start: a second job no builder wrote", 6, "(first word 0x4242) at job 1" },
+		{ "start: 8 bytes after the last whole job", 7, "(first word 0x4242) at job 1" },
+		{ "start: a descriptor of 0 sources", 8, "with a descriptor or record the builder would refuse:" },
+		{ "start: the job's counts and first gains", 9, "2 sources (mode 1) to 6 channels (mode 0)" },
+		{ "start: the job's first gains", 9, "first gain 0.5 to 0.75" },
+	};
+	uint32_t c = 0;
+	REAL.create(&c);
+	for (size_t i = 0; i < sizeof r / sizeof r[0]; i++) {
+		struct pan *p = pan_make(2, 6, 0x400, 0, 0x400);
+		switch (r[i].k) {
+		case 0: case 9: p->sm = 1; break;
+		case 1: p->sm = 2; break;
+		case 2: p->om = 1; break;
+		case 3: p->inp = mem(PS * 8, 0); break;
+		case 4: put4(p->prec, 128, 1); break;
+		}
+		pan_call(&REAL, p);
+		switch (r[i].k) {
+		case 5: p->om = 1; pan_call(&REAL, p); break;
+		case 6: pan_call(&REAL, p); put8(p->buf, 32, 0x4242); break;
+		case 7: put8(p->buf, 32, 0x4242); p->info.offset += 8; break;
+		case 8: put8(p->buf, 0x400 - 128, 0); break;
+		}
+		struct start_case s = { c, 0, { &p->info }, 1 };
+		g_L = L;
+		expect_stop(r[i].what, body_start, &s, r[i].needle);
+		g_L = &REAL;
+	}
+	/* the second buffer of a list, count 2 */
+	binfo_t empty = { mem(0x100, FILL), 0, 0x100 }, none = { NULL, 32, 0x100 };
+	struct pan *p = pan_make(2, 6, 0x400, 0, 0x400);
+	p->sm = 1;
+	pan_call(&REAL, p);
+	struct start_case s2 = { c, 2, { &empty, &p->info }, 1 }, sn = { c, 1, { &none }, 1 };
+	g_L = L;
+	expect_stop("start: an unknown job in the second buffer", body_start, &s2, "buffer 1 holds a panner job (job 0");
+	expect_stop("start: job words and no buffer", body_start, &sn, "but has no buffer");
+	g_L = &REAL;
+	REAL.destroy(c);
 }
 
 /* ---- the convolution reverb ---------------------------------------------------------------- */
@@ -1715,6 +2141,49 @@ static int bad_start_runs_jobs(uint32_t c, uint32_t count, const binfo_t *const 
 	}
 	return sceAcmBatchStartBuffers(c, count, list ? l : NULL, e, b);
 }
+/* a start that computes the batch here, on the caller, with one flaw; none = as the library */
+enum flaw { FLAW_NONE, FLAW_NO_CARRY, FLAW_STEP, FLAW_REPLACE };
+static void flawed_job(const uint8_t *d, enum flaw flaw)
+{
+	uint64_t ns = get8(d, 0), nc = get8(d, 40);
+	float *const *out = (float *const *)(uintptr_t)get8(d, 16);
+	const float *const *src = (const float *const *)(uintptr_t)get8(d, 24);
+	const uint8_t *const *par = (const uint8_t *const *)(uintptr_t)get8(d, 48);
+	float *const *mat = (float *const *)(uintptr_t)get8(d, 56);
+	for (uint64_t c = 0; c < nc; c++)
+		for (int n = 0; n < BLOCK; n++) {
+			float sum = flaw == FLAW_REPLACE ? 0.0f : out[c][n];
+			for (uint64_t s = 0; s < ns; s++) {
+				float to;
+				memcpy(&to, par[s] + 4 + 4 * c, 4);
+				float from = flaw == FLAW_STEP ? to : mat[s][c];
+				sum += src[s][n] * (from + (float)(n + 1) * ((to - from) / BLOCK));
+			}
+			out[c][n] = sum;
+		}
+	for (uint64_t s = 0; flaw != FLAW_NO_CARRY && s < ns; s++)
+		memcpy(mat[s], par[s] + 4, 4 * nc);
+}
+static int flawed_start(uint32_t c, uint32_t count, const binfo_t *const *list, berr_t *e, uint32_t *b, enum flaw flaw)
+{
+	for (uint32_t i = 0; i < (count ? count : 1); i++)
+		for (uint64_t at = 0; at < list[i]->offset; at += 32)
+			flawed_job((const uint8_t *)(uintptr_t)get8(list[i]->buffer, at + 16), flaw);
+	return bad_start_runs_jobs(c, count, list, e, b);
+}
+#define FLAWED(name, flaw) \
+	static int name(uint32_t c, uint32_t count, const binfo_t *const *list, berr_t *e, uint32_t *b) \
+	{ \
+		return flawed_start(c, count, list, e, b, flaw); \
+	}
+FLAWED(start_no_flaw, FLAW_NONE)
+FLAWED(bad_start_no_carry, FLAW_NO_CARRY)
+FLAWED(bad_start_step, FLAW_STEP)
+FLAWED(bad_start_replaces, FLAW_REPLACE)
+static int bad_wait_returns_early(uint32_t c, uint32_t b, uint32_t t)
+{
+	return c && b ? 0 : sceAcmBatchWait(c, b, t);
+}
 static int bad_wait_ignores_context(uint32_t c, uint32_t b, uint32_t t)
 {
 	int r = sceAcmBatchWait(c, b, t);
@@ -1770,6 +2239,18 @@ int main(void)
 	check_panner_title_d(&REAL);
 	check_start(&REAL);
 	check_wait(&REAL);
+	check_panner_stops(&REAL);
+	check_mix_blocks(&REAL);
+	check_mix_added(&REAL);
+	check_mix_large(&REAL);
+	check_wait_blocks(&REAL);
+	check_two_batches(&REAL);
+	check_destroy_pending(&REAL);
+	check_fork();
+	/* the controls' own arithmetic with no flaw passes the checks their flaws must fail */
+	const struct lib no_flaw = WITH(start, start_no_flaw);
+	check_mix_blocks(&no_flaw);
+	check_mix_added(&no_flaw);
 	check_rv_one(&REAL);
 	check_rv_second(&REAL);
 	check_rv_two(&REAL);
@@ -1791,7 +2272,17 @@ int main(void)
 		{ "a destroy that answers 0 and keeps the slot", check_cycles, WITH(destroy, bad_destroy_keeps) },
 		{ "a panner whose descriptor has one bit flipped", check_panner_job, WITH(panner, bad_panner_flips) },
 		{ "a panner whose refusals write nothing", check_panner_room, WITH(panner, bad_panner_clean) },
-		{ "a start that runs a batch holding a panner job", check_start, WITH(start, bad_start_runs_jobs) },
+		{ "a start that answers 0 for a panner job it does not know", check_panner_stops,
+		  WITH(start, bad_start_runs_jobs) },
+		{ "a start that answers 0 for words no builder wrote", check_start, WITH(start, bad_start_runs_jobs) },
+		{ "a start that drops title D's jobs", check_mix_blocks, WITH(start, bad_start_runs_jobs) },
+		{ "a mix whose targets are not carried to the next block", check_mix_blocks, WITH(start, bad_start_no_carry) },
+		{ "a mix with a step in place of the ramp", check_mix_blocks, WITH(start, bad_start_step) },
+		{ "a mix that replaces the outputs", check_mix_added, WITH(start, bad_start_replaces) },
+		{ "a wait that returns before the batch is done", check_wait_blocks, WITH(wait, bad_wait_returns_early) },
+		{ "a wait that returns early, an empty batch behind", check_two_batches, WITH(wait, bad_wait_returns_early) },
+		{ "a destroy that does not wait for the pending batch", check_destroy_pending,
+		  WITH(destroy, bad_destroy_keeps) },
 		{ "a wait that answers 0 for any context", check_wait, WITH(wait, bad_wait_ignores_context) },
 		{ "a reverb that leaves the ring where it was", check_rv_one, WITH(reverb, bad_reverb_ring) },
 		{ "a reverb whose job word 2 says metadata", check_rv_one, WITH(reverb, bad_reverb_meta) },

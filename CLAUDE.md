@@ -47,6 +47,9 @@ unmodified (Ariel's own loader and libraries, no conversion).
     `title-d` (hand-off `next_prompt-title-d.md` there); the title F track (opened 2026-11-24)
     works in `D:\BC-250\Project Ariel-title-f` on `title-f` (hand-off `next_prompt-title-f.md`
     there; paused 2026-12-16, resumed 2026-12-18, libSceAgcDriver claimed again);
+    the title G track (opened 2026-12-16 in `D:\BC-250\Project Ariel-title-g` on `title-g`,
+    paused the same day) was closed by the author on 2026-12-28 with nothing landed: the branch
+    is kept as a record only (`TODO/part3-title-g-closed.md`);
     the title I track (hardware ray tracing, opened 2026-12-23) works in
     `D:\BC-250\Project Ariel-title-i` on `title-i` (hand-off `next_prompt-title-i.md` there);
     the power track (the GPU clock the PS5's way, opened 2026-11-26) works in

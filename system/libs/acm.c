@@ -9,9 +9,11 @@
  *
  * The model (spec, "The model"): a title reserves a buffer, the builders append job words to it,
  * the title starts the batch and waits for it, and the console's audio processor does the work.
- * What a job computes is in no source. So the builders write their words exactly, and a batch
- * that holds a job stops the run by name at sceAcmBatchStartBuffers; a batch with no job is
- * started (it has nothing to compute) and is finished when the start returns.
+ * Ariel has no such processor: a system thread computes the panner jobs of title D's form on the
+ * CPU, a recorded deviation, with the arithmetic read from title D's own CPU version of the same
+ * mix and deduced from it (spec, "What the panner computes"; no console was measured). What any
+ * other job computes is in no source: the builders write its words exactly, and a batch that
+ * holds one stops the run by name at sceAcmBatchStartBuffers.
  *
  * Where the spec records no answer (the console's, or the library's), the path is a named stop
  * (the spec's "Gaps"). Every stop goes through acm_stop(), which relies on ariel_stop() not
@@ -83,6 +85,20 @@ static uint32_t acm_live[ACM_LIVE_CONTEXTS];    /* live context numbers; 0 = a f
 static uint32_t acm_last_context;               /* numbers are handed out from 1 and never reused */
 static uint32_t acm_last_batch;                 /* batch numbers likewise */
 
+/* The batches not finished yet, in number order, the running one at the head; under acm_lock. A
+ * batch leaves the list when its last job is done, and acm_finished is then its number: numbers
+ * finish in order, so every number up to acm_finished is finished. */
+struct acm_batch {
+	struct acm_batch *next;
+	uint32_t context, number, count;
+	struct acm_batch_info buffers[];        /* copies: the title's may be gone when the start returns */
+};
+static struct acm_batch *acm_head, *acm_tail;
+static uint32_t acm_finished;
+static int acm_worker_up;                       /* this process has its worker thread */
+static pthread_cond_t acm_work = PTHREAD_COND_INITIALIZER;      /* a batch was queued */
+static pthread_cond_t acm_done = PTHREAD_COND_INITIALIZER;      /* a batch finished */
+
 /* the slot of a live context, or -1; 0 is never a context */
 static int live_slot(uint32_t context)
 {
@@ -92,6 +108,15 @@ static int live_slot(uint32_t context)
 		if (acm_live[s] == context)
 			return s;
 	return -1;
+}
+
+/* whether a batch of this context is not finished yet; under acm_lock */
+static int context_pending(uint32_t context)
+{
+	for (const struct acm_batch *b = acm_head; b != NULL; b = b->next)
+		if (b->context == context)
+			return 1;
+	return 0;
 }
 
 /* sceAcmContextCreate(u32 *context): a null pointer answers 0x81940006; otherwise a number that
@@ -126,14 +151,17 @@ int sceAcmContextCreate(uint32_t *context)
 
 /* sceAcmContextDestroy(u32 context): 0 or a number that is not live answers 0x81940002; otherwise
  * the context is removed and 0 answered. Its slot is free again (a create afterwards succeeds,
- * with a new number). No batch of Ariel's is ever running (each is finished when its start
- * returns), so there is nothing to wait for or cancel. Title E's FMOD destroys its context when
- * the last registration of its convolution reverb DSP goes away and keeps it on an error. */
+ * with a new number). The context's pending batches are waited for first: what the console does
+ * with them is not known, and after the destroy a title may free the memory they mix into. Title
+ * E's FMOD destroys its context when the last registration of its convolution reverb DSP goes
+ * away and keeps it on an error. */
 int sceAcmContextDestroy(uint32_t context)
 {
 	ARIEL_CALL("%u", context);
 	pthread_mutex_lock(&acm_lock);
-	int s = live_slot(context);
+	int s;
+	while ((s = live_slot(context)) >= 0 && context_pending(context))
+		pthread_cond_wait(&acm_done, &acm_lock);
 	if (s >= 0)
 		acm_live[s] = 0;
 	pthread_mutex_unlock(&acm_lock);
@@ -672,40 +700,71 @@ int sceAcm_ConvReverb_SharedInput(struct acm_batch_info *info, uint32_t mode, st
 /* ------------------------------------------------------------------------------------------ */
 /* Batches (spec, sceAcmBatchStartBuffers / sceAcmBatchWait)                                    */
 
-/* Names the first job in buffer `index` and stops the run. It relies on acm_stop (ariel_stop)
- * not returning: the caller's success path is never reached for a buffer with job words. */
-__attribute__((noreturn)) static void stop_at_job(uint32_t index, const struct acm_batch_info *b)
+/* the job's descriptor as the worker and the stops read it */
+struct pan_job {
+	uint64_t sources, channels;
+	uint32_t source_mode, output_mode;
+	const float *const *source;
+	float *const *output;
+	const uint8_t *const *parameters;       /* per source: the selector, then the target row */
+	float *const *matrices;                 /* per source: the row the ramp starts from */
+	const void *const *inputs;
+};
+static struct pan_job panner_job(const uint8_t *words)
 {
-	uint64_t nwords = b->offset / 8;
-	const uint8_t *w = b->buffer;
-	if (w == NULL)
-		acm_stop("sceAcmBatchStartBuffers: buffer %u says %#llx bytes of job words but has no buffer\n", index,
-			 (unsigned long long)b->offset);
+	const uint8_t *d = (const uint8_t *)(uintptr_t)load64(words + 16);
+	return (struct pan_job){
+		.sources = load64(d + PAN_D_SOURCES),
+		.channels = load64(d + PAN_D_CHANNELS),
+		.source_mode = load32(d + PAN_D_SOURCE_MODE),
+		.output_mode = load32(d + PAN_D_OUTPUT_MODE),
+		.source = (const float *const *)(uintptr_t)load64(d + PAN_D_SOURCE_LIST),
+		.output = (float *const *)(uintptr_t)load64(d + PAN_D_OUTPUTS),
+		.parameters = (const uint8_t *const *)(uintptr_t)load64(d + PAN_D_PARAMETERS),
+		.matrices = (float *const *)(uintptr_t)load64(d + PAN_D_MATRICES),
+		.inputs = (const void *const *)(uintptr_t)load64(d + PAN_D_INPUTS),
+	};
+}
+
+/* whether the 32 bytes at `words` are a job sceAcm_Panner wrote */
+static int is_panner(const uint8_t *words)
+{
+	return (load64(words) & 0xFFFF) == PAN_WORD0_KIND && load64(words + 8) == PAN_WORD1 && load64(words + 16) &&
+	       load64(words + 24) == PAN_WORD3;
+}
+
+/* Stops the run at a panner job Ariel cannot compute: `point` names what is not known about it
+ * (spec, "What the panner computes"). */
+__attribute__((noreturn)) static void stop_at_panner(uint32_t index, uint64_t job, const struct acm_batch_info *b,
+						     const struct pan_job *j, const char *point)
+{
+	uint32_t selector = 0;
+	float from = 0, to = 0;
+	/* the first source's records: the u32 the builder checks and the target gains behind it, the
+	 * start gains in the matrix (spec, "Title D's use") */
+	if (j->sources && j->parameters && j->parameters[0] && j->matrices && j->matrices[0]) {
+		selector = load32(j->parameters[0]);
+		memcpy(&to, j->parameters[0] + 4, 4);
+		memcpy(&from, j->matrices[0], 4);
+	}
+	acm_stop("sceAcmBatchStartBuffers: buffer %u holds a panner job (job %llu of %#llx bytes of job words) with %s: "
+		 "%llu sources (mode %u) to %llu channels (mode %u), inputs %p, outputs %p; source 0: parameter word %u, "
+		 "first gain %g to %g. What the audio processor computes for it is in no source "
+		 "(research/libSceAcm-spec.md, \"What the panner computes\")\n",
+		 index, (unsigned long long)job, (unsigned long long)b->offset, point, (unsigned long long)j->sources,
+		 j->source_mode, (unsigned long long)j->channels, j->output_mode, (const void *)j->inputs,
+		 (const void *)j->output, selector, (double)from, (double)to);
+}
+
+/* Names the words at 32-byte job `job` of buffer `index`, which are no panner job, and stops the
+ * run. It relies on acm_stop (ariel_stop) not returning: the caller's success path is never
+ * reached for such words. */
+__attribute__((noreturn)) static void stop_at_job(uint32_t index, uint64_t job, const struct acm_batch_info *b)
+{
+	const uint8_t *w = (const uint8_t *)b->buffer + job * PAN_WORDS_BYTES;
+	uint64_t nwords = (b->offset - job * PAN_WORDS_BYTES) / 8;
 	uint64_t w0 = nwords > 0 ? load64(w) : 0, w1 = nwords > 1 ? load64(w + 8) : 0;
 
-	if (nwords >= 4 && (w0 & 0xFFFF) == PAN_WORD0_KIND && w1 == PAN_WORD1 && load64(w + 24) == PAN_WORD3 &&
-	    load64(w + 16)) {
-		const uint8_t *d = (const uint8_t *)(uintptr_t)load64(w + 16);
-		const void *const *params = (const void *const *)(uintptr_t)load64(d + PAN_D_PARAMETERS);
-		const void *const *mats = (const void *const *)(uintptr_t)load64(d + PAN_D_MATRICES);
-		uint32_t selector = 0;
-		float from = 0, to = 0;
-		/* the first source's records: the u32 the builder checks, and title D's layout behind it
-		 * (the target gains after the u32, the start gains in the matrix; spec, "Title D's use") */
-		if (load64(d + PAN_D_SOURCES) && params && params[0] && mats && mats[0]) {
-			selector = load32(params[0]);
-			memcpy(&to, (const uint8_t *)params[0] + 4, 4);
-			memcpy(&from, mats[0], 4);
-		}
-		acm_stop("sceAcmBatchStartBuffers: buffer %u holds a panner job (%#llx bytes of job words): %llu "
-			 "sources (mode %u) to %llu channels (mode %u), inputs %p, outputs %p; source 0: parameter "
-			 "word %u, first gain %g to %g (title D's record layout). What the audio processor computes "
-			 "for it is in no source (research/libSceAcm-spec.md, \"What the panner would compute\")\n",
-			 index, (unsigned long long)b->offset, (unsigned long long)load64(d + PAN_D_SOURCES),
-			 load32(d + PAN_D_SOURCE_MODE), (unsigned long long)load64(d + PAN_D_CHANNELS),
-			 load32(d + PAN_D_OUTPUT_MODE), (void *)(uintptr_t)load64(d + PAN_D_INPUTS),
-			 (void *)(uintptr_t)load64(d + PAN_D_OUTPUTS), selector, (double)from, (double)to);
-	}
 	if (nwords >= 2 && (w0 == 0x700 || w0 == 0x800 || w0 == 0x900 || w0 == 0xA00) && (w1 == 0xD0A || w1 == 0x80A)) {
 		uint32_t points = 256u << ((w0 >> 8) - 7);
 		uint64_t at = 2, transforms = 0, jobs = 0;
@@ -721,13 +780,153 @@ __attribute__((noreturn)) static void stop_at_job(uint32_t index, const struct a
 		}
 		acm_stop("sceAcmBatchStartBuffers: buffer %u holds a convolution reverb (%#llx bytes of job words): "
 			 "an FFT stage of %llu transforms of %u points, header %#llx (blocks of %u samples), %llu "
-			 "reverb jobs. What the audio processor computes for it is in no source "
+			 "reverb jobs, after %llu panner jobs. What the audio processor computes for it is in no source "
 			 "(research/libSceAcm-spec.md, \"What the reverb would compute\")\n",
 			 index, (unsigned long long)b->offset, (unsigned long long)transforms, points,
-			 (unsigned long long)header, points / 2, (unsigned long long)jobs);
+			 (unsigned long long)header, points / 2, (unsigned long long)jobs, (unsigned long long)job);
 	}
 	acm_stop("sceAcmBatchStartBuffers: buffer %u holds %#llx bytes of job words that no builder of Ariel's "
-		 "wrote (first word %#llx)\n", index, (unsigned long long)b->offset, (unsigned long long)w0);
+		 "wrote (first word %#llx) at job %llu\n",
+		 index, (unsigned long long)b->offset, (unsigned long long)w0, (unsigned long long)job);
+}
+
+/* Looks at every job of buffer `index` and answers how many it holds: each a panner job in the
+ * one form whose arithmetic is known (spec, "What the panner computes"). Anything else stops the
+ * run here, on the title's thread, before the batch is queued. */
+static uint64_t jobs_in_buffer(uint32_t index, const struct acm_batch_info *b)
+{
+	if (b->offset != 0 && b->buffer == NULL)
+		acm_stop("sceAcmBatchStartBuffers: buffer %u says %#llx bytes of job words but has no buffer\n", index,
+			 (unsigned long long)b->offset);
+	uint64_t jobs = b->offset / PAN_WORDS_BYTES;
+	for (uint64_t i = 0; i < jobs; i++) {
+		const uint8_t *words = (const uint8_t *)b->buffer + i * PAN_WORDS_BYTES;
+		if (!is_panner(words))
+			stop_at_job(index, i, b);
+		struct pan_job j = panner_job(words);
+		char point[64];
+		if (j.source_mode != 0) {
+			snprintf(point, sizeof point, "source mode %u", j.source_mode);
+			stop_at_panner(index, i, b, &j, point);
+		}
+		if (j.output_mode != 0) {
+			snprintf(point, sizeof point, "output mode %u", j.output_mode);
+			stop_at_panner(index, i, b, &j, point);
+		}
+		if (j.inputs != NULL)
+			stop_at_panner(index, i, b, &j, "an inputs list");
+		/* the worker follows these pointers and counts: they must still be what the builder accepted */
+		if (j.sources > PAN_SOURCES_MAX || j.channels > PAN_CHANNELS_MAX ||
+		    panner_refusal(b, (uint32_t)j.sources, (const void *const *)j.source, 0, 0, (uint32_t)j.channels,
+				   (const void *const *)j.parameters, (const void *const *)j.matrices, NULL,
+				   (void *const *)j.output))
+			stop_at_panner(index, i, b, &j, "a descriptor or record the builder would refuse");
+		for (uint64_t s = 0; s < j.sources; s++)
+			if (load32(j.parameters[s]) != 0) {
+				snprintf(point, sizeof point, "parameter word %u at source %llu", load32(j.parameters[s]),
+					 (unsigned long long)s);
+				stop_at_panner(index, i, b, &j, point);
+			}
+	}
+	if (b->offset % PAN_WORDS_BYTES)
+		stop_at_job(index, jobs, b);
+	return jobs;
+}
+
+#define PAN_BLOCK 256                   /* float samples per source and channel in a job */
+
+/*
+ * One panner job (spec, "What the panner computes"): every source is added to every output
+ * channel through a gain that moves in a line from the matrix (before the first sample) to the
+ * target (at the last sample, exactly). The targets then become the matrix, so the title's next
+ * block starts where this one ended. Only the channels' gains of a row are read or written. The
+ * CPU version's shortcut for gains up to 2^-23 is not copied.
+ */
+static void run_panner(const struct pan_job *j)
+{
+	for (uint64_t s = 0; s < j->sources; s++) {
+		const float *in = j->source[s], *start = j->matrices[s];
+		const float *target = (const float *)(const void *)(j->parameters[s] + 4);
+		for (uint64_t c = 0; c < j->channels; c++) {
+			float *out = j->output[c];
+			float from = start[c], step = (target[c] - from) / PAN_BLOCK;
+			/* from + 256 * step may round off the target: the last sample is computed apart, and
+			 * the loop keeps its whole 256 for the vectoriser. ivdep: sources and outputs are
+			 * 128-byte aligned, so two that overlap do so at the same sample or 32 samples
+			 * apart or more, past any vector's width */
+			float last = out[PAN_BLOCK - 1] + in[PAN_BLOCK - 1] * target[c];
+#pragma GCC ivdep
+			for (int n = 0; n < PAN_BLOCK; n++)
+				out[n] += in[n] * (from + (float)(n + 1) * step);
+			out[PAN_BLOCK - 1] = last;
+		}
+	}
+	for (uint64_t s = 0; s < j->sources; s++)
+		memcpy(j->matrices[s], j->parameters[s] + 4, j->channels * sizeof(float));
+}
+
+/* the worker: batches in number order, buffers in list order, jobs in word order */
+static void *acm_worker(void *arg)
+{
+	pthread_mutex_lock(&acm_lock);
+	for (;;) {
+		while (acm_head == NULL)
+			pthread_cond_wait(&acm_work, &acm_lock);
+		struct acm_batch *b = acm_head;
+		pthread_mutex_unlock(&acm_lock);
+		for (uint32_t i = 0; i < b->count; i++)
+			for (uint64_t at = 0; at < b->buffers[i].offset; at += PAN_WORDS_BYTES) {
+				struct pan_job j = panner_job((const uint8_t *)b->buffers[i].buffer + at);
+				run_panner(&j);
+			}
+		pthread_mutex_lock(&acm_lock);
+		acm_head = b->next;
+		if (acm_head == NULL)
+			acm_tail = NULL;
+		acm_finished = b->number;
+		free(b);
+		pthread_cond_broadcast(&acm_done);
+	}
+	return arg;
+}
+
+/* fork: the child has no worker, and a job half done would be added twice if the child ran it
+ * again. So the fork waits until the queue is empty; the child's next batch starts its worker
+ * (the tests fork). */
+static void atfork_prepare(void)
+{
+	pthread_mutex_lock(&acm_lock);
+	while (acm_head != NULL)
+		pthread_cond_wait(&acm_done, &acm_lock);
+}
+static void atfork_parent(void) { pthread_mutex_unlock(&acm_lock); }
+static void atfork_child(void)
+{
+	pthread_cond_init(&acm_work, NULL);
+	pthread_cond_init(&acm_done, NULL);
+	acm_worker_up = 0;
+	pthread_mutex_unlock(&acm_lock);
+}
+static pthread_once_t acm_atfork_once = PTHREAD_ONCE_INIT;
+static void atfork_register(void) { pthread_atfork(atfork_prepare, atfork_parent, atfork_child); }
+
+/* the worker thread, once per process, from the first batch that holds a job; under acm_lock */
+static void ensure_worker(void)
+{
+	if (acm_worker_up)
+		return;
+	pthread_once(&acm_atfork_once, atfork_register);
+	pthread_t t;
+	pthread_attr_t a;
+	pthread_attr_init(&a);
+	pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+	int r = pthread_create(&t, &a, acm_worker, NULL);
+	pthread_attr_destroy(&a);
+	if (r) {
+		pthread_mutex_unlock(&acm_lock);
+		acm_stop("sceAcmBatchStartBuffers: the worker thread could not be started (error %d)\n", r);
+	}
+	acm_worker_up = 1;
 }
 
 /*
@@ -736,9 +935,14 @@ __attribute__((noreturn)) static void stop_at_job(uint32_t index, const struct a
  * zeroed, a batch number that is not 0 is written and 0 answered.
  *
  * The buffers looked at: `count` of them, or the list's first when count is 0 and a list is given
- * (title D's and title E's call: count 0, a list of one; the spec covers both readings). A buffer
- * with job words stops the run, naming the job (stop_at_job); a count with no list and a null
- * buffer stop too (no source gives the console's answer). A batch with no job is finished here.
+ * (title D's and title E's call: count 0, a list of one; the spec covers both readings). A job
+ * whose arithmetic is not known stops the run, naming it (jobs_in_buffer); a count with no list
+ * and a null buffer stop too (no source gives the console's answer).
+ *
+ * Nothing is computed here: the batch is queued for the worker with copies of the buffers' infos
+ * (title D's is on the stack of a function that returns before its wait). The job words,
+ * descriptors, lists and samples stay the title's until the wait. A batch with no job is finished
+ * here, or behind the batches still pending: numbers finish in order.
  */
 int sceAcmBatchStartBuffers(uint32_t context, uint32_t count, const struct acm_batch_info *const *list,
 			    struct acm_batch_error *error, uint32_t *batch)
@@ -756,37 +960,81 @@ int sceAcmBatchStartBuffers(uint32_t context, uint32_t count, const struct acm_b
 		acm_stop("sceAcmBatchStartBuffers: a count of %u with no list (the console's answer is not known)\n",
 			 count);
 	uint32_t looked_at = count > 0 ? count : (list != NULL ? 1 : 0);
+	uint64_t jobs = 0;
 	for (uint32_t i = 0; i < looked_at; i++) {
 		if (list[i] == NULL)
 			acm_stop("sceAcmBatchStartBuffers: buffer %u of the list is null (the console's answer is not "
 				 "known)\n", i);
-		if (list[i]->offset != 0)
-			stop_at_job(i, list[i]);
+		jobs += jobs_in_buffer(i, list[i]);
 	}
+	uint32_t kept = jobs ? looked_at : 0;
+	struct acm_batch *b = malloc(sizeof *b + kept * sizeof b->buffers[0]);
+	if (b == NULL)
+		acm_stop("sceAcmBatchStartBuffers: no memory to queue a batch of %u buffers\n", looked_at);
+	b->next = NULL;
+	b->context = context;
+	b->count = kept;
+	for (uint32_t i = 0; i < kept; i++)
+		b->buffers[i] = *list[i];
 
 	pthread_mutex_lock(&acm_lock);
+	if (live_slot(context) < 0) {           /* destroyed by another thread since the check */
+		pthread_mutex_unlock(&acm_lock);
+		free(b);
+		return ACM_E_CONTEXT;
+	}
 	if (acm_last_batch == UINT32_MAX) {
 		pthread_mutex_unlock(&acm_lock);
 		acm_stop("sceAcmBatchStartBuffers: every batch number was handed out (numbers are not reused)\n");
 	}
-	uint32_t number = ++acm_last_batch;
+	uint32_t number = b->number = ++acm_last_batch;
+	static int told;
+	int tell = jobs && !told;
+	if (jobs) {
+		told = 1;
+		ensure_worker();
+	}
+	if (jobs || acm_head != NULL) {
+		if (acm_tail)
+			acm_tail->next = b;
+		else
+			acm_head = b;
+		acm_tail = b;
+		b = NULL;
+		pthread_cond_signal(&acm_work);
+	} else {
+		acm_finished = number;
+	}
 	pthread_mutex_unlock(&acm_lock);
+	free(b);                                /* a batch finished here was not queued */
+	if (tell) {
+		uint32_t first = 0;
+		while (list[first]->offset == 0)
+			first++;
+		struct pan_job j = panner_job(list[first]->buffer);
+		printf("[acm] panner jobs run on a system thread: the first has %llu sources to %llu channels, %llu jobs "
+		       "in its batch\n", (unsigned long long)j.sources, (unsigned long long)j.channels,
+		       (unsigned long long)jobs);
+	}
 	if (error)
 		memset(error, 0, sizeof *error);
 	*batch = number;
 	return 0;
 }
 
-/* sceAcmBatchWait(context, batch, timeout): context 0 or not live answers 0x81940002; otherwise 0.
- * Every batch the start numbered was finished there, so 0 for each, however often; a number the
- * start never gave stops the run (the console's answer is not known). The timeout's unit is not
- * known and nothing waits. Title D waits with 0xffffffff; title E's FMOD before each new job. */
+/* sceAcmBatchWait(context, batch, timeout): context 0 or not live answers 0x81940002; otherwise it
+ * blocks until the batch is finished and answers 0, however often; a number the start never gave
+ * stops the run (the console's answer is not known). The timeout's unit and the answer when it
+ * passes are not known, so the wait goes to the end whatever the timeout. Title D waits with
+ * 0xffffffff; title E's FMOD before each new job. */
 int sceAcmBatchWait(uint32_t context, uint32_t batch, uint32_t timeout)
 {
 	ARIEL_CALL_HOT("%u, %u, %#x", context, batch, timeout);
 	pthread_mutex_lock(&acm_lock);
 	int live = live_slot(context) >= 0;
 	int given = batch != 0 && batch <= acm_last_batch;
+	while (live && given && acm_finished < batch)
+		pthread_cond_wait(&acm_done, &acm_lock);
 	pthread_mutex_unlock(&acm_lock);
 	if (!live)
 		return ACM_E_CONTEXT;

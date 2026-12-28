@@ -28,9 +28,9 @@ the job points at and writes its results into the title's memory. So the source 
 interface exactly and nothing of the arithmetic: **what a job computes is in no source read**.
 
 **Ariel.** The interface is the source's: the same checks in the same order, the same error
-codes, the same words and descriptor. Nothing computes audio: a batch that holds a job stops the
-run by name at `sceAcmBatchStartBuffers` with the job's parameters. Only a batch with no job in
-it is started (there is nothing to compute in it). `system/libs/acm.c` and `system/test_acm.c`
+codes, the same words and descriptor. Since 2026-12-28 title D's panner jobs are computed ("What
+the panner computes"); every other job stops the run by name at `sceAcmBatchStartBuffers` with its
+parameters. `system/libs/acm.c` and `system/test_acm.c`
 are Ariel's own (rewritten clean-room on 2026-11-25, title D's panner part included): written
 from the facts recorded in this file, with the test's own fixtures and an encoder of its own;
 no code, table or test value of any other implementation is in them. Where this file does not
@@ -84,8 +84,8 @@ executable (the addresses below are image-relative): the four calls walk through
   buffer; AnyPS5 names it the count of buffers and never reads it. The result is not read; the
   batch number goes into a small object whose method is the wait.
 - **Wait** (`+0xc1a290`): `sceAcmBatchWait(g, batch, 0xffffffff)`, result not read. After it the
-  output buffer is the bus's mixed sound: **the title reads the PCM the jobs wrote**, and nothing
-  else wrote that buffer.
+  output buffer is the bus's mixed sound: **the title reads the PCM the jobs wrote**, over what the
+  bus already held, if anything ("What the panner computes").
 - **If `sceAcmContextCreate` answered an error**: nothing in the title notices. `g` stays 0 (if
   the library writes nothing on an error), every start and wait above the threshold answers
   `0x81940002` unread, the wait is given a batch number read from an unwritten stack slot, and
@@ -151,9 +151,9 @@ offsets; conclusions only):
 - After it the start and the wait answer `0x81940002` for it, by their own context checks; a
   second destroy too.
 - **Not known**: what the console does with batches of the context still running, and whether a
-  destroy waits for them (AnyPS5 runs nothing). Ariel has no such batch: every batch is finished
-  when the start returns, so there is nothing to decide.
-- Ariel: exactly the checks above; the context's slot is freed, so the eight-context table counts
+  destroy waits for them (AnyPS5 runs nothing). Ariel's destroy waits for them: its own
+  choice, since the title may free the memory they mix into afterwards.
+- Ariel: the checks above, then that wait; the context's slot is freed, so the eight-context table counts
   live contexts and a create after a destroy succeeds, with a new number (numbers are never
   reused, as AnyPS5's counter). Title E's FMOD destroys its one context at its stop (above).
 
@@ -321,13 +321,14 @@ this; a batch holding the job stops at the start.
   number's form; errors the processor reports for a job; what the error record receives.
 - Ariel: the same checks and answers. Then the buffers are looked at: `count` of them, or the
   list's first when `count` is 0 and a list is given (both readings of title D's call are
-  covered: under either, a buffer with no job word has nothing to run). **A buffer with job words
-  stops the run**, naming the job: for a panner job the source and channel counts, the modes, the
+  covered: under either, a buffer with no job word has nothing to run). **A buffer that holds only panner
+  jobs of title D's form is queued** ("What the panner computes"); **any other job stops the run**,
+  naming it: for a panner job the source and channel counts, the modes, the
   input and output lists and the first source's parameter word and first gains; for the
   reverb builder's words (an FFT stage, a header, reverb jobs), the transform count and size,
   the job count, the block size and the header; for words that are neither, the first word. A count with a null list and a null buffer in
-  the list stop the run too (no source has the console's answer). A batch with no job gets its
-  number, from 1; it is finished when the function returns.
+  the list stop the run too (no source has the console's answer). Batches are numbered from 1;
+  one with no job has nothing to run.
 
 ## sceAcmBatchWait
 
@@ -335,40 +336,49 @@ this; a batch holding the job stops at the start.
   unknown: `0x81940002`; else 0. AnyPS5 reads neither the batch nor the timeout.
 - **Not known**: the answer for an unknown batch, for a timeout that passes, and the timeout's
   unit.
-- Ariel: the context check; 0 for every number the start gave (the batch was finished there),
-  however often; a number the start never gave stops the run.
+- Ariel: the context check; then it blocks until the batch is done and answers 0, however often; a number the start never gave stops the run.
 
-## What the panner would compute
+## What the panner computes
 
-Known, and from where:
+Approved by the author on 2026-12-28 as a recorded deviation: the arithmetic is read from title D's
+own CPU version of the same mix, and deduced from it where marked. **No console was measured**;
+`research/libSceAcm-console-check.md` lists the runs that would settle it.
 
-- The record shapes (the builder, firmware 13.40 through AnyPS5) and what title D puts in them
-  (its code, above): per job, `sources` mono inputs of 256 float samples, `channels` outputs of
-  256 float samples, per source a row of `channels` gains it calls the matrix and a row of target
-  gains behind a u32 0 in the parameter record.
-- The title's intent, from the software path it takes for small mixes and from the per-block
-  targets: each output channel is the sum over the sources of the source's samples times a gain
-  that moves from the source's start row to its end row across the whole buffer.
+Read in title D's code (image-relative addresses, 2026-12-28):
 
-Not known (no source; the title's code does not show it either, since the arithmetic is the
-processor's):
+- Below the threshold the same bus is mixed on the CPU. The sources with no filter go through
+  `+0xbfac90`, then `+0xbdac60`, then `+0xbdb890` (AVX2 and FMA) or `+0xbe79c0`. The hardware path
+  hands those same sources to the panner as they are; the filtered ones are filtered first.
+- `+0xbdb890`, per source and output channel, over the whole buffer of `F` samples: `start` is
+  `pair[0]` times matrix A's gain, `end` is `pair[1]` times matrix B's, `step = (end - start) / F`,
+  and `output[n] += source[n] * (start + (n + 1) * step)`. It is a linear ramp whose last sample has
+  the end gain (the offsets 1 to 8 at `+0x9299dc0`), and it **adds** to the output.
+- It leaves out the ramp when `|end - start|` is at most 2^-23 (`+0x90d6ca4`), and the channel when
+  `|start|` is too.
+- The bus's output (`+0xc073e0`) is allocated and zeroed when the bus has no buffer yet
+  (`+0xc074c0..0xc07565`). A bus that already has a full buffer is not cleared (`+0xc0744c..0xc0746f`),
+  so a mix can land on sound already there. Both paths get the output in the same state.
 
-1. How the gain moves inside a job: a linear ramp over the 256 samples from the matrix to the
-   target, a ramp of another shape or length, or a step.
-2. **Whether the job writes the target back into the matrix.** The title passes the same
-   matrices to every block and only the targets change, so a ramp "from the matrix" is
-   continuous across blocks only if the processor updates the matrix; if it does not, the
-   matrix has another meaning than "current gains".
-3. Whether the outputs are overwritten or added to, and what `inputs` (null in title D) does;
-   by its name and place it would be per-channel sound the outputs start from.
-4. What the parameter word 1 selects, and source modes 1 and 2 and output mode 1 (title D uses
-   0, 0, 0).
-5. The padding of the gain rows (title D rounds rows to 8 floats and records to 128 bytes;
-   whether the processor reads only `channels` gains is the natural reading, not a fact).
-6. Rounding, denormals, and the order of the sum (which decide bit-exactness, not the sound).
+Deduced: both paths must give the same sound for the same bus. So:
 
-A software panner written from the "intent" reading would be a guess on points 1 to 3. It is not
-written.
+1. A job adds to its outputs. Replacing them would lose what the bus already held.
+2. Inside a job the gain moves in a line over its 256 samples, from the matrix to the target.
+3. A job leaves its target in the matrix. The title gives every block the same matrices and only
+   the targets change, so the CPU's single line over `F` samples needs each block to start where
+   the one before ended. Where the processor keeps that gain is not seen; Ariel writes the row in
+   the title's memory, which title D does not read again in its builder.
+
+Ariel: these three, for source mode 0, output mode 0, no inputs and parameter word 0. The 2^-23
+shortcut is the CPU version's and is not copied.
+
+Still not known, each a named stop: what `inputs` does, parameter word 1, source modes 1 and 2,
+output mode 1. Not claimed: rounding, denormals and the order of the sum.
+
+**How a batch runs.** The start checks every job, copies each buffer's info (title D's is on the
+stack of a function that returns before the wait), queues the batch and returns. One system thread
+runs the batches in number order; the wait blocks until its batch is done. The wait's timeout is
+not used (its unit is not known), and a destroy waits for the context's batches first (the
+console's answer is not known).
 
 ## Gaps
 
@@ -415,7 +425,7 @@ own: a buffer under 128 bytes always has under 152 bytes left.
 
 ## Test
 
-`system/test_acm.c`, board-free, in `make -C system check`: 844 checks and 14 controls,
+`system/test_acm.c`, board-free, in `make -C system check`: 979 checks and 22 controls,
 tolerance 0 (records and codes are compared exactly; each batch buffer is compared whole, byte
 for byte, with the expected image, so a byte written where nothing should be is seen). The
 fixtures (addresses, sizes, counts, gains) are the test's own; the expected words are written
@@ -453,22 +463,31 @@ same tables. Each stop runs in a child process and its reason is read back.
   point 2's stops and their edges that do not stop.
 - Start: the pointer before the context, the refusals writing neither the number nor the error
   record, the zeroed record, the empty batch in three forms (no list, one empty buffer with
-  count 1, title D's and title E's count 0), and the stops: a panner job (count 1, count 0, in a
-  second buffer; its counts, modes and title D's first gains in the reason), a reverb batch
+  count 1, title D's and title E's count 0), and the stops: a panner job of another form (source
+  mode, output mode, inputs, parameter word 1, as a second job), a reverb batch
   (count 0 and 1; its transforms, header and job count in the reason), foreign words, a count
   with no list, a null buffer.
-- Wait: the context codes, a second wait, title D's timeout, the stops for 0 and a number past
+- The mix, against one ramp over the whole buffer written in the test (gains and samples exact in
+  binary, so tolerance 0): title D's form with 1, 2 and 4 blocks, the matrix rows after it, the
+  padding and guard bytes, an output that already holds sound, 168 sources to 8 channels, the
+  info overwritten after the start, two batches waited in either order.
+- Wait: that it blocks until the batch is done (the worker is held on unreadable samples, no
+  timing), the same for a destroy, the context codes, a second wait, title D's timeout, the stops for 0 and a number past
   the last given.
 - Controls, each a defective stand-in that calls the library and then breaks one thing, run
   against a check in a child process (each must see a fault, and does): a create that hands out
   its first number again; a destroy that answers 0 and keeps the slot (twenty creates run out);
   a panner whose descriptor has one bit flipped; a panner whose refusals write nothing; a start
-  that runs a batch holding a panner job; a wait that answers 0 for any context; a reverb that
+  that answers 0 for a panner job it does not know, for foreign words, or drops title D's jobs; a
+  mix with no carry between blocks, with a step, or replacing the outputs; a wait that returns
+  early (two forms) and a destroy that does; a wait that answers 0 for any context; a reverb that
   leaves the ring where it was; one whose job word 2 says metadata; one whose slots are not
   sorted; one with the short-FFT word at 2048 points; one whose per-position fields stay in
   entry order (B1, swaps the longest entry's fields with a shorter one's); one that checks
   before it writes (refusals restore the buffer, a misaligned input wins over FULL), against
   the B2 check and against the R8 check; a start that runs a reverb batch.
 
-**Not judged**: anything on a console; what a job computes; the meaning of a count of 0; batch
-timing; FMOD's own calls (read statically, not run).
+ThreadSanitizer, by hand on 2026-12-28 (gcc 16, not in `make check`): no report.
+
+**Not judged**: anything on a console; the meaning of a count of 0; batch timing; a failed
+allocation or thread creation; FMOD's own calls (read statically, not run).

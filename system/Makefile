@@ -312,7 +312,8 @@ test_ajm_g%: test_ajm.c libs/ajm.c libs/process.h $(ATRAC9_SRC) $(ATRAC9_HDR)
 	$(CC) $(CFLAGS) -DATRAC9_GUARD_MUTATION=$* $(LDFLAGS) -o $@ test_ajm.c libs/ajm.c $(ATRAC9_SRC) $(AJM_LIBS)
 
 test_acm: test_acm.c libs/acm.c libs/process.h
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_acm.c libs/acm.c
+	@# the wrap: the test sees the wait really block (its gate, test_acm.c)
+	$(CC) $(CFLAGS) $(LDFLAGS) -pthread -Wl,--wrap=pthread_cond_wait -o $@ test_acm.c libs/acm.c
 
 test_audio_out2: test_audio_out2.c libs/audio_out2.c libs/system_audio.c libs/system_audio.h libs/process.h $(SDK)/build/libariel.a
 	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--wrap=ariel_audio_out_output -o $@ test_audio_out2.c libs/audio_out2.c libs/system_audio.c $(SDK)/build/libariel.a -lm

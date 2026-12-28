@@ -105,12 +105,17 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part III, title D (a large open
         - [x] With that (2026-11-22, headless): `sceAjmBatchInitialize` passes, then libSceAcm
               `ZIXln2K3XMk` `sceAcmContextCreate`. Done 2026-11-22: its four
               libSceAcm functions (`research/libSceAcm-spec.md`; `test_acm` 88). A batch that
-              holds panner jobs stops the run by name: no source says what the panner
+              held panner jobs stopped the run by name until 2026-12-28: no source says what the panner
               computes (AnyPS5 runs it as a silent no-op). The title sends a mix there only
               above a size threshold of its sound engine and reads the result back as the
-              bus's sound; smaller mixes are mixed on the CPU. The author decides whether a
-              panner read from the title's own use (a gain ramp per source and output) is
-              accepted as a recorded deviation
+              bus's sound; smaller mixes are mixed on the CPU. Accepted by the author 2026-12-28 as a
+              recorded deviation (`docs/DECISIONS.md`)
+        - [ ] The panner's jobs computed on a system thread (2026-12-28): in play the title
+              stopped after 927 s at its first mix over the threshold (168 sources to 8
+              channels). The arithmetic is the title's own CPU mix's
+              (`research/libSceAcm-spec.md`, "What the panner computes"). Reviewed; full system check 88 of 88. Open: the author's
+              play past that point, and a PS5 measurement by a collaborator
+              (`research/libSceAcm-console-check.md`)
         - [x] With that (2026-11-22, headless, 240 s, no `refused` line, no kernel message): its
               sound engine's threads start and the first import nothing provides is
               libScePosix `QcteRwbsnV0` `usleep` (`eboot.bin+0xb736e3`, thread
@@ -871,8 +876,8 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part III, title D (a large open
               EDEADLK for the writer, unlock on a zero slot, the count's guard at 0 are
               where AnyPS5 and FreeBSD differ or Ariel has no source; unchanged)
         - [ ] Open in libSceAjm, each a named stop: an ATRAC9 instance (the author decides
-              the decoder), codec 14, `BatchJobGetStatistics`. Open in libSceAcm: the panner
-              (the author decides, the item above). Open: one APR queue; the image build,
+              the decoder), codec 14, `BatchJobGetStatistics`. Open in libSceAcm: the panner's other
+              modes and the reverb. Open: one APR queue; the image build,
               selftest and QEMU test not rerun with nghttp2; the board's system is still
               the 2026-11-22 commit (the runs carry `libnghttp2.so.14` in `/tmp`)
         - [ ] The other seven modules of `fakelib/`
