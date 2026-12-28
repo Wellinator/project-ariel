@@ -31,7 +31,8 @@ Part of the [libSceAgcDriver specification](../libSceAgcDriver-spec.md) (index).
   lie, a mark after each cut, with the BO list that holds the title's GDS (64 KiB, the whole of
   it). At each mark's label: the flip through `sceVideoOutSubmitFlip`, or the interrupt's event
   on queue 0 (AnyPS5 `Submit/src/Dcb.cpp:154`: a DCB goes on queue 0). A cut or the fence not
-  reached in 2 s stops the run. The loader's import trap waits up to 3 s for queued buffers, so
+  reached in 2 s stops the run. The loader's import trap waits up to 3 s for queued buffers (less when
+  only held buffers that no GPU work left can release remain: `agc_submit.c` `settle_held`), so
   a run that stops at the next import shows what its last buffers did.
 - **The stop dump** (`agc_dump.c` `ariel_agc_stop_dump`, 2026-12-10; a diagnosis, always on, no
   environment variable: a title the launcher starts gets none). Title F's graphics buffer #894
@@ -86,6 +87,50 @@ Part of the [libSceAgcDriver specification](../libSceAgcDriver-spec.md) (index).
   the late check, `m34` (6, the second stop does not wait) fails the two-stops check. The order
   of the lines and the 0600 mode have no control. Not yet run on the board: the time it takes on the USB stick is not
   measured.
+- **The number of cuts has no bound of its own** (2026-12-26; before, 16 a part and 256 a buffer,
+  Ariel's numbers: title I's fifth graphics buffer stopped at its 17th). A cut is Ariel's need: under
+  amdgpu the interrupt of a release in a user IB reaches the kernel's fence handling only (linux v6.18
+  `gfx_v10_0.c`, the EOP interrupt), so a system IB after the release writes the label the worker
+  polls. The limit that exists is the kernel's IBs per job: 192 graphics, 125 compute
+  (`amdgpu_ring.c` `amdgpu_ring_max_ibs`, checked in `amdgpu_cs.c`); a cut costs two. Past it:
+  - **graphics**: still one job; one system IB calls every run, mark and gate in order with
+    INDIRECT_BUFFER, CHAIN clear, RADV's form for secondary command buffers (mesa 26.2.6
+    `radv_amdgpu_cs.c:662-702`). A second job would start from CLEAR_STATE and lose the title's state.
+    A buffer of this form may hold only packets shown to work in a called IB on GFX10, by the board run
+    below or by mesa 26.2.6 writing them in a secondary or generated command buffer; the list, with a
+    source each, is `shown_in_called_ib` in `agc_submit.c`. Every other packet stops by name before the
+    buffer is submitted: COND_WRITE, REWIND, DRAW_INDEX_MULTI_INST, CONTEXT_CONTROL,
+    SET_PREDICATION, CLEAR_STATE but for the context push and pop; an EVENT_WRITE or a wait in a form
+    not shown, by dword 1: PIXEL_PIPE_STAT_CONTROL (0x38), a wait on a register, on the PFP or with
+    a compare function other than Mesa's or the measured one; so does a flip's DCC pass. A
+    rendering wait's gate is let in since `cuts-called-gate` and `-gate-flip` passed (2026-12-26),
+    PIXEL_PIPE_STAT_DUMP (0x39; Mesa writes it from GFX11 on only) since `cuts-called-pixel-pipe` did,
+    FLUSH_AND_INV_CB_PIXEL_DATA (0x31, the color caches written back; title I writes it, Mesa never does)
+    since `cuts-called-cb-data` did.
+    LOAD_CONTEXT_REG_INDEX is let in on Mesa's offset and count form (`ac_cmdbuf_cp.c:579`); a title's
+    offset and value pairs passed in `cuts-called-load-cx`. Not measured by itself: a SET_BASE, INDEX_BASE or INDEX_BUFFER_SIZE of one called run used in a later one;
+  - **compute**: RADV does not call IBs on compute queues (`radv_cmd_buffer.c:10254`), so the rest
+    goes in a further job after the first one's fence, opened by the preamble and an IB that writes
+    again the SH registers and SET_BASE the buffer had set. Their values are the GPU's: a DMA_DATA
+    copies each run just before the CP reads it, and each LOAD_SH_REG_INDEX array just before its
+    packet (the runs end there, and after each WAIT_REG_MEM, REWIND, EVENT_WRITE and ACQUIRE_MEM,
+    behind which the CP may see an earlier write: `shows_writes`), and the worker reads the copies after
+    the fence. The title's memory is not read again: an interrupt of the job has let the title reuse
+    it. A cut costs three IBs there (41 a job), each such packet two more; the parts before the last
+    wait carried on the CPU set no register and are not copied. What it cannot rebuild stops by name: a register
+    packet under a COND_EXEC, a COND_EXEC range across the split, a DMA into registers, a packet that
+    writes into its own run, a LOAD_SH_REG_INDEX changed after the hand-over, one of those four packets
+    that does not end its run (in a COND_EXEC's range, or written after the hand-over). Not seen: a write by a dispatch, another
+    queue or the CPU into the run the CP is in with none of them between (nothing orders it before the
+    CP's read). Mesa says that packet "hangs with compute
+    queues until GFX10.3" (`radv_physical_device.c:2735`), so a title's own is unproven here.
+  Test: `test_agc_submit cuts` (16, 17, 33, both sides of each limit, 300; the array and the packets
+  rewritten at an event, by the buffer, by a dispatch before a flush and by another queue; the stops;
+  controls `m50` to `m59`). On the board, plan `tests/plans/system-cuts.tests` passed 7 of 7 on
+  2026-12-26 (`captures/20261226-233914-system-cuts` to `20261226-234014-system-cuts`): releases and
+  dispatches in both forms, and draws whose context state other called runs set. That run has no wait,
+  flush or register array in a compute buffer of more than one job. Left with a limit: 16 DCC
+  decompress passes a job, and the trace below.
 - **The rendering wait** (`sdk/PROPOSAL-agc-runtime.md` 2A: "a rendering wait holds the runs
   after it until the buffer it names is off the screen"): the walk also cuts at Ariel's
   rendering-wait NOP, and the submission puts a **gate** there instead of a mark: a system IB
@@ -113,7 +158,7 @@ Part of the [libSceAgcDriver specification](../libSceAgcDriver-spec.md) (index).
   `amdgfxregs.h` R_3F3): the target replaces the rest of the buffer, which is not read; without
   it a call: the target, then the dword after the packet (mesa `radv_amdgpu_cs.c:662-693`, IB2).
   The runs become pieces in the CP's order, each one IB of the one submission, the cuts between
-  them; at most 64 pieces, 2^20 dwords followed and 8 nested calls per buffer. A defect in a target
+  them; any number of pieces, 2^20 dwords followed and 8 nested calls per buffer. A defect in a target
   names it ("dword N of the jump target 0x..."). Still stopping: `sceAgcCbBranch`'s
   COND_INDIRECT_BUFFER, a jump in a compute buffer (no `sceAgcAcbJump` yet), a jump under
   `ARIEL_SUBMIT_TRACE=1`. `ARIEL_SUBMIT_DUMP` writes the buffer handed over only. Test

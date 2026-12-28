@@ -1198,6 +1198,8 @@ static const struct { int b, l; } g_fl[] = {
 	{ 0x4, O_NONBLOCK }, { 0x8, O_APPEND }, { 0x40, O_ASYNC }, { 0x80, O_SYNC }, { 0x10000, O_DIRECT },
 };
 
+void ariel_file_duplicated(int from, int to);  /* kernel_file.c: a duplicate of an /app0 file is one too */
+
 int ariel_fcntl(int d, int cmd, intptr_t arg)
 {
 	ARIEL_CALL("%d, %d, %#lx", d, cmd, (long)arg);
@@ -1205,9 +1207,13 @@ int ariel_fcntl(int d, int cmd, intptr_t arg)
 	switch (cmd) {
 	case 0:
 		r = fcntl(d, F_DUPFD, (int)arg);
+		if (r >= 0)
+			ariel_file_duplicated(d, r);
 		break;
 	case 17:
 		r = fcntl(d, F_DUPFD_CLOEXEC, (int)arg);
+		if (r >= 0)
+			ariel_file_duplicated(d, r);
 		break;
 	case 10:
 		if (fcntl(d, F_GETFD) < 0)
@@ -1215,8 +1221,10 @@ int ariel_fcntl(int d, int cmd, intptr_t arg)
 		r = (int)arg == d ? d : dup2(d, (int)arg);
 		/* the replaced descriptor's events go once the host's dup2 succeeded, as the reference's
 		 * Linux dup2 (AnyPS5 5e58891 File/src/Stdio.cpp:1072-1078); a failed one keeps them */
-		if (r >= 0 && r != d)
+		if (r >= 0 && r != d) {
 			ariel_equeue_descriptor_closed(r);
+			ariel_file_duplicated(d, r);
+		}
 		break;
 	case 1:
 		r = fcntl(d, F_GETFD);

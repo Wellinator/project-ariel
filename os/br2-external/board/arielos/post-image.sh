@@ -9,7 +9,11 @@ board="$(dirname "$0")"
 version="$(cat "$board/rootfs-overlay/etc/arielos-version")"
 
 cp "$board/ARIEL-README.txt" "$images/ARIEL-README.txt"
-sed "s/@VERSION@/$version/g" "$board/genimage.cfg" > "$images/genimage.cfg"
+# The boot partition's fonts, as the package ariel-run left them (boot-fonts/ and its list).
+fonts=""
+while read -r _ name; do fonts="$fonts file ARIEL/fonts/$name { image = \"boot-fonts/$name\" }\\n"; done < "$images/boot-fonts.sha256"
+[ -n "$fonts" ] || { echo "post-image: no fonts in $images/boot-fonts.sha256" >&2; exit 1; }
+sed "s/@VERSION@/$version/g; s|^[[:space:]]*@FONTS@\$|$fonts|" "$board/genimage.cfg" > "$images/genimage.cfg"
 support/scripts/genimage.sh -c "$images/genimage.cfg"
 
 cd "$images"

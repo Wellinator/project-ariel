@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 /*
- * Project Ariel - libkernel: APR file ids (sceKernelAprResolveFilepaths* and sceKernelAprGetFileSize),
+ * Project Ariel - libkernel: APR file ids (sceKernelAprResolveFilepaths*, sceKernelAprGetFileSize and
+ * sceKernelAprGetFileStat),
  * the first half of the PS5's own file-read path: a title resolves paths to file ids once, then
  * reads by id through command buffers it records with libSceAmpr (ampr.c) and submits with
  * sceKernelAprSubmitCommandBuffer*, waiting with sceKernelAprWaitCommandBuffer. Sources, evidence level 3: AnyPS5 6c1efc7
@@ -9,8 +10,11 @@
  *
  * The model:
  * - File ids: a path goes through the mounts sceKernelOpen uses. The first time a file is resolved it
- *   is opened for reading and takes the next id, from 0; the same file (device and inode) keeps that
- *   id whatever path names it. The descriptor stays open for the reads.
+ *   takes the next id, from 0; the same file keeps that id whatever path names it. An id is not a
+ *   descriptor: a title resolves thousands of files, more than a process may have open. The id keeps
+ *   what names the file (its Linux path, device, inode and creation time), and a read opens it for the
+ *   time it needs, through at most APR_OPEN_MAX open files (research/libkernel-spec/apr.md, "The files
+ *   behind the ids"). A file no longer there, or another file in its place, stops the run by name.
  * - The path calls (research/clean-room/lot5-ampr.md, section 6): four stop at the first path that
  *   fails (-1, ENOENT, its index in *error_index, the slots after it untouched), the four ForEach
  *   calls try every path and return how many resolved. A failed slot holds the id 0xFFFFFFFF and the
@@ -19,14 +23,17 @@
  *   APR_PATH_MUTATION n (test_ampr.c's controls, never in a real build) breaks one rule: 1 a plain
  *   call goes on after a failure, 2 ForEach returns the count asked, 3 the prefix is ignored, 4 an
  *   unknown id in sceKernelAprGetFileSize answers EINVAL, 5 the joined path's buffer is a byte short,
- *   6 a joined path too long is looked up cut.
+ *   6 a joined path too long is looked up cut, 7 sceKernelAprGetFileStat looks at its pointer before
+ *   the id, 8 every resolved file stays open, 9 a file opened again is not compared with the one
+ *   resolved, 10 a file in use can be closed, 11 the size of an id is looked at with the raise not
+ *   deferred, 12 a file is opened with the lock held, 13 a creation time on exFAT is compared as read.
  * - Submission: the recorded bytes are copied and queued; one Ariel worker thread runs the queue in
  *   submission order, asynchronously as the console's APR unit does (AnyPS5 runs a queue per
  *   priority, Apr.cpp:714-801; Ariel records the priority and keeps one queue). Each submission
  *   gets an id, counting from 1; sceKernelAprWaitCommandBuffer(id) returns when that submission has
  *   run, at once for an id not issued yet (Apr.cpp:803-807, 925-928). The AndGetResult form writes
  *   0 to *result (:917-923). A null buffer or output pointer is -1 / EINVAL.
- * - ReadFile: pread from the id's descriptor into the destination; bytes past the end of the file
+ * - ReadFile: pread from the id's file into the destination; bytes past the end of the file
  *   read as zero (Apr.cpp:200-201). An unknown id, an unknown record or a read error stops the run
  *   naming it (AnyPS5 aborts on each, :176-197, 640-660).
  * - WriteKernelEventQueue: triggers the queue's (ident, EVFILT_AMPR) event with the record's data
@@ -54,11 +61,16 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
+#include <linux/magic.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
+#include <sys/vfs.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -71,22 +83,65 @@
 
 #define BSD_ENOENT 2
 #define BSD_EINVAL 22
+#define BSD_ENFILE 23
+#define BSD_EMFILE 24
 #define BSD_EOPNOTSUPP 45
 #define INVALID_ID 0xFFFFFFFFu
 #define SCE_ENOENT ((int)0x80020002u)
 
-int ariel_file_open_ro(const char *path);       /* kernel_file.c */
+/* kernel_file.c */
+struct ps5_stat;
+int ariel_file_open_ro(const char *path);
+bool ariel_file_is_app0(int fd);
+int ariel_file_open_host_ro(const char *host, bool app0);
+void ariel_file_close_ro(int fd);
+int ariel_file_stat_fd(int fd, struct ps5_stat *out);
+
+/* Ariel's choice: files kept open for the reads at one time, of the descriptors the title shares */
+#define APR_OPEN_MAX 32
+
+/* which file it is. A creation time tells a file from one made later in its place with the inode number
+ * the first gave back. FAT and exFAT (a USB drive a title plays from) have no inode numbers: Linux
+ * makes one up each time the file comes back to memory (iunique in fs/fat/inode.c and
+ * fs/exfat/inode.c), so there the path stands for it, in any case, as those file systems compare names.
+ * What is compared must be the same after Linux drops the file from memory and reads it again
+ * (Linux 6.18.62; the table is in apr.md, "The files behind the ids"). ext4 and btrfs keep the whole
+ * creation time; FAT and exFAT keep steps of 10 ms (FAT_STEP_NS), and an exFAT file with nothing
+ * written in it keeps another one than Linux shows until then: exfat_add_entry takes the entry's time
+ * before it searches the directory, exfat_create the one in memory after, and only a later write puts
+ * that on the drive. An empty file has no content to take for another's, so there the path is enough */
+struct apr_name {
+	char *host;             /* the Linux path, no symbolic link in it */
+	dev_t dev;
+	uint64_t ino;
+	int64_t born_s;
+	uint32_t born_ns;       /* both 0 when the file system keeps no creation time */
+	bool made_up_ino;       /* FAT or exFAT */
+	bool empty;
+};
+#define FAT_STEP_NS 10000000u   /* fs/fat/misc.c fat_time_unix2fat, fs/exfat/misc.c exfat_set_entry_time */
 
 struct apr_file {
-	int fd;
-	dev_t dev;
-	ino_t ino;
+	struct apr_name name;
 	uint64_t size;
+	bool app0;
+	int fd;                 /* -1: not open now; FD_OPENING */
+	uint32_t users;         /* reads going on: not closed until 0 */
+	uint64_t used;          /* g_uses at its last use */
 };
 
+/* a thread is opening it, without the lock: it has its place in g_open and a user, so nothing closes it */
+#define FD_OPENING (-2)
+
+/* on a title's thread taken only with the raise deferred: its handler may end the thread */
 static pthread_mutex_t g_lk = PTHREAD_MUTEX_INITIALIZER;
 static struct apr_file *g_files;
 static uint32_t g_nfiles, g_cap;
+/* the ids whose file is open or being opened, and a file no longer in use or whose opening ended (all
+ * under g_lk) */
+static uint32_t g_open[APR_OPEN_MAX], g_nopen;
+static uint64_t g_uses;
+static pthread_cond_t g_idle = PTHREAD_COND_INITIALIZER;
 
 static int fail(int e)
 {
@@ -94,43 +149,245 @@ static int fail(int e)
 	return -1;
 }
 
+/* stops the run about a file; the lock is not held */
+static void stop_file(const char *what, const char *path, const char *why)
+{
+	char line[PATH_MAX + 400];
+	snprintf(line, sizeof line, "APR: %s \"%s\": %s\n", what, path, why);
+	ariel_stop(line);
+}
+
+#define NO_DESCRIPTOR(e) ((e) == BSD_ENFILE ? \
+	"Linux has no open file left (ENFILE, errno 23); the file may well exist, so the title is not told it is missing" : \
+	"the process has no descriptor left (EMFILE, errno 24) and APR holds none it could close; the file may well " \
+	"exist, so the title is not told it is missing")
+_Static_assert(EMFILE == BSD_EMFILE && ENFILE == BSD_ENFILE, "the two errnos are the same on both systems");
+
+/* which regular file a descriptor is, but for name->host and name->made_up_ino; false: not one */
+static bool identify(int fd, struct apr_name *name, uint64_t *size)
+{
+	struct statx st;
+	if (statx(fd, "", AT_EMPTY_PATH, STATX_BASIC_STATS | STATX_BTIME, &st) || !S_ISREG(st.stx_mode))
+		return false;
+	name->dev = makedev(st.stx_dev_major, st.stx_dev_minor);
+	name->ino = st.stx_ino;
+	name->born_s = st.stx_mask & STATX_BTIME ? st.stx_btime.tv_sec : 0;
+	name->born_ns = st.stx_mask & STATX_BTIME ? st.stx_btime.tv_nsec : 0;
+	name->empty = !st.stx_size;
+	*size = st.stx_size;
+	return true;
+}
+
+static bool same_file(const struct apr_name *a, const struct apr_name *b)
+{
+	if (a->dev != b->dev)
+		return false;
+	if (!a->made_up_ino)
+		return a->ino == b->ino && a->born_s == b->born_s && a->born_ns == b->born_ns;
+	const uint32_t step = APR_PATH_MUTATION == 13 ? 1 : FAT_STEP_NS;
+	return !strcasecmp(a->host, b->host) &&
+	       ((a->empty && b->empty && APR_PATH_MUTATION != 13) ||
+		(a->born_s == b->born_s && a->born_ns / step == b->born_ns / step));
+}
+
+/* closes one open file nobody reads: one of /app0 first, as nothing there can be deleted under the
+ * title and opened no more, then the one unused for longest. Waits for a read to end when all are
+ * being read (the lock is given up meanwhile). False: none is open. The lock is held */
+static bool close_one(void)
+{
+	while (g_nopen) {
+		uint32_t best = g_nopen;
+		for (uint32_t k = 0; k < g_nopen; k++) {
+			const struct apr_file *f = &g_files[g_open[k]], *b = best < g_nopen ? &g_files[g_open[best]] : NULL;
+			if (f->fd < 0 || (f->users && APR_PATH_MUTATION != 10))
+				continue;
+			if (!b || (f->app0 != b->app0 ? f->app0 : f->used < b->used))
+				best = k;
+		}
+		if (best < g_nopen) {
+			struct apr_file *f = &g_files[g_open[best]];
+			ariel_file_close_ro(f->fd);
+			f->fd = -1;
+			g_open[best] = g_open[--g_nopen];
+			return true;
+		}
+		pthread_cond_wait(&g_idle, &g_lk);
+	}
+	return false;
+}
+
+/* the lock is held, and there is room */
+static void keep_open(uint32_t id, int fd)
+{
+	g_files[id].fd = fd;
+	g_files[id].used = ++g_uses;
+	g_open[g_nopen++] = id;
+}
+
+/* the file behind an id, open and not closed before file_done; -1: no such id. Reads and stats of the
+ * same file share its descriptor (pread moves no position). The open runs without the lock: on a slow
+ * drive the other threads' calls go on */
+static int file_use(uint32_t id)
+{
+	pthread_mutex_lock(&g_lk);
+	if (id >= g_nfiles) {
+		pthread_mutex_unlock(&g_lk);
+		return -1;
+	}
+	while (g_files[id].fd < 0) {
+		if (g_files[id].fd == FD_OPENING) {
+			pthread_cond_wait(&g_idle, &g_lk);
+			continue;
+		}
+		if (g_nopen == APR_OPEN_MAX) {
+			close_one();
+			continue;       /* it may have waited: look again */
+		}
+		char host[PATH_MAX];    /* a resolve may give the file another path meanwhile */
+		snprintf(host, sizeof host, "%s", g_files[id].name.host);
+		struct apr_name was = g_files[id].name;
+		was.host = host;
+		const bool app0 = g_files[id].app0;
+		g_files[id].fd = FD_OPENING;
+		g_files[id].users++;
+		g_open[g_nopen++] = id;
+		if (APR_PATH_MUTATION != 12)
+			pthread_mutex_unlock(&g_lk);
+
+		/* the same device is the same mount, so its kind is the one the resolve found */
+		struct apr_name now = { .host = host, .made_up_ino = was.made_up_ino };
+		uint64_t size;
+		const char *why = NULL;
+		int fd = ariel_file_open_host_ro(host, app0);
+		const int e = fd < 0 ? -fd : 0;
+		if (e == ENOENT || e == ENOTDIR) {
+			why = "the file is no longer there (deleted, renamed or its drive gone since it was resolved)";
+		} else if (e) {
+			why = e == EMFILE || e == ENFILE ? NO_DESCRIPTOR(e) : strerror(e);
+		} else if (APR_PATH_MUTATION != 9 && (!identify(fd, &now, &size) || !same_file(&was, &now))) {
+			why = "another file is in its place since it was resolved; it is not read for the first";
+			ariel_file_close_ro(fd);
+		}
+
+		if (APR_PATH_MUTATION != 12)
+			pthread_mutex_lock(&g_lk);
+		g_files[id].users--;
+		g_files[id].fd = why ? -1 : fd;
+		pthread_cond_broadcast(&g_idle);
+		if (!why)
+			break;
+		uint32_t k = 0;
+		while (g_open[k] != id)
+			k++;
+		g_open[k] = g_open[--g_nopen];
+		if (strcmp(g_files[id].name.host, host))
+			continue;       /* renamed, and resolved by its new name */
+		if ((e == EMFILE || e == ENFILE) && close_one())
+			continue;
+		pthread_mutex_unlock(&g_lk);
+		char what[60];
+		snprintf(what, sizeof what, "opening the file of id %u,", id);
+		stop_file(what, host, why);
+	}
+	g_files[id].users++;
+	g_files[id].used = ++g_uses;
+	const int fd = g_files[id].fd;
+	pthread_mutex_unlock(&g_lk);
+	return fd;
+}
+
+static void file_done(uint32_t id)
+{
+	pthread_mutex_lock(&g_lk);
+	if (!--g_files[id].users)
+		pthread_cond_broadcast(&g_idle);
+	pthread_mutex_unlock(&g_lk);
+}
+
+/* a title's path opened; a negative FreeBSD errno when there is no such file. Having no descriptor to
+ * look with is not that answer: APR gives back its own, then stops */
+static int open_title_path(const char *path)
+{
+	for (;;) {
+		const int fd = ariel_file_open_ro(path);
+		if (fd != -BSD_EMFILE && fd != -BSD_ENFILE)
+			return fd;
+		pthread_mutex_lock(&g_lk);
+		const bool freed = close_one();
+		pthread_mutex_unlock(&g_lk);
+		if (!freed)
+			stop_file("resolving", path, NO_DESCRIPTOR(-fd));
+	}
+}
+
 /* one path: true with its id and size */
 static bool resolve(const char *path, uint32_t *id, uint64_t *size)
 {
 	if (!path)
 		return false;
-	int fd = ariel_file_open_ro(path);
+	int fd = open_title_path(path);
 	if (fd < 0)
 		return false;
-	struct stat st;
-	if (fstat(fd, &st) || !S_ISREG(st.st_mode)) {
-		close(fd);
+	char link[40], host[PATH_MAX];
+	struct apr_file f = { .name.host = host, .app0 = ariel_file_is_app0(fd), .fd = -1 };
+	struct statfs fs;
+	if (!identify(fd, &f.name, &f.size) || fstatfs(fd, &fs)) {
+		ariel_file_close_ro(fd);
 		return false;
 	}
+	f.name.made_up_ino = fs.f_type == MSDOS_SUPER_MAGIC || fs.f_type == EXFAT_SUPER_MAGIC;
+	snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+	const ssize_t n = readlink(link, host, sizeof host);
+	if (n <= 0 || n == (ssize_t)sizeof host)
+		stop_file("resolving", path, "its Linux path cannot be read or is too long");
+	host[n] = 0;
+
 	pthread_mutex_lock(&g_lk);
 	uint32_t i;
-	for (i = 0; i < g_nfiles; i++)
-		if (g_files[i].dev == st.st_dev && g_files[i].ino == st.st_ino)
+	for (;;) {
+		for (i = 0; i < g_nfiles && !same_file(&g_files[i].name, &f.name); i++)
+			;
+		if (i < g_nfiles || f.app0 || g_nopen < APR_OPEN_MAX)
 			break;
+		close_one();            /* it may have waited: look again */
+	}
+	bool kept = false;
 	if (i < g_nfiles) {
-		close(fd);
+		/* the path that names it now: the first may be gone since (a rename) */
+		if (strcmp(g_files[i].name.host, host)) {
+			char *now = strdup(host);
+			if (now) {
+				free(g_files[i].name.host);
+				g_files[i].name.host = now;
+			}
+		}
 	} else {
 		if (g_nfiles == g_cap) {
 			uint32_t cap = g_cap ? g_cap * 2 : 256;
-			struct apr_file *n = realloc(g_files, cap * sizeof *n);
-			if (!n) {
-				pthread_mutex_unlock(&g_lk);
-				close(fd);
-				return false;
+			struct apr_file *more = realloc(g_files, cap * sizeof *more);
+			if (more) {
+				g_files = more;
+				g_cap = cap;
 			}
-			g_files = n;
-			g_cap = cap;
 		}
-		g_files[i] = (struct apr_file){ fd, st.st_dev, st.st_ino, (uint64_t)st.st_size };
-		g_nfiles++;
+		if (g_nfiles == g_cap || !(f.name.host = strdup(host))) {
+			pthread_mutex_unlock(&g_lk);
+			stop_file("resolving", path, "no memory for its id");
+		}
+		g_files[g_nfiles++] = f;
+		/* a file the title can delete or replace stays open while there is room, so its id goes on
+		 * reading what was resolved */
+		if (!f.app0) {
+			keep_open(i, fd);
+			kept = true;
+		}
+		if (APR_PATH_MUTATION == 8)
+			kept = true;
 	}
 	uint64_t sz = g_files[i].size;
 	pthread_mutex_unlock(&g_lk);
+	if (!kept)
+		ariel_file_close_ro(fd);
 	*id = i;
 	if (size)
 		*size = sz;
@@ -160,7 +417,9 @@ static bool resolve_entry(const struct path_list *l, uint32_t i)
 	}
 	uint32_t id = INVALID_ID;
 	uint64_t size = 0;
+	ariel_defer_begin();    /* a raised handler must not run with the lock held */
 	const bool found = resolve(path, &id, &size);
+	ariel_defer_end();
 	l->ids[i] = id;
 	if (l->sizes)
 		l->sizes[i] = size;
@@ -274,16 +533,27 @@ int sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizesForEach(const char *p
 	return resolve_one_by_one(&(struct path_list){ prefix, paths, count, ids, sizes }, results);
 }
 
+/* the size kept for an id; false: no such id */
+static bool known_id(uint32_t id, uint64_t *bytes)
+{
+	if (APR_PATH_MUTATION != 11)
+		ariel_defer_begin();    /* a raised handler must not run with the lock held */
+	pthread_mutex_lock(&g_lk);
+	const bool known = id < g_nfiles;
+	*bytes = known ? g_files[id].size : 0;
+	pthread_mutex_unlock(&g_lk);
+	if (APR_PATH_MUTATION != 11)
+		ariel_defer_end();
+	return known;
+}
+
 /* an id's size. An unknown id is errno 45 before the pointer is looked at, *size left alone: a payload
  * on a PS5 11.60 got that for three ids (lot5-ampr.md, A3); a known id with a null pointer was not tried */
 int sceKernelAprGetFileSize(uint32_t id, uint64_t *size)
 {
 	ARIEL_CALL_HOT("%u, %p", id, (void *)size);
-	pthread_mutex_lock(&g_lk);
-	const bool known = id < g_nfiles;
-	const uint64_t bytes = known ? g_files[id].size : 0;
-	pthread_mutex_unlock(&g_lk);
-	if (!known)
+	uint64_t bytes;
+	if (!known_id(id, &bytes))
 		return fail(APR_PATH_MUTATION == 4 ? BSD_EINVAL : BSD_EOPNOTSUPP);
 	if (!size)
 		return fail(BSD_EINVAL);
@@ -291,13 +561,27 @@ int sceKernelAprGetFileSize(uint32_t id, uint64_t *size)
 	return 0;
 }
 
-/* for the command-buffer reads to come: the Linux descriptor behind an id, or -1 */
-int ariel_apr_fd(uint32_t id)
+/* what sceKernelStat answers for the file behind an id (research/clean-room/title-i-libkernel.md,
+ * section 3), read now from the file itself: the present size, and file_use's rule for one that is gone.
+ * An unknown id is errno 45 before the pointer is looked at, *stat left alone: measured by a third
+ * party on a PS5 11.60. A known id with a null pointer was not measured: errno 22, as
+ * sceKernelAprGetFileSize (D2). A pointer that cannot be written faults (D3) */
+int sceKernelAprGetFileStat(uint32_t id, struct ps5_stat *stat)
 {
-	pthread_mutex_lock(&g_lk);
-	int fd = id < g_nfiles ? g_files[id].fd : -1;
-	pthread_mutex_unlock(&g_lk);
-	return fd;
+	ARIEL_CALL_HOT("%u, %p", id, (void *)stat);
+	if (APR_PATH_MUTATION == 7 && !stat)
+		return fail(BSD_EINVAL);
+	uint64_t bytes;
+	if (!known_id(id, &bytes))
+		return fail(BSD_EOPNOTSUPP);
+	if (!stat)
+		return fail(BSD_EINVAL);
+	ariel_defer_begin();    /* a raised handler must not run with the file in use or the lock held */
+	const int fd = file_use(id);
+	const int e = ariel_file_stat_fd(fd, stat);
+	file_done(id);
+	ariel_defer_end();
+	return e ? fail(e) : 0;
 }
 
 /* ======================================== submission ======================================== */
@@ -315,7 +599,7 @@ static uint32_t g_issued, g_completed;  /* ids run in order, so completed = the 
 
 static void run_read(const struct apr_read_file *r)
 {
-	int fd = ariel_apr_fd(r->file_id);
+	int fd = file_use(r->file_id);
 	char why[200];
 	if (fd < 0) {
 		snprintf(why, sizeof why, "APR: ReadFile of unknown file id %u\n", r->file_id);
@@ -327,9 +611,15 @@ static void run_read(const struct apr_read_file *r)
 		size_t want = r->size - done > (1u << 30) ? (1u << 30) : (size_t)(r->size - done);
 		ssize_t got = pread(fd, dst + done, want, (off_t)(r->offset + done));
 		if (got < 0) {
-			snprintf(why, sizeof why, "APR: ReadFile id %u at %#llx: Linux errno %d\n", r->file_id,
-				 (unsigned long long)(r->offset + done), errno);
-			ariel_stop(why);
+			const int e = errno;
+			char what[80], host[PATH_MAX];
+			snprintf(why, sizeof why, "Linux errno %d (%s)", e, strerror(e));
+			snprintf(what, sizeof what, "ReadFile id %u at %#llx, of", r->file_id,
+				 (unsigned long long)(r->offset + done));
+			pthread_mutex_lock(&g_lk);
+			snprintf(host, sizeof host, "%s", g_files[r->file_id].name.host);
+			pthread_mutex_unlock(&g_lk);
+			stop_file(what, host, why);
 		}
 		if (got == 0) {
 			memset(dst + done, 0, (size_t)(r->size - done));    /* past the end of the file */
@@ -337,6 +627,7 @@ static void run_read(const struct apr_read_file *r)
 		}
 		done += (uint64_t)got;
 	}
+	file_done(r->file_id);
 }
 
 #define EVFILT_AMPR (-25)

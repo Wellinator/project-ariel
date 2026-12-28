@@ -57,8 +57,9 @@ the executable in `private/`) is marked "(title A)".
   Type entry: `{u32 key; u32 slot << 2 | bank; u32 0}`; the title masks the word to its low 10 bits.
   The full interface: `research/clean-room/agc-defaults.md` section 2.
 - **Which table a version gets**: 10 and 12 one set of groups (128 public, 28 internal), 11 and 13
-  the other (137 public, 24 internal), after the keys the titles look up; 8 has internal groups only
-  (22), which the system sends; any other version stops the run with a message.
+  the other (137 public, 24 internal), 7 a third (126 public, 21 internal; "Version 7" below), after the
+  keys the titles look up; 8 has internal groups only (22), which the system sends; any other version stops
+  the run with a message.
 - **The data, since 2026-12-22**: written clean-room from permissive sources. One row per entry, each
   with its source or its reason, in `research/clean-room/agc-defaults.tsv`; the rules in
   `research/clean-room/agc-defaults.md`; `tools/agc_regdefs.py` generates `system/libs/agc_regdefs.c`
@@ -115,12 +116,37 @@ the executable in `private/`) is marked "(title A)".
   (control of the low-byte rule). `make -C system check` builds `test_agc` five more times with
   `AGC_CTX_MUTATION` 1-5 (agc.c: 1 no version gate, 2 no trinity call, 3 the patch at 0x213, 4 the
   value 0x2401, 5 the whole answer instead of its low byte) and requires each to fail.
+- **Version 7** (title I, SDK 1.00; read 2026-12-23): title I calls `sceAgcInit_0090(&static, 7)`, then
+  `sceAgcGetRegisterDefaults2(7)` and `sceAgcGetRegisterDefaults2Internal(7)`, once each and in that order. It
+  does not import the unversioned `sceAgcGetRegisterDefaults()` or `sceAgcGetDefaultCxStateFlat`. A non-zero
+  answer to the init ends its start-up.
+  - **Its walk** is title A's: 12-byte entries, count at +0x38, entries at +0x30, bank `word & 3`, slot
+    `(word & 0x3fc) >> 2`. A missing key, or a NULL group, leaves an all-ones pair, no stop.
+  - **Public keys: 126**, all with data already: version 10's 128 without `UcMemoryMappingMask` (0x4cc673a0) and
+    `CxDualSourceBlendControl` (0xa6d12629). It copies 97 pairs of 43 groups (16 of the render target, 16 of the
+    depth target, 10 of the viewport) and discards what it finds for the other 83 keys.
+  - **Internal keys: 21**: version 8's 22 without `CxNggModeCntl` (0xd427322f). It uses none of what it finds, so
+    these groups matter only as what the system writes after its preamble.
+  - **7 is a version of its own**: in both getters of the libSceAgc module of title D's backup (above) the
+    jump table's entry 7 is a case no other version shares, with a builder of its own, except on the module's
+    `0x840f00` word, where every version up to 12 but 11 gets one table. Only the switch was read, not the tables.
+  - **What is not shown**: that version 7's values equal the other versions'. The sources (Kyty's
+    table is version 8's; AMD, RADV) do not tell versions apart, so Ariel gives a shared key the shared
+    value. The number of pairs is confirmed by title I's copies for the 43 groups only. The two public keys and the internal one it does not ask for are left out.
+
+  Ariel: tables of their own (`v7p`, `v7i` in the TSV, no new row); the preamble is followed by version 7's
+  internal groups (3 context, 15 SH; `PA_SC_NGG_MODE_CNTL` keeps the preamble's 0x200, version 8's value); a first
+  `sceAgcInit*(7)` builds the context-state list, 481 pairs, since title I calls
+  `sceAgcDcbContextStateOp_0100` with operations 3 and 2. The module's trinity rule covers it (below 11): no
+  0x212 pair, so a trinity answer would only print the message. Checked off the board: title I's own walk,
+  run on these tables on a PC, finds every key and stores only their pairs. On the board (2026-12-23, title I's
+  fifth run) both getters were called and its start-up went on; no GPU work has used the values yet.
 - The table lives in memory of its own (allocated once per table, never freed), written
   before it is handed out; the same pointer on every call.
 - Test (`system/test_agc.c`): every group found by its key through the title's own lookup, with its
   registers; the tables equal to the TSV, which the test reads itself; one value per offset in a
   version; the slots in the order of the keys; the register counts per bank; two of Kyty's values
-  (CB_COLOR_CONTROL `0x00cc0010`, DB_ALPHA_TO_MASK `0x0000aa00`); versions 9 and 14 and a getter for
+  (CB_COLOR_CONTROL `0x00cc0010`, DB_ALPHA_TO_MASK `0x0000aa00`); versions 6, 9 and 14 and a getter for
   8 stop. Controls: one expected value changed gives exactly one mismatch, and builds with defective
   data (`tools/agc_regdefs_test.py --mutant`) must fail.
 

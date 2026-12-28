@@ -3,18 +3,26 @@
  * Project Ariel - board-free test of libSceAmpr's recording calls and measures (libs/ampr.c) and of
  * libkernel's path calls (libs/kernel_apr.c) against research/clean-room/lot5-ampr.md: the order of
  * the refusals, the ranges at their edges, whole records, every size step with its record, the markers, the open
- * map and the read flag, the eight path calls. What the records do when they run, and the calls'
+ * map and the read flag, the eight path calls, the descriptors the files behind the ids take. What the records do when they run, and the calls'
  * ordinary use, are test_files.c's. Run by `make -C system check-ampr`, which also builds this
  * program against the two libraries with one rule broken (AMPR_MUTATION, APR_PATH_MUTATION: their
  * headers) and requires each to fail the check that names the rule.
  */
 #define _GNU_SOURCE
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/magic.h>
+#include <pthread.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/vfs.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -24,10 +32,13 @@
 struct ariel_process g_ariel;
 static __thread uint8_t g_block[ARIEL_TLS_BLOCK] __attribute__((aligned(64), tls_model("local-exec")));
 struct ariel_thread *ariel_thread(void) { return (struct ariel_thread *)(void *)g_block; }
+static int g_stop_to_stderr;    /* the cases that throw their long log away */
 void ariel_stop(const char *why)
 {
 	printf("[stop] %s", why);
 	fflush(stdout);
+	if (g_stop_to_stderr)
+		dprintf(2, "[stop] %s", why);
 	_exit(9);
 }
 uint64_t sceKernelGetProcessTimeCounter(void) { return 1; }
@@ -40,6 +51,80 @@ int __wrap_ariel_file_open_ro(const char *path)
 {
 	snprintf(g_looked_up, sizeof g_looked_up, "%s", path);
 	return __real_ariel_file_open_ro(path);
+}
+
+/* an exFAT drive as Linux shows it: the file system's magic, an inode number made up each time, and the
+ * creation time the case gives (g_born_ns after the second g_born_s) */
+static int g_exfat;
+static int64_t g_born_s = 1700000000;
+static uint32_t g_born_ns;
+int __real_fstatfs(int fd, struct statfs *fs);
+int __wrap_fstatfs(int fd, struct statfs *fs);
+int __wrap_fstatfs(int fd, struct statfs *fs)
+{
+	const int r = __real_fstatfs(fd, fs);
+	if (!r && g_exfat)
+		fs->f_type = EXFAT_SUPER_MAGIC;
+	return r;
+}
+int __real_statx(int fd, const char *path, int flags, unsigned mask, struct statx *st);
+int __wrap_statx(int fd, const char *path, int flags, unsigned mask, struct statx *st);
+int __wrap_statx(int fd, const char *path, int flags, unsigned mask, struct statx *st)
+{
+	static uint64_t made_up = 1ull << 40;
+	const int r = __real_statx(fd, path, flags, mask, st);
+	if (!r && g_exfat) {
+		st->stx_ino = made_up++;
+		st->stx_mask |= STATX_BTIME;
+		st->stx_btime.tv_sec = g_born_s;
+		st->stx_btime.tv_nsec = g_born_ns;
+	}
+	return r;
+}
+
+/* the title's exception raised on this thread with a lock just taken: the g_raise_at-th from now */
+static __thread int g_raise_at;
+int __real_pthread_mutex_lock(pthread_mutex_t *m);
+int __wrap_pthread_mutex_lock(pthread_mutex_t *m);
+int __wrap_pthread_mutex_lock(pthread_mutex_t *m)
+{
+	const int r = __real_pthread_mutex_lock(m);
+	if (g_raise_at && !--g_raise_at)
+		raise(ARIEL_RAISE_SIGNAL);
+	return r;
+}
+
+/* a drive that takes its time to open a file: until the case says so, or 5 s */
+static int g_gate, g_gate_reached, g_gate_open, g_gate_late, g_host_opens;
+int __real_ariel_file_open_host_ro(const char *host, bool app0);
+int __wrap_ariel_file_open_host_ro(const char *host, bool app0);
+int __wrap_ariel_file_open_host_ro(const char *host, bool app0)
+{
+	__atomic_fetch_add(&g_host_opens, 1, __ATOMIC_SEQ_CST);
+	if (g_gate) {
+		__atomic_store_n(&g_gate_reached, 1, __ATOMIC_SEQ_CST);
+		int ms = 0;
+		while (!__atomic_load_n(&g_gate_open, __ATOMIC_SEQ_CST) && ms++ < 5000)
+			usleep(1000);
+		if (ms > 5000)
+			g_gate_late = 1;
+	}
+	return __real_ariel_file_open_host_ro(host, app0);
+}
+
+/* a slow drive: the time for the other threads to open more files than APR holds, with this one in use */
+static int g_slow, g_read_fails;
+ssize_t __real_pread(int fd, void *to, size_t n, off_t at);
+ssize_t __wrap_pread(int fd, void *to, size_t n, off_t at);
+ssize_t __wrap_pread(int fd, void *to, size_t n, off_t at)
+{
+	if (g_slow)
+		usleep(500);
+	if (g_read_fails) {
+		errno = EIO;
+		return -1;
+	}
+	return __real_pread(fd, to, n, at);
 }
 
 typedef struct apr_cmdbuf cb;
@@ -108,6 +193,11 @@ int sceKernelAprResolveFilepathsWithPrefixToIdsForEach(const char *, const char 
 int sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizesForEach(const char *, const char **, uint32_t, uint32_t *,
 								   uint64_t *, int *);
 int sceKernelAprGetFileSize(uint32_t, uint64_t *);
+int sceKernelAprGetFileStat(uint32_t, void *);
+int sceKernelAprSubmitCommandBufferAndGetId(const cb *, uint32_t, uint32_t *);
+int sceKernelAprWaitCommandBuffer(uint32_t);
+int sceKernelOpen(const char *, int, uint16_t);
+int sceKernelClose(int);
 
 #define EINVAL_ ((int)0x80020016u)
 #define EPERM_ ((int)0x80020001u)
@@ -1111,6 +1201,21 @@ static void put(const char *dir, const char *name, const char *text)
 	}
 }
 
+/* sceKernelAprGetFileStat of an id no file has: -1, errno 45 with and without a pointer, the
+ * structure left alone (title-i-libkernel.md, 3.1; what it fills is test_files.c's) */
+static void stat_unknown(const char *what, uint32_t id)
+{
+	uint8_t st[120], before[120];
+	memset(st, 0xA5, sizeof st);
+	memcpy(before, st, sizeof st);
+	for (int null = 0; null < 2; null++) {
+		ariel_thread()->errno_bsd = 0;
+		check(what, "", (uint32_t)sceKernelAprGetFileStat(id, null ? NULL : st), 0xFFFFFFFFu);
+		check(what, null ? ": errno 45 before the pointer" : ": errno 45", (uint32_t)ariel_thread()->errno_bsd, 45);
+	}
+	check(what, ": the structure left alone", !memcmp(st, before, sizeof st), 1);
+}
+
 static void paths(void)
 {
 	const char *full[2] = { "/app0/dir/one.bin", "/app0/dir/two.bin" };
@@ -1119,6 +1224,7 @@ static void paths(void)
 	ariel_thread()->errno_bsd = 0;
 	check("file size: id 0 before any file", "", sceKernelAprGetFileSize(0, sz) == -1 && ariel_thread()->errno_bsd == 45 &&
 	      sz[0] == 81, 1);
+	stat_unknown("file stat: id 0 before any file", 0);
 	check("setup: the two files", "", (uint32_t)sceKernelAprResolveFilepathsToIdsAndFileSizes(full, 2, g_id, sz, NULL), 0);
 	check("setup: two ids and sizes", "", g_id[0] != g_id[1] && sz[0] == g_size[0] && sz[1] == g_size[1], 1);
 	for (int f = 0; f < 8; f++) {
@@ -1190,7 +1296,423 @@ static void paths(void)
 	check("file size: a known id, a null pointer", "", (uint32_t)sceKernelAprGetFileSize(g_id[0], NULL), 0xFFFFFFFFu);
 	check("file size: a known id, a null pointer", ": errno 22", (uint32_t)ariel_thread()->errno_bsd, 22);
 	check("file size: a known id", "", sceKernelAprGetFileSize(g_id[1], &size) == 0 && size == g_size[1], 1);
+
+	/* sceKernelAprGetFileStat */
+	for (int i = 0; i < 3; i++)
+		stat_unknown("file stat: an unknown id", unknown[i]);
+	ariel_thread()->errno_bsd = 0;
+	check("file stat: a known id, a null pointer", "", (uint32_t)sceKernelAprGetFileStat(g_id[0], NULL), 0xFFFFFFFFu);
+	check("file stat: a known id, a null pointer", ": errno 22", (uint32_t)ariel_thread()->errno_bsd, 22);
 }
+
+/* ---- the files behind the ids and the process's descriptors (apr.md, "The files behind the ids") ----
+ * Each case is a child of its own with a limit of 256 descriptors. APR may hold APR_HELD of them */
+
+#if !defined AMPR_MUTATION && (!defined APR_PATH_MUTATION || APR_PATH_MUTATION >= 8)
+#define MANY 3000
+#define APR_HELD 32
+#define READERS 8       /* the last two only read, the others only look: these open files all the while */
+static uint32_t g_many[MANY];
+static int g_reads_wrong, g_stats_wrong;
+
+static uint32_t many_words(uint32_t i) { return 4096 + i; }
+
+static void many_put(const char *dir, const char *name, uint32_t i)
+{
+	char p[600];
+	snprintf(p, sizeof p, "%s/%s", dir, name);
+	FILE *f = fopen(p, "w");
+	for (uint32_t k = 0; f && k < many_words(i); k++) {
+		const uint32_t w = i << 16 | k;
+		fwrite(&w, 4, 1, f);
+	}
+	if (f)
+		fclose(f);
+}
+
+/* the whole file of an id, and that nothing but file i came */
+static int read_is(uint32_t id, uint32_t i)
+{
+	static __thread uint32_t got[4096 + MANY];
+	struct bench t;
+	uint32_t run = 0, k = 0;
+	make(&t);
+	memset(got, 0xFF, sizeof got);
+	if (sceAmprAprCommandBufferReadFile(&t.b, &t.gather, &t.scatter, id, got, many_words(i) * 4, 0) ||
+	    sceKernelAprSubmitCommandBufferAndGetId(&t.b, 0, &run) || sceKernelAprWaitCommandBuffer(run))
+		return 0;
+	while (k < many_words(i) && got[k] == (i << 16 | k))
+		k++;
+	return k == many_words(i);
+}
+
+static void *reader(void *arg)
+{
+	uint32_t x = 12345 + (uint32_t)(uintptr_t)arg * 7919;
+	for (int n = 0; n < 20000; n++) {
+		int64_t st[15];
+		x = x * 1103515245u + 12345u;
+		const uint32_t i = (x >> 8) % MANY;
+		/* the APR thread reads while the others look at files on their own threads */
+		if ((uintptr_t)arg >= READERS - 2) {
+			if (n < 300 && !read_is(g_many[i], i))
+				__atomic_fetch_add(&g_reads_wrong, 1, __ATOMIC_RELAXED);
+			continue;
+		}
+		if (sceKernelAprGetFileStat(g_many[i], st) || st[9] != many_words(i) * 4)       /* st_size at 0x48 */
+			__atomic_fetch_add(&g_stats_wrong, 1, __ATOMIC_RELAXED);
+	}
+	return NULL;
+}
+
+static int descriptors(void)
+{
+	int n = -1;     /* the directory's own */
+	DIR *d = opendir("/proc/self/fd");
+	for (struct dirent *e; d && (e = readdir(d));)
+		n += e->d_name[0] != '.';
+	if (d)
+		closedir(d);
+	return n;
+}
+
+static int title_opens(void)
+{
+	const int fd = sceKernelOpen("/app0/dir/one.bin", 0, 0);
+	sceKernelClose(fd);
+	return fd;
+}
+
+static void limit_256(void)
+{
+	struct rlimit l;
+	getrlimit(RLIMIT_NOFILE, &l);
+	l.rlim_cur = 256;
+	setrlimit(RLIMIT_NOFILE, &l);
+}
+
+static void resolve_many(const char *format, uint32_t from, uint32_t n, uint32_t *ids)
+{
+	static char name[MANY][64];
+	static const char *list[MANY];
+	for (uint32_t i = 0; i < n; i++) {
+		snprintf(name[i], sizeof name[i], format, from + i);
+		list[i] = name[i];
+	}
+	uint32_t at = 0;
+	if (sceKernelAprResolveFilepathsToIds(list, n, ids, &at)) {
+		printf("[child] \"%s\" did not resolve\n", name[at]);
+		exit(8);
+	}
+}
+
+/* what the calls leave on disk or in the table is the parent's: each line is a [child] line it wants */
+static void many_case(void *arg)
+{
+	(void)arg;
+	static uint32_t again[MANY];
+	pthread_t t[READERS];
+	const int lowest = title_opens(), before = descriptors();
+	resolve_many("/app0/many/f%u.bin", 0, MANY, g_many);
+	int in_order = 1;
+	for (uint32_t i = 0; i < MANY; i++)
+		in_order &= g_many[i] == g_many[0] + i;
+	dprintf(2, "[child] ids in order %d\n", in_order);
+	dprintf(2, "[child] title's number kept %d\n", title_opens() == lowest);
+	g_slow = 1;
+	for (uintptr_t k = 0; k < READERS; k++)
+		pthread_create(&t[k], NULL, reader, (void *)k);
+	for (int k = 0; k < READERS; k++)
+		pthread_join(t[k], NULL);
+	g_slow = 0;
+	dprintf(2, "[child] wrong: %d reads, %d stats\n", g_reads_wrong, g_stats_wrong);
+	dprintf(2, "[child] descriptors within bound %d\n", descriptors() <= before + APR_HELD && title_opens() <= lowest + APR_HELD);
+	resolve_many("/app0/MANY/F%u.BIN", 0, 200, again);
+	dprintf(2, "[child] ids kept %d\n", !memcmp(again, g_many, 200 * sizeof *again));
+	/* the title takes every descriptor there is: APR closes one of its own for the next file */
+	while (dup(0) >= 0)
+		;
+	resolve_many("/app0/many/f%u.bin", 0, 200, again);
+	int ok = 1;
+	for (uint32_t i = 0; i < 100; i++)
+		ok &= read_is(g_many[i], i);
+	dprintf(2, "[child] with none left %d\n", ok && !memcmp(again, g_many, 200 * sizeof *again));
+}
+
+static void none_left_case(void *arg)
+{
+	(void)arg;
+	const char *p[1] = { "/app0/many/f0.bin" };
+	uint32_t id, at;
+	while (dup(0) >= 0)
+		;
+	dprintf(2, "[child] answered %d\n", sceKernelAprResolveFilepathsToIds(p, 1, &id, &at));
+}
+
+/* a file of the title's changed after its resolve: 0 gone, 1 another in its place, both after APR closed
+ * it; 2 deleted, 3 renamed over while APR still had it open; 4 renamed and resolved by the new name */
+static void changed_case(void *arg)
+{
+	const int which = (int)(uintptr_t)arg, data = which >= 2;
+	const char *host = data ? getenv("TEST_DATA") : getenv("TEST_MANY");
+	const char *p[1] = { data ? "/data/x.bin" : "/app0/many/x.bin" }, *q[1] = { "/data/y.bin" };
+	char x[700], y[700];
+	uint32_t id = 0, other = 0, ids[2 * APR_HELD], at;
+	snprintf(x, sizeof x, "%s/x.bin", host);
+	snprintf(y, sizeof y, "%s/y.bin", host);
+	many_put(host, "x.bin", 7);
+	if (sceKernelAprResolveFilepathsToIds(p, 1, &id, &at)) {
+		dprintf(2, "[child] \"%s\" did not resolve\n", p[0]);
+		return;
+	}
+	int first = read_is(id, 7);
+	resolve_many("/app0/many/f%u.bin", 0, 2 * APR_HELD, ids);
+	for (uint32_t i = 0; i < 2 * APR_HELD; i++)     /* only files of /app0 are closed for these */
+		first &= read_is(ids[i], i);
+	if (which == 0 || which == 2) {
+		unlink(x);
+	} else if (which == 4) {
+		rename(x, y);
+		sceKernelAprResolveFilepathsToIds(q, 1, &other, &at);
+	} else {
+		if (which == 1)
+			unlink(x);      /* the next file may get its inode number */
+		many_put(host, "y.bin", 7 + (uint32_t)which);
+		rename(y, x);
+		sceKernelAprResolveFilepathsToIds(p, 1, &other, &at);
+	}
+	if (which == 1)
+		dprintf(2, "[child] a new id %d\n", other != id);
+	dprintf(2, "[child] first %d, now %d, ids %s\n", first, read_is(id, 7), other == id ? "equal" : "differ");
+}
+
+/* the files read again from the drive, whose creation times are steps of 10 ms */
+static void exfat_case(void *arg)
+{
+	(void)arg;
+	uint32_t ids[100], again[100];
+	g_exfat = 1;
+	g_born_ns = 129999999;
+	resolve_many("/app0/many/f%u.bin", 0, 100, ids);
+	g_born_ns = 120000000;
+	resolve_many("/app0/MANY/F%u.BIN", 0, 100, again);
+	int ok = 1;
+	for (uint32_t i = 0; i < 100; i++)
+		ok &= read_is(ids[i], i);
+	dprintf(2, "[child] same ids %d, read %d\n", !memcmp(ids, again, sizeof ids), ok);
+}
+
+/* 0: a file with nothing in it, read again with the time its entry was given before; 1: another file,
+ * made in the next step of 10 ms */
+static void exfat_time_case(void *arg)
+{
+	const char *p[1] = { "/app0/many/x.bin" };
+	char x[700];
+	int64_t st[15];
+	uint32_t id, at;
+	snprintf(x, sizeof x, "%s/x.bin", getenv("TEST_MANY"));
+	if (arg)
+		many_put(getenv("TEST_MANY"), "x.bin", 7);
+	else
+		close(open(x, O_WRONLY | O_CREAT | O_TRUNC, 0644));
+	g_exfat = 1;
+	g_born_ns = 120000000;
+	if (sceKernelAprResolveFilepathsToIds(p, 1, &id, &at))
+		return;
+	if (arg)
+		g_born_ns = 130000000;
+	else
+		g_born_s--;
+	dprintf(2, "[child] stat %d\n", sceKernelAprGetFileStat(id, st));
+}
+
+/* a title's handler that ends its thread, behind the rule of kernel_exception.c's on_raise */
+static void ends_the_thread(int sig)
+{
+	(void)sig;
+	struct ariel_thread *at = ariel_thread();
+	if (__atomic_load_n(&at->defer, __ATOMIC_RELAXED))
+		__atomic_store_n(&at->pending, 1, __ATOMIC_RELAXED);
+	else
+		pthread_exit((void *)1);
+}
+
+/* one call with the exception raised at its n-th lock: 0 the size, 1 the stat, 2 the resolve */
+struct raised { int call, n; uint32_t id; };
+static void *raised_call(void *arg)
+{
+	const struct raised *r = arg;
+	const char *p[1] = { "/app0/many/f1.bin" };
+	uint64_t size;
+	uint32_t id, at;
+	int64_t st[15];
+	g_raise_at = r->n;
+	if (r->call == 0)
+		sceKernelAprGetFileSize(r->id, &size);
+	else if (r->call == 1)
+		sceKernelAprGetFileStat(r->id, st);
+	else
+		sceKernelAprResolveFilepathsToIds(p, 1, &id, &at);
+	return NULL;
+}
+
+#define RAISED_ROUNDS 50
+static void handler_case(void *arg)
+{
+	(void)arg;
+	static const struct { int call, n; } at[] = { { 0, 1 }, { 1, 1 }, { 1, 2 }, { 1, 3 }, { 2, 1 }, { 2, 2 } };
+	struct sigaction sa = { .sa_handler = ends_the_thread };
+	uint32_t id;
+	int64_t st[15];
+	int ended = 0;
+	alarm(20);
+	sigaction(ARIEL_RAISE_SIGNAL, &sa, NULL);
+	resolve_many("/app0/many/f%u.bin", 0, 1, &id);
+	int ok = !sceKernelAprGetFileStat(id, st);      /* open from here on: a stat takes the lock 3 times */
+	for (int k = 0; k < RAISED_ROUNDS; k++)
+		for (size_t c = 0; c < sizeof at / sizeof *at; c++) {
+			struct raised r = { at[c].call, at[c].n, id };
+			pthread_t t;
+			void *how = NULL;
+			pthread_create(&t, NULL, raised_call, &r);
+			pthread_join(t, &how);
+			ended += how == (void *)1;
+		}
+	uint64_t size = 0;
+	ok &= !sceKernelAprGetFileSize(id, &size) && size == many_words(0) * 4 && read_is(id, 0);
+	dprintf(2, "[child] ended %d of %d, then %d\n", ended, RAISED_ROUNDS * (int)(sizeof at / sizeof *at), ok);
+}
+
+static void *stat_it(void *arg)
+{
+	int64_t st[15];
+	return (void *)(uintptr_t)(!sceKernelAprGetFileStat(*(uint32_t *)arg, st) && st[9] == many_words(0) * 4);
+}
+
+/* two threads ask for a file the drive is slow to open, and a third goes on meanwhile */
+static void slow_open_case(void *arg)
+{
+	(void)arg;
+	uint32_t ids[2], more;
+	pthread_t t[2];
+	uint64_t size = 0;
+	void *right[2];
+	resolve_many("/app0/many/f%u.bin", 0, 2, ids);
+	g_gate = 1;
+	pthread_create(&t[0], NULL, stat_it, &ids[0]);
+	while (!__atomic_load_n(&g_gate_reached, __ATOMIC_SEQ_CST))
+		usleep(100);
+	pthread_create(&t[1], NULL, stat_it, &ids[0]);
+	const int ok = !sceKernelAprGetFileSize(ids[1], &size) && size == many_words(1) * 4;
+	resolve_many("/app0/many/f%u.bin", 2, 1, &more);
+	__atomic_store_n(&g_gate_open, 1, __ATOMIC_SEQ_CST);
+	pthread_join(t[0], &right[0]);
+	pthread_join(t[1], &right[1]);
+	dprintf(2, "[child] others went on %d\n", ok && !g_gate_late);
+	dprintf(2, "[child] both right %d, opened %d\n", right[0] && right[1], g_host_opens);
+}
+
+static void read_fails_case(void *arg)
+{
+	(void)arg;
+	uint32_t id;
+	resolve_many("/app0/many/f%u.bin", 0, 1, &id);
+	g_read_fails = 1;
+	read_is(id, 0);
+}
+
+/* in_child with the limit, and only what the case says (stderr) and the stop: the file log is long */
+static int limited_child(void (*fn)(void *), void *arg, char *out, size_t n)
+{
+	int p[2], st = 0;
+	fflush(stdout);
+	if (pipe(p))
+		return -1;
+	const pid_t pid = fork();
+	if (!pid) {
+		const int null = open("/dev/null", O_WRONLY);
+		dup2(null, 1);
+		dup2(p[1], 2);
+		close(null);
+		close(p[0]);
+		close(p[1]);
+		alarm(60);
+		limit_256();
+		g_stop_to_stderr = 1;
+		fn(arg);
+		_exit(0);
+	}
+	close(p[1]);
+	size_t got = 0;
+	for (ssize_t k; got < n - 1 && (k = read(p[0], out + got, n - 1 - got)) > 0;)
+		got += (size_t)k;
+	out[got] = 0;
+	close(p[0]);
+	if (pid < 0 || waitpid(pid, &st, 0) != pid)
+		return -1;
+	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+
+static void says(const char *what, const char *out, const char *line)
+{
+	const int there = strstr(out, line) != NULL;
+	check(what, "", there, 1);
+	if (!there)
+		printf("[note] wanted \"%s\", the case said:\n%s\n", line, out);
+}
+
+static void files_behind_ids(const char *app0, const char *data)
+{
+	char dir[200], name[32], out[8192];
+	snprintf(dir, sizeof dir, "%s/many", app0);
+	mkdir(dir, 0755);
+	setenv("TEST_MANY", dir, 1);
+	setenv("TEST_DATA", data, 1);
+	for (uint32_t i = 0; i < MANY; i++) {
+		snprintf(name, sizeof name, "f%u.bin", i);
+		many_put(dir, name, i);
+	}
+	const int r = limited_child(many_case, NULL, out, sizeof out);
+	check("descriptors: 3000 files resolved and read with 256", "", (uint32_t)r, 0);
+	if (!r) {
+		says("descriptors: ids in order", out, "ids in order 1");
+		says("descriptors: the title's open after 3000 resolves gets the number it got before", out, "title's number kept 1");
+		says("descriptors: 8 threads, every read and stat its own file's", out, "wrong: 0 reads, 0 stats");
+		says("descriptors: APR holds at most 32", out, "descriptors within bound 1");
+		says("descriptors: the ids kept, in another case", out, "ids kept 1");
+		says("descriptors: the title holds all the rest: resolves and reads go on", out, "with none left 1");
+	} else {
+		printf("[note] exit %d, the case said:\n%s\n", r, out);
+	}
+	check("descriptors: none at all: a stop, not a missing file", "", (uint32_t)limited_child(none_left_case, NULL, out, sizeof out), 9);
+	says("descriptors: none at all: the stop names the file and the cause", out,
+	     "[stop] APR: resolving \"/app0/many/f0.bin\": the process has no descriptor left (EMFILE, errno 24)");
+	check("changed: an /app0 file gone: a stop", "", (uint32_t)limited_child(changed_case, (void *)0, out, sizeof out), 9);
+	says("changed: an /app0 file gone: named", out, "/many/x.bin\": the file is no longer there");
+	check("changed: another file in its place: a stop", "", (uint32_t)limited_child(changed_case, (void *)1, out, sizeof out), 9);
+	limited_child(changed_case, (void *)2, out, sizeof out);
+	says("changed: a /data file deleted while open: still read", out, "first 1, now 1");
+	limited_child(changed_case, (void *)3, out, sizeof out);
+	says("changed: a /data file replaced while open: the first still read, the new one a new id", out, "first 1, now 1, ids differ");
+	limited_child(changed_case, (void *)4, out, sizeof out);
+	says("changed: a file renamed keeps its id", out, "first 1, now 1, ids equal");
+	limited_child(exfat_case, NULL, out, sizeof out);
+	says("exfat: inode numbers made up at each open, times cut to 10 ms: the same ids and files", out, "same ids 1, read 1");
+	limited_child(exfat_time_case, (void *)0, out, sizeof out);
+	says("exfat: an empty file with its entry's earlier time: the same file", out, "stat 0");
+	check("exfat: another file in its place: a stop", "", (uint32_t)limited_child(exfat_time_case, (void *)1, out, sizeof out), 9);
+	says("exfat: another file in its place: named", out, "/many/x.bin\": another file is in its place");
+	limited_child(handler_case, NULL, out, sizeof out);
+	says("handler: 300 threads ended by it at each lock of a size, a stat and a resolve: the lock is free", out,
+	     "ended 300 of 300, then 1");
+	limited_child(slow_open_case, NULL, out, sizeof out);
+	says("slow open: the other threads' size and resolve go on", out, "others went on 1");
+	says("slow open: two threads ask for the file: opened once", out, "both right 1, opened 1");
+	check("read error: a stop", "", (uint32_t)limited_child(read_fails_case, NULL, out, sizeof out), 9);
+	says("read error: the stop names the file", out, " at 0, of \"/");
+	says("read error: and the cause", out, "/many/f0.bin\": Linux errno 5 (Input/output error)");
+}
+#endif
 
 int main(void)
 {
@@ -1205,6 +1727,9 @@ int main(void)
 	mkdir(dir, 0755);
 	put(dir, "one.bin", "one");
 	put(dir, "two.bin", "two two");
+	snprintf(dir, sizeof dir, "%s/sce_sys", app0);
+	mkdir(dir, 0755);
+	put(dir, "param.json", "{\"titleId\": \"TEST00001\"}");       /* a title with parameters has a /data */
 	snprintf(cmd, sizeof cmd, "%s/root", base);
 	setenv("ARIEL_ROOT", cmd, 1);
 	g_ariel.app0_dir = app0;
@@ -1219,6 +1744,11 @@ int main(void)
 	memory();
 	stops();
 	paths();
+#if !defined AMPR_MUTATION && (!defined APR_PATH_MUTATION || APR_PATH_MUTATION >= 8)
+	char data[80];
+	snprintf(data, sizeof data, "%s/root/data", base);
+	files_behind_ids(app0, data);
+#endif
 
 	snprintf(cmd, sizeof cmd, "rm -rf %s", base);
 	(void)!system(cmd);

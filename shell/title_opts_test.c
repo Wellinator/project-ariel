@@ -10,7 +10,7 @@
  * write (the file replaced by a rename, no .tmp left, a .tmp that cannot be made leaves the file as it was and
  * says so; memory only with no root); the publish into the status page's rate_cap (and a value above 2 as 0); the
  * game = command (cap 1 and 2 put "--flip-rate-cap N" before the folder, 0 nothing, a titles.conf line nothing even
- * with a value stored under its name, a command too long refused); check 7's launcher side (the status page's
+ * with a value stored under its name, an empty command refused, any number of words); check 7's launcher side (the status page's
  * layout: rate_cap right after the records, the reader refuses a block whose size word is another layout's).
  * Controls: each mutation of the header run once by hand and reverted (the step's report lists them).
  * Exit 0 = all right; 3 otherwise.
@@ -22,11 +22,12 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "launcher/title_options.h"
-#include "launcher/title.h"     /* title_split, TITLE_MAX_ARGS: the launcher's split of the command */
+#include "launcher/title.h"     /* title_argv: the launcher's split of the command */
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL: " __VA_ARGS__); printf("\n"); } } while (0)
 
+#define WORDS 16                /* the checks' tables */
 static char g_root[256];
 static struct title_opts g_o, g_o2;
 
@@ -135,11 +136,32 @@ static void file_checks(void)
 	CHECK(title_opts_rate_cap(&g_o, "PPSA01234") == 2, "a failed save: the value holds in memory");
 	rmdir(tmp);
 	free(before);
+	/* past the 64 KiB of before: read and written whole */
+	FILE *f = fopen(path, "wb");
+	for (unsigned i = 0; f && i < 5000; i++)
+		fprintf(f, "PPSA%05u some-option on\n", i);
+	if (f)
+		fclose(f);
+	CHECK(title_opts_load(&g_o, g_root, false, 0, 0, note, sizeof note) == 0 && !g_o.frozen && g_o.len == 5000 * 25, "a large file: %s", note);
+	CHECK(title_opts_set_rate_cap(&g_o, "PPSA04999", 1, note, sizeof note) == 0 && !stat(path, &s1) && s1.st_size == 5000 * 25 + 26,
+	      "written whole (%s, %ld bytes)", note, (long)s1.st_size);
+	/* past the guard: read up to its last whole line, never written */
+	CHECK(!truncate(path, (off_t)TOPTS_CAP + 10) && title_opts_load(&g_o, g_root, false, 0, 0, note, sizeof note) == 0 && g_o.frozen &&
+	      g_o.len == 5000 * 25 + 26, "a damaged file: %s", note);
+	CHECK(title_opts_set_rate_cap(&g_o, "PPSA04999", 2, note, sizeof note) < 0 && title_opts_rate_cap(&g_o, "PPSA04999") == 2 && g_o.unsaved &&
+	      !stat(path, &s1) && s1.st_size == (off_t)TOPTS_CAP + 10, "never rewritten (%s)", note);
 	/* memory only with no root (--games, --no-games) */
 	CHECK(title_opts_load(&g_o2, NULL, false, 0, 0, note, sizeof note) == 0 && !g_o2.disk, "no root: memory only");
 	CHECK(title_opts_set_rate_cap(&g_o2, "PPSA01234", 1, note, sizeof note) < 0 &&
 	      title_opts_rate_cap(&g_o2, "PPSA01234") == 1, "no root: the set held in memory, no file (%s)", note);
+	/* a file that is there and cannot be read (a folder in its place): the note says that, not that there is none on purpose */
 	unlink(path);
+	mkdir(path, 0755);
+	CHECK(title_opts_load(&g_o2, g_root, false, 0, 0, note, sizeof note) < 0 && !g_o2.disk && !g_o2.unsaved, "not read: %s", note);
+	CHECK(title_opts_set_rate_cap(&g_o2, "PPSA01234", 1, note, sizeof note) < 0 && title_opts_rate_cap(&g_o2, "PPSA01234") == 1 && g_o2.unsaved &&
+	      strstr(note, path) && strstr(note, "could not be read") && !strstr(note, "default library"), "held in memory, and why (%s)", note);
+	CHECK(!stat(path, &s1) && S_ISDIR(s1.st_mode), "never written over");
+	rmdir(path);
 	char cmd[700];
 	snprintf(cmd, sizeof cmd, "rm -rf '%s'", g_root);
 	if (system(cmd)) {}
@@ -168,8 +190,16 @@ static int start_argv(const char *command, bool game, const char *id, char **arg
 {
 	snprintf(cmd, cmdsz, "%s", command);
 	const unsigned cap = title_opts_start_cap(&g_o, game, id);
-	const int argc = title_split(cmd, argv, TITLE_MAX_ARGS - (game ? title_opts_game_words(cap) : 0));
-	return argc < 0 || !game ? argc : title_opts_game_argv(argv, argc, TITLE_MAX_ARGS, cap, dir);
+	const int extra = game ? title_opts_game_words(cap) : 0;
+	int argc = 0;
+	char **v = title_argv(cmd, (size_t)extra, &argc);
+	if (v && game)
+		argc = title_opts_game_argv(v, argc, argc + extra + 1, cap, dir);
+	const int n = v && argc < WORDS ? argc : -1;
+	for (int i = 0; i <= n; i++)
+		argv[i] = v[i];
+	free(v);
+	return n;
 }
 
 static bool argv_is(char **argv, int argc, const char *const *want)
@@ -189,9 +219,9 @@ static void game_checks(void)
 {
 	static const char game[] = "./system/ariel-run --until-trap --display --names system/libs/nid_names.tsv";
 	char cmd[256], dir[] = "/user/app/PPSA01234 dir";
-	char *argv[TITLE_MAX_ARGS];
+	char *argv[WORDS];
 	memset(&g_o, 0, sizeof g_o);                /* memory only: the caps set here */
-	char note[256];
+	char note[4400];        /* a note may hold a whole title_opts.path */
 	title_opts_set_rate_cap(&g_o, "PPSA00001", 1, note, sizeof note);
 	title_opts_set_rate_cap(&g_o, "PPSA00002", 2, note, sizeof note);
 	title_opts_set_rate_cap(&g_o, "Cube", 1, note, sizeof note);       /* a name as an id: never a titles.conf's */
@@ -211,14 +241,19 @@ static void game_checks(void)
 	n = start_argv("./tests/graphics/cube --kms", false, "Cube", argv, cmd, sizeof cmd, dir);
 	CHECK(argv_is(argv, n, (const char *const[]){ "./tests/graphics/cube", "--kms", NULL }),
 	      "a titles.conf line: its command unchanged (%d words)", n);
-	/* the words fit: 12 words of command + the cap's 2 + the folder = 15 of TITLE_MAX_ARGS 16 (NULL last); 13 do not */
+	/* the table is made for the words: no number of them is too many */
 	n = start_argv("a b c d e f g h i j k l", true, "PPSA00001", argv, cmd, sizeof cmd, dir);
-	CHECK(n == 15 && argv[14] == dir && !argv[15], "12 words with the cap: fit (%d)", n);
-	n = start_argv("a b c d e f g h i j k l m", true, "PPSA00001", argv, cmd, sizeof cmd, dir);
-	CHECK(n < 0, "13 words with the cap: refused (%d)", n);
-	n = start_argv("a b c d e f g h i j k l m n", true, "PPSA00003", argv, cmd, sizeof cmd, dir);
-	CHECK(n == 15, "14 words, cap 0: fit as before (%d)", n);
-	CHECK(title_opts_game_argv(argv, 14, TITLE_MAX_ARGS, 1, dir) < 0, "title_opts_game_argv past max: refused");
+	CHECK(n == 15 && argv[14] == dir && !argv[15], "12 words with the cap (%d)", n);
+	char many[192] = "";
+	for (unsigned i = 0; i < 95; i++)
+		strcat(many, "a ");
+	strcat(many, "b");                          /* the most words a command of titles.conf can have */
+	int argc = 0;
+	char **v = title_argv(many, 3, &argc);
+	CHECK(v && argc == 96 && title_opts_game_argv(v, argc, argc + 4, 1, dir) == 99 && v[98] == dir && !v[99], "96 words with the cap (%d)", argc);
+	free(v);
+	CHECK(start_argv("  ", true, "PPSA00001", argv, cmd, sizeof cmd, dir) < 0, "an empty command: refused");
+	CHECK(title_opts_game_argv(argv, 14, WORDS, 1, dir) < 0, "title_opts_game_argv past max: refused");
 }
 
 int main(void)

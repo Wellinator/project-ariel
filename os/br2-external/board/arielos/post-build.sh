@@ -22,7 +22,7 @@ chmod 0755 "$target/usr/lib/arielos/net-pick" "$target/usr/lib/arielos/gpu-clock
     "$target/usr/lib/arielos/usb-write"
 chmod 0644 "$target/usr/lib/arielos/gpu-clock" "$target/etc/mdev.conf"
 # The system update, on the PATH of an SSH session (TODO/part1-phase6-image.md "Image 0.4", item 7).
-chmod 0755 "$target/usr/bin/ariel-update"
+chmod 0755 "$target/usr/bin/ariel-update" "$target/usr/lib/arielos/boot-fonts"
 # The default login (etc/arielos-login, "<user> <password>"): a second name of uid 0 with root's
 # home and shell, and its SHA-512 crypt hash with a fixed salt (the same image from the same
 # tree; the password is public anyway). The bring-up lets it in by password only while the boot

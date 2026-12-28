@@ -375,3 +375,28 @@ System
   - `map` (`20261201-185944`): C written 1.36 ms after the thread's start, before the release;
   - `unmap` (`20261201-190002`): C written 0.90 ms after the thread's start.
   The dmesg had only a "greatest stack depth" line.
+- **PIXEL_PIPE_STAT_DUMP (event 0x39) works on gfx1013, but only after PIXEL_PIPE_STAT_CONTROL (0x38)** (2026-12-24,
+  `graphics-pixelpipe`, 12 of 12): with no control word since power on the dumps write nothing; after one, all 16
+  backends write and the sum is exact, and ZPASS_DONE stays exact. The control word's state outlives the
+  submission and the process. Details: `research/libSceAgc-spec/fusion-and-pixel-pipe-stat.md`, "On the board".
+- **A pixel wave with no live lane may end with an export that has done and enables no component**
+  (`exp mrtN off, off, off, off done (compr) vm`, or the same to mrtz; 2026-12-26, `graphics-nolane`, 23 of its 31
+  cases, all passed, `20261226-221558` to `20261226-222004`): the fence came back, nothing was written where the
+  lanes died (color and depth), the live half of the same draw was exact, no kernel message. Measured to mrt0, mrt1
+  (wave64 and wave32), mrt4 and mrtz (sample mask, depth), with 64 fully killed draws in one command buffer for mrt0
+  and mrt4. Not run: the one-target mrtz forms, a CB_SHADER_MASK without alpha, `null-dead`, `mrt4-quads` and
+  `mask2-many`. Not covered: HTILE, DCC, tiled targets, MSAA, blending. That the dead waves took the path follows from
+  the shader's code. A wave that ends with NO export still freezes the board (above).
+
+## Packets in a called IB (2026-12-26)
+
+`tests/plans/system-cuts.tests` (`cq_probe`), graphics queue, INDIRECT_BUFFER with CHAIN clear, a buffer of 100 cuts as 4
+IBs against one of 40 cuts as 83 or more IBs side by side; every case also run with NOPs in the packets' place. All passed,
+kernel log unchanged. In a called IB these work as in an IB of their own, in the forms title I writes:
+
+- LOAD_SH_REG_INDEX, LOAD_UCONFIG_REG_INDEX, LOAD_CONTEXT_REG_INDEX with offset and value pairs, ATOMIC_MEM;
+- CLEAR_STATE bodies 1 and 2 (the context push and pop), WAIT_REG_MEM64 on memory (ME, equal);
+- WAIT_REG_MEM on a label the CPU writes 50 ms later, then PFP_SYNC_ME (a rendering wait's gate);
+- EVENT_WRITE 0x39 with an address (24000 and 15360 samples counted of as many drawn);
+- EVENT_WRITE 0x31: the colour caches are written back; with it a NOP, the CP's copy of the target at the end of pipe
+  still held all 1024 old pixels. Not judged: the event in a later IB than its draw, and targets with DCC or MSAA.

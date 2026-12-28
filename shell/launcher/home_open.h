@@ -104,6 +104,8 @@ static inline struct ho_out ho_step(struct home_menu *m, const struct ho_title *
 			o.ev = e;
 		o.rate_cap |= e == HM_EV_RATE_CAP;
 	}
+	if (!in->n && m->view == HM_PATCHES && o.ev == HM_EV_NONE)     /* nothing new: a direction held there repeats */
+		o.ev = hm_buttons(m, m->prev_buttons, now);
 	if (in->script && o.ev == HM_EV_NONE) {
 		const enum hm_event e = hm_buttons(m, in->script, now);
 		hm_buttons(m, 0, now);

@@ -93,6 +93,7 @@
 #define L_TEST     "/run/ariel/launcher-test"   /* written by the bring-up from ARIEL/launcher-test */
 #define ESP_DEV    "/run/ariel/esp-dev"         /* the ESP's device, written by the bring-up */
 #define ESP_DIR    "/mnt/esp"
+#define UPDATE_LOCK "/run/ariel/update.lock"    /* a folder: ariel-update or boot-fonts works on the boot partition */
 #define AGAIN_MS   1000                         /* an end -> started again 1 s later */
 #define GIVE_UP_N  3                            /* ... unless this many ends fall within */
 #define GIVE_UP_MS 60000                        /* this window: given up until the next boot */
@@ -541,7 +542,10 @@ static void copy_tail(int out, const char *path, const char *heading)
 	close(f);
 }
 
-/* both launcher logs to ARIEL/launcher.log on the ESP (proposal 4A), on a give-up and a shutdown */
+/* both launcher logs to ARIEL/launcher.log on the ESP (proposal 4A), on a give-up and a shutdown. A title that outlived
+ * the launcher may hold the partition read only, with a system font open (system/libs/font_files.c): the kernel then answers
+ * EBUSY to a read-write mount, so it is joined read only, made writable for the log and read only again. Not while an update
+ * runs (UPDATE_LOCK): the partition is then its own, and its read-only check must stay one */
 static void save_launcher_log(const char *why)
 {
 	char dev[128], up[32];
@@ -551,8 +555,16 @@ static void save_launcher_log(const char *why)
 		mark("launcher log FAIL not saved (%s): no ESP device", why);
 		return;
 	}
-	if (mount(dev, ESP_DIR, "vfat", 0, NULL)) {
-		mark("launcher log FAIL not saved (%s): mount %s: %s", why, dev, strerror(errno));
+	int e = mount(dev, ESP_DIR, "vfat", 0, NULL) ? errno : 0;
+	if (e == EBUSY && access(UPDATE_LOCK, F_OK) == 0) {
+		mark("launcher log FAIL not saved (%s): %s is held and an update runs (%s)", why, dev, UPDATE_LOCK);
+		return;
+	}
+	const int held = e == EBUSY && !mount(dev, ESP_DIR, "vfat", MS_RDONLY, NULL);
+	if (held && (e = mount(NULL, ESP_DIR, NULL, MS_REMOUNT, NULL) ? errno : 0))
+		umount(ESP_DIR);
+	if (e) {
+		mark("launcher log FAIL not saved (%s): mount %s: %s", why, dev, strerror(e));
 		return;
 	}
 	mkdir(ESP_DIR "/ARIEL", 0755);
@@ -569,7 +581,8 @@ static void save_launcher_log(const char *why)
 		ok = fsync(f) == 0;
 		close(f);
 	}
-	const int um = umount(ESP_DIR);
+	int um = held ? mount(NULL, ESP_DIR, NULL, MS_REMOUNT | MS_RDONLY, NULL) : 0;
+	um |= umount(ESP_DIR);
 	if (ok && um == 0)
 		mark("launcher log ok ARIEL/launcher.log (%s)", why);
 	else

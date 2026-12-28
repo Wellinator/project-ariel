@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "revision": 2,
+  "title": "PPSA07411",
+  "versions": [
+    {
+      "modules": { "eboot.bin": "0e771b886c471f46afbc37fe04f03f84791c8ace4a54a39037bf58ee916f5d40" },
+      "options": [
+        {
+          "id": "render-scale",
+          "was": ["render-size"],
+          "name": "Render resolution",
+          "category": "Resolution",
+          "about": "Draws the scene in fewer pixels. The picture is less sharp and the GPU has less work. A percentage is of the finished picture's width and height.",
+          "kind": "speed",
+          "applies": "start",
+          "tested": { "date": "2026-12-28", "ariel": "0.1.0-dev 2026-12-27" },
+          "notes": "Points the upper limit of the engine's image quality rate (per side) at 0.7 or 0.6; it can only lower the size. Played by the author on 2026-12-28 at 1500 MHz with 36 CUs: 70% for 134 s, 60% for 265 s, both ended with no trap. The percentages are the limit written, per side, 2688 x 1512 and 2304 x 1296 of 3840 x 2160 (static reading), and one path of the engine is not covered: the size drawn on the board and the GPU's time against the original were not measured. 50% was not played and is not offered.",
+          "default": "original",
+          "choices": [
+            { "id": "original", "name": "Original", "set": null },
+            { "id": "70pct", "was": ["r70"], "name": "70%", "set": { "d": 67023098 } },
+            { "id": "60pct", "was": ["r60"], "name": "60%", "set": { "d": 67022886 } }
+          ],
+          "writes": [
+            { "module": "eboot.bin", "at": "0x7806f6a", "value": "d", "as": "u32" }
+          ]
+        }
+      ]
+    }
+  ]
+}

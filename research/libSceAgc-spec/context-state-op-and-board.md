@@ -14,8 +14,8 @@ CONTEXT_CONTROL, written as a type-3 NOP of the same 3 dwords (decision G1; the 
 `docs/PS5-ALIGNMENT.md`), so the sizes stay 20 / 108 / 108 / 128; an operation past 3 writes
 CLEAR_STATE `op & 0xf` and answers null. `system/libs/agc.c` sets up the label `{0, 1}` and the
 list (version 13: 487 pairs since 2026-12-22) at the first `sceAgcInit*` from the system's memory
-(`agc_submit_gpu.c` `lib_mem`); versions below 11 and 12 get no list, so operations 0 and 3 stop by
-name there. `system/libs/agc_submit.c` takes exactly these packets on those addresses, keeps the
+(`agc_submit_gpu.c` `lib_mem`); version 7 gets one too, 481 pairs, since 2026-12-23;
+8 and 10 get no list, so operations 0 and 3 stop by name there. `system/libs/agc_submit.c` takes exactly these packets on those addresses, keeps the
 label's model across graphics buffers and stops where the console's driver would get the
 interrupt (a push inside a push, a pop with no push). The paragraphs below are the reading as it
 stood before.

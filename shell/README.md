@@ -988,6 +988,16 @@ into `rate_cap` before the lease; a `titles.conf` test program gets nothing. Che
 (`make -C shell check`). The menu row and the title's Options row are the UI track's (below, "The
 frame-rate cap's rows").
 
+**A title's Patches** (`sdk/PROPOSAL-title-speed-options.md`, step 4, 2026-12-27): `launcher/title_tune.h` gives the UI track the
+rows of a title's option file with the user's choices, kept in the same file as the cap (`<titleId> <option id> <value>`, the
+default has no line), and the `--title-option` words of a start. `launcher/title_tune_look.h` finds the entry for the title's
+version off the menu thread and keeps the executables' SHA-256 in `<root>/system_data/priv/mms/ariel-title-hashes`. The rows
+themselves are the UI track's (`sdk/CONTRACT-title-options-ui.md`). Checked by `make -C shell check-title-tune` with its controls.
+Since step 4b (2026-12-27) a start also gives the title a memory file (`title_run.option_fd`, `ARIEL_OPTION_FD`,
+`system/loader/option_file.h`) where the runtime says what became of each option; `title_tune_turn` reads it for the rows' `last`.
+`make -C shell check-title-answer` runs that with a real `ariel-run`. Two more lines of a title in the choices' file are Ariel's own:
+`patches_for` (what the title was when a choice last applied) and `patches_told` (the update the user was told of).
+
 ### Step 1, CPU (`make -C shell check`; the shader in `ariel-mesa`)
 
 - `png_test`: 30 round trips (5 colour types x the 5 filters and a filter per row, IDAT split
@@ -4568,3 +4578,40 @@ the drawing): 4/255 at 720 lines, 3 at 1080 and 1440, 2 at 2304 (largest seen 3,
 drawing (the GPU's reference) and the HUD thread's; over white and the ground the two within 1/255 outside the card
 (seen: 0). Controls: `NB_CTL_SHADOW_STEPS` on both (steps of 18: fails), on the HUD thread's alone (not alike: fails).
 `ui_cpu_test`'s atlas width counts the region. Not judged: the board (the author's batch), the look (the author's).
+
+### A title's Patches: the title page and the Home menu (2026-12-27, the previews approved by the author)
+
+One screen in two places (`DESIGN/screens.md` "Patches"): the title page's Options and the Home menu over a title. A row
+is an optional change to a title, from the title track's option files.
+
+- `launcher/patches.h`: the state, the rules and every string, no drawing. The rows come from a source (`struct
+  patch_src`: count, gen, row, value, step); no title, patch or number of rows is fixed in the code.
+- `launcher/patches_draw.h` (GPU quads, the page) and `home_menu_draw.h` `hmd_patches` (CPU canvas, over a title) draw the
+  same `struct patch_view`. The HUD's thread reads its copy only, never the source.
+- The right stick reads a long note (`patches_stick`, `hm_stick`), with the on-screen keyboard's still zone
+  (`osk_move.h`). Over a title the stick does not reach the title: `system/libs/pad.c` `intercept()` answers a neutral
+  record while the menu is up.
+- `launcher/patches_tune.h` connects it (2026-12-27): the source over the title track's `title_tune.h`. The launcher has a
+  title's files looked at again when its page opens, writes the choices when the screen closes in either place, and tells
+  of a save that failed in a pop-up ("The titles' options were not saved": the frame-rate caps are in the file too;
+  once, until a save succeeds),
+  over a title too. A step with no room for it (memory, or the file at its cap) changes nothing, and the panel says so. The save is the whole
+  file's, so the panel's sentence is about "the last changes", on every row, until a save succeeds. A choices' file that could not be read
+  at the start is never written: a choice made then is said the same way (not under `--games`, memory only on purpose). Why a
+  patch was left out at the last start (`last`) is said of the value the title was started with, not of one chosen since;
+  after the title's end, that value is not known when its rows were read again (its files changed) or when it is the first one, and nothing is said.
+- A title updated since its patches last applied, with none for what it is now: "Patches are off: this version was not
+  tested", once for each version, with the title's name and icon, on the launcher's screens (`patches_updated_turn`).
+- The made-up rows (`launcher/patches_sample.h`) are for `patches_test` and `--dump-patches N[:cAT|:rAT[:LINE]]` only.
+
+Both screens follow the source's `gen` each turn, so a value changed in one shows in the other, and a save that fails
+later is said. An input looks at it first, and does nothing in the turn the focused row or category goes: the new focus is
+drawn before anything can act on it (over a title, by the HUD's thread: `hud_live_menu_drawn`). A library read again
+closes the page's screen, and that turn's input does nothing. In the Home menu a direction held since before
+the loss was found, or pressed in that turn, is pressed again to count: it was meant for the old focus. On the page a change always counts
+from the next start, also for a patch that the Home menu can change at once.
+
+`patches_test` (from `shell/`): 20 checks, 20 controls; `--png DIR` writes the Home menu's previews.
+`make -C shell check-patches-tune`: the screen over the real functions, option file and choices' file, 10 controls. Its
+launcher hooks (the page's look, the pop-ups) are only compiled, not judged by a test. Not run on the board:
+the stick's speed and the drawing's cost over a running title.

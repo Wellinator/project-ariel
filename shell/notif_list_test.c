@@ -645,7 +645,7 @@ static bool check14(unsigned ctl, char *why, size_t n)
 	bool cat = S2.ncat == 9 && SET_CATS == 9;
 	for (unsigned c = 0; c < S2.ncat; c++)
 		cat &= strcmp(S2.cat[c].name, "Notification list") != 0;
-	bool rows = HM_ROWS == 7 && HM_ROW_CLOSE == 6;
+	bool rows = HM_ROWS == 8 && HM_ROW_CLOSE == 7;
 	for (unsigned r = 0; r < HM_ROWS; r++)
 		rows &= strcmp(hmd_row_names[r], "Notifications") != 0;
 	fresh_store(0);

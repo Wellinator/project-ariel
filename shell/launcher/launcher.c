@@ -21,6 +21,8 @@
  *                 focused, open: its sheet too, the folder's size counted first; --dump-opt opens the page's
  *                 Options menu, or the question of one of its actions (row --dump-asel focused), the size
  *                 counted first; --dump-osel N focuses the menu's item N (else its first that can run);
+ *                 --dump-patches N gives the focused title N made-up patches (launcher/patches_sample.h; in no
+ *                 other run), N:cAT opens their screen on category AT, N:rAT[:LINE] on row AT, its note from line LINE;
  *                 --dump-cap shows the focused title's frame-rate cap as N (the page's value only: nothing
  *                 stored); --dump-hz sets the mode's refresh its labels come from (a dump has no display:
  *                 60 Hz's labels without it); --dump-scat shows Settings'
@@ -236,6 +238,7 @@
 #include "copy_wait.h"           /* an answer kept while the error report is saved; the failed runs' log */
 #include "copy_nested.h"         /* what a title's folder holds besides it, for its Delete question */
 #include "damaged.h"             /* the titles that cannot be played, for Settings > Storage */
+#include "patches_sample.h"      /* made-up patches, for --dump-patches only */
 #include "ssd_guard.h"           /* nothing reads the internal SSD while a delete works there */
 #include "register.h"
 #include "usb_reg.h"
@@ -251,6 +254,8 @@
 #include "move.h"
 #include "appdb.h"
 #include "title_options.h"     /* the per-title options the user chose (the frame-rate cap) */
+#include "title_tune_look.h"   /* and the titles' Patches: the rows, found by a job (title_tune.h) */
+#include "patches_tune.h"      /* and those rows on the Patches screen (patches.h) */
 #include "notify.h"            /* the system's notifications: the store and the pop-up queue */
 #include "hud_live.h"
 #include "notif_live.h"        /* the banner over a running title, handed to the HUD thread (step 4) */
@@ -283,6 +288,9 @@ static unsigned g_hud_level = HUD_LIVE_DEFAULT; /* --hud: the level each title s
 /* the per-title options (launcher/title_options.h): the default library's file, read once at the start; in memory
  * only under --games / --no-games */
 static struct title_opts g_topts;
+/* the titles' Patches over them (launcher/title_tune.h; the rows are the UI track's to show) */
+static struct title_tune g_tune;
+static struct tune_look g_tune_look;
 /* Settings > Notifications' values (launcher/notif_set.h): the user's files, read at the start (nset_load_all, in
  * g_gclk.data_dir beside the HUD's), put into the store (nset_apply); the per-type "during games" ones are the store's
  * quiet types while a title is on the screen (nset_title_quiet, notif_title_on) */
@@ -326,17 +334,18 @@ static void *gclk_watcher(void *arg)
 /* --auto-home in the menu's mode: once the menu is open, Close title through its own rules (the
  * presses a user makes), each held AUTO_PRESS_S, at these times after the opening. The first
  * HM_ROW_CLOSE presses are Downs from Resume to Close title, the k-th pressed only while k is under the
- * rows between them that exist (home_menu.h hm_rows_between: the frame-rate cap row may be absent), so
+ * rows between them that exist (home_menu.h hm_rows_between: the frame-rate cap's and Patches' rows may be absent), so
  * the script reaches Close title whatever the rows (2026-12-19; before, two fixed Downs, written when
  * the menu had three rows). */
 #define AUTO_PRESS_S 0.1
 static const struct { double at; uint32_t b; } auto_menu[] = {
 	{ 0.5, ARIEL_PAD_BUTTON_DOWN }, { 0.75, ARIEL_PAD_BUTTON_DOWN }, { 1.0, ARIEL_PAD_BUTTON_DOWN },
 	{ 1.25, ARIEL_PAD_BUTTON_DOWN }, { 1.5, ARIEL_PAD_BUTTON_DOWN }, { 1.75, ARIEL_PAD_BUTTON_DOWN },
-	{ 2.25, ARIEL_PAD_BUTTON_CROSS },                                /* the question, Keep playing focused */
-	{ 2.75, ARIEL_PAD_BUTTON_DOWN }, { 3.25, ARIEL_PAD_BUTTON_CROSS }, /* Close title */
+	{ 2.0, ARIEL_PAD_BUTTON_DOWN },
+	{ 2.5, ARIEL_PAD_BUTTON_CROSS },                                /* the question, Keep playing focused */
+	{ 3.0, ARIEL_PAD_BUTTON_DOWN }, { 3.5, ARIEL_PAD_BUTTON_CROSS }, /* Close title */
 };
-_Static_assert(HM_ROW_CLOSE == 6, "auto_menu: one Down entry for each row before Close title");
+_Static_assert(HM_ROW_CLOSE == 7, "auto_menu: one Down entry for each row before Close title");
 static char g_audio_dev[16];   /* titles.conf "audio = C,D" (the system's audio device) */
 static char g_game_cmd[192];   /* titles.conf "game = <command>": what a folder of --games runs */
 static struct home_notice g_note;      /* the last abnormal end, shown while st.note points here */
@@ -461,6 +470,19 @@ static void appdb_library(const struct title *titles, int nt)
 	printf("[appdb] the library's rows: %s%s\n", rc ? "not written: " : "", note);
 }
 
+static void tunes_at_exit(void)
+{
+	title_tune_flush(&g_tune);      /* a choice made in the last second */
+}
+
+/* The library's titles looked at for Patches, after each read of it (launcher/title_tune_look.h: by a job, later). */
+static void tunes_ask(const struct title *titles, int nt)
+{
+	for (int i = 0; i < nt; i++)
+		if (titles[i].game)
+			title_tune_ask(&g_tune, titles[i].id, titles[i].dir);
+}
+
 /* The title page's Options' frame-rate caps (state.rate_cap, launcher/home.h page_opts): each library title's stored
  * value (launcher/title_options.h), PAGE_CAP_NONE for a titles.conf entry and a game with no title id; read again
  * with the library (home_reorder) and after a change (rate_gen). */
@@ -474,6 +496,67 @@ static void rate_caps_fill(struct state *st, const struct title *titles, int nt)
 	st->rate_cap = g_rcap;
 	st->rate_n = n < MAX_TITLES ? n : MAX_TITLES;
 	st->rate_gen++;
+}
+
+/* A title's Patches (launcher/patches.h; DESIGN/screens.md "Patches"): the rows' source, the title track's functions
+ * over the option files (launcher/patches_tune.h; NULL until title_tune_open). g_page_pt, the title page's; g_menu_pt,
+ * the Home menu's over the open title. */
+static const struct patch_src *g_patch_src;
+static struct patches g_page_pt, g_menu_pt;
+static bool g_pt_shown;                 /* the screen is up, in either place (patches_closed) */
+static void notif_show(struct state *st, unsigned type, unsigned kind, const char *text);
+
+/* Once a turn, on the launcher's screens and over a title: the choices to their file when the screen closed (shown: it is
+ * up), and a save that failed told of in a pop-up: the panel says it only while it is open. The
+ * file has the frame-rate caps too, and either's failed save is tried again here: the words are for both,
+ * once until a save succeeds. */
+static void patches_save_turn(struct state *st, bool shown)
+{
+	static bool told;
+	patches_closed(&g_tune, &g_pt_shown, shown);
+	if (patches_told(&g_tune, &told))
+		notif_show(st, NOTIF_T_SETTINGS, NOTIF_ERROR, "The titles' options were not saved");
+}
+
+/* The font both lay their strings out with, and its grid's lines: once, before either is used */
+static void patches_font(const struct ui_font *f, unsigned h)
+{
+	g_page_pt.f = g_menu_pt.f = f;
+	g_page_pt.h = g_menu_pt.h = h;
+	g_page_pt.from_page = true;
+}
+
+/* The last step's line, if any, to the log */
+static void patches_log(struct patches *p)
+{
+	if (p->log[0]) {
+		printf("%s\n", p->log);
+		fflush(stdout);
+		p->log[0] = 0;
+	}
+}
+
+/* The title page's Patches kept to the page's title, every frame (patches_sync: a count and the source's gen,
+ * nothing read again unless they changed: a value stepped in the Home menu, a title started or ended). Off the page the
+ * screen is closed. A page opened, or gone to another title: that title's files are looked at again (title_tune_ask). */
+static void patches_page_turn(struct state *st, const struct title *titles, int nt)
+{
+	static char of[TUNE_ID];                /* the page's title; "": no page */
+	if (!st->page || nt <= 0 || ui_focused(st) >= (unsigned)nt) {
+		st->ptop = false;
+		st->pt_lost = st->pt_up;        /* it closed under the input */
+		of[0] = 0;
+		return;
+	}
+	const struct title *t = &titles[ui_focused(st)];
+	const char *id = t->game ? t->id : "";
+	if (strcmp(of, id)) {
+		snprintf(of, sizeof of, "%s", id);
+		if (id[0])
+			title_tune_ask(&g_tune, t->id, t->dir);
+	}
+	page_patches_turn(st, &g_page_pt, g_patch_src, t->game ? t->id : NULL, ui_focused(st));
+	patches_log(&g_page_pt);
 }
 
 /* The Home row's order again from app.db (st->hord, g_hord; appdb_order, A4), its focus kept on title focus_ti (-1:
@@ -593,6 +676,7 @@ static struct lib_look *library_turn(uint64_t now, bool front)
 static void reg_title_turn(uint64_t now)
 {
 	slow_turn(&g_io, now);
+	title_tune_turn(&g_tune, &g_tune_look, now);
 	struct lib_look *l = g_reg_on ? library_turn(now, true) : NULL;
 	if (!l)
 		return;
@@ -635,6 +719,7 @@ static bool library_adopt(struct lib_look *l, bool accept_empty, struct title *t
 	*uimg = (struct ui_image){ atlas->rgba, atlas->w, atlas->h };
 	*nt = ng + g_nconf;
 	appdb_library(titles, *nt);     /* the titles read into app.db, before the row's order is read from it */
+	tunes_ask(titles, *nt);
 	/* the Home row in its order again, its focus on the same title (else at the same position) */
 	const int hi = old_n > 0 ? title_find(titles, *nt, &old[old_hi]) : -1;
 	const unsigned pos0 = st->sel;
@@ -649,7 +734,7 @@ static bool library_adopt(struct lib_look *l, bool accept_empty, struct title *t
 	if (*nt <= 0) {                /* empty: no title to focus or show */
 		st->sel = st->lsel = 0;
 		st->marked = -1;
-		st->page = st->info = st->pmenu = false;
+		st->page = st->info = st->pmenu = st->ptop = false;
 		st->zone = ZONE_BAR;
 	}
 	printf("[library] read again: %d titles from %s (%d before), %d registered now\n", ng, g_look.games, old_n - g_nconf, nreg);
@@ -694,6 +779,7 @@ static bool state_eq(const struct state *a, const struct state *b)
 	       (!a->view_in || (a->view_v == b->view_v && a->view_tabs == b->view_tabs)) && a->rise_in == b->rise_in &&
 	       (!a->rise_in || a->rise_e == b->rise_e) && a->page_f == b->page_f && a->page_o == b->page_o &&
 	       a->rate_cap == b->rate_cap && a->rate_n == b->rate_n && a->rate_gen == b->rate_gen && a->rate_hz == b->rate_hz &&
+	       a->ptop == b->ptop && a->pt == b->pt && a->pt_title == b->pt_title && a->pt_gen == b->pt_gen &&
 	       back;
 }
 
@@ -1020,6 +1106,23 @@ static void notif_show(struct state *st, unsigned type, unsigned kind, const cha
 	notif_sync(st);
 	printf("[toast] %s\n", text);
 }
+/* Once a turn on the launcher's screens: a title updated since its patches last applied, none of them for what it is now, is
+ * told of once for each version (the author's words). One title a turn: what was told is written to the disk. */
+static void patches_updated_turn(struct state *st, const struct title *titles, int nt)
+{
+	static unsigned gen;                    /* title_tune_gen when no title was left to tell of */
+	if (gen == title_tune_gen(&g_tune))
+		return;
+	for (int i = 0; i < nt; i++)
+		if (titles[i].game && patches_updated(&g_tune, titles[i].id)) {
+			notif_post(&g_notifs, NOTIF_T_SETTINGS, NOTIF_INFO, 0, titles[i].id, titles[i].name, PATCH_OFF, ariel_now_ns());
+			notif_sync(st);
+			printf("[toast] %s: %s\n", titles[i].id, PATCH_OFF);
+			return;
+		}
+	gen = title_tune_gen(&g_tune);
+}
+
 /* the answer to the user's own action in Settings > Notifications: seen even with Allow Pop-Up off (notif_post_answer) */
 static void notif_show_answer(struct state *st, unsigned type, unsigned kind, const char *text)
 {
@@ -1881,6 +1984,7 @@ struct nav {
 	bool opt_edge;                  /* Options pressed (the open title's question, Home with the title open) */
 	bool sq_edge;                   /* Square pressed (the notification list's Delete) */
 	bool block;
+	uint8_t right_y, dead;          /* the right stick's last y (at rest until read), the pad's dead zone (patches_stick) */
 	uint32_t stick;                 /* the left stick's direction folded into seen[] (hm_stick_dirs) */
 	/* every state this update read, unblocked, the left stick folded in as D-pad bits (the Home menu
 	 * over Home steps on each: launcher/home_menu.h) */
@@ -1892,6 +1996,13 @@ struct move { int dx, dy; bool repeat; };   /* repeat: a held direction's, not a
 static bool nav_edge(uint32_t b, uint32_t prev, uint32_t bit)
 {
 	return (b & bit) && !(prev & bit);
+}
+
+/* The right stick's dead zone of the pad in use now (it may be another than last turn's). */
+static uint8_t pad_dead_right(struct ariel_pad *pad)
+{
+	struct ariel_pad_info info = { 0 };
+	return ariel_pad_get_info(pad, &info) ? 0 : info.dead_zone_right;
 }
 
 static struct move nav_update(struct nav *n, struct ariel_pad *pad, uint64_t now)
@@ -1925,6 +2036,10 @@ static struct move nav_update(struct nav *n, struct ariel_pad *pad, uint64_t now
 		n->home++;
 	/* the direction held now: D-pad, else the left stick beyond 64 from rest */
 	const struct ariel_pad_data *last = cnt > 0 ? &s[cnt - 1] : NULL;
+	if (last) {
+		n->right_y = last->right_y;
+		n->dead = pad_dead_right(pad);
+	}
 	int dir = DIR_NONE;
 	if (last && !n->block) {
 		if (last->buttons & ARIEL_PAD_BUTTON_LEFT) dir = DIR_LEFT;
@@ -2416,24 +2531,35 @@ static void dialog_turn(struct open_title *o, const enum osk_act *acts, unsigned
 	}
 }
 
-/* Starts title t (index idx) on a lease. 0, or 5 when it could not be launched. */
+static void argv_free(char ***v)
+{
+	free(*v);
+}
+
+/* Starts title t (index idx) on a lease, with the words of g_tune.run. 0, or 5 when it could not be launched. */
 static int title_start(struct ariel_display *ds, const struct title *t, unsigned idx, const struct auto_cfg *ac,
                        bool autorun)
 {
-	char cmd[sizeof t->cmd], dir[sizeof t->dir], *argv[TITLE_MAX_ARGS];
+	char cmd[sizeof t->cmd], dir[sizeof t->dir];
 	snprintf(cmd, sizeof cmd, "%s", t->cmd);
 	snprintf(dir, sizeof dir, "%s", t->dir);
 	/* the user's frame-rate cap of a library title (launcher/title_options.h; 0: a titles.conf line, no id, none
-	 * stored): --flip-rate-cap N before the folder, nothing for 0 (sdk/PROPOSAL-frame-rate-cap.md 3A) */
+	 * stored): --flip-rate-cap N before the folder, nothing for 0 (sdk/PROPOSAL-frame-rate-cap.md 3A); before it
+	 * --title-option for each of its Patches not at the default (launcher/title_tune.h) */
 	const unsigned rate_cap = title_opts_start_cap(&g_topts, t->game, t->id);
-	const int argc = title_split(cmd, argv, TITLE_MAX_ARGS - (t->game ? title_opts_game_words(rate_cap) : 0));
-	if (argc < 0) {
-		fprintf(stderr, "[error] title %s: an empty or too long command\n", t->name);
+	int argc = 0;
+	const unsigned extra = g_tune.run.nword + (t->game ? title_opts_game_words(rate_cap) : 0);
+	char **argv __attribute__((cleanup(argv_free))) = title_argv(cmd, extra, &argc);
+	if (!argv) {
+		fprintf(stderr, "[error] title %s: an empty command, or out of memory\n", t->name);
 		return 5;
 	}
-	if (t->game && title_opts_game_argv(argv, argc, TITLE_MAX_ARGS, rate_cap, dir) < 0) {  /* the folder, one word */
-		fprintf(stderr, "[error] title %s: no room for the cap and the folder in its command\n", t->name);
-		return 5;
+	if (t->game) {
+		const int max = argc + (int)extra + 1;
+		for (unsigned i = 0; i < g_tune.run.nword; i++)
+			argv[argc++] = g_tune.run.word[i];
+		if ((argc = title_opts_game_argv(argv, argc, max, rate_cap, dir)) < 0)  /* the folder, one word */
+			return 5;
 	}
 	while (ds->queued >= 0)                 /* the launcher's last flip lands first */
 		if (ariel_display_dispatch(ds, FLIP_TIMEOUT_MS))
@@ -2529,6 +2655,7 @@ static int title_start(struct ariel_display *ds, const struct title *t, unsigned
 	o->r.on_reaped = gclk_reaped;
 	o->r.perf_fd = pr ? pr->fd : perf_fd;
 	o->r.dialog_fd = dialog_fd;
+	o->r.option_fd = title_tune_answer_fd(&g_tune); /* what becomes of its Patches; g_tune keeps and closes it */
 	printf("[title] %s: lease %u (crtc %u, connector %u, primary plane %u, cursor plane %u) as fd %d; starting "
 	       "\"%s%s%s%s\"\n", t->name, o->l.lessee, ds->crtc_id, ds->conn_id, objs[2], nobj > 3 ? objs[3] : 0, o->l.fd,
 	       t->cmd, rate_cap == 1 ? " --flip-rate-cap 1" : rate_cap == 2 ? " --flip-rate-cap 2" : "", t->game ? " " : "",
@@ -2584,8 +2711,7 @@ static int title_start(struct ariel_display *ds, const struct title *t, unsigned
 
 /* HM_EV_RATE_CAP from the Home menu (over the title or over Home): the value stored for the running title and
  * published into its page, applied at its next flip (home_menu.h hm_rate_cap_apply; sdk/PROPOSAL-frame-rate-cap.md
- * 4A). The menu shows no note: a value not saved is said in the log, as the HUD's settings kept from the menu are
- * (hud_opacity_keep); it still holds for this run. */
+ * 4A). The menu shows no note: a value not saved is said in the log and in a pop-up; it still holds for this run. */
 static void menu_rate_cap(const struct home_menu *m, const struct open_title *o, const char *where)
 {
 	char note[PATH_MAX + 128];
@@ -2593,16 +2719,11 @@ static void menu_rate_cap(const struct home_menu *m, const struct open_title *o,
 	printf("[menu] frame-rate cap %u for %s %s, at its next flip; %s%s\n", m->rate_cap, o->id, where,
 	       rc ? "NOT saved (held for this run): " : "", note);
 	fflush(stdout);
+	if (rc && g_topts.path[0])      /* as on the title's page; --games keeps it in memory on purpose */
+		notif_show(NULL, NOTIF_T_SETTINGS, NOTIF_ERROR, "The frame rate cap was not saved");
 }
 
 enum { TL_DONE, TL_HOME };
-
-/* The right stick's dead zone of the pad in use now (it may be another than last turn's). */
-static uint8_t pad_dead_right(struct ariel_pad *pad)
-{
-	struct ariel_pad_info info = { 0 };
-	return ariel_pad_get_info(pad, &info) ? 0 : info.dead_zone_right;
-}
 
 /* The open title was killed and still does not end: a call of it on a drive that does not answer (state D). Nothing waits
  * for it: it stays behind Home, closing, and ends when the drive answers or is removed. */
@@ -2627,9 +2748,12 @@ static int title_loop(struct ariel_display *ds, struct ariel_pad *pad, const str
 		               got ? st.right_y : ARIEL_PAD_STICK_REST, pad_dead_right(pad));
 		memset(o->osk_pad.next_ms, 0, sizeof o->osk_pad.next_ms);      /* nor does it repeat */
 		memset(o->msg_pad.next_ms, 0, sizeof o->msg_pad.next_ms);
-	}
+	} else
+		o->osk_move.sx = o->osk_move.sy = ARIEL_PAD_STICK_REST;        /* until a state is read: not what it was before Home */
+	patches_turn(&g_menu_pt);
 	for (;;) {
 		const uint64_t now = ariel_now_ns();
+		patches_drawn(&g_menu_pt, hud_live_menu_drawn(&g_hud));         /* over a title the HUD's thread draws */
 		pad_ctl_turn(&(struct pad_ctl_view){ .screen = "title", .menu = &o->menu, .dlg = o->dlg_page ? &o->dlg : NULL,
 		                                     .title_pid = (int)o->r.pid, .title_name = o->t->name,
 		                                     .flips = ds->flips_completed }, now);     /* launcher/pad_ctl.h */
@@ -2667,6 +2791,8 @@ static int title_loop(struct ariel_display *ds, struct ariel_pad *pad, const str
 			}
 			if (cnt <= 0 && mev == HM_EV_NONE)     /* nothing new: what is held stays held (no new edge) */
 				mev = hm_buttons(&o->menu, o->menu_pad | auto_b, now);
+			if (hm_stick(&o->menu, o->osk_move.sy, o->osk_move.dead, now) && mev == HM_EV_NONE)
+				mev = HM_EV_FOCUS;
 			if (cnt <= 0) { /* the same for the dialog: a held direction still repeats (osk_pad.h) */
 				const bool closed = o->menu.view == HM_CLOSED;
 				nacts += osk_pad_acts(&o->osk_pad, o->osk_buttons, dlg_host_keyboard(&o->dlg) && closed,
@@ -2739,6 +2865,10 @@ static int title_loop(struct ariel_display *ds, struct ariel_pad *pad, const str
 		}
 		if (mev == HM_EV_OPEN)  /* the frame-rate cap row: a status page and a title id; the stored value */
 			hm_rate_cap_load(&o->menu, g_hud.ring, o->id, title_opts_rate_cap(&g_topts, o->id));
+		if (o->menu.view != HM_CLOSED && hm_patches_load(&o->menu, &g_menu_pt, g_patch_src, o->id) && mev == HM_EV_NONE)
+			mev = HM_EV_FOCUS;      /* its rows became known, or went, under the open menu */
+		patches_log(&g_menu_pt);
+		patches_save_turn(NULL, o->menu.view == HM_PATCHES);
 		if (cap_ev || mev == HM_EV_RATE_CAP)
 			menu_rate_cap(&o->menu, o, "over the title");
 		if (mev == HM_EV_NOTIF) {       /* the list changed the store: the banner told (notif_title_turn hands it) */
@@ -2761,6 +2891,7 @@ static int title_loop(struct ariel_display *ds, struct ariel_pad *pad, const str
 				       hudset_use(HUDSET_POSITION, o->menu.corner), (now - o->t0) / 1e9);
 			hm_publish(&o->menu, g_hud.ring);
 			hud_live_menu_set(&g_hud, &o->menu);
+			patches_handed(&g_menu_pt, hud_live_menu_handed(&g_hud));
 			if (mev == HM_EV_CLOSE_TITLE && title_close(&o->r, now) == TITLE_EV_ENDING)
 				printf("[title] Close title at %.2f s: the lease revoked, SIGTERM to the group\n",
 				       (now - o->t0) / 1e9);
@@ -2925,6 +3056,7 @@ static int title_finish(struct ariel_display *ds, struct ariel_pad *pad, const s
 		       ariel_end_lookup(end->code) ? ariel_end_lookup(end->code)->summary : "a code not in the table");
 	o->active = false;
 	o->on_home = false;
+	title_tune_ended(&g_tune);
 	copy_pause_at(COPY_PEV_END, false, "the title ended");     /* every end of a title passes here */
 	/* it ran and ended: its last play and its foreground seconds (launcher/appdb.h, A5); an end behind Home: that
 	 * time left out too */
@@ -3003,9 +3135,18 @@ static int run_title(struct ariel_display *ds, struct ariel_pad *pad, const stru
                      const struct auto_cfg *ac, bool autorun, char *result, size_t rn, struct ariel_end *end,
                      bool *scan_ok, double *back_ms)
 {
+	/* its Patches: the choices now, and its files looked at again for the rows over it */
+	if (title_tune_start(&g_tune, t->game ? t->id : "") < 0)
+		printf("[options] %s: out of memory: started without its patches\n", t->id);
+	for (unsigned i = 1; i < g_tune.run.nword; i += 2)
+		printf("[options] %s: started with %s\n", t->id, g_tune.run.word[i]);
+	if (t->game)
+		title_tune_ask(&g_tune, t->id, t->dir);
 	const int s = title_start(ds, t, idx, ac, autorun);
-	if (s)
+	if (s) {
+		title_tune_ended(&g_tune);
 		return s;
+	}
 	return title_run_open(ds, pad, ac, result, rn, end, scan_ok, back_ms);
 }
 
@@ -3035,6 +3176,7 @@ static void space_first(void)
 static void drives_turn(struct state *st, uint64_t now, struct back_fade *fade)
 {
 	slow_turn(&g_io, now);
+	title_tune_turn(&g_tune, &g_tune_look, now);
 	const unsigned news = slow_news(&g_io), tell = slow_tell(&g_io);
 	look_news(&g_look, news, now);
 	if (g_bw)
@@ -3087,7 +3229,7 @@ int main(int argc, char **argv)
 		{ "dump-pcan", required_argument, 0, 1017 }, { "dump-spw", required_argument, 0, 1018 },
 		{ "dump-bar-tab", required_argument, 0, 1019 }, { "pad-control", no_argument, 0, 1020 },
 		{ "dump-osel", required_argument, 0, 1021 }, { "dump-cap", required_argument, 0, 1022 },
-		{ "dump-hz", required_argument, 0, 1023 },
+		{ "dump-hz", required_argument, 0, 1023 }, { "dump-patches", required_argument, 0, 1024 },
 		{ 0, 0, 0, 0 } };
 	int dump_power = -1;            /* --dump-power focus | menu | restart | off | sent-restart | sent-off: the bar's
 	                                 * power button focused (0), its menu (1), a question (2, 3), the signal sent (4, 5);
@@ -3121,6 +3263,8 @@ int main(int argc, char **argv)
 	unsigned dump_asel = 0;                 /* --dump-asel N: the question's row N focused */
 	int dump_osel = -1;                     /* --dump-osel N: Options' menu's item N focused */
 	int dump_cap = -1;                      /* --dump-cap N: the focused title's frame-rate cap shown as N (not stored) */
+	unsigned dump_pt = 0, dump_pt_at = 0, dump_pt_line = 0; /* --dump-patches N[:c|:r AT[:LINE]]: N made-up patches */
+	char dump_pt_on = 0;
 	double dump_hz = 0;                     /* --dump-hz HZ: the mode's refresh for the cap's labels (0: not known) */
 	int dump_notice = -1;           /* --dump-notice close | save | details: the dump with a sample notice, that row
 	                                 * focused (save: with the status line "Saving the report"); the Save's stand-in
@@ -3203,6 +3347,8 @@ int main(int argc, char **argv)
 		case 1021: bad |= sscanf(optarg, "%d", &dump_osel) != 1 || dump_osel < 0 || dump_osel >= PAGE_OPTS; break;
 		case 1022: bad |= sscanf(optarg, "%d", &dump_cap) != 1 || dump_cap < 0 || dump_cap >= (int)RCAP_N; break;
 		case 1023: bad |= sscanf(optarg, "%lf", &dump_hz) != 1 || !(dump_hz > 0 && dump_hz < 1000); break;
+		case 1024: bad |= sscanf(optarg, "%u:%c%u:%u", &dump_pt, &dump_pt_on, &dump_pt_at, &dump_pt_line) < 1 ||
+			                  (dump_pt_on && dump_pt_on != 'c' && dump_pt_on != 'r'); break;
 		case 1015:
 			dump_power = !strcmp(optarg, "focus") ? 0 : !strcmp(optarg, "menu") ? 1 : !strcmp(optarg, "restart") ? 2
 			             : !strcmp(optarg, "off") ? 3 : !strcmp(optarg, "sent-restart") ? 4
@@ -3403,6 +3549,13 @@ int main(int argc, char **argv)
 	space_first();
 	int nt = g_nconf < 0 ? -1 : ng + g_nconf;
 	appdb_library(titles, nt);      /* the default library's titles into app.db (none open under --games) */
+	title_tune_open(&g_tune, &g_topts, g_game_cmd);
+	static struct patch_src tune_src;
+	tune_src = patches_tune_src(&g_tune);
+	g_patch_src = &tune_src;
+	g_tune_look.io = &g_io;
+	atexit(tunes_at_exit);
+	tunes_ask(titles, nt);
 	g_titles = titles;
 	g_nt = &nt;
 	g_games = games;
@@ -3425,6 +3578,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	font.atlas = raw;
+	patches_font(&font, ui_grid_h(dw, dh)); /* the screen's grid has these lines too, or the launcher stops (below) */
 	/* the performance HUD's own table (hud_draw.h hud_font_ok), CPU only */
 	size_t hafn_len, hraw_len;
 	void *hafn = read_all("shell/font/hud.afn", &hafn_len), *hraw = read_all("shell/font/hud.r8", &hraw_len);
@@ -3481,6 +3635,7 @@ int main(int argc, char **argv)
 	bool nlp_was = false;                           /* the bell's panel as its opening last saw it (state.nlp_in) */
 	uint64_t nlp_t0 = 0;
 	bool view_page = false;                         /* and whether the title page was open */
+	bool view_pt = false;                           /* a title's Patches shown (st.ptop) */
 	uint64_t view_t0 = 0;                           /* when the section shown came (the page: when it opened) */
 
 	{       /* Restart and Power off (launcher/power.h): may PID 1 be signalled? Read once for the menu's look; the action
@@ -3575,6 +3730,20 @@ int main(int argc, char **argv)
 				g_rcap[ui_focused(&st)] = (unsigned char)dump_cap;
 				st.rate_gen++;
 			}
+			static struct psm made;
+			static struct patch_src made_src;
+			if (dump_pt && psm_make(&made, dump_pt, false)) {
+				made_src = psm_src(&made);
+				patches_sync(&g_page_pt, &made_src, "sample");
+				st.pt = &g_page_pt;
+				st.pt_title = ui_focused(&st);
+				if (dump_pt_on) {
+					g_page_pt.line = dump_pt_line;
+					patches_focus(&g_page_pt, dump_pt_on == 'c', dump_pt_at);
+					st.ptop = true;
+					st.page_f = st.page_o = 0.0f;
+				}
+			}
 			struct set_opt o[PAGE_OPTS];
 			const unsigned no = page_opts(&st, (unsigned)nt, o);
 			st.pact = no ? PACT_OPT : PACT_PLAY;
@@ -3585,7 +3754,7 @@ int main(int argc, char **argv)
 				else
 					while (st.pmsel + 1 < no && o[st.pmsel].off)
 						st.pmsel++;
-			} else if (no && dump_opt != SET_ACT_RATE_CAP) {
+			} else if (no && dump_opt < SET_ACT_RATE_CAP) {
 				st.pask = (unsigned)dump_opt;
 				st.pasel = dump_asel;
 			}
@@ -3929,7 +4098,7 @@ int main(int argc, char **argv)
 	static struct ui_mvtx mvtx[4][MAX_QUADS * 6];   /* the four layers through ui_move_vs (launcher/ui.h): under, img,
 	                                                 * over, top */
 	const unsigned pitch_px = rt[0].pitch_bytes / 4;
-	struct nav nav = { 0 };
+	struct nav nav = { .right_y = ARIEL_PAD_STICK_REST };
 	unsigned home_seen = 0;         /* nav.home at the last frame (Home pressed on Home) */
 	unsigned frames = 0, bad_frames = 0, scan_fail = 0, last_b = 0, ref_builds = 0, moves = 0, marks = 0;
 	double ref_ms_max = 0;          /* the slowest reference after frame 0's (the samples') */
@@ -3974,6 +4143,7 @@ int main(int argc, char **argv)
 	while (!g_stop && ariel_now_ns() < t_end) {
 		/* input -> state */
 		const uint64_t now = ariel_now_ns();
+		st.pt_up = st.ptop;             /* closed by this turn's work (the library read again): its input does nothing */
 		pad_ctl_turn(&(struct pad_ctl_view){ .st = &st, .titles = titles, .nt = (unsigned)nt,
 		                                     .menu = g_open.active && g_open.on_home ? &g_open.menu : NULL,
 		                                     .title_pid = g_open.active ? (int)g_open.r.pid : 0,
@@ -4040,7 +4210,7 @@ int main(int argc, char **argv)
 					settings_refresh(&st);
 					ref.valid = false;
 					st.slist = st.sdel_on = false;  /* the games' indices moved: Storage's list closes, and Options */
-					st.pmenu = false;
+					st.pmenu = st.ptop = false;
 					st.pask = SET_ACT_NONE;
 					back_fade_forget(&fade);        /* the indices moved: the focused one fades in again (the
 					                                 * cache's key is the folder, so it is there) */
@@ -4133,6 +4303,7 @@ int main(int argc, char **argv)
 		if (hot.active && hot.on_home) {      /* launcher/home_open.h: one frame of Home with the title open */
 			struct open_title *o = &g_open;
 			struct home_menu *m = &o->menu;
+			patches_turn(&g_menu_pt);
 			struct ho_in in = { nav.seen, nav.nseen, home_edge, nav.opt_edge,
 			                    st.zone == ZONE_CONTENT && nt && ui_focused(&st) == o->idx, st.note != NULL, 0, 0,
 			                    st.nb_cue };
@@ -4159,6 +4330,9 @@ int main(int argc, char **argv)
 				menu_rate_cap(m, o, "over Home");
 				rate_caps_fill(&st, titles, nt);        /* the title page's Options shows the new value */
 			}
+			bool pt_new = m->view != HM_CLOSED && hm_patches_load(m, &g_menu_pt, g_patch_src, o->id);
+			pt_new |= hm_stick(m, nav.right_y, nav.dead, now);
+			patches_log(&g_menu_pt);
 			menu_busy = ho.busy;
 			menu_resume = ho.act == HO_RESUME;
 			if (ho.ev != HM_EV_NONE) {
@@ -4181,6 +4355,8 @@ int main(int argc, char **argv)
 					printf("[title] Close title on Home at %.2f s: the lease revoked, SIGTERM to the group\n",
 					       (now - o->t0) / 1e9);
 				}
+			} else if (pt_new) {
+				home_layer_show(&ds, m, now);
 			} else if (m->view != HM_CLOSED && o->menu_nl_gen != g_nb_gen) {
 				hm_list_refresh(m);             /* the store changed under the open menu (step 5's list, its count) */
 				home_layer_show(&ds, m, now);
@@ -4190,6 +4366,12 @@ int main(int argc, char **argv)
 			o->menu_nl_gen = g_nb_gen;
 		}
 		ho_mark(&hot, &st.open, &st.open_resumable);
+		patches_page_turn(&st, titles, nt);
+		if (st.ptop && !menu_busy && !st.note && !st.nlp && st.pwr.at == POWER_CLOSED &&
+		    patches_stick(&g_page_pt, nav.right_y, nav.dead, now))
+			st.pt_gen = g_page_pt.gen;      /* drawn again */
+		patches_updated_turn(&st, titles, nt);
+		patches_save_turn(&st, st.ptop || (g_open.active && g_open.on_home && g_open.menu.view == HM_PATCHES));
 		bool play = false;
 		if (menu_busy) {
 			/* the menu or the question over Home holds the pad */
@@ -4287,7 +4469,7 @@ int main(int argc, char **argv)
 				printf("[options] %s: frame-rate cap %u, %s%s\n", ft->id, st.rate_pick,
 				       rc ? "NOT saved (held for this run): " : "", note);
 				rate_caps_fill(&st, titles, nt);        /* the value in place, the menu open */
-				if (rc && g_topts.disk)        /* --games / --no-games keep it in memory on purpose: no toast */
+				if (rc && g_topts.path[0])      /* --games / --no-games keep it in memory on purpose: no toast */
 					notif_show(&st, NOTIF_T_SETTINGS, NOTIF_ERROR, "The frame rate cap was not saved");
 			}
 			if (r == NAV_COPY || r == NAV_COPY_CANCEL) {   /* an Options answer, or Cancel copy (launcher/copy_run.h) */
@@ -4703,7 +4885,7 @@ int main(int argc, char **argv)
 			goto out;
 		}
 		/* the shafts' breathing at this frame's time (launcher/shafts.h); off on the launch screen's last frames */
-		st.shafts = !no_shafts && shafts_opacity(st.page, st.launch_a) > 0.0f && st.boot_a < 2048u;
+		st.shafts = !no_shafts && shafts_opacity(st.page && !st.ptop, st.launch_a) > 0.0f && st.boot_a < 2048u;
 		const double t_now = (double)(ariel_now_ns() - t_start) / 1e9;
 		shafts_breath(t_now, st.shaft_beam);
 		/* the dust at the same time (launcher/dust.h); off with the shafts on the launch screen's last frames */
@@ -4712,7 +4894,8 @@ int main(int argc, char **argv)
 		/* the change of screens (launcher/move.h view_factor): a new section shown, the title page opened or closed,
 		 * fades in from this frame (back from the page the bar's tabs with it); the page's rise from the same frame
 		 * (rise_factor); each at rest once it ends (the rise also when the page is left) */
-		if (st.sec != view_sec || st.page != view_page) {
+		if (st.sec != view_sec || st.page != view_page || st.ptop != view_pt) {
+			view_pt = st.ptop;      /* the title's Patches, a screen of its own: it fades in, and the page on the way back */
 			st.view_tabs = view_page && !st.page;
 			st.rise_in = st.page && !view_page && !no_move;
 			st.rise_e = 1.0f;
@@ -4725,9 +4908,10 @@ int main(int argc, char **argv)
 		 * stand, over the whole time (--no-move: at once) */
 		{
 			const double now_ms = (double)ariel_now_ns() / 1e6;
-			if (st.page != sweep_page) {
-				sweep_page = st.page;
-				back_sweep_go(&sweep, st.page, now_ms, st.page_f, st.page_o, no_move);
+			const bool clear = st.page && !st.ptop; /* the page's clear picture; under Patches the sections' */
+			if (clear != sweep_page) {
+				sweep_page = clear;
+				back_sweep_go(&sweep, clear, now_ms, st.page_f, st.page_o, no_move);
 			}
 			back_sweep_at(&sweep, now_ms, &st.page_f, &st.page_o);
 			if (back_sweep_done(&sweep, now_ms))

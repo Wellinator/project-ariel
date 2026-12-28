@@ -281,7 +281,7 @@ Signature: `int scePthreadCancel(struct ps5_thread *t)`.
 
 | Point | Behaviour | Source |
 |---|---|---|
-| `scePthreadCondWait` / `Timedwait` and the POSIX forms (kept `cond_wait`) | woken; ends holding the title's mutex | POSIX (mutex re-acquired before cleanup); rank 6 |
+| `scePthreadCondWait` / `Timedwait` and the POSIX forms (`cond_wait`) | woken; ends holding the title's mutex. A thread already given a wakeup (Signal, Broadcast, Signalto) returns 0 and the cancel stays pending; a cancelled one had none to pass on | POSIX (mutex re-acquired before cleanup); FreeBSD `thr_cond.c:182-188` (`title-i-libkernel.md` D1, 2026-12-23) |
 | `scePthreadJoin`, `pthread_join` | before the wait and woken in it | FreeBSD `thr_join.c` |
 | `sem_wait`, `sem_timedwait` | before (after validity) and woken in the wait | FreeBSD `sem_new.c` |
 | `sleep`, `usleep`, `nanosleep`, `_nanosleep` (kernel_time.c, through `ariel_cancel_sleep`) | checked before, woken during, checked after | FreeBSD `thr_syscalls.c` `__thr_nanosleep` (`_thr_cancel_enter` / `_thr_cancel_leave(.., 1)`) |
@@ -342,8 +342,8 @@ the contract):
 
 | Symbol | Used by | Contract |
 |---|---|---|
-| `bool ariel_cancel_wait_begin(pthread_cond_t *cv)` | `pthread_sync.c` `cond_wait` (kept), the new semaphore wait, the new join | Called by a thread about to block on the glibc condition `cv`, with the wait's own mutex held. `true`: a cancel is already pending, act on it (nothing is waited); `false`: the thread may wait, and a cancel arriving from now on must wake that wait |
-| `bool ariel_cancel_wait_end(void)` | the same | Called right after the wait returns (mutex held again). `true`: act on a cancel now. Ends the registration made by begin |
+| `bool ariel_cancel_wait_begin(struct ariel_wait *w)` (a `pthread_cond_t *` until 2026-12-23) | `pthread_sync.c` `cond_wait` (kept), the new semaphore wait, the new join | Called by a thread about to sleep on its wait's record `w` (`process.h`, "Waits"), with the wait's own mutex held and the raise deferred. `true`: a cancel is already pending, act on it (nothing is waited); `false`: the thread may wait, and a cancel arriving from now on must wake that wait |
+| `bool ariel_cancel_wait_end(struct ariel_wait *w)` | the same | Called right after the wait returns (mutex held again). `true`: act on a cancel now. Ends the registration made by begin |
 | `void ariel_cancel_check(const char *point)` | `kernel_time.c` (sce sleeps, nanosleep 0), the semaphore waits, join | Acts on a pending cancel (does not return then); otherwise returns |
 | `noreturn void ariel_cancel_exit(const char *point)` | `cond_wait` (kept) and the new waits | Prints the "ends by cancellation in <point>" line and ends the thread as `scePthreadExit((void *)1)`; the caller releases its own locks first, except the title's mutex in a cond wait |
 | `void ariel_cancel_sleep(uint64_t ns, const char *point)` | `kernel_time.c` (`usleep`, `sleep`, `nanosleep`) | Sleeps `ns` nanoseconds of monotonic time, the whole time unless cancelled (signals do not shorten it); a cancellation point before, during and after |
@@ -364,8 +364,8 @@ the contract):
   (it is a leaf), and scePthreadCancel must not need any lock a blocked target holds. Waking must
   stay safe when the waiter leaves its wait and the object it waited on is then destroyed
   (a semaphore destroyed, a cond freed, a joined thread's object): implementer's choice how.
-- Kept state join relies on (Ariel's own, in `struct ps5_thread`): `lk` / `cv` (broadcast by
-  `thread_publish` when `state` becomes `T_FINISHED`), `detached`, `joining`, `joined`, `retval`,
+- Kept state join relies on (Ariel's own, in `struct ps5_thread`): `lk`, `joiner` (the
+  joining thread's wait, woken by `thread_publish` when `state` becomes `T_FINISHED`), `detached`, `joining`, `joined`, `retval`,
   `host`, `is_main`; helpers `thread_known`, `self_obj`, `sce`, the `BSD_*` numbers, and
   `scePthreadExit`. `scePthreadDetach` reads `joining`; `thread_live`, `scePthreadSetprio` and
   others read `joined`.

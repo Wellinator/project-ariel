@@ -404,6 +404,7 @@ unsigned ariel_agc_shader_count(void)
 #define VGT_PRIMITIVE_TYPE   0x242u     /* uconfig; 0x30908 */
 #define VGT_STAGES_GS_EN     (1u << 5)
 #define VGT_STAGES_HS_EN     (1u << 2)
+#define VGT_STAGES_PRIMGEN_EN (1u << 13)
 #define PRIM_FIELD           0x3fu      /* OUTPRIM_TYPE and PRIM_TYPE, bits 0-5 of the two registers */
 
 /* the primitive types a draw can name (mesa gfx10.json VGT_DI_PRIM_TYPE; 8, 14 and 15 are unused) */
@@ -419,15 +420,19 @@ enum { OUTPUT_POINTS, OUTPUT_LINES, OUTPUT_TRIANGLES, OUTPUT_RECTANGLES };
  * triangles with their strips and adjacency forms: RADV's converter (mesa 26.2.6
  * radv_pipeline_graphics.h:199-223). The line loop: lines, as radv_cmd_buffer.c:7269-7277 counts its
  * vertices. Filled quads: RADV gives triangles. W flags and polygon: by their names. The 2D rectangle:
- * GFX10 has one rectangle output (GFX11's enum names that value RECT_2D). No type, and a patch without
+ * GFX10 has one rectangle output (GFX11's enum names that value RECT_2D). The rectangle list: that same
+ * output when the primitive generator is on (NGG, PRIMGEN_EN, bit 13 of the stages), triangles without
+ * it: RADV's "is_ngg ? V_028A6C_RECTLIST : V_028A6C_TRISTRIP" (radv_pipeline_graphics.h:216-217, no
+ * chip condition in it; RECTLIST is 3 in gfx10.json:925-932 and in gfx103.json, 4 only from gfx11.json on).
+ * The board has drawn it: RADV clears with this pair, and every judged pixel of the clears was right
+ * (agc-shader-facts.md section 7, T1). No type, and a patch without
  * a hull shader, draw nothing: the register's default (Kyty Graphics.cpp:886); title G creates with
  * type 0 (eboot.bin+0x6c55d0) and sets the real one later. For the patch (type 9) RADV's converter
  * gives points; Ariel keeps 2, because with a hull shader the value is not used and without one there
  * is no surface to draw (agc-shader-facts.md section 2).
- * Stops: the numbers with no type behind them, and the rectangle list, whose value on this chip is not
- * settled (board test T1, agc-shader-facts.md section 7).
+ * Stops: the numbers with no type behind them.
  */
-static uint32_t output_of_type(uint32_t prim_type, const char *fn)
+static uint32_t output_of_type(uint32_t prim_type, uint32_t stages, const char *fn)
 {
 	switch (prim_type) {
 	case DI_PT_POINTLIST:
@@ -440,6 +445,8 @@ static uint32_t output_of_type(uint32_t prim_type, const char *fn)
 		return OUTPUT_LINES;
 	case DI_PT_2D_RECTANGLE:
 		return OUTPUT_RECTANGLES;
+	case DI_PT_RECTLIST:
+		return (stages & VGT_STAGES_PRIMGEN_EN) && !SHADER_MUT(33) ? OUTPUT_RECTANGLES : OUTPUT_TRIANGLES;
 	case DI_PT_NONE:
 	case DI_PT_PATCH:
 	case DI_PT_TRILIST:
@@ -455,8 +462,7 @@ static uint32_t output_of_type(uint32_t prim_type, const char *fn)
 	}
 	if (!SHADER_MUT(30)) {
 		char msg[160];
-		snprintf(msg, sizeof msg, "%s: primitive type %u%s: its output primitive is not known\n", fn, prim_type,
-			 prim_type == DI_PT_RECTLIST ? " (rectangle list)" : "");
+		snprintf(msg, sizeof msg, "%s: primitive type %u: its output primitive is not known\n", fn, prim_type);
 		ariel_stop(msg);
 	}
 	return OUTPUT_TRIANGLES;
@@ -580,7 +586,7 @@ int sceAgcCreatePrimState(struct agc_reg_pair *cx, struct agc_reg_pair *uc, cons
 		else if (hp)
 			cx[1] = hp->vgt_gs_out_prim_type;
 		else
-			cx[1] = (struct agc_reg_pair){ VGT_GS_OUT_PRIM_TYPE, output_of_type(prim_type, __func__) };
+			cx[1] = (struct agc_reg_pair){ VGT_GS_OUT_PRIM_TYPE, output_of_type(prim_type, own, __func__) };
 	}
 	if (uc) {
 		uc[0] = sp->ge_cntl;
@@ -620,7 +626,7 @@ int sceAgcUpdatePrimState(struct agc_reg_pair *cx, struct agc_reg_pair *uc, uint
 	if (uc)
 		set_prim_field(&uc[2], prim_type);
 	if (cx && !(cx[0].value & (VGT_STAGES_GS_EN | VGT_STAGES_HS_EN)))
-		set_prim_field(&cx[1], output_of_type(prim_type, __func__));
+		set_prim_field(&cx[1], output_of_type(prim_type, cx[0].value, __func__));
 	return 0;
 }
 
@@ -1070,6 +1076,12 @@ struct fusion_room {
  *     not known);
  *   - every other field and register is the back half's, SPI_SHADER_PGM_CHKSUM_* included.
  * Not run on the board yet: no title has fused in a board run.
+ *
+ * sceAgcFuseShaderHalves(result, front, back, room) (title I, SDK 1.00) is the form before it: the
+ * title's one call site passes the same four arguments, `room` of the size sceAgcGetFusedShaderSize_0080
+ * answered, and compares with the same 0x8a6c0008. The merge is the same here. What differs is the
+ * result's user_data: the older form leaves the front half's (from the libSceAgc module of a backup
+ * alone; the title clears the field itself: research/libSceAgc-spec/fusion-and-pixel-pipe-stat.md).
  */
 #define VGT_STAGES_HS_W32    (1u << 21)
 
@@ -1175,25 +1187,29 @@ static int fusion_refused(const char *fn, const struct agc_shader *front, const 
 	return GRAPHICS5_ERROR_INVALID_SHADER_HALVES;
 }
 
-int sceAgcFuseShaderHalves_0200(struct agc_shader *result, const struct agc_shader *front, const struct agc_shader *back,
-				void *room)
+static void fusion_stop(const char *fn, const char *why)
 {
-	ARIEL_CALL_HOT("%p, %p, %p, %p", (void *)result, (const void *)front, (const void *)back, room);
-	if (!result || !front || !back)
-		ariel_stop("sceAgcFuseShaderHalves_0200: no result or no half (the titles' wrappers refuse these)\n");
+	char msg[200];
+	snprintf(msg, sizeof msg, "%s: %s\n", fn, why);
+	ariel_stop(msg);
+}
+
+/* both forms, fn the one called; user_data: what the result's field gets */
+static int fuse_halves(const char *fn, struct agc_shader *result, const struct agc_shader *front,
+		       const struct agc_shader *back, void *room, void *user_data)
+{
 	const struct fusion *f = fusion_of(front, back);
 	if (!f)
-		return fusion_refused(__func__, front, back, "not two halves of one stage");
+		return fusion_refused(fn, front, back, "not two halves of one stage");
 	if (!front->specials || !back->specials)
-		ariel_stop("sceAgcFuseShaderHalves_0200: a half without specials (the console's answer is not known)\n");
+		fusion_stop(fn, "a half without specials (the console's answer is not known)");
 	if ((stages_of(front) ^ stages_of(back)) & f->wave32)
-		return fusion_refused(__func__, front, back, "the wave sizes differ");
+		return fusion_refused(fn, front, back, "the wave sizes differ");
 	const char *why = fusion_fault(f, front, back, room);
 	if (why) {
 		char msg[160];
-		snprintf(msg, sizeof msg, "sceAgcFuseShaderHalves_0200: %s (front type %u, back type %u)\n", why,
-			 front->type, back->type);
-		ariel_stop(msg);
+		snprintf(msg, sizeof msg, "%s (front type %u, back type %u)", why, front->type, back->type);
+		fusion_stop(fn, msg);
 	}
 
 	/* built aside (result may be one of the halves) and copied as bytes: the header's 0x60, those after
@@ -1220,7 +1236,7 @@ int sceAgcFuseShaderHalves_0200(struct agc_shader *result, const struct agc_shad
 
 	whole.type = f->whole;
 	if (!SHADER_MUT(19))
-		whole.user_data = NULL; /* what the titles' wrappers leave there after the call */
+		whole.user_data = user_data;
 	if (f->whole == KIND_GEOMETRY) {        /* its inputs are the vertex part's */
 		whole.code = front->code;
 		whole.input_semantics = front->input_semantics;
@@ -1232,6 +1248,24 @@ int sceAgcFuseShaderHalves_0200(struct agc_shader *result, const struct agc_shad
 	fusion_done(front, back, &whole, f);    /* before the copy: result may be one of the halves */
 	memcpy(result, &whole, sizeof whole);
 	return 0;
+}
+
+int sceAgcFuseShaderHalves_0200(struct agc_shader *result, const struct agc_shader *front, const struct agc_shader *back,
+				void *room)
+{
+	ARIEL_CALL_HOT("%p, %p, %p, %p", (void *)result, (const void *)front, (const void *)back, room);
+	if (!result || !front || !back)
+		fusion_stop(__func__, "no result or no half (the titles' wrappers refuse these)");
+	return fuse_halves(__func__, result, front, back, room, NULL);  /* what the wrappers leave there */
+}
+
+int sceAgcFuseShaderHalves(struct agc_shader *result, const struct agc_shader *front, const struct agc_shader *back,
+			   void *room)
+{
+	ARIEL_CALL_HOT("%p, %p, %p, %p", (void *)result, (const void *)front, (const void *)back, room);
+	if (!result || !front || !back)
+		fusion_stop(__func__, "no result or no half (title I never passes one)");
+	return fuse_halves(__func__, result, front, back, room, SHADER_MUT(32) ? NULL : (void *)front->user_data);
 }
 
 int sceAgcGetFusedShaderSize_0080(struct fusion_room *dst, const struct agc_shader *front,

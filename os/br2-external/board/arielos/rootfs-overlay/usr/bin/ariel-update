@@ -10,6 +10,10 @@
 # hash as the build printed it; without it the first field of FILE.sha256 is taken. The data
 # partition (the titles, the saves) is never touched.
 #
+# The system fonts too large for the initramfs are on the boot partition too (sdk/PROPOSAL-font.md, Amendment 1).
+# With FILE's list beside it (arielos-<version>.fonts, and the fonts in fonts/), usr/lib/arielos/boot-fonts puts
+# the missing ones there after step 1, before the swap; without the list they are not looked at, and that is said.
+#
 # In order, and anything wrong refuses with the old system still in place:
 #   1. FILE hashes to SHA256 and starts with "MZ" (an EFI program, as check-image.py asks);
 #   2. the boot partition has room for it beside the old one;
@@ -20,6 +24,9 @@
 # The running system is in RAM and reads neither file, so nothing is stopped for the swap; the
 # new system starts at the next boot (--reboot: busybox reboot, where PID 1 stops the launcher
 # first, os/init/init.c).
+#
+# HUP, INT, PIPE and TERM (a dropped SSH session) refuse before step 4, with BOOTX64.NEW, the mount and the lock
+# removed; from step 4 on they are ignored and the update ends.
 #
 # What is not covered: FAT has no atomic rename. A power cut between the two renames of step 4
 # leaves BOOTX64.OLD and BOOTX64.NEW and no BOOTX64.EFI: the firmware then finds nothing to boot
@@ -35,7 +42,6 @@
 LOG=/run/ariel/init.log
 MNT=/run/ariel/update-esp
 LOCK=/run/ariel/update.lock
-mounted=0
 locked=0
 
 say() {
@@ -44,8 +50,11 @@ say() {
     return 0
 }
 cleanup() {
-    [ "$mounted" = 1 ] && umount "$MNT" 2>/dev/null && mounted=0
-    [ "$locked" = 1 ] && rmdir "$LOCK" 2>/dev/null
+    trap '' HUP INT PIPE TERM
+    if [ "$locked" = 1 ]; then      # MNT is mounted only under this run's lock
+        umount "$MNT" 2>/dev/null
+        rmdir "$LOCK" 2>/dev/null
+    fi
     return 0
 }
 refuse() {
@@ -55,14 +64,21 @@ refuse() {
     cleanup
     exit 1
 }
+# The SSH session dropped, or somebody stopped it, before the swap. sh runs this once the command that is running has ended.
+stop() {
+    trap '' HUP INT PIPE TERM
+    # Between the unmount and the read-back BOOTX64.NEW is out of reach: mounted for that; mounted already, busybox's mount only fails (EBUSY; util-linux's may stack a second one).
+    [ -n "$boot" ] && esp_mount
+    refuse "stopped by a signal"
+}
 hash_of() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
 esp_mount() {
     [ -n "$ARIEL_UPDATE_ESP" ] && return 0
-    mount -t vfat "$dev" "$MNT" 2>/dev/null && mounted=1
+    mount -t vfat "$dev" "$MNT" 2>/dev/null
 }
 esp_umount() {
     [ -n "$ARIEL_UPDATE_ESP" ] && return 0
-    umount "$MNT" && mounted=0
+    umount "$MNT"
 }
 
 boot=
@@ -74,6 +90,7 @@ if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
 fi
 file="$1"
 want="$2"
+trap stop HUP INT PIPE TERM
 
 # 1. The file and its hash.
 [ -f "$file" ] || refuse "no file $file"
@@ -88,18 +105,28 @@ got="$(hash_of "$file")"
 [ "$(head -c 2 "$file")" = MZ ] || refuse "$file is not an EFI program (no MZ at its start)"
 size="$(wc -c < "$file")"
 
+# 1b. The fonts it needs, before the system that needs them.
+fonts="${file%.efi}.fonts"
+if [ -f "$fonts" ]; then
+    sh "${0%/*}/../lib/arielos/boot-fonts" "$fonts" $((size + 1048576)) || refuse "the system's fonts are not in place"
+else
+    say "no $fonts: the fonts on the boot partition are not checked"
+fi
+
 # 2. The boot partition.
 if [ -n "$ARIEL_UPDATE_ESP" ]; then
     esp="$ARIEL_UPDATE_ESP"
 else
     mkdir -p /run/ariel
+    trap '' HUP INT PIPE TERM       # no signal between the lock and the note that it is this run's
     mkdir "$LOCK" 2>/dev/null || refuse "another ariel-update is running ($LOCK)"
     locked=1
+    trap stop HUP INT PIPE TERM
     dev="$(cat /run/ariel/esp-dev 2>/dev/null)"
     [ -b "$dev" ] || refuse "no boot partition (/run/ariel/esp-dev)"
     esp="$MNT"
     mkdir -p "$MNT"
-    esp_mount || refuse "the boot partition $dev does not mount"
+    esp_mount || refuse "the boot partition $dev does not mount (a title that is running may hold it: close it and try again)"
 fi
 boot="$esp/EFI/BOOT"
 rm -f "$boot/BOOTX64.NEW"
@@ -127,7 +154,9 @@ esp_mount || { boot=; refuse "the boot partition does not mount again (BOOTX64.N
 back="$(hash_of "$boot/BOOTX64.NEW")"
 [ "$back" = "$want" ] || refuse "the copy on the boot partition hashes to ${back:-nothing}"
 
-# 4. The swap.
+# 4. The swap. Between the renames there is no BOOTX64.EFI: from here to the end signals are ignored, by the
+# commands started here too, and a closed output only loses the lines.
+trap '' HUP INT PIPE TERM
 if mv "$boot/BOOTX64.EFI" "$boot/BOOTX64.OLD" && mv "$boot/BOOTX64.NEW" "$boot/BOOTX64.EFI"; then
     sync
 else

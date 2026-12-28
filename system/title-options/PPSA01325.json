@@ -1,0 +1,46 @@
+{
+  "format": 1,
+  "revision": 3,
+  "title": "PPSA01325",
+  "versions": [
+    {
+      "modules": { "eboot.bin": "8572cc581114dd71c75058554f5c26932d37e194f0b99d460ec661ffe15f0a41" },
+      "options": [
+        {
+          "id": "render-size",
+          "name": "Render resolution",
+          "category": "Resolution",
+          "about": "Draws the scene in fewer pixels. The picture is less sharp and the GPU has less work.",
+          "kind": "speed",
+          "applies": "start",
+          "tested": { "date": "2026-12-28", "ariel": "0.1.0-dev 2026-12-27" },
+          "notes": "1440p and 1080p at 1500 MHz with 36 CUs: a still scene, headless, 84 s, and a play by the author, 1440p for 559 s and 1080p for 302 s. The 1080p play used an earlier form of the change (seven bytes of code and the title's scene files); on 2026-12-28 1080p was played again for 221 s in the present form. 720p: the same still scene, headless, 84 s, and a play by the author for 248 s on 2026-12-28, the same clock.",
+          "default": "original",
+          "choices": [
+            { "id": "original", "name": "Original", "set": null },
+            { "id": "1440p", "name": "1440p", "set": { "w": 2560, "h": 1440 } },
+            { "id": "1080p", "name": "1080p", "set": { "w": 1920, "h": 1080 } },
+            { "id": "720p", "name": "720p", "set": { "w": 1280, "h": 720 } }
+          ],
+          "writes": [
+            { "module": "eboot.bin", "at": "0x17665ab", "bytes": "00" },
+            { "module": "eboot.bin", "at": "0x17665e0", "bytes": "00" },
+            { "module": "eboot.bin", "at": "0x1766638", "bytes": "00" },
+            { "module": "eboot.bin", "at": "0x17676a0", "bytes": "00" },
+            { "module": "eboot.bin", "at": "0x1c31c82", "bytes": "78" },
+            { "module": "eboot.bin", "at": "0x1d7ea62", "bytes": "78" },
+            { "module": "eboot.bin", "at": "0x1d7e936", "bytes": "78" },
+            { "module": "eboot.bin", "at": "0x1c2beb3", "value": "h", "as": "u32" },
+            { "module": "eboot.bin", "at": "0x1c2beb9", "value": "w", "as": "u32" },
+            { "module": "eboot.bin", "at": "0x1c2e606", "value": "h", "as": "u32" },
+            { "module": "eboot.bin", "at": "0x1c2e60b", "value": "w", "as": "u32" },
+            { "module": "eboot.bin", "at": "0x1d59e8e", "value": "h", "as": "u32" },
+            { "module": "eboot.bin", "at": "0x1d59e94", "value": "w", "as": "u32" },
+            { "module": "eboot.bin", "at": "0x1d59ea0", "value": "h", "as": "u32" },
+            { "module": "eboot.bin", "at": "0x1d59ea6", "value": "w", "as": "u32" }
+          ]
+        }
+      ]
+    }
+  ]
+}

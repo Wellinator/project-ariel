@@ -104,6 +104,7 @@ Want to dig in? Good places to start:
 | [`docs/BOARD-FACTS.md`](docs/BOARD-FACTS.md) | What was measured on the board |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | Decisions taken and still open |
 | [`docs/MINI-SYSTEM.md`](docs/MINI-SYSTEM.md) | ArielOS: its layers and memory plan |
+| [`docs/TITLE-PATCHES.md`](docs/TITLE-PATCHES.md) | How title patches work, and how to add one |
 | [`docs/WORKFLOW.md`](docs/WORKFLOW.md) | Sources, reference tools, commands |
 | [`docs/HISTORY.md`](docs/HISTORY.md) | Finished work, in full detail |
 

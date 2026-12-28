@@ -146,7 +146,8 @@ while open. A refusal names the folder to remove if no build runs. Docker Deskto
 | `br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set`, `gpu-clock` | the init's GPU clock stage and its built-in pair (below, "The GPU clock" ([hardware.md](hardware.md))) |
 | `image/gpu-clock-test.sh` | the clock stage on fake `/sys` trees, with its controls (selftest check 13) |
 | `image/sdk-test.sh` | `libariel.a` linked whole against the image's libraries, `test_display_flip` under the target's loader, two controls (selftest check 14) |
-| `image/run-test.sh` | ariel-run under the target's loader, its TLS symbol, the `game =` line's files, a fake title folder listed by the launcher; three controls (selftest check 16) |
+| `image/run-test.sh` | ariel-run under the target's loader, its TLS symbol, the `game =` line's files, a fake title folder listed by the launcher; three controls; `--check-fonts` on the image's fonts, one control (selftest check 16) |
+| `image/boot-fonts-test.sh` | in QEMU: an update that brings the boot partition's fonts, and the partition used by a title and a writer at once (`packages.md`, "The system's fonts") |
 | `image/qemu-test.sh` | the QEMU + OVMF boot test, run in the builder by `build.sh test` |
 | `image/test-stamp.sh`, `image/test-stamp-test.sh` | the boot test's inputs hash and skip decision (above, "The boot test's skip"), and its controls (selftest check 22) |
 | `kernel/early-record-test.sh` | `build`'s own steps on a fake output tree failing after the kernel; the fingerprint kept, and its control (selftest check 23) |

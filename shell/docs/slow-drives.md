@@ -292,7 +292,10 @@ can reach a drive. 7 look whether a process ended: each `waitpid` has `WNOHANG` 
 | `sound.h` | `sound_stop` | `pthread_join` | menu, console or system files: joins the sound's thread, which reads no file |
 | `title.h` | `title_poll` | `waitpid` | menu, never waits: `WNOHANG` |
 | `title_options.h` | `title_opts_load` | `fopen` | menu, console or system files: `/user/home` settings |
-| `title_options.h` | `title_opts_save` | `chown fopen mkdir rename unlink (6)` | menu, console or system files: `/user/home` settings |
+| `title_options.h` | `topts_write` | `chown fopen mkdir rename unlink (6)` | menu, console or system files: the options' file and the titles' hashes, in `/system_data` |
+| `title_tune_look.h` | `tune_slurp` | `open` | a job: after `slow_at`; the menu, the start: the titles' hashes, in `/system_data` |
+| `title_tune_look.h` | `tune_hash_of` | `open` | a job: after `slow_at`, before each MiB too |
+| `title_tune_look.h` | `title_tune_open` | `realpath` | menu, the start: `ariel-run`'s own path, console storage |
 | `usb_reg.h` | `usb_reg_step` | `reg_live_step` | the tests only: the same |
 | `usb_state.h` | `usb_watch_set` | `inotify_add_watch (2)` | menu, console or system files: `/run/ariel/usb` |
 | `usb_state.h` | `usb_file_read` | `fopen` | menu, console or system files: the slot files in `/run/ariel/usb` |

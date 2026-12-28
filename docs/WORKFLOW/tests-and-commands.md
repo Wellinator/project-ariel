@@ -12,7 +12,8 @@ Part of [Workflow](../WORKFLOW.md), the how-to of the project.
   bring the board down: `tests/plans/system-kfd.tests` (KFD compute queues) hung it once
   (`20261112-091725-system`, power cycle needed), so it runs only with the author at the board,
   and lives apart so that no run of `tests/plans/system.tests` reaches it. The same holds for
-  `tests/plans/system-cq.tests` (`system/cq_probe.c`, 1B's probe, and title C, `run-c`): they submit
+  `tests/plans/system-cq.tests` (`system/cq_probe.c`, 1B's probe, and title C, `run-c`) and
+  `tests/plans/system-cuts.tests` (the same probe, `--cuts`): they submit
   on compute queues, which with option 1B are amdgpu's kernel compute queues, the ones Mesa turns
   off on this board.
 - Numbers are honest: a result states what was judged, what was not, and the tolerance with its

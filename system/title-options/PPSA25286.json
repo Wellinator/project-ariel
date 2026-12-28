@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "revision": 3,
+  "title": "PPSA25286",
+  "versions": [
+    {
+      "modules": { "eboot.bin": "aa25ee666a67de6dd3fd3230fdc2a49e448cd1d7697edef181d59e8a06d1df6e" },
+      "options": [
+        {
+          "id": "render-scale",
+          "name": "Render resolution",
+          "category": "Resolution",
+          "about": "Draws the scene in fewer pixels. The picture is less sharp and the GPU has less work. A percentage is of the finished picture's width and height.",
+          "kind": "speed",
+          "applies": "start",
+          "tested": { "date": "2026-12-28", "ariel": "0.1.0-dev 2026-12-27" },
+          "notes": "Forces the answer of the title's own upscale quality mode getter: 3, its Balanced, is 16/27 (static reading). Played by the author on 2026-12-28 at 1500 MHz with 36 CUs, 59% only, for 927 s; Ariel then stopped the run at an audio job it does not do yet (sceAcmBatchStartBuffers, a panner job; research/libSceAcm-spec.md), a gap known before this patch. The size drawn on the board and the GPU's time against the original were not measured, and it may do nothing if the title runs without its upscaler. 67% (its Quality) and 50% (its Performance) were not played and are not offered.",
+          "default": "original",
+          "choices": [
+            { "id": "original", "name": "Original", "set": null },
+            { "id": "59pct", "was": ["balanced"], "name": "59%", "set": { "m": 3 } }
+          ],
+          "writes": [
+            { "module": "eboot.bin", "at": "0x6742970", "bytes": "b8" },
+            { "module": "eboot.bin", "at": "0x6742971", "value": "m", "as": "u32" },
+            { "module": "eboot.bin", "at": "0x6742975", "bytes": "c3" }
+          ]
+        }
+      ]
+    }
+  ]
+}

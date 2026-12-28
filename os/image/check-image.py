@@ -206,6 +206,56 @@ SYSTEM_FILES = ["system/libs/nid_names.tsv",
                 "tests/compute/wgp_health_w4_cu.asb"]
 
 
+# The titles' option files beside ariel-run (docs/TITLE-PATCHES.md) and the system's fonts
+# (sdk/PROPOSAL-font.md 1A and Amendment 1): the small ones in the initramfs, the CJK ones on the boot
+# partition with 8 digits of their hash in their names. The expected ones are read from the tree
+# itself: every .json of system/title-options, and system/libs/font_files.h. The selftest's
+# controls: ARIEL_OPTIONS_EXTRA adds a file's name; ARIEL_FONT_LIST names another list.
+TREE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tree")
+FONT_LIST = os.environ.get("ARIEL_FONT_LIST", os.path.join(TREE, "system/libs/font_files.h"))
+
+
+def font_rows():
+    """The small fonts and the boot partition's, each {name: SHA-256}."""
+    with open(FONT_LIST, encoding="utf-8") as f:
+        rows = re.findall(r'F\("([\w-]+)(\.tt[fc])", \d+, "(\w{64})"\)', f.read())
+    return ({n + e: h for n, e, h in rows if e == ".ttf"},
+            {f"{n}-{h[:8]}{e}": h for n, e, h in rows if e == ".ttc"})
+
+
+def folder_hashes(path):
+    out = {}
+    for n in os.listdir(path) if os.path.isdir(path) else []:
+        with open(os.path.join(path, n), "rb") as f:
+            out[n] = hashlib.sha256(f.read()).hexdigest()
+    return out
+
+
+def check_same(what, got, want):
+    """Exactly the files of want, each with its hash: none missing, changed or added."""
+    wrong = sorted(n for n in got.keys() | want.keys() if got.get(n) != want.get(n))
+    result(bool(want) and not wrong, f"{what}, {len(want)} files, each with its SHA-256"
+           + (f"; wrong: {', '.join(wrong)}" if wrong else ""))
+
+
+def check_options_and_fonts(cpio):
+    options = {n: h for n, h in folder_hashes(os.path.join(TREE, "system/title-options")).items() if n.endswith(".json")}
+    options.update({n: "" for n in os.environ.get("ARIEL_OPTIONS_EXTRA", "").split(",") if n})
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["cpio", "-id", "--quiet", "-F", cpio, f"{SYSTEM_DIR}/fonts/*",
+                        f"{SYSTEM_DIR}/system/title-options/*"], cwd=tmp)
+        check_same(f"initramfs: the titles' option files in /{SYSTEM_DIR}/system/title-options",
+                   folder_hashes(os.path.join(tmp, SYSTEM_DIR, "system/title-options")), options)
+        check_same(f"initramfs: the small fonts in /{SYSTEM_DIR}/fonts",
+                   folder_hashes(os.path.join(tmp, SYSTEM_DIR, "fonts")), font_rows()[0])
+
+
+def check_boot_fonts(image, esp_first):
+    with tempfile.TemporaryDirectory() as tmp:
+        run("mcopy", "-n", "-s", "-i", f"{image}@@{esp_first * SECTOR}", "::ARIEL/fonts", tmp)
+        check_same("boot partition: the CJK fonts in ARIEL/fonts", folder_hashes(os.path.join(tmp, "fonts")), font_rows()[1])
+
+
 def resolve_path(listing, path, hops=16):
     """resolve() for a path whose directories may be links too (lib64 -> lib on Buildroot)."""
     parts = path.split("/")
@@ -371,7 +421,8 @@ def check_espeak(cpio, listing):
 
 # The ESP's room (sdk/PROPOSAL-ssd-install.md, point 1: "the image check fails the build when two
 # copies plus the logs no longer fit"): ariel-update holds the running system file and the new one
-# (BOOTX64.EFI + BOOTX64.NEW during a swap, /usr/bin/ariel-update:16-18), beside the files the system
+# (BOOTX64.EFI + BOOTX64.NEW during a swap, /usr/bin/ariel-update), beside the fonts (ARIEL/fonts, in the
+# image already, so not in its free bytes) and the files the system
 # writes on the ESP: ARIEL/boot.log, ARIEL/launcher.log and the small switches. ESP_LOG_ROOM is
 # their allowance, a choice, not a sourced value (the logs are the bring-up's text plus one dmesg). The free room is read from the FAT32 itself (mdir's free
 # bytes) with the image's own files in place. ARIEL_ESP_EXTRA (bytes) adds to the system file's
@@ -451,6 +502,7 @@ def main():
         r = run("mdir", "-b", "-i", f"{image}@@{f1 * SECTOR}", "::ARIEL")
         result(r.returncode == 0 and "README.TXT" in r.stdout.upper(), "ARIEL/README.txt on the ESP")
         result("AUTHORIZED_KEYS" not in r.stdout.upper(), "no authorized_keys in the image (the user adds it)")
+        check_boot_fonts(image, f1)
         check_esp_room(image, f1, os.path.getsize(os.path.join(images, "bzImage")))
 
         # 4. The data partition: ext4 labelled ARIEL-DATA.
@@ -505,7 +557,7 @@ def main():
             "usr/lib/arielos/ext1-write", "usr/lib/arielos/usb-write",
             "usr/lib/arielos/bringup", "usr/lib/arielos/wgp-check", "usr/lib/arielos/live-layout",
             "usr/lib/arielos/launcher-stand-in",
-            "etc/arielos-login", "usr/lib/arielos/login-hint", "usr/bin/ariel-update"]
+            "etc/arielos-login", "usr/lib/arielos/login-hint", "usr/bin/ariel-update", "usr/lib/arielos/boot-fonts"]
     for p in need:
         mode, link = listing.get(p, ("", ""))
         ok = bool(mode) and "busybox" not in link
@@ -535,6 +587,7 @@ def main():
     check_libraries(cpio, listing)
     check_ca_bundle(cpio, listing)
     check_system_programs(cpio, listing)
+    check_options_and_fonts(cpio)
     check_sftp_server(cpio, listing)
     check_espeak(cpio, listing)
     check_formatters(listing)

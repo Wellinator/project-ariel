@@ -16,10 +16,9 @@ Part of the libkernel files spec; the index is [files.md](files.md).
   `*error_index` (if non-null) and stops (`Apr.cpp:142,858-869`).
 - **Errors:** AnyPS5 returns -1 and sets errno: EINVAL for null `paths`, `ids` or `sizes`, ENOENT
   for a path that does not resolve (`Apr.cpp:113-116,858-869`).
-- **Ariel:** resolve each path through the mount table, `fstatat` for the size, keep a
-  `vector<{linux path or open O_RDONLY descriptor, size}>` indexed by id and a map path -> id.
-  Holding one read-only descriptor per id (instead of the path) makes later reads a single
-  `pread`.
+- **Ariel:** resolve each path through the mount table and keep, by id, what names the file and its
+  size. No descriptor per id: thousands of files are more than a process may have open
+  ([apr.md](apr.md), "The files behind the ids").
 - **Sources:** AnyPS5 `Apr.cpp:41-159,846-887`; `ARCHITECTURE.md:114-120`. Not in Kyty.
 - **Open questions:** whether the PS5 returns an SCE code (`0x80020002`) or -1 + errno: AnyPS5's
   choice of -1 + errno for every APR call is not supported by a cited measurement. Whether ids are
@@ -45,7 +44,7 @@ Part of the libkernel files spec; the index is [files.md](files.md).
 - **Errors:** AnyPS5: -1 + EINVAL for null `result`, `id` or `buffer` (`Apr.cpp:911-918`); a bad
   command aborts the process (`Apr.cpp:763-766`).
 - **Ariel:** the same model: an APR queue per priority on a worker `std::thread`, ids from one
-  atomic counter; `ReadFile` = `pread(fd_of_id, destination, size, offset)` straight into the
+  atomic counter; `ReadFile` = `pread` of the id's file (opened when it is not) straight into the
   title's address (the title's memory is GPU-visible at the same address, option 4A, so a read into
   a GPU buffer needs nothing more); counter and address waits on a futex instead of AnyPS5's
   50 us poll (`Apr.cpp:660`); the event-queue trigger goes through Ariel's equeue (sync group,

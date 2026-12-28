@@ -285,7 +285,7 @@ static int index_size_stops(uint8_t size, uint8_t policy, uint8_t obj)
 	waitpid(p, &st, 0);
 	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }
-static int event_stops(uint8_t type)
+static int event_stops_at(uint8_t type, uint64_t address)
 {
 	static uint32_t mem[16];
 	struct cb c;
@@ -295,12 +295,16 @@ static int event_stops(uint8_t type)
 	fflush(stdout);
 	pid_t p = fork();
 	if (p == 0) {
-		sceAgcDcbEventWrite(&c, type, NULL);
+		sceAgcDcbEventWrite(&c, type, (const void *)(uintptr_t)address);
 		_exit(0);
 	}
 	int st = 0;
 	waitpid(p, &st, 0);
 	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+static int event_stops(uint8_t type)
+{
+	return event_stops_at(type, 0);
 }
 static int sh_range_stops(uint32_t count, int with_values)
 {
@@ -895,6 +899,8 @@ static void check_sibling_sizes(void)
 	       MOVED(sceAgcDcbEventWrite(&c, 0x11, NULL)) == sceAgcDcbEventWriteGetSize(0x11) &&
 		       MOVED(sceAgcDcbEventWrite(&c, 0x07, NULL)) == sceAgcDcbEventWriteGetSize(0x07),
 	       1);
+	expect("sibling: DcbEventWrite of PIXEL_PIPE_STAT_DUMP writes its GetSize, 16",
+	       MOVED(sceAgcDcbEventWrite(&c, 0x39, data)) == 16 && sceAgcDcbEventWriteGetSize(0x39) == 16, 1);
 	expect("sibling: DcbDispatchIndirect writes DcbDispatchIndirectGetSize",
 	       MOVED(sceAgcDcbDispatchIndirect(&c, 0, 0)), sceAgcDcbDispatchIndirectGetSize());
 	expect("sibling: DcbDrawIndirect writes DcbDrawIndirectGetSize",
@@ -942,7 +948,7 @@ static void test_lot12a(void)
 	check_sibling_sizes();
 	expect("WaitOnAddressGetSize: size 1 is 64, size 2 is 0 (AnyPS5)",
 	       sceAgcDcbWaitOnAddressGetSize(1) == 64 && sceAgcAcbWaitOnAddressGetSize(2) == 0, 1);
-	expect("DcbEventWriteGetSize: 0x38 stops (the writer has no words for it)", size_stops(0, 0x38), 7);
+	expect("DcbEventWriteGetSize: 0x38 stops (the writer does not write it)", size_stops(0, 0x38), 7);
 	expect("DcbEventWriteGetSize: 0x40 stops", size_stops(0, 0x40), 7);
 	expect("DcbEventWriteGetSize control: 0x37 does not stop", size_stops(0, 0x37), 0);
 	expect("CbSetShRegistersDirectGetSize: a size past 32 bits stops", size_stops(1, 0x15555556u), 7);
@@ -2500,7 +2506,7 @@ static void test_own_packets(void)
 		expect("packet: DcbAcquireMem of nothing at 0 is the whole range", memcmp(p, whole, sizeof whole), 0);
 	}
 	for (uint32_t t = 0; t < 0x40u; t++) {
-		if (t == 0x38u || t == 0x39u)
+		if (t == 0x38u || t == 0x39u)   /* 0x39: below; 0x38 stops */
 			continue;
 		char what[64];
 		snprintf(what, sizeof what, "packet: EventWrite type %#x, both queues", t);
@@ -2512,6 +2518,9 @@ static void test_own_packets(void)
 		expect(what, g_mem[0] == H(0x46, 2) && g_mem[1] == (F(t, 0, 6) | F(g, 8, 4)) && g_mem[2] == H(0x46, 2) &&
 				     g_mem[3] == (F(t, 0, 6) | F(m, 8, 4)) && c.cursor_up == g_mem + 4, 1);
 	}
+	/* event_index 1 (nvd.h), then the address, its high half whole (PAL PM4_ME_EVENT_WRITE) */
+	OWN("DcbEventWrite PIXEL_PIPE_STAT_DUMP", sceAgcDcbEventWrite(&c, 0x39, A(0x89abcdef12345678ull)),
+	    H(0x46, 4), F(0x39, 0, 6) | F(1, 8, 4), 0x12345678u, 0x89abcdefu);
 	OWN("DcbStallCommandBufferParser", sceAgcDcbStallCommandBufferParser(&c), H(0x42, 2), 0);
 
 	/* registers */
@@ -2881,7 +2890,8 @@ int main(void)
 	p = sceAgcDcbPushMarker(&c, NULL, 0);
 	expect("push marker: no text is one zero dword", p[0] == 0xc0001000u && p[1] == 0 && c.cursor_up == g_mem + 2, 1);
 
-	/* 11. EVENT_WRITE: two dwords; index 4 on the partial flushes (mesa ac_cmdbuf.h, AnyPS5); 0x38/0x39 and types above 0x3f stop */
+	/* 11. EVENT_WRITE: two dwords; index 4 on the partial flushes (mesa ac_cmdbuf.h, AnyPS5); 0x38 and types above 0x3f stop;
+	 * 0x39 (its words: test_own_packets) stops on an address the DBs cannot write to */
 	cb_init(&c, g_mem, 64);
 	p = sceAgcDcbEventWrite(&c, 0x07, NULL);
 	expect("event write: CS_PARTIAL_FLUSH index 4", p[0] == 0xc0004600u && p[1] == 0x407u, 1);
@@ -2892,7 +2902,9 @@ int main(void)
 	expect("event write: 3 packets, 6 dwords", c.cursor_up - g_mem, 6);
 	expect("event write: type 0x40 stops", event_stops(0x40) != 0, 1);
 	expect("event write: PIXEL_PIPE_STAT_CONTROL stops", event_stops(0x38) != 0, 1);
-	expect("event write: PIXEL_PIPE_STAT_DUMP stops", event_stops(0x39) != 0, 1);
+	expect("event write: PIXEL_PIPE_STAT_DUMP to address 0 stops", event_stops(0x39), 7);
+	expect("event write: PIXEL_PIPE_STAT_DUMP off 8 bytes stops", event_stops_at(0x39, 0x1004), 7);
+	expect("event write control: PIXEL_PIPE_STAT_DUMP on 8 bytes does not stop", event_stops_at(0x39, 0x1008), 0);
 	expect("event write control: type 0x3f does not stop", event_stops(0x3f), 0);
 
 	/* 12. index size (the packet: test_own_packets): type 3 and a non-zero object id stop */

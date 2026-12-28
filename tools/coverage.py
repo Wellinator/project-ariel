@@ -47,21 +47,22 @@ CLASS = {
     'libSceJson2': 'A', 'libSceRtc': 'A', 'libScePad': 'A', 'libSceAudioOut2': 'A', 'libSceAmpr': 'A',
     'libSceRazorCpu': 'A', 'libSceCoredump': 'A', 'ulobjmgr': 'A', 'libSceSaveData_native': 'A',
     'libSceUserService': 'A', 'libSceAppContent': 'A', 'libSceConvertKeycode': 'A',
-    'libkernel_write_throttling': 'A', 'libSceSystemGesture': 'A',
+    'libkernel_write_throttling': 'A', 'libSceSystemGesture': 'A', 'libSceFiber': 'A', 'libSceCes': 'A',
+    'libSceJobManager': 'A',
     # B: offline / no device
     'libSceNet': 'B', 'libSceNetCtl': 'B', 'libSceHttp': 'B', 'libSceHttp2': 'B', 'libSceSsl': 'B',
     'libSceNpAuth': 'B', 'libSceNpCommerce': 'B', 'libSceNpUtility': 'B', 'libSceNpWebApi2': 'B',
     'libSceNpManager': 'B', 'libSceNpTrophy2': 'B', 'libSceShare': 'B', 'libSceGameLiveStreaming': 'B',
     'libSceVoiceQoS': 'B', 'libScePlayGo': 'B', 'libSceAudioIn': 'B',
     'libSceHmd2': 'B', 'libSceVrTracker2': 'B', 'libSceSharePlay': 'B', 'libSceContentExport': 'B',
-    'libSceNpSessionSignaling': 'B',
+    'libSceNpSessionSignaling': 'B', 'libSceKeyboard': 'B', 'libSceRudp': 'B',
     # C: system UI
     'libSceErrorDialog': 'C', 'libSceImeDialog': 'C', 'libSceMsgDialog.native': 'C',
     'libScePlayerInvitationDialog': 'C', 'libSceSaveDataDialog.native': 'C', 'libSceSigninDialog': 'C',
     'libSceVrSetupDialog': 'C', 'libSceWebBrowserDialog': 'C', 'libScePlayGoDialog': 'C',
     # D: heavy data path
     'libSceAjm': 'D', 'libSceAudiodec': 'D', 'libSceAvPlayer': 'D', 'libSceVideodec2': 'D',
-    'libSceFont': 'D', 'libSceJpegDec': 'D', 'libSceNgs2': 'D', 'libSceAcm': 'D',
+    'libSceFont': 'D', 'libSceFontFt': 'D', 'libSceJpegDec': 'D', 'libSceNgs2': 'D', 'libSceAcm': 'D',
 }
 
 UNBOUND = re.compile(r'^\[unbound\] (func|data) (\S+) (\S+) slots=(\d+) by=(.*)$')

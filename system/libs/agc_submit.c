@@ -30,7 +30,8 @@
  * amdgpu submission of several IBs: the system's preamble (CLEAR_STATE, RADV's GFX10 preamble
  * and the title's tessellation rings, 1A), then the title's
  * runs where they lie, each cut followed by a mark (an IB of the system's: an end-of-pipe release
- * that writes a label once the work before it is done). One submission and not one per run: the
+ * that writes a label once the work before it is done); as many cuts as the title writes ("A job past
+ * the kernel's IB limit" below). One submission and not one per run: the
  * title's register state must carry from one run to the next, and between two submissions another
  * process (the desktop) may use the ring, and a second preamble would clear it. When a mark's label
  * arrives the worker carries out the cut: the flip through sceVideoOutSubmitFlip's checks and queue
@@ -165,10 +166,9 @@ struct cut {
  * jump ends the piece before it, its target's pieces follow, and after an unchained one (a call)
  * the parent's piece resumes past the packet. Each piece is one IB of the submission.
  */
-#define AGC_MAX_PIECES  (AGC_MAX_CUTS + 64)    /* each cut ends one; 64 more for the jumps (the bound
-						 * before 2026-12-18 for cuts and jumps together) */
-#define AGC_SMALL_PIECES 64                     /* kept in the census on the title's stack (the bound
-						 * before 2026-12-18); past them the heap table */
+#define AGC_SMALL_PIECES 64                     /* kept without an allocation; past them the heap table
+						 * grows (no bound: a run is at least one packet, and
+						 * JUMP_BUDGET bounds the dwords reached by jumps) */
 #define JUMP_BUDGET     (1u << 20)      /* dwords followed through jumps per buffer: a loop stops */
 #define JUMP_DEPTH      8               /* nested calls (AnyPS5 has no limit; the CP's is not read) */
 struct piece {
@@ -281,12 +281,12 @@ unsigned ariel_agc_submit_tess_lists_hold(unsigned n)
 
 struct census {
 	unsigned packets, by_op[256], flips, waits, interrupts, userptr;
-	/* the buffer's cuts: the first AGC_MAX_MARKS in cut_small (the census lies on the title's stack
-	 * in submit()), all of them in cut_heap (malloc, up to AGC_MAX_CUTS) once there are more;
-	 * census_cuts() gives the table in use, census_free() lets go of the heap one. part_cuts: the cuts
-	 * since the last wait carried on the CPU, the slots of the part being walked */
-	unsigned ncuts, part_cuts;
-	struct cut cut_small[AGC_MAX_MARKS];
+	/* the buffer's cuts: the first AGC_SMALL_CUTS in cut_small (the census lies on the title's stack
+	 * in submit()), all of them in cut_heap (cut_cap of them, grown by doubling) once there are more;
+	 * census_cuts() gives the table in use, enqueue() hands the heap one to the job, census_free()
+	 * lets go of it otherwise */
+	unsigned ncuts, cut_cap;
+	struct cut cut_small[AGC_SMALL_CUTS];
 	struct cut *cut_heap;
 	uint64_t index_bytes;
 	uint8_t cx[0x400], sh[0x400], uc[0x4000];    /* the registers the buffer writes (dword offsets) */
@@ -311,8 +311,8 @@ struct census {
 						 * writes to locations past those, its timestamps */
 	struct agc_write write[AGC_MAX_WRITES];
 	/* the buffer's pieces, as its cuts: the first AGC_SMALL_PIECES in piece_small (the stack), all of
-	 * them in piece_heap (malloc, up to AGC_MAX_PIECES) once there are more; census_free() lets go */
-	unsigned npieces;
+	 * them in piece_heap (piece_cap) once there are more */
+	unsigned npieces, piece_cap;
 	struct piece piece_small[AGC_SMALL_PIECES];
 	struct piece *piece_heap;
 	const uint32_t *start;          /* where the piece being walked began */
@@ -344,6 +344,10 @@ struct census {
 	uint32_t ge_cntl;
 	unsigned nuc, uc_lost;
 	struct agc_uc uc_val[AGC_MAX_UC];
+	bool nop_work;                  /* ARIEL_AGC_NOP_WORK, a diagnosis: see nop_work() */
+	bool predicating;               /* the last SET_PREDICATION set one (read under nop_work only) */
+	unsigned nops[2];               /* the draws [0] and dispatches [1] it made NOPs */
+	uint32_t *accepted;             /* nop_work_accept(), the job's from enqueue on */
 };
 
 /*
@@ -1041,25 +1045,37 @@ logged:
 	}
 }
 
+/* a census table with room for one more: `heap` (cap entries; NULL while the first `small` lie in
+ * `first`), doubled when full; NULL with no memory */
+static void *table_grow(void *heap, const void *first, unsigned small, unsigned *cap, size_t size)
+{
+	unsigned to = heap ? *cap * 2u : small * 2u;
+	void *t = realloc(heap, to * size);
+	if (!t)
+		return NULL;
+	if (!heap)
+		memcpy(t, first, small * size);
+	*cap = to;
+	return t;
+}
+
 /* the piece [c->start, end) ends here, followed by cut `cut` (-1: none); an empty piece is kept
  * only for its cut */
 static void end_piece(struct census *c, const uint32_t *end, int cut, uint32_t at, uint32_t word)
 {
 	if (end <= c->start && cut < 0)
 		return;
-	if (c->npieces == AGC_MAX_PIECES)
-		bad(c, "more than 320 runs between cuts and jumps in one buffer (not measured)", at, word);
-	if (c->npieces == AGC_SMALL_PIECES && !c->piece_heap) {
-		c->piece_heap = malloc(AGC_MAX_PIECES * sizeof *c->piece_heap);
-		if (!c->piece_heap)
-			bad(c, "no memory for the buffer's runs past 64", at, word);
-		memcpy(c->piece_heap, c->piece_small, sizeof c->piece_small);
+	if (c->npieces == (c->piece_heap ? c->piece_cap : AGC_SMALL_PIECES)) {
+		struct piece *t = table_grow(c->piece_heap, c->piece_small, AGC_SMALL_PIECES, &c->piece_cap, sizeof *t);
+		if (!t)
+			bad(c, "no memory for the table of the buffer's runs", at, word);
+		c->piece_heap = t;
 	}
 	(c->piece_heap ? c->piece_heap : c->piece_small)[c->npieces++] = (struct piece){ (uint64_t)(uintptr_t)c->start,
 						  end > c->start ? (uint32_t)(end - c->start) : 0u, cut };
 }
 
-/* the census's cut table in use (cut_small until a buffer has more than AGC_MAX_MARKS cuts) */
+/* the census's cut table in use (cut_small until a buffer has more than AGC_SMALL_CUTS cuts) */
 static struct cut *census_cuts(struct census *c)
 {
 	return c->cut_heap ? c->cut_heap : c->cut_small;
@@ -1076,27 +1092,20 @@ static void census_free(struct census *c)
 /*
  * A cut at dword `at` of buffer p: the piece before it ends at `end`, the next begins at `resume`.
  * hold: a wait carried on the CPU (W-A), which ends a part (next_part) and takes no GPU slot; the
- * other cuts (flips, rendering waits, interrupt releases) take one slot of their part each, at most
- * AGC_MAX_MARKS per part (the system's slots, agc_submit_gpu.c), at most AGC_MAX_CUTS in the buffer.
+ * other cuts (flips, rendering waits, interrupt releases) take one slot of their submission each.
+ * No bound on either: as many as the title writes.
  */
 static struct cut *new_cut(struct census *c, const uint32_t *p, uint32_t at, uint32_t end, uint32_t resume,
 			   uint32_t word, bool hold)
 {
-	if (c->ncuts == AGC_MAX_CUTS)
-		bad(c, "more than 256 flips, rendering waits, interrupt releases and waits carried on the CPU in one "
-		    "buffer (not measured)", at, word);
-	if (!hold && c->part_cuts == AGC_MAX_MARKS)
-		bad(c, "more than 16 flips, rendering waits and interrupt releases between two waits carried on the CPU "
-		    "in one buffer (not measured)", at, word);
-	if (c->ncuts == AGC_MAX_MARKS && !c->cut_heap) {
-		c->cut_heap = malloc(AGC_MAX_CUTS * sizeof *c->cut_heap);
-		if (!c->cut_heap)
-			bad(c, "no memory for the buffer's cuts past 16", at, word);
-		memcpy(c->cut_heap, c->cut_small, sizeof c->cut_small);
+	if (c->ncuts == (c->cut_heap ? c->cut_cap : AGC_SMALL_CUTS)) {
+		struct cut *t = table_grow(c->cut_heap, c->cut_small, AGC_SMALL_CUTS, &c->cut_cap, sizeof *t);
+		if (!t)
+			bad(c, "no memory for the table of the buffer's cuts", at, word);
+		c->cut_heap = t;
 	}
 	end_piece(c, p + end, (int)c->ncuts, at, word);
 	c->start = p + resume;
-	c->part_cuts = hold ? 0u : c->part_cuts + 1u;
 	struct cut *k = &census_cuts(c)[c->ncuts++];
 	memset(k, 0, sizeof *k);
 	k->end = end;
@@ -1288,13 +1297,93 @@ static const char *not_on_compute(uint32_t op, const uint32_t *w, uint32_t n)
 }
 
 static bool trace_on(void);
+static bool nop_is_draw(uint32_t op);
+static bool nop_header(uint32_t *w);
+
+/*
+ * ARIEL_AGC_NOP_WORK=1 (a diagnosis, not the console's way; read once, any other value stops): every
+ * draw (nop_is_draw) and every dispatch (mesa sid.h PKT3_DISPATCH_DIRECT 0x15, PKT3_DISPATCH_INDIRECT
+ * 0x16) the walk meets becomes a NOP of the same length, so a title runs with none of its GPU
+ * programs. Done in the walk, because what the walk does not reach is not submitted: the kernel gets
+ * the walk's pieces only (add_run, cq_part), on the graphics and the compute queues, jump targets
+ * included, and any packet, jump or predicated jump the walk cannot follow already stops the run
+ * before the buffer is queued. Stops of its own, for what could still start a program:
+ *   - in the walk, a draw or dispatch that cannot become a NOP (nop_header), and a NOP of count 0x3fff
+ *     that is not the pad 0xffff1000 itself: the CP may read it as one dword, and its body as packets;
+ *   - in the walk, what makes the GPU wait for work that no longer runs (the waits, below);
+ *   - in the queue's worker, just before the kernel gets a part: a packet that is no longer the one the
+ *     walk accepted (nop_work_same), and what nop_work_scan finds.
+ * Waits: a program that no longer runs writes no label, and a job at a wait on the GPU ends in the 2 s
+ * stop and the kernel's ring reset. So every wait on memory is carried on the CPU ("The waits carried on
+ * the CPU"), after the buffer's opening too: what keeps those on the GPU is the register state, which
+ * does not cross jobs and which only the draws and dispatches use. One that cannot be (predicated, or
+ * under a predication that the next job may not have) stops the run. A wait on a register cannot be read
+ * on the CPU: one with compare function 0 (always) stays on the GPU, any other stops the run. Ariel
+ * writes none, and the only one Mesa writes (ac_sqtt.c, the thread trace's status) waits for a running
+ * trace: no source shows one that always completes. MEM_SPACE 2 and 3 have no meaning in a source (mesa
+ * cp_pm4_table_data_gfx11.json: 0 a register, 1 memory) and stop. A SET_PREDICATION on a ZPASS or
+ * PRIMCOUNT result with HINT 0 (wait_until_final_zpass_written, same table) waits for what the draws
+ * would have written, and stops.
+ * Written into the title's memory and not restored, as ARIEL_AGC_NOP_DRAWS.
+ */
+#ifndef AGC_NOP_WORK_MUTATION
+#define AGC_NOP_WORK_MUTATION 0 /* make check: 1 (m47) the dispatches left, 2 (m48) the jump targets left, 3 (m49)
+				 * a part not compared with what the walk accepted */
+#endif
+static pthread_once_t g_nop_work_once = PTHREAD_ONCE_INIT;
+static bool g_nop_work;
+
+static void nop_work_read(void)
+{
+	const char *e = getenv("ARIEL_AGC_NOP_WORK");
+	if (!e || !*e)
+		return;
+	if (strcmp(e, "1"))
+		ariel_stop("ARIEL_AGC_NOP_WORK: \"1\" is the only value\n");
+	g_nop_work = true;
+	printf("[agc] ARIEL_AGC_NOP_WORK is set (a diagnosis, not the console's way): every draw and dispatch of every "
+	       "graphics and compute buffer, jump targets included, becomes a NOP\n");
+}
+
+static bool is_dispatch(uint32_t op)
+{
+	return op == OP_DISPATCH_DIRECT || op == OP_DISPATCH_INDIRECT;
+}
+
+/* the packet of n dwords at p[at]: true when it was a draw or a dispatch and is a NOP now */
+static bool nop_work(struct census *c, const uint32_t *p, uint32_t at, uint32_t n, uint32_t op)
+{
+	const bool dispatch = is_dispatch(op);
+	if (op == OP_NOP && n == 0x4001u)
+		bad(c, "ARIEL_AGC_NOP_WORK: a NOP of count 0x3fff that is not the pad 0xffff1000 (the CP may read it as one "
+		       "dword)", at, p[at]);
+	if (!dispatch && !nop_is_draw(op))
+		return false;
+	if ((AGC_NOP_WORK_MUTATION == 1 && dispatch) || (AGC_NOP_WORK_MUTATION == 2 && c->where))
+		return false;
+	if (!nop_header((uint32_t *)(uintptr_t)&p[at]))
+		bad(c, "ARIEL_AGC_NOP_WORK: a draw or dispatch that cannot become a NOP (it would read as a pad or as "
+		       "Ariel's flip or wait mark)", at, p[at]);
+	c->nops[dispatch]++;
+	return true;
+}
+
+/* the furthest dword a COND_EXEC may skip to: far, so far, and the range of the COND_EXEC read now. One inside
+ * another's range does not end the outer range: when the CP skips the outer one it never reads the inner */
+static uint64_t range_end(uint64_t far, uint64_t end)
+{
+#if defined(AGC_CUTS_MUTATION) && AGC_CUTS_MUTATION == 9        /* control (make check, test_agc_submit_m58) */
+	return end;
+#endif
+	return end > far ? end : far;
+}
 
 /* walks [p, p + dw) and the buffers it jumps to; stops on what the GPU must not get; fills the
  * census, its cuts and its pieces (the piece open at the end is left to the caller) */
 static void walk_buf(const uint32_t *p, uint32_t dw, struct census *c, unsigned depth)
 {
 	static const unsigned size_of[4] = { 2, 4, 1, 0 };
-	uint32_t i = 0, guard_end = 0;          /* the end of the last COND_EXEC's range in this buffer */
+	uint32_t i = 0, guard_end = 0;          /* the furthest end of a COND_EXEC's range in this buffer */
 	c->start = p;
 	while (i < dw) {
 		const uint32_t *w = p + i;
@@ -1320,6 +1409,10 @@ static void walk_buf(const uint32_t *p, uint32_t dw, struct census *c, unsigned 
 		}
 		if (!keeps_opening(op, w, n))
 			c->state = true;        /* the opening is over (W2-a) */
+		if (__builtin_expect(c->nop_work, false) && nop_work(c, p, i, n, op)) {
+			i += n;
+			continue;
+		}
 		switch (op) {
 		case OP_NOP:
 			/* Ariel's own flip and rendering-wait packets act here, on the CPU, which does not
@@ -1432,7 +1525,7 @@ static void walk_buf(const uint32_t *p, uint32_t dw, struct census *c, unsigned 
 			 * the mask (the 64-bit form: dwords 4-5, 6-7; AnyPS5 Pm4.cpp:600-601) */
 			const bool wide = op == OP_WAIT_REG_MEM64;
 			const uint32_t func = w[1] & 7u, space = (w[1] >> 4) & 3u, operation = (w[1] >> 6) & 3u;
-			const int kind = space != 1u ? GW_REGISTER : (h & 1u) ? GW_PREDICATED : c->state ? GW_AFTER_STATE : -1;
+			int kind = space != 1u ? GW_REGISTER : (h & 1u) ? GW_PREDICATED : c->state ? GW_AFTER_STATE : -1;
 			/* function 7 (reserved7 in the table above; AnyPS5 Pm4.cpp: never) never ends, wherever
 			 * it is: on the CPU a hold for ever, on the GPU the 2 s stop and the kernel's ring reset
 			 * (amendment 2, "Which waits": it stops by name) */
@@ -1446,6 +1539,16 @@ static void walk_buf(const uint32_t *p, uint32_t dw, struct census *c, unsigned 
 				i, ((uint64_t)w[2] | (uint64_t)w[3] << 32) & ~(uint64_t)(wide ? 7u : 3u),
 				wide ? (uint64_t)w[4] | (uint64_t)w[5] << 32 : w[4],
 				wide ? (uint64_t)w[6] | (uint64_t)w[7] << 32 : w[5], (uint8_t)func, wide };
+			if (__builtin_expect(c->nop_work, false) && space == 1u) {
+				if (kind == GW_PREDICATED || c->predicating)
+					bad(c, "ARIEL_AGC_NOP_WORK: a predicated wait on memory, or one under a SET_PREDICATION: it "
+					       "cannot be carried on the CPU, and on the GPU it may never end", i, w[1]);
+				kind = -1;
+			} else if (__builtin_expect(c->nop_work, false) && (space || func))
+				bad(c, space ? "ARIEL_AGC_NOP_WORK: a WAIT_REG_MEM with mem_space 2 or 3 (no source says what it "
+					       "waits for)" :
+					       "ARIEL_AGC_NOP_WORK: a wait on a register (it may never end with no work on the "
+					       "GPU, and the CPU cannot read it)", i, w[1]);
 			if (kind < 0 && c->cut_waits) {
 				/* W-A: a cut of its own kind, the packet left out of the pieces (as a followed
 				 * jump is) */
@@ -1537,8 +1640,16 @@ static void walk_buf(const uint32_t *p, uint32_t dw, struct census *c, unsigned 
 				    "BC-250, docs/BOARD-FACTS/hardware-ngg-cp-shaders.md; amdgpu sets up no shadow memory "
 				    "on GFX10)", i, w[2]);
 			break;
-		case OP_NUM_INSTANCES:
 		case OP_EVENT_WRITE:
+			/* 0x39, PIXEL_PIPE_STAT_DUMP: 16 render backends write 8 bytes each, 16 apart
+			 * (ariel_agc_pixel_pipe_stat) */
+			if (n >= 2u && (w[1] & 0x3fu) == 0x39u) {
+				if (n != 4u)
+					bad(c, "a PIXEL_PIPE_STAT_DUMP that is not 4 dwords", i, h);
+				gpu(c, (uint64_t)w[2] | (uint64_t)w[3] << 32, 15u * 16u + 8u, "PIXEL_PIPE_STAT_DUMP", i, h);
+			}
+			break;
+		case OP_NUM_INSTANCES:
 		case OP_ACQUIRE_MEM:
 		case OP_PFP_SYNC_ME:
 			break;
@@ -1583,12 +1694,18 @@ static void walk_buf(const uint32_t *p, uint32_t dw, struct census *c, unsigned 
 			}
 			/* the dwords it may skip: EXEC_COUNT, dword 4 [13:0] (mesa ac_emit_cp_cond_exec; AnyPS5
 			 * Pm4.cpp:293 ConditionalWordsMask) */
-			guard_end = i + n + (w[4] & 0x3fffu);
+			guard_end = (uint32_t)range_end(guard_end, i + n + (w[4] & 0x3fffu));
 			break;
 		case OP_SET_PREDICATION:
 			if (n != 4u)
 				bad(c, "a SET_PREDICATION that is not 4 dwords", i, h);
 			gpu(c, (uint64_t)(w[2] & ~0xfu) | (uint64_t)w[3] << 32, 8, "SET_PREDICATION", i, h);
+			c->predicating = (w[1] >> 16 & 7u) != 0;        /* 0 ends it: radv_emit_set_predication_state */
+			/* PRED_OP [18:16]: 1 ZPASS, 2 PRIMCOUNT, 3 and 4 a value in memory; HINT [12] (mesa sid.h) */
+			if (__builtin_expect(c->nop_work, false) && ((w[1] >> 16 & 7u) > 4u ||
+			    ((w[1] >> 16 & 7u) - 1u < 2u && !(w[1] >> 12 & 1u))))
+				bad(c, "ARIEL_AGC_NOP_WORK: a SET_PREDICATION that waits for the result of draws (ZPASS or "
+				       "PRIMCOUNT, HINT 0), or of an unknown operation", i, w[1]);
 			break;
 		case OP_DMA_DATA: {
 			/* mesa sid.h (gfx9+): DST_SEL 20-21 and SRC_SEL 29-30, 0 and 3 an address (2: data, 1:
@@ -1819,6 +1936,8 @@ static void walk_buf(const uint32_t *p, uint32_t dw, struct census *c, unsigned 
 static void walk(const uint32_t *p, uint32_t dw, struct census *c)
 {
 	c->index_size = 2;
+	pthread_once(&g_nop_work_once, nop_work_read);
+	c->nop_work = g_nop_work;
 	c->cut_waits = __atomic_load_n(&g_cut_waits, __ATOMIC_RELAXED);
 	/* the first tessellated draw's dump (tess_dump) keeps the uconfig values; only a graphics walk
 	 * before the run's first tessellated draw (a title that never tessellates keeps them in every
@@ -1862,6 +1981,10 @@ static const char *op_name(unsigned op)
 	case OP_REWIND: return "REWIND";
 	case OP_ATOMIC_MEM: return "ATOMIC_MEM";
 	case OP_MEM_SEMAPHORE: return "MEM_SEMAPHORE";
+	case OP_CLEAR_STATE: return "CLEAR_STATE";
+	case OP_CONTEXT_CONTROL: return "CONTEXT_CONTROL";
+	case OP_SET_PREDICATION: return "SET_PREDICATION";
+	case OP_DRAW_INDEX_MULTI_INST: return "DRAW_INDEX_MULTI_INST";
 	}
 	return "?";
 }
@@ -1977,8 +2100,9 @@ unsigned ariel_agc_submit_check_htile;
  * A compute queue (amendment 1, A2 A) gets only the SH registers Mesa's gfx10.json names COMPUTE_*:
  * SH offsets 0x200-0x27f hold the 65 COMPUTE_* registers and nothing else (Mesa 26.2.6
  * src/amd/registers/gfx10.json); SPI_SHADER_* and GE_PC_ALLOC mean nothing to a dispatch.
- * Context / SH / uconfig (compute): version 8 4 / 15 / 0 (9); version 10 (also 12's) 9 / 15 / 1
- * (9), with DB_HTILE_SURFACE 0x00040000; version 11 (also 13's) 8 / 12 / 1 (8).
+ * Context / SH / uconfig (compute): version 7 3 / 15 / 0 (9), without PA_SC_NGG_MODE_CNTL, which keeps
+ * the preamble's word (0x200, the one the other versions' group holds); version 8 4 / 15 / 0 (9); version
+ * 10 (also 12's) 9 / 15 / 1 (9), with DB_HTILE_SURFACE 0x00040000; version 11 (also 13's) 8 / 12 / 1 (8).
  */
 #define AGC_SH_COMPUTE_FIRST 0x200u     /* COMPUTE_DISPATCH_INITIATOR */
 #define AGC_SH_COMPUTE_END   0x280u     /* past the last COMPUTE_* SH register */
@@ -2018,6 +2142,29 @@ int ariel_agc_internal_regs(struct ariel_cmdbuf *cb, int version, bool compute, 
 		}
 	}
 	return (int)written;
+}
+
+/*
+ * The set-up PIXEL_PIPE_STAT_DUMP (sceAgcDcbEventWrite 0x39) needs: one EVENT_WRITE of
+ * PIXEL_PIPE_STAT_CONTROL (0x38, index 1, nvd.h), then a 64-bit word: COUNTER_ID bits 3-8,
+ * STRIDE 9-10 (2: 128 bits), INSTANCE_EN from bit 11, one bit per render backend (mesa sid.h
+ * PIXEL_PIPE_STATE_CNTL_*). PAL (MIT, c5e80007 gfx9QueueContexts.cpp WriteUniversalPreamble) writes
+ * it in the preamble of every graphics queue, GFX10 included, with count 0, 128 bits and the enabled
+ * backends; mesa on GFX11 only (ac_cmdbuf.c). The titles never write it (title I's Dcb event types
+ * are all immediates), so on the PS5 the system must; its words are not known. Title I reads 16
+ * pairs of 64 bits, 128 bits apart: this stride and all 16 backends of the BC-250.
+ */
+bool ariel_agc_pixel_pipe_stat(struct ariel_cmdbuf *cb, uint32_t rb_mask)
+{
+	const uint64_t word = 0u << 3 | 2u << 9 | (uint64_t)rb_mask << 11;
+	uint32_t *p = ariel_cmd_reserve(cb, 4);
+	if (!p)
+		return false;
+	p[0] = PM4_PKT3(OP_EVENT_WRITE, 2);
+	p[1] = 1u << 8 | 0x38u;
+	p[2] = (uint32_t)word;
+	p[3] = (uint32_t)(word >> 32);
+	return true;
 }
 
 /* for the tests: walk and check without stopping at the end, as a buffer of `queue` (0 graphics) */
@@ -2132,6 +2279,18 @@ static bool nop_is_draw(uint32_t op)
 	       op == OP_DRAW_INDEX_INDIRECT_MULTI || op == OP_DRAW_INDEX_MULTI_INST;
 }
 
+/* the draw or dispatch at w made a NOP of the same length; false, and left alone, when that NOP would
+ * read as a pad (count 0x3fff) or as Ariel's flip or rendering-wait mark */
+static bool nop_header(uint32_t *w)
+{
+	if (((w[0] >> 16) & 0x3fffu) == 0x3fffu || w[1] == AGC_FLIP_MAGIC || w[1] == AGC_WAIT_MAGIC)
+		return false;
+#if AGC_NOP_DRAWS_MUTATION != 1         /* control (make check, m36): the draw left as it is */
+	w[0] = 0xc0000000u | (w[0] & 0x3fff0000u) | OP_NOP << 8;
+#endif
+	return true;
+}
+
 unsigned ariel_agc_nop_draws(uint32_t *p, uint32_t dw, unsigned nth)
 {
 	static unsigned said;
@@ -2151,14 +2310,10 @@ unsigned ariel_agc_nop_draws(uint32_t *p, uint32_t dw, unsigned nth)
 		if (h >> 30 != 3u || n > dw - i)
 			break;                  /* the walk stops on it */
 		if (i >= g_nop.lo && nop_is_draw((h >> 8) & 0xffu)) {
-			if (n == 0x4001u || p[i + 1] == AGC_FLIP_MAGIC || p[i + 1] == AGC_WAIT_MAGIC)
-				left++;
-			else {
-#if AGC_NOP_DRAWS_MUTATION != 1         /* control (make check, m36): the draw left as it is */
-				p[i] = 0xc0000000u | (h & 0x3fff0000u) | OP_NOP << 8;
-#endif
+			if (nop_header(&p[i]))
 				done++;
-			}
+			else
+				left++;
 		}
 		i += n;
 	}
@@ -2174,6 +2329,36 @@ unsigned ariel_agc_nop_draws(uint32_t *p, uint32_t dw, unsigned nth)
 		}
 	}
 	return done;
+}
+
+/* ARIEL_AGC_NOP_WORK after a buffer's walk: the count, for the buffers ARIEL_AGC_NOP_DRAWS's line is
+ * printed for */
+static void nop_work_report(const struct census *c, unsigned nth)
+{
+	static unsigned said;
+	if (!c->nops[0] && !c->nops[1])
+		return;
+	unsigned k = __atomic_add_fetch(&said, 1u, __ATOMIC_RELAXED);
+	if (k <= 8u || k % 1000u == 0u)
+		printf("[agc] ARIEL_AGC_NOP_WORK: %s buffer #%u: %u draw(s) and %u dispatch(es) replaced by NOP (diagnostic)\n",
+		       c->queue ? "compute" : "graphics", nth, c->nops[0], c->nops[1]);
+}
+
+/* ARIEL_AGC_NOP_WORK after a buffer's walk: a copy of its runs, Ariel's own changes included (the walk
+ * makes them all: nop_header, htile_diag), for nop_work_same */
+static uint32_t *nop_work_accept(const struct census *c)
+{
+	const struct piece *pc = c->piece_heap ? c->piece_heap : c->piece_small;
+	size_t n = 0;
+	for (unsigned p = 0; p < c->npieces; p++)
+		n += pc[p].dw;
+	uint32_t *a = malloc((n + 1u) * 4u);
+	if (!a)
+		bad(c, "ARIEL_AGC_NOP_WORK: no memory for the copy of the buffer's packets", 0, (uint32_t)n);
+	n = 0;
+	for (unsigned p = 0; p < c->npieces; n += pc[p++].dw)
+		memcpy(a + n, (const void *)(uintptr_t)pc[p].va, pc[p].dw * 4ull);
+	return a;
 }
 
 /* ARIEL_DIAG_HTILE in the run's log: the first buffer it touched, then each 10000th buffer */
@@ -2194,14 +2379,18 @@ static void diag_report(const struct census *c, unsigned nth)
 
 #define QUEUE_LEN       8
 #define CUT_TIMEOUT_NS  2000000000ull
+#ifndef LOGGED                          /* system/cq_probe.c alone sets more: its cases hand over five */
 #define LOGGED          3               /* buffers whose census and completion are printed */
+#endif
 
 struct job {
 	uint64_t va;
 	uint32_t dw, serial;
 	uint32_t queue;                 /* 0 graphics, else the title's compute queue */
 	unsigned ncuts;                 /* its cuts; their GPU slots restart at 0 in each part (next_part) */
-	struct cut cuts[AGC_MAX_CUTS];
+	struct cut *cuts;               /* cut_small of its place in the queue, or the census's heap table,
+					 * the job's since enqueue; the worker frees it */
+	struct cut cut_small[AGC_SMALL_CUTS];
 	unsigned memwaits;              /* its WAIT_REG_MEMs on memory, the first AGC_MAX_WAITS kept */
 	struct agc_memwait wait[AGC_MAX_WAITS];
 	unsigned copies;                /* its COPY_DATAs into memory, the first AGC_MAX_COPIES kept */
@@ -2209,11 +2398,16 @@ struct job {
 	unsigned writes, writes_lost, stamps;   /* the locations it writes (census, note_write) */
 	struct agc_write write[AGC_MAX_WRITES];
 	unsigned npieces;               /* its runs in the CP's order, each followed by its cut, if any */
-	struct piece pieces[AGC_MAX_PIECES];
+	struct piece *pieces;           /* as cuts */
+	struct piece piece_small[AGC_SMALL_PIECES];
+	bool save;                      /* a compute buffer of more than one job (save_points): the GPU keeps what it reads */
+	unsigned save_from;             /* its first piece so kept: those before are the opening (save_points) */
 	unsigned ntess;                 /* its tessellated draws (census), the first AGC_MAX_TESS kept */
 	unsigned tess_list;             /* in g_tess_lists[tess_list - 1] (0: none); given back by the worker */
 	unsigned njumps;                /* a graphics buffer's jumps (census), the first AGC_MAX_JUMPS kept */
 	struct agc_jump jump[AGC_MAX_JUMPS];
+	uint32_t *accepted;             /* ARIEL_AGC_NOP_WORK: the runs' dwords, one after the other, as the walk
+					 * left them (nop_work_accept); else NULL. The worker frees it */
 };
 
 /*
@@ -2257,6 +2451,7 @@ struct subq {
 	uint64_t last_seq, seq_seen;
 	uint32_t last_serial;
 	uint32_t submitting;    /* fix B: between final_gate and fence_set (a submission in flight) */
+	uint32_t wb_giving;     /* the same for a write-back (wb_step): settle_kernel waits for it too */
 	bool seq_set;
 	uint32_t wb_q;          /* where the outstanding one went: AGC_WB_SYSTEM_VM (amendment 4) or this queue */
 	unsigned wb_n, wb_seen;
@@ -2319,8 +2514,8 @@ static void fence_set(struct subq *sq, const struct job *j, uint64_t seq)
 }
 
 /*
- * The graphics buffer on the GPU now (C2, 2026-11-13): its serial and its gates (bit k: cut k is a
- * rendering wait). Any stop opens them first (ariel_agc_submit_open_gates, from job_stop and the
+ * The graphics buffer on the GPU now (C2, 2026-11-13): its serial and its gates (bit k: the cut in slot
+ * k is a rendering wait). Any stop opens them first (ariel_agc_submit_open_gates, from job_stop and the
  * loader's ariel_stop and fault handler): a process that exits with the CP at a gate only the
  * worker opens leaves the ring waiting until the kernel times it out and resets it
  * (docs/BOARD-FACTS/hardware-ngg-cp-shaders.md, 2026-11-09). A gate opened before the CP reaches it is passed: the buffer
@@ -2328,17 +2523,25 @@ static void fence_set(struct subq *sq, const struct job *j, uint64_t seq)
  * close handler) opens them too, and every later buffer's before its submission (run_job).
  */
 static uint32_t g_inflight_serial;     /* the value of the part in flight (part_value), not its serial */
-static uint32_t g_inflight_gates;       /* its gates, by slot */
+static uint32_t g_inflight_gates;       /* the slots to look at in g_gate_bits (0: no gate) */
+static uint32_t g_gate_bits[AGC_MAX_SLOTS / 32u];      /* bit k: slot k is a gate; written while the count is 0 */
+
+/* the gates of the part about to be submitted: g_gate_bits[] filled up to its slot n */
+static void publish_gates(uint32_t value, unsigned n)
+{
+	__atomic_store_n(&g_inflight_serial, value, __ATOMIC_SEQ_CST);
+	__atomic_store_n(&g_inflight_gates, n, __ATOMIC_SEQ_CST);
+}
 
 void ariel_agc_submit_open_gates(void)
 {
-	uint32_t mask = __atomic_load_n(&g_inflight_gates, __ATOMIC_SEQ_CST);
+	uint32_t n = __atomic_load_n(&g_inflight_gates, __ATOMIC_SEQ_CST);
 	uint32_t serial = __atomic_load_n(&g_inflight_serial, __ATOMIC_SEQ_CST);
-	if (!mask)
+	if (!n)
 		return;
 	const struct agc_gpu_ops *g = ariel_agc_gpu();
-	for (unsigned k = 0; k < AGC_MAX_MARKS; k++)
-		if (mask & (1u << k))
+	for (unsigned k = 0; k < n; k++)
+		if (__atomic_load_n(&g_gate_bits[k / 32u], __ATOMIC_RELAXED) >> (k % 32u) & 1u)
 			g->open_gate(k, serial);
 }
 
@@ -2539,14 +2742,14 @@ static void add_run(const struct job *j, const struct piece *pc, struct agc_ib *
 	const struct agc_gpu_ops *g = ariel_agc_gpu();
 	for (uint32_t i = from; i < to;) {
 		uint32_t len = p[i] == NOP_PAD ? 1u : ((p[i] >> 16) & 0x3fffu) + 2u;
-		if (*n + 2 > AGC_MAX_IBS - 2 * AGC_MAX_MARKS - 3)       /* + the two stamps' IBs */
+		if (*n + 2 > AGC_MAX_IBS - 3)   /* the pass, the mark and the end stamp may still follow */
 			job_stop(j, "the trace needs more IBs than one GFX job takes (192)", *n);
 		int r = g->trace((*ntrace)++, i + 1u, false, &ibs[(*n)++]);
 		if (r)
 			job_stop(j, "a trace IB could not be made", r);
 		ibs[(*n)++] = (struct agc_ib){ j->va + (uint64_t)i * 4u, len };
 		if (p[i] != NOP_PAD && ((p[i] >> 8) & 0xffu) == OP_DISPATCH_DIRECT) {
-			if (*n + 1 > AGC_MAX_IBS - 2 * AGC_MAX_MARKS - 3)
+			if (*n + 1 > AGC_MAX_IBS - 3)
 				job_stop(j, "the trace needs more IBs than one GFX job takes (192)", *n);
 			if ((r = g->trace((*ntrace)++, (i + 1u) | 0x80000000u, true, &ibs[(*n)++])))
 				job_stop(j, "a trace IB could not be made", r);
@@ -2831,9 +3034,8 @@ unsigned ariel_agc_submit_gpu_frames(struct agc_gpu_frame *out, unsigned max)
 }
 
 /*
- * The system's GPU slot of cut k in the part whose first cut is k0 (agc_private.h AGC_MAX_MARKS): its
- * place in the part, so a buffer split by waits carried on the CPU uses slots 0.. again in each part
- * (the walk allows at most AGC_MAX_MARKS cuts in one part, new_cut).
+ * The system's GPU slot of cut k in the part whose first cut is k0 (agc_private.h AGC_SMALL_CUTS): its
+ * place in the part, so a buffer of several parts uses slots 0.. again in each one.
  */
 static unsigned slot_at(unsigned k0, unsigned k)
 {
@@ -3131,14 +3333,19 @@ static void wb_step(struct subq *sq, const struct job *j, uint64_t t, uint64_t *
 	if (t < *next)
 		return;
 	*next = t + WB_PERIOD_NS;
-	if (__atomic_load_n(&g_final, __ATOMIC_ACQUIRE))
-		return;                 /* fix B: nothing more to the kernel once the exit waits for it */
+	/* fix B: nothing more to the kernel once the exit waits for it; marked first, as final_gate */
+	__atomic_store_n(&sq->wb_giving, 1u, __ATOMIC_SEQ_CST);
+	if (__atomic_load_n(&g_final, __ATOMIC_SEQ_CST)) {
+		__atomic_store_n(&sq->wb_giving, 0u, __ATOMIC_RELEASE);
+		return;
+	}
 	uint64_t seq = 0, t1 = now_ns();
 	const uint32_t to = wb_target(j->queue);
 	int r = g->wb(to, &seq);
 	uint64_t t2 = now_ns();
 	max_ns(&g_wb_give_max, t2 - t1);
 	if (r) {
+		__atomic_store_n(&sq->wb_giving, 0u, __ATOMIC_RELEASE);
 		__atomic_add_fetch(&g_wb_failed, 1u, __ATOMIC_RELAXED);
 		if (!*told)
 			printf("[waits] %s buffer #%u: the GL2 write-back job was refused (%d); the wait is polled on, "
@@ -3153,6 +3360,7 @@ static void wb_step(struct subq *sq, const struct job *j, uint64_t t, uint64_t *
 	__atomic_store_n(&sq->wb_t, t2, __ATOMIC_RELAXED);
 	__atomic_store_n(&sq->wb_prev, false, __ATOMIC_RELAXED);
 	__atomic_store_n(&sq->wb_out, true, __ATOMIC_RELEASE);
+	__atomic_store_n(&sq->wb_giving, 0u, __ATOMIC_RELEASE);
 	__atomic_add_fetch(&sq->wb_n, 1u, __ATOMIC_RELAXED);
 	__atomic_add_fetch(&g_wbs, 1u, __ATOMIC_RELAXED);
 }
@@ -3220,8 +3428,13 @@ static void hold_poll(struct subq *sq, const struct job *j, unsigned k, uint64_t
 			break;
 		if (*pending) {
 			int r = fence_step(j, seq, POLL_NS);
-			if (!r)
+#if AGC_HELD_MUTATION == 4      /* control (test_agc_submit_m63): a part still running taken as finished */
+			r = r == 1 ? 0 : r;
+#endif
+			if (!r) {
 				*pending = false;
+				__atomic_store_n(&sq->seq_seen, seq, __ATOMIC_RELEASE);
+			}
 			else if (r != 1)
 				fence_failed(j, r);
 			else if (now_ns() - last > CUT_TIMEOUT_NS)
@@ -3276,36 +3489,55 @@ static void hold_poll(struct subq *sq, const struct job *j, unsigned k, uint64_t
 }
 
 /*
- * The parts of buffer j (W-A): part from piece *p0 and cut *k0 up to the next cut carried on the
- * CPU (its index, -1 for none: then up to the end). Its pieces [*p0, p1), its cuts on the GPU
- * [*k0, k1); empty when it has no run and no cut.
+ * The parts of buffer j, one submission each: its pieces [p0, p1), its cuts on the GPU [k0, k1). A
+ * part ends at the next wait carried on the CPU (W-A; its cut's index in hold, else -1), or, on a
+ * compute queue, where one more run would pass the kernel's IB limit ("A job past the kernel's IB
+ * limit" below): the next part is then `resumed`. With j->save each run from piece j->save_from on takes one
+ * IB more (its save).
+ * empty: it has no run and no cut.
  */
 struct part {
 	unsigned p0, p1, k0, k1;
 	int hold;
-	bool empty, last;
+	bool empty, last, resumed;
 };
 
 static bool next_part(const struct job *j, struct part *t)
 {
 	if (t->last)
 		return false;
+	t->resumed = t->p1 && t->hold < 0;
 	t->p0 = t->p1;
-	t->k0 = t->hold < 0 ? 0u : (unsigned)t->hold + 1u;
+	t->k0 = t->hold < 0 ? t->k1 : (unsigned)t->hold + 1u;
+	t->k1 = t->k0;
 	t->hold = -1;
-	t->p1 = j->npieces;
-	for (unsigned p = t->p0; p < j->npieces; p++)
-		if (j->pieces[p].cut >= 0 && j->cuts[j->pieces[p].cut].hold) {
-			t->hold = j->pieces[p].cut;
-			t->p1 = p + 1u;
-			break;
-		}
-	t->k1 = t->hold < 0 ? j->ncuts : (unsigned)t->hold;
+	t->empty = true;
+	unsigned n = t->resumed ? 2u : 1u;      /* a compute job's IBs: the preamble, the registers' IB */
+	for (; t->p1 < j->npieces && t->hold < 0; t->p1++) {
+		const struct piece *pc = &j->pieces[t->p1];
+		const bool held = pc->cut >= 0 && j->cuts[pc->cut].hold, mark = pc->cut >= 0 && !held;
+		n += (pc->dw != 0) * (1u + (j->save && t->p1 >= j->save_from)) + mark;
+		if (j->queue && n > AGC_MAX_CQ_IBS)
+			return true;
+		t->hold = held ? pc->cut : -1;
+		t->k1 += mark;
+		t->empty = t->empty && !pc->dw && !mark;
+	}
 	t->last = t->hold < 0;
-	t->empty = t->k1 == t->k0;
-	for (unsigned p = t->p0; p < t->p1 && t->empty; p++)
-		t->empty = !j->pieces[p].dw;
 	return true;
+}
+
+static const char *start_reg(uint64_t at, uint64_t len);
+static uint32_t packet_dwords(const uint32_t *w, uint32_t left);
+
+/* whether run pc holds a COND_EXEC (EXEC_COUNT, dword 4 [13:0]) whose range goes past the run's end */
+static bool cond_exec_past(const struct piece *pc)
+{
+	const uint32_t *b = (const uint32_t *)(uintptr_t)pc->va;
+	for (uint32_t i = 0, n; i < pc->dw && (n = packet_dwords(b + i, pc->dw - i)); i += n)
+		if (n == 5u && ((b[i] >> 8) & 0xffu) == OP_COND_EXEC && (b[i + 4] & 0x3fffu) > pc->dw - i - n)
+			return true;
+	return false;
 }
 
 /* the slot of cut k in part t (slot_at) */
@@ -3333,15 +3565,687 @@ static uint32_t part_value(struct subq *sq, const struct job *j)
 #endif
 }
 
-/* stops the buffer before ibs[] would hold more than one job of its ring takes (the kernel's
- * amdgpu_ring_max_ibs, linux v6.18 amdgpu_ring.c:57-70, checked per IB chunk at amdgpu_cs.c:118:
- * 192 for a GFX ring, AGC_MAX_IBS; 125 for a compute ring, AGC_MAX_CQ_IBS) */
-static void ib_room(const struct job *j, unsigned n, unsigned more)
+/* ARIEL_SUBMIT_TRACE=1 (a diagnosis): stops the buffer before its job would need more IBs than the
+ * kernel takes in one (192, AGC_MAX_IBS): the trace's IBs are not called */
+static void trace_room(const struct job *j, unsigned n, unsigned more)
 {
-	const unsigned max = j->queue ? AGC_MAX_CQ_IBS : AGC_MAX_IBS;
-	if (n + more > max)
-		job_stop(j, j->queue ? "one part of the buffer needs more IBs than one compute job takes (125, not measured)"
-				    : "one part of the buffer needs more IBs than one GFX job takes (192, not measured)", n);
+	if (trace_on() && n + more > AGC_MAX_IBS)
+		job_stop(j, "the trace needs more IBs than one GFX job takes (192)", n);
+}
+
+/*
+ * A job past the kernel's IB limit (2026-12-26; title I has 48 interrupt-release sites, so the number
+ * of cuts has no small bound).
+ *
+ * Why a cut needs an IB of the system's. On the console the CP raises the release's interrupt and the
+ * driver delivers it (agc_driver.c). Under amdgpu a user IB's interrupt reaches the kernel's fence
+ * handling only (Linux gfx_v10_0.c gfx_v10_0_eop_irq: amdgpu_fence_process), never the process: the
+ * worker learns the point from a label an end-of-pipe release of the system's writes right after it.
+ *
+ * The limits. The kernel takes at most 192 IBs in a GFX job and 125 in a compute job (v6.18
+ * amdgpu_ring.c:57-70 amdgpu_ring_max_ibs, checked at amdgpu_cs.c:118) and sizes the ring for them.
+ * A cut costs two (the run, its mark), so about 94 and 61 cuts. Below them nothing changes: one job
+ * of the IBs as they lie.
+ *
+ * Graphics: still one job. Two would lose the title's register state (each job starts with the
+ * system's CLEAR_STATE and preamble, and another process may run between them), and what the CP holds
+ * cannot all be written back (predication, the CLEAR_STATE stack). So one IB of the system's calls the
+ * runs, marks, gates and passes in the same order: an INDIRECT_BUFFER without CHAIN runs another IB,
+ * then goes on with the next packet of this one. RADV runs secondary command buffers so on the GFX
+ * ring from GFX8 on, indirect draws included (mesa 26.2.6 radv_amdgpu_cs.c:662-702,
+ * radv_cmd_buffer.c:10204-10207; the words: ac_cmdbuf_cp.c:17-34). It is also how the console runs one
+ * buffer from another (sceAgcDcbJump, mode 0). The title's own jumps were followed by the walk, so no
+ * call nests in these. Measured on gfx1013 with unpadded runs (tests/plans/system-cuts.tests, 7 of 7
+ * on 2026-12-26): releases, dispatches, and draws with context state another called run set.
+ *
+ * What a called run may hold: only the packets shown to work there (shown_in_called_ib, each with its
+ * evidence). Any other and a DCC decompress pass stop by name
+ * (not_in_called_ib) until a board test shows them.
+ *
+ * Compute: these calls "are not supported on compute queues" (radv_cmd_buffer.c:10254). The buffer
+ * goes on in a further job of the same queue, after the fence of the one before (next_part). The state
+ * a compute buffer can hold is small: the walk (not_on_compute) lets it set SH registers and the
+ * indirect base only. The job starts with them after the system's preamble (cq_registers). The
+ * thread-trace tag around a wait (uconfig 0x342) is not written again: it marks a trace, no work
+ * reads it.
+ *
+ * Their values are the ones the GPU read in the jobs before. The CPU cannot read them from the
+ * title's memory: after the job, an interrupt of it has told the title the memory is free; before it,
+ * an earlier packet, a dispatch or another queue may still write a register array or a packet. No
+ * packet is known to save the SH registers (Mesa's COPY_DATA from a register reads counters, never
+ * these). So the GPU copies what it is about to read, on the same queue and in the same order
+ * (agc_gpu_ops cq_save, a DMA_DATA; the compute engine always waits for it, mesa radv_cp_dma.c:67):
+ * before each run the run's own dwords, and before each LOAD_SH_REG_INDEX its array (save_points ends
+ * a run before one, and after each packet behind which the CP may see an earlier write: shows_writes).
+ * The CP and the DMA both read through the GL2 (radv_cmd_buffer.c:1616, "GFX/ACE CP read
+ * memory through L2 cache"; DMA_DATA source selector 3). cq_regs_add then reads the copies.
+ * Only a buffer that needs a further job is so treated; its last job saves nothing.
+ */
+#ifndef AGC_CUTS_MUTATION
+#define AGC_CUTS_MUTATION 0     /* make check: 1 (m50) a further compute job without the registers' IB, 2 (m51)
+				 * the graphics runs chained, not called, 3 (m52) the registers read from the title's
+				 * memory after the job, 4 (m53) read by the CPU at the hand-over, 5 (m54) no stop
+				 * for a packet not shown to work in a called IB, 6 (m55) a report without the
+				 * queues' lock reads the buffers' tables, 7 (m56) a compute run not ended after an
+				 * EVENT_WRITE or ACQUIRE_MEM, 8 (m57) four opcodes refused in a called IB, any
+				 * other taken, 9 (m58, range_end) a COND_EXEC inside another's range ends the outer one,
+				 * 10 (m59) an EVENT_WRITE or a wait let into a called IB whatever its words */
+#endif
+
+#define IB_SIZE_MAX 0xfffffu            /* INDIRECT_BUFFER IB_SIZE [19:0] (mesa amdgfxregs.h R_3F3) */
+
+/* The forms of an EVENT_WRITE of n dwords shown to work in a called IB on GFX10 (as shown_in_called_ib, below),
+ * by dword 1: EVENT_TYPE [5:0] (gfx10.json VGT_EVENT_TYPE), EVENT_INDEX [11:8] (mesa ac_cmdbuf.h:372).
+ * PIXEL_PIPE_STAT_DUMP (0x39, 4 dwords): Mesa writes it from GFX11 on only (radv_query.c:104); our board run
+ * shows it (system-cuts cuts-called-pixel-pipe, 2026-12-26). PIXEL_PIPE_STAT_CONTROL (0x38) is not here:
+ * only in a queue's preamble (ac_cmdbuf.c:620, 840). */
+static bool event_shown(uint32_t body, uint32_t n)
+{
+	if (n == 4u)                            /* with an address */
+		return body == 0x139u ||        /* PIXEL_PIPE_STAT_DUMP, the board */
+		       body == 0x115u ||        /* ZPASS_DONE, radv_query.c:102-106 below GFX11 */
+		       body == 0x21eu;          /* SAMPLE_PIPELINESTAT, radv_query.c:96-97 */
+	if (n != 2u)
+		return false;
+	switch (body) {
+	case 0x407u:                            /* CS_PARTIAL_FLUSH, radv_cs.c:145 */
+	case 0x40fu:                            /* VS_PARTIAL_FLUSH, radv_cs.c:136 */
+	case 0x410u:                            /* PS_PARTIAL_FLUSH, radv_cs.c:130 */
+	case 0x19u:                             /* PIPELINESTAT_START, radv_cs.c:225 */
+	case 0x1au:                             /* PIPELINESTAT_STOP, radv_cs.c:231 */
+	case 0x24u:                             /* VGT_FLUSH, radv_cs.c:205 */
+	case 0x26u:                             /* SQ_NON_EVENT, radv_cmd_buffer.c:7513; in the board's cuts-draw-100 too */
+	case 0x2cu:                             /* FLUSH_AND_INV_DB_META, radv_cs.c:103 */
+	case 0x2eu:                             /* FLUSH_AND_INV_CB_META, radv_cs.c:92 */
+	case 0x31u:                             /* FLUSH_AND_INV_CB_PIXEL_DATA, never Mesa's: the board, cuts-called-cb-data */
+		return true;
+	}
+	return false;
+}
+
+/* The same for a wait, by dword 1 (the fields: the walk's OP_WAIT_REG_MEM): always memory (1 << 4), on the ME (ENGINE_SEL 0),
+ * operation 0. On a register, on the PFP or with another function: not shown, so stopped */
+static bool wait_shown(uint32_t op, uint32_t body)
+{
+	/* equal, cache policy 3: the board, WAIT_REG_MEM64 (cuts-called-wait-mem, -wait-cpu); title I writes both
+	 * sizes with this very word, the 32-bit one not measured by itself */
+	if (body == (3u | 1u << 4 | 3u << 25))
+		return true;
+	/* Mesa's, policy 0: equal, not equal, greater or equal (radv_cs.h:176-179, ac_cmdbuf_cp.c:94); equal also
+	 * the gate's, on the board */
+	return op == OP_WAIT_REG_MEM && (body == (3u | 1u << 4) || body == (4u | 1u << 4) || body == (5u | 1u << 4));
+}
+
+/*
+ * Whether packet op is shown to work in a called IB on GFX10. Sources: our board run (above), or mesa
+ * 26.2.6 writing it on the GFX ring where a secondary command buffer records it too (called:
+ * radv_cmd_buffer.c:10274) or in a generated-commands buffer (called: radv_amdgpu_cs.c:760-771).
+ * Not here, so stopped, among the packets the walk accepts:
+ *   - COND_WRITE, REWIND, DRAW_INDEX_MULTI_INST: RADV never writes them;
+ *   - CONTEXT_CONTROL: only in the queue's own IBs (radv_queue.c:699);
+ *   - CLEAR_STATE with another body than the context push (1) and pop (2), the two measured;
+ *   - SET_PREDICATION: a secondary sets and ends it within itself; one set in a called run for the
+ *     packets of the next is not shown.
+ *   - EVENT_WRITE and the waits in any form but those of event_shown and wait_shown.
+ * The evidence is per packet. That a base or count one called run sets (SET_BASE, INDEX_BASE,
+ * INDEX_BUFFER_SIZE) holds in the next is not measured by itself; SH and context registers are.
+ */
+static bool shown_in_called_ib(uint32_t op, const uint32_t *w, uint32_t n)
+{
+	const uint32_t body = n > 1u ? w[1] : 0;
+	switch (op) {
+	case OP_EVENT_WRITE:
+		return AGC_CUTS_MUTATION == 10 || event_shown(body, n);
+	case OP_WAIT_REG_MEM:
+	case OP_WAIT_REG_MEM64:
+		return AGC_CUTS_MUTATION == 10 || wait_shown(op, body);
+	/* the board run; SET_UCONFIG_REG* and NUM_INSTANCES also radv_cmd_buffer.c:3299, 4465, 13917 */
+	case OP_RELEASE_MEM:
+	case OP_DISPATCH_DIRECT:
+	case OP_DRAW_INDEX_AUTO:
+	case OP_SET_SH_REG:
+	case OP_SET_CONTEXT_REG:
+	case OP_SET_UCONFIG_REG:
+	case OP_SET_UCONFIG_REG_INDEX:
+	case OP_NUM_INSTANCES:
+	/* the board, a title's forms, each judged by its effect (system-cuts, cuts-called-*, 2026-12-26) */
+	case OP_LOAD_SH_REG_INDEX:
+	case OP_LOAD_UCONFIG_REG_INDEX:
+	case OP_LOAD_CONTEXT_REG_INDEX:         /* offset and value pairs; Mesa: offset and count (ac_cmdbuf_cp.c:579) */
+	case OP_ATOMIC_MEM:
+	/* mesa */
+	case OP_NOP:                            /* radv_cmd_buffer.c:1528 */
+	case OP_DRAW_INDEX_2:                   /* radv_cmd_buffer.c:11372 */
+	case OP_DRAW_INDIRECT:                  /* radv_cmd_buffer.c:11413 */
+	case OP_DRAW_INDEX_INDIRECT:
+	case OP_DRAW_INDIRECT_MULTI:            /* radv_cmd_buffer.c:11419 */
+	case OP_DRAW_INDEX_INDIRECT_MULTI:
+	case OP_DRAW_INDEX_OFFSET_2:            /* radv_dgc.c:1360 */
+	case OP_DISPATCH_INDIRECT:              /* radv_cmd_buffer.c:14775 */
+	case OP_SET_BASE:                       /* radv_cmd_buffer.c:11920 */
+	case OP_INDEX_BASE:                     /* radv_cmd_buffer.c:6040 */
+	case OP_INDEX_BUFFER_SIZE:              /* radv_cmd_buffer.c:6044 */
+	case OP_WRITE_DATA:                     /* radv_cmd_buffer.c:5253 */
+	case OP_COPY_DATA:                      /* radv_cmd_buffer.c:16852 */
+	case OP_DMA_DATA:                       /* radv_cp_dma.c:85 */
+	case OP_ACQUIRE_MEM:                    /* radv_cs.c:211 */
+	case OP_PFP_SYNC_ME:                    /* radv_cs.c:216 */
+	case OP_COND_EXEC:                      /* radv_cmd_buffer.c:4885, for GFX1013 (ac_gpu_info.c:960) */
+		return true;
+	case OP_CLEAR_STATE:                    /* the same board run: sceAgcDcbContextStateOp_0100's push and pop */
+		return body == 1u || body == 2u;
+	}
+	return false;
+}
+
+/*
+ * AGC_CALLED_PROBE, compile time only: a program built with it names, by a function of its own, more
+ * packets to let into a called IB, by opcode and dword 1. system/cq_probe.c (`--cuts called:<packet>:N`)
+ * measures them on the board so, and system/test_agc_submit.c walks its buffers. ariel-run is built without it: there is no
+ * variable and no option a title's run could set (system/Makefile). ariel_agc_called_gate: the same for a
+ * rendering wait's gate.
+ */
+#ifdef AGC_CALLED_PROBE
+bool ariel_agc_called_probe(uint32_t op, uint32_t body);
+bool ariel_agc_called_gate(void);
+#else
+#define ariel_agc_called_probe(op, body) false
+#define ariel_agc_called_gate() false
+#endif
+
+/* Whether a gate is shown to work in a called IB on gfx1013. Its packets are (agc_submit_gpu.c gate:
+ * RELEASE_MEM, WAIT_REG_MEM, PFP_SYNC_ME, COPY_DATA, all in shown_in_called_ib); the whole, held there on a
+ * label the CPU writes, passed on the board on 2026-12-26: tests/plans/system-cuts.tests cuts-called-gate
+ * and cuts-called-gate-flip. */
+#define GATE_SHOWN_IN_CALLED_IB true
+
+/* the first thing of part t not shown to work in a called IB ("What a called run may hold"), NULL for
+ * none; its place in the run, or its cut, in *at */
+static const char *not_in_called_ib(const struct job *j, const struct part *t, long long *at)
+{
+	static char name[96];                   /* the graphics worker's alone */
+	for (unsigned p = t->p0; p < t->p1 && AGC_CUTS_MUTATION != 5; p++) {
+		const struct piece *pc = &j->pieces[p];
+		const uint32_t *b = (const uint32_t *)(uintptr_t)pc->va;
+		for (uint32_t i = 0, n; i < pc->dw; i += n) {
+			*at = i;
+			if (!(n = packet_dwords(b + i, pc->dw - i)))
+				return "a packet that changed since the walk";
+			const uint32_t op = n == 1u ? OP_NOP : (b[i] >> 8) & 0xffu;
+#if AGC_CUTS_MUTATION == 8      /* control (make check, test_agc_submit_m57) */
+			if (op != OP_CLEAR_STATE && op != OP_CONTEXT_CONTROL && op != OP_SET_PREDICATION && op != OP_REWIND)
+				continue;
+#endif
+			const uint32_t body = n > 1u ? b[i + 1] : 0, event = body & 0x3fu;
+			if (!shown_in_called_ib(op, b + i, n) && !ariel_agc_called_probe(op, body)) {
+				int k = snprintf(name, sizeof name, "the packet %s (%#x)", op_name(op), op);
+				if (op == OP_EVENT_WRITE || op == OP_WAIT_REG_MEM || op == OP_WAIT_REG_MEM64)
+					snprintf(name + k, sizeof name - (size_t)k, " with dword 1 %#x%s", body,
+						 op != OP_EVENT_WRITE ? "" : event == 0x39u ? ", PIXEL_PIPE_STAT_DUMP" :
+						 event == 0x38u ? ", PIXEL_PIPE_STAT_CONTROL" :
+						 event == 0x31u ? ", FLUSH_AND_INV_CB_PIXEL_DATA" : "");
+				return name;
+			}
+		}
+		if (pc->cut < 0 || pc->cut == t->hold)
+			continue;
+		*at = pc->cut;
+		if (j->cuts[pc->cut].wait && !GATE_SHOWN_IN_CALLED_IB && !ariel_agc_called_gate())
+			return "a rendering wait (its gate)";
+		if (j->cuts[pc->cut].decompress)
+			return "a flip with a DCC decompress pass";
+	}
+	return NULL;
+}
+
+/* ibs[from, to) of part t replaced by one IB that calls them in order; the entries left before `to` */
+static unsigned call_ibs(const struct job *j, const struct part *t, struct agc_ib *ibs, unsigned from, unsigned to)
+{
+	const unsigned dw = (to - from) * 4u;
+	uint32_t *w = dw <= IB_SIZE_MAX ? malloc(dw * 4ull) : NULL;
+	if (!w)
+		job_stop(j, dw <= IB_SIZE_MAX ? "no memory for the calls of the buffer's runs" :
+			    "the calls of the buffer's runs do not fit one IB (IB_SIZE, 20 bits)", dw);
+	long long at = 0;
+	const char *what = not_in_called_ib(j, t, &at);
+	if (what) {
+		char why[256];
+		snprintf(why, sizeof why, "%s in a buffer of more runs than one job takes, whose runs are called from one IB "
+			 "(whether it works there on gfx1013 is not measured)", what);
+		job_stop(j, why, at);
+	}
+	for (unsigned p = t->p0; p < t->p1; p++)
+		if (cond_exec_past(&j->pieces[p]))
+			job_stop(j, "a COND_EXEC's range goes past its run, in a buffer whose runs are called (what the CP "
+				    "skips after a called IB's end is not known)", p);
+	for (unsigned i = from, k = 0; i < to; i++) {
+		if (ibs[i].dw > IB_SIZE_MAX)
+			job_stop(j, "a run of more dwords than IB_SIZE holds", ibs[i].dw);
+		w[k++] = PM4_PKT3(OP_INDIRECT_BUFFER, 2);
+		w[k++] = (uint32_t)ibs[i].va;
+		w[k++] = (uint32_t)(ibs[i].va >> 32);
+#if AGC_CUTS_MUTATION == 2      /* control (make check, test_agc_submit_m51): CHAIN [20], which never returns */
+		w[k++] = ibs[i].dw | 1u << 20;
+#else
+		w[k++] = ibs[i].dw;
+#endif
+	}
+	int r = ariel_agc_gpu()->cmd_ib(0, w, dw, &ibs[from]);
+	free(w);
+	if (r)
+		job_stop(j, "the IB that calls the buffer's runs could not be made", r);
+	return from + 1u;
+}
+
+/*
+ * ARIEL_AGC_NOP_WORK, just before the kernel gets part t of buffer j. The title's CPU or another job may
+ * have written into the commands since the walk (a part behind a wait carried on the CPU goes much
+ * later), so nop_work_same stops by name unless every packet of the part is still the one the walk
+ * accepted: whatever the walk refuses cannot come back, with no list of it here. A NOP's body may differ:
+ * titles keep their labels there (sceAgcGetDataPacketPayloadAddress).
+ *
+ * nop_work_scan stops on what the accepted packets do that the comparison cannot show, from this part to
+ * the buffer's end:
+ *   - a COND_EXEC whose range does not end between two packets of its own run (the CP would go on in a
+ *     packet's body; a cut or a jump taken out of the runs shifts the dwords it counts). A range over an
+ *     interrupt release stops too, though the CP could follow it: the release ends the run;
+ *   - a write of a register that starts work, or may (k_start_regs), by SET_*, LOAD_* or DMA_DATA; the
+ *     walk itself stops a WRITE_DATA, COPY_DATA or COND_WRITE to a register. A LOAD_*'s register array is
+ *     read here, not at the walk;
+ *   - a write to memory (gpu_write) that lands on a run of a buffer still queued on any queue, this one
+ *     included, except inside one NOP's body: it could land after the comparison.
+ * Not seen: a write to a buffer handed over after its writer's job went to the kernel, when it lands after
+ * that buffer's own comparison; the title's CPU writing after the comparison, or between the walk's reading
+ * of a packet and the copy at the walk's end; a write to a register array (LOAD_*) after the scan.
+ */
+/* gfx10.json; whether writing one of them alone starts a program on gfx1013 is not known */
+static const struct { uint32_t reg; const char *name; } k_start_regs[] = {
+	{ 0x287f0, "VGT_DRAW_INITIATOR" }, { 0xb800, "COMPUTE_DISPATCH_INITIATOR" },
+	{ 0xb8ac, "COMPUTE_RELAUNCH" }, { 0xb8b8, "COMPUTE_RELAUNCH2" },
+};
+
+/* the first of k_start_regs in the len bytes of registers at byte address `at`, or NULL */
+static const char *start_reg(uint64_t at, uint64_t len)
+{
+	for (unsigned k = 0; k < sizeof k_start_regs / sizeof k_start_regs[0]; k++)
+		if (at < k_start_regs[k].reg + 4u && k_start_regs[k].reg < at + len)
+			return k_start_regs[k].name;
+	return NULL;
+}
+
+/* the one of k_start_regs that the packet w writes, or NULL */
+static const char *start_reg_written(const uint32_t *w, uint32_t op, uint32_t n)
+{
+	/* the spaces' bases: mesa sid.h SI_SH_REG_OFFSET, SI_CONTEXT_REG_OFFSET, CIK_UCONFIG_REG_OFFSET */
+	const uint32_t base = op == OP_SET_SH_REG || op == OP_LOAD_SH_REG_INDEX ? 0xb000u :
+			      op == OP_SET_CONTEXT_REG || op == OP_LOAD_CONTEXT_REG_INDEX ? 0x28000u : 0x30000u;
+	const char *name = NULL;
+	switch (op) {
+	case OP_SET_SH_REG:
+	case OP_SET_CONTEXT_REG:
+	case OP_SET_UCONFIG_REG:
+	case OP_SET_UCONFIG_REG_INDEX:
+		return start_reg(base + (w[1] & 0xffffu) * 4u, (n - 2u) * 4u);
+	case OP_LOAD_SH_REG_INDEX:
+	case OP_LOAD_CONTEXT_REG_INDEX:
+	case OP_LOAD_UCONFIG_REG_INDEX: {
+		const uint64_t va = (uint64_t)(w[1] & ~3u) | (uint64_t)w[2] << 32;
+		const uint32_t *pairs = (const uint32_t *)(uintptr_t)va;
+		const struct agc_ctx_mem *m = ctx_mem();
+		if (m && va == m->list_va)
+			return NULL;            /* the system's own list (load_regs), not at its CPU address */
+		for (uint32_t k = 0; k < (w[4] & 0x3fffu) && !name; k++)
+			name = start_reg(base + (uint64_t)pairs[2 * k] * 4u, 4);
+		return name;
+	}
+	case OP_DMA_DATA:
+		/* DAS [27]: the destination is a register. Whether its address counts bytes or dwords is not
+		 * read in a source: both are tested */
+		if (!(w[6] >> 27 & 1u))
+			return NULL;
+		name = start_reg(w[4], w[6] & 0x3ffffffu);
+		return name ? name : start_reg((uint64_t)w[4] * 4u, w[6] & 0x3ffffffu);
+	}
+	return NULL;
+}
+
+/* the bytes of memory at *va that the packet w writes (the fields: walk_buf's checks), 0 for none */
+static uint64_t gpu_write(const uint32_t *w, uint32_t op, uint32_t n, uint64_t *va)
+{
+	unsigned lo = 0;                /* the dword of the address */
+	uint64_t len = 0;
+	switch (op) {
+	case OP_WRITE_DATA:
+		lo = 2, len = (n - 4u) * 4u;
+		break;
+	case OP_RELEASE_MEM: {
+		const uint32_t dsel = w[2] >> 29;
+		lo = 3, len = dsel == 1u ? 4u : dsel ? 8u : 0u;
+		break;
+	}
+	case OP_EVENT_WRITE:            /* with an address: PIXEL_PIPE_STAT_DUMP's extent, the largest known here */
+		lo = 2, len = n == 4u ? 15u * 16u + 8u : 0u;
+		break;
+	case OP_DMA_DATA:
+		lo = 4, len = (w[6] >> 27 & 1u) || ((w[1] >> 20) & 3u) % 3u ? 0u : w[6] & 0x3ffffffu;
+		break;
+	case OP_COPY_DATA:
+		lo = 4, len = (w[1] >> 16 & 1u) ? 8u : 4u;
+		break;
+	case OP_COND_WRITE:
+		lo = 6, len = 4;
+		break;
+	case OP_ATOMIC_MEM:
+		lo = 2, len = (w[1] & 0x20u) ? 8u : 4u;
+		break;
+	}
+	if (len)
+		*va = (uint64_t)w[lo] | (uint64_t)w[lo + 1u] << 32;
+	return len;
+}
+
+/* the dwords of the packet at w, `left` to its run's end; 0 when no whole packet starts there (in an
+ * accepted copy only when the title wrote between the walk and the copy) */
+static uint32_t packet_dwords(const uint32_t *w, uint32_t left)
+{
+	const uint32_t n = ((w[0] >> 16) & 0x3fffu) + 2u;
+	if (w[0] == NOP_PAD)
+		return 1;
+	return w[0] >> 30 != 3u || n > left || (n == 0x4001u && ((w[0] >> 8) & 0xffu) == OP_NOP) ? 0 : n;
+}
+
+/* whether [va, va + len) lies in the body of one NOP of the run pc, whose accepted dwords are b */
+static bool in_nop_body(const struct piece *pc, const uint32_t *b, uint64_t va, uint64_t len)
+{
+	for (uint32_t i = 0, n; i < pc->dw && (n = packet_dwords(b + i, pc->dw - i)); i += n) {
+		const uint64_t body = pc->va + (i + 1u) * 4ull, end = pc->va + (i + n) * 4ull;
+		if (va < end)
+			return ((b[i] >> 8) & 0xffu) == OP_NOP && va >= body && va + len <= end;
+	}
+	return false;
+}
+
+/* whether a write to [va, va + len) changes the commands of a buffer still queued on any queue */
+static bool writes_commands(uint64_t va, uint64_t len)
+{
+	bool hit = false;
+	pthread_mutex_lock(&g_qlock);
+	for (unsigned q = 0; q < AGC_QUEUES && !hit; q++) {
+		const struct subq *sq = q ? &g_cq[q - 1] : &g_gfx;
+		for (unsigned k = 0; k < sq->n && !hit; k++) {
+			const struct job *j = &sq->q[(sq->head + k) % QUEUE_LEN];
+			const uint32_t *b = j->accepted;
+			for (unsigned p = 0; p < j->npieces && !hit; b += j->pieces[p++].dw) {
+				const struct piece *pc = &j->pieces[p];
+				hit = va < pc->va + pc->dw * 4ull && pc->va < va + len && !in_nop_body(pc, b, va, len);
+			}
+		}
+	}
+	pthread_mutex_unlock(&g_qlock);
+	return hit;
+}
+
+/* whether `count` dwords from w, `left` to the run's end, are whole packets */
+static bool whole_packets(const uint32_t *w, uint32_t left, uint32_t count)
+{
+	uint32_t i = 0;
+	for (uint32_t n; i < count; i += n)
+		if (i >= left || !(n = packet_dwords(w + i, left - i)))
+			return false;
+	return i == count;
+}
+
+static void nop_work_scan(const struct job *j, const struct part *t)
+{
+	const uint32_t *b = j->accepted;
+	for (unsigned p = 0; p < j->npieces; b += j->pieces[p++].dw) {
+		const struct piece *pc = &j->pieces[p];
+		for (uint32_t i = 0, n; p >= t->p0 && i < pc->dw; i += n) {
+			const uint32_t *w = b + i, op = (w[0] >> 8) & 0xffu;
+			const char *what = NULL, *reg = "";
+			uint64_t va = 0, len;
+			n = packet_dwords(w, pc->dw - i);
+			if (n == 1u)
+				continue;
+			if (!n)
+				what = "the commands changed while they were handed over";
+			else if (nop_is_draw(op) || is_dispatch(op))
+				what = "a draw or dispatch written while the buffer was handed over";
+			else if (op == OP_COND_EXEC && !whole_packets(w + n, pc->dw - i - n, w[4] & 0x3fffu))
+				what = "a COND_EXEC's range ends inside a packet or past its run";
+			else if ((reg = start_reg_written(w, op, n)))
+				what = "the buffer writes the register ";
+			else if ((len = gpu_write(w, op, n, &va)) && writes_commands(va, len))
+				what = "a write into the commands of a queued buffer";
+			if (!what)
+				continue;
+			char why[200];
+			snprintf(why, sizeof why, "ARIEL_AGC_NOP_WORK: %s%s (%#x at %#" PRIx64 ")", what, reg ? reg : "", w[0],
+				 pc->va + (uint64_t)i * 4u);
+			job_stop(j, why, i);
+		}
+	}
+}
+
+/* the last check before the kernel gets part t: its packets in memory are the accepted ones. The stop
+ * names the dword in the buffer handed over, or in its run of a jump's target */
+static void nop_work_same(const struct job *j, const struct part *t)
+{
+	const uint32_t *b = j->accepted;
+	for (unsigned p = 0; p < t->p1 && AGC_NOP_WORK_MUTATION != 3; b += j->pieces[p++].dw) {
+		const struct piece *pc = &j->pieces[p];
+		const volatile uint32_t *now = (const volatile uint32_t *)(uintptr_t)pc->va;
+		for (uint32_t i = 0, k = 0, end = 0; p >= t->p0 && i < pc->dw; i++) {
+			if (i == end) {         /* a packet: k the dwords of it to compare */
+				const uint32_t n = packet_dwords(b + i, pc->dw - i);
+				end = i + n;
+				k = i + (((b[i] >> 8) & 0xffu) == OP_NOP ? 1u : n);
+			}
+			const uint32_t v = now[i];
+			if (i >= k || v == b[i])
+				continue;
+			const uint64_t va = pc->va + i * 4ull, from = va - j->va < j->dw * 4ull ? j->va : pc->va;
+			char why[200];
+			snprintf(why, sizeof why, "ARIEL_AGC_NOP_WORK: a packet changed since the walk accepted it: dword %u from "
+				 "%#" PRIx64 " was %#x, is %#x", (uint32_t)((va - from) / 4u), from, b[i], v);
+			job_stop(j, why, i);
+		}
+	}
+}
+
+/* the registers and bases a compute buffer has set in its jobs so far, as the GPU read them ("A job past
+ * the kernel's IB limit") */
+struct cq_regs {
+	uint32_t val[0x400], base[2][4];
+	bool set[0x400], base_set[2];
+	uint64_t at, skip_end;          /* the dwords of the runs so far; the furthest end of a COND_EXEC's range */
+};
+
+/* a run's save in the job being made: the copies' places, and the words of the LOAD_SH_REG_INDEX the run
+ * begins with as the CPU read them for the array's copy (load[4] 0: none) */
+struct cq_saved {
+	unsigned piece;
+	uint32_t *run, *array, load[5];
+};
+
+/*
+ * Whether the CP may see, in the packets behind this one, a write it could not count on before it: the
+ * next packets need a copy of their own. Of the packets the walk lets a compute buffer hold:
+ *   - WAIT_REG_MEM, WAIT_REG_MEM64, REWIND: the CP waits for memory, or for its VALID bit;
+ *   - EVENT_WRITE: CS_PARTIAL_FLUSH waits for the dispatches (mesa 26.2.6 radv_cs.c:143-146); any
+ *     other event is taken the same, a copy more and nothing else;
+ *   - ACQUIRE_MEM: the caches' part of that barrier ("Flush caches. This doesn't wait for idle.",
+ *     ac_cmdbuf_cp.c:419), so a finished write may be seen only behind it.
+ * The others hold back nothing but themselves. RELEASE_MEM writes later, at the end of the pipe: RADV
+ * puts a WAIT_REG_MEM behind it to wait (radv_cs.c:193-199). WRITE_DATA, COPY_DATA, DMA_DATA, COND_WRITE
+ * and ATOMIC_MEM make their own write only: into their own run it stops in cq_regs_add, into a later
+ * one it comes before that run's copy.
+ */
+static bool shows_writes(uint32_t op)
+{
+	return op == OP_WAIT_REG_MEM || op == OP_WAIT_REG_MEM64 || op == OP_REWIND ||
+	       ((op == OP_EVENT_WRITE || op == OP_ACQUIRE_MEM) && AGC_CUTS_MUTATION != 7);
+}
+
+/*
+ * The pieces of compute buffer j with a run ended before each LOAD_SH_REG_INDEX and after each packet
+ * of shows_writes, except in a COND_EXEC's range (whether the CP goes on with the range in the next IB
+ * is not known; what needs a new run there stops in cq_regs_add). Each run more costs its job two IBs,
+ * so such a buffer may take more jobs. The parts before the last wait carried on the CPU keep their runs
+ * and are not saved (*save_from, the first piece after it): they are the buffer's opening, which sets no
+ * register (keeps_opening). NULL: no memory.
+ */
+static struct piece *save_points(const struct job *j, unsigned *npieces, unsigned *save_from)
+{
+	struct piece *out = NULL;
+	unsigned k = 0, opening = 0;            /* the pieces up to the last wait carried on the CPU */
+	for (unsigned p = 0; p < j->npieces; p++)
+		if (j->pieces[p].cut >= 0 && j->cuts[j->pieces[p].cut].hold)
+			opening = p + 1u;
+	for (unsigned pass = 0; pass < 2; pass++) {     /* count, then write */
+		if (pass && !(out = malloc((k + 1u) * sizeof *out)))
+			return NULL;
+		k = 0;
+		uint64_t at = 0, skip_end = 0;
+		for (unsigned p = 0; p < j->npieces; at += j->pieces[p++].dw) {
+			if (p == opening)
+				*save_from = k;
+			const struct piece *pc = &j->pieces[p];
+			const uint32_t *b = (const uint32_t *)(uintptr_t)pc->va;
+			uint32_t from = 0;
+			bool after = false;
+			for (uint32_t i = 0, n; i < pc->dw && (n = packet_dwords(b + i, pc->dw - i)); i += n) {
+				const uint32_t op = n == 1u ? OP_NOP : (b[i] >> 8) & 0xffu;
+				if (i > from && (after || op == OP_LOAD_SH_REG_INDEX) && at + i >= skip_end) {
+					if (pass)
+						out[k] = (struct piece){ pc->va + from * 4ull, i - from, -1 };
+					k++;
+					from = i;
+				}
+				after = p >= opening && shows_writes(op);
+				if (op == OP_COND_EXEC && n == 5u)
+					skip_end = range_end(skip_end, at + i + n + (b[i + 4] & 0x3fffu));
+			}
+			if (pass)
+				out[k] = (struct piece){ pc->va + from * 4ull, pc->dw - from, pc->cut };
+			k++;
+		}
+	}
+	if (opening == j->npieces)
+		*save_from = k;
+	*npieces = k;                   /* j's own number may be the caller's: read above until here */
+	return out;
+}
+
+/* the IB that saves run `piece` of j, made just before the job of its part is handed over */
+static void save_run(const struct job *j, unsigned piece, bool first, struct cq_saved *s, struct agc_ib *ib)
+{
+	const struct piece *pc = &j->pieces[piece];
+	const uint32_t *b = (const uint32_t *)(uintptr_t)pc->va;
+	memset(s, 0, sizeof *s);
+	s->piece = piece;
+	if (packet_dwords(b, pc->dw) == 5u && ((b[0] >> 8) & 0xffu) == OP_LOAD_SH_REG_INDEX)
+		memcpy(s->load, b, sizeof s->load);
+	const uint64_t va[2] = { pc->va, (uint64_t)(s->load[1] & ~3u) | (uint64_t)s->load[2] << 32 };
+	const uint32_t bytes[2] = { pc->dw * 4u, (s->load[4] & 0x3fffu) * 8u };
+	uint32_t *cpu[2] = { NULL, NULL };
+	int r = ariel_agc_gpu()->cq_save(j->queue, first, va, bytes, ib, cpu);
+	if (r)
+		job_stop(j, "the IB that saves a run's registers for the buffer's next job could not be made", r);
+	s->run = cpu[0], s->array = cpu[1];
+#if AGC_CUTS_MUTATION == 4      /* control (make check, test_agc_submit_m53) */
+	s->run = malloc(bytes[0]), s->array = malloc(bytes[1] + 4u);    /* never freed: the control only */
+	memcpy(s->run, b, bytes[0]);
+	memcpy(s->array, (const void *)(uintptr_t)va[1], bytes[1]);
+#endif
+}
+
+/*
+ * The registers a run of a finished job set, from its save. A register that starts work is left out
+ * (k_start_regs: the CP or the dispatch packet writes it). Stops by name where the values are not
+ * known: a register packet the CP may have skipped, a DMA into registers, a packet of the run that
+ * writes into the run after it was saved, a LOAD_SH_REG_INDEX whose array was not saved (its words
+ * changed between the hand-over and the CP), a packet of shows_writes that does not end its run (in a
+ * COND_EXEC's range, or written after the hand-over). Not seen: a write by a dispatch, another queue or the CPU
+ * into a run the CP is already in, when no packet of shows_writes lies between that point and the
+ * packet written. Nothing in the buffer orders such a write before the CP's read of the packet.
+ */
+static void cq_regs_add(struct cq_regs *g, const struct job *j, const struct cq_saved *s)
+{
+	const struct piece *pc = &j->pieces[s->piece];
+	const uint32_t *b = AGC_CUTS_MUTATION == 3 ? (const uint32_t *)(uintptr_t)pc->va : s->run;
+	for (uint32_t i = 0, n; i < pc->dw; i += n) {
+		const uint32_t *k = b + i, op = (k[0] >> 8) & 0xffu;
+		if (!(n = packet_dwords(k, pc->dw - i)))
+			job_stop(j, "the buffer's packets changed before the GPU read them", i);
+		if (n == 1u)
+			continue;
+		uint64_t va = 0, len = gpu_write(k, op, n, &va);
+		if (len && va < pc->va + pc->dw * 4ull && pc->va < va + len && !in_nop_body(pc, b, va, len))
+			job_stop(j, "a packet that writes into its own run, before the point where the buffer goes on in another job "
+				    "(what the CP read there is not known)", i);
+		const bool state = op == OP_SET_SH_REG || op == OP_LOAD_SH_REG_INDEX || op == OP_SET_BASE;
+		if (state && g->at + i < g->skip_end)
+			job_stop(j, "a register packet in a COND_EXEC's range, before the point where the buffer goes on in "
+				    "another job (whether the CP skipped it is not known)", i);
+		if (shows_writes(op) && i + n < pc->dw)
+			job_stop(j, "a wait or a flush inside a COND_EXEC's range, or written after the hand-over, before the point "
+				    "where the buffer goes on in another job (a packet behind it may have been written meanwhile)", i);
+		if (op == OP_SET_SH_REG) {
+			for (uint32_t r = 0; r + 2u < n; r++)
+				if ((k[1] & 0xffffu) + r < 0x400u)
+					g->val[(k[1] & 0xffffu) + r] = k[2 + r], g->set[(k[1] & 0xffffu) + r] = true;
+		} else if (op == OP_LOAD_SH_REG_INDEX) {
+			if (i || memcmp(k, s->load, sizeof s->load))
+				job_stop(j, "a LOAD_SH_REG_INDEX written after the hand-over, before the point where the buffer goes on "
+					    "in another job (its array was not saved)", i);
+			const uint32_t *pairs = AGC_CUTS_MUTATION == 3 ?
+				(const uint32_t *)(uintptr_t)((uint64_t)(k[1] & ~3u) | (uint64_t)k[2] << 32) : s->array;
+			for (uint32_t r = 0; r < (k[4] & 0x3fffu); r++)
+				if (pairs[2 * r] < 0x400u)
+					g->val[pairs[2 * r]] = pairs[2 * r + 1], g->set[pairs[2 * r]] = true;
+		} else if (op == OP_SET_BASE) {
+			memcpy(g->base[k[0] >> 1 & 1u], k, sizeof g->base[0]);
+			g->base_set[k[0] >> 1 & 1u] = true;
+		} else if (op == OP_COND_EXEC) {
+			g->skip_end = range_end(g->skip_end, g->at + i + n + (k[4] & 0x3fffu));
+		} else if (op == OP_DMA_DATA && (k[6] >> 27 & 1u)) {
+			job_stop(j, "a DMA_DATA into registers, before the point where the buffer goes on in another job", i);
+		}
+	}
+	g->at += pc->dw;
+}
+
+/* those registers as packets into w (room for CQ_REG_DW dwords); the dwords written. Stops by name when
+ * skipped dwords may reach into the next job */
+#define CQ_REG_DW (0x400u / 2u * 3u + 2u * 4u)  /* every second register, three dwords each, and the two bases */
+static unsigned cq_registers(const struct job *j, const struct cq_regs *g, uint32_t *w)
+{
+	if (g->skip_end > g->at)
+		job_stop(j, "a COND_EXEC's range reaches past the point where the buffer goes on in another job",
+			 (long long)g->at);
+	unsigned dw = 0;
+	for (uint32_t r = 0, n; r < 0x400u; r += n + 1u) {
+		for (n = 0; r + n < 0x400u && g->set[r + n] && !start_reg(0xb000u + (r + n) * 4u, 4); n++)
+			w[dw + 2u + n] = g->val[r + n];
+		if (n) {
+			w[dw] = PM4_PKT3(OP_SET_SH_REG, n);
+			w[dw + 1u] = r;
+			dw += 2u + n;
+		}
+	}
+	for (unsigned t = 0; t < 2; t++)
+		if (g->base_set[t]) {
+			memcpy(w + dw, g->base[t], sizeof g->base[t]);
+			dw += 4u;
+		}
+	return dw;
+}
+
+/* for the log: what a part after the buffer's first is */
+static const char *part_name(const struct part *t, unsigned nth)
+{
+	return t->resumed ? " (going on after a full job)" : nth ? " (a part after a wait carried on the CPU)" : "";
 }
 
 /* one graphics job: the pieces and cuts of part t, then (W-A) the wait carried on the CPU after it */
@@ -3350,9 +4254,22 @@ static void ib_room(const struct job *j, unsigned n, unsigned more)
 static int64_t gfx_part(struct subq *sq, const struct job *j, const struct part *t, unsigned nth)
 {
 	const struct agc_gpu_ops *g = ariel_agc_gpu();
-	struct agc_ib ibs[AGC_MAX_IBS];
+	static struct agc_ib *ibs;      /* this worker's alone */
+	static unsigned ibs_cap;
 	unsigned n = 0, ntrace = 0;
 	int r;
+	/* the two stamps, the preamble, and a run, a pass and a mark per piece; the trace fits AGC_MAX_IBS */
+	unsigned need = 3u + 3u * (t->p1 - t->p0);
+	if (need < AGC_MAX_IBS)
+		need = AGC_MAX_IBS;
+	if (need > ibs_cap) {
+		struct agc_ib *to = realloc(ibs, need * sizeof *ibs);
+		if (!to)
+			job_stop(j, "no memory for the list of the buffer's IBs", need);
+		ibs = to, ibs_cap = need;
+	}
+	if (t->k1 - t->k0 > AGC_MAX_SLOTS)
+		job_stop(j, "more cuts in one job than the system's slots number", t->k1 - t->k0);
 	/* GPU time per frame (sdk/PROPOSAL-gpu-frame-time.md): the start stamp first, bottom of pipe */
 	const bool stamps = g->stamp_ib && g->stamp;
 	static bool source_set;         /* this worker's alone: the CPU flips' source, once (3A) */
@@ -3364,17 +4281,17 @@ static int64_t gfx_part(struct subq *sq, const struct job *j, const struct part 
 		job_stop(j, "the start stamp could not be made", r);
 	if ((r = g->preamble(&ibs[n++])))
 		job_stop(j, "the system's preamble could not be made", r);
+	const unsigned first = n;
 	if (trace_on())
 		g->trace_reset();
 	const uint32_t value = part_value(sq, j);
 	for (unsigned p = t->p0; p < t->p1; p++) {
-		ib_room(j, n, 4);       /* the run (the trace's IBs check their own room), a pass, a mark, the end stamp */
 		add_run(j, &j->pieces[p], ibs, &n, &ntrace);
 		if (j->pieces[p].cut < 0 || (int)j->pieces[p].cut == t->hold)
 			continue;
 		unsigned k = (unsigned)j->pieces[p].cut, s = slot_of(t, k);
 		const struct cut *c = &j->cuts[k];
-		ib_room(j, n, 3);
+		trace_room(j, n, 3);    /* a pass, a mark, the end stamp */
 		if (c->flip && c->decompress && (r = g->decompress(s, &c->target, &ibs[n++])))
 			job_stop(j, "the DCC decompress pass could not be made", r);
 		if (c->flip && c->decompress && j->serial <= LOGGED)
@@ -3384,25 +4301,33 @@ static int64_t gfx_part(struct subq *sq, const struct job *j, const struct part 
 		if ((r = c->wait ? g->gate(s, value, &ibs[n++]) : g->mark(s, value, &ibs[n++])))
 			job_stop(j, c->wait ? "a gate could not be made" : "a mark could not be made", r);
 	}
-	ib_room(j, n, 1);
+	if (n + stamps > AGC_MAX_IBS)
+		n = call_ibs(j, t, ibs, first, n);
 	if (stamps && (r = g->stamp_ib(true, &ibs[n++])))
 		job_stop(j, "the end stamp could not be made", r);
 	bool started = false;
 	unsigned next_cut = t->k0;
-	uint32_t gates = 0;
-	for (unsigned k = t->k0; k < t->k1; k++)
+	unsigned gates = 0;             /* 1 + the last gate's slot */
+	for (unsigned k = t->k0; k < t->k1; k++) {
+		const unsigned s = slot_of(t, k);
+		const uint32_t bit = 1u << (s % 32u), was = g_gate_bits[s / 32u];
+		__atomic_store_n(&g_gate_bits[s / 32u], j->cuts[k].wait ? was | bit : was & ~bit, __ATOMIC_RELAXED);
 		if (j->cuts[k].wait)
-			gates |= 1u << slot_of(t, k);
+			gates = s + 1u;
+	}
 	uint64_t seq = 0, t0 = now_ns(), last = t0;
 	/* published before the submission (M1): a stop or a close from here on opens its gates first;
 	 * published after it, a close inside the ioctl left the gates closed. A gate opened before the
 	 * submission is passed (WAIT_REG_MEM equal to this buffer's serial). With the process ending
 	 * (ariel_agc_submit_exiting) the worker opens them itself: the close and this buffer each
 	 * store, then load the other's flag (seq_cst), so at least one of them sees the other. */
-	__atomic_store_n(&g_inflight_serial, value, __ATOMIC_SEQ_CST);
-	__atomic_store_n(&g_inflight_gates, gates, __ATOMIC_SEQ_CST);
+	publish_gates(value, gates);
 	if (__atomic_load_n(&g_exiting, __ATOMIC_SEQ_CST))
 		ariel_agc_submit_open_gates();
+	if (__builtin_expect(g_nop_work, false)) {
+		nop_work_scan(j, t);
+		nop_work_same(j, t);
+	}
 	final_gate(sq);                 /* fix B: nothing more to the kernel once the exit waits for it */
 	if ((r = g->submit(ibs, n, &seq))) {
 		__atomic_store_n(&sq->submitting, 0u, __ATOMIC_RELEASE);    /* fix B: nothing in flight */
@@ -3538,7 +4463,7 @@ static int64_t gfx_part(struct subq *sq, const struct job *j, const struct part 
 	pthread_mutex_unlock(&g_slock);
 	if (j->serial <= LOGGED)
 		printf("[agcdriver] buffer #%u%s: %u IB(s), done after %" PRIu64 " us\n", j->serial,
-		       nth ? " (a part after a wait carried on the CPU)" : "", n, (now_ns() - t0) / 1000u);
+		       part_name(t, nth), n, (now_ns() - t0) / 1000u);
 	else if (j->serial % 64u == 0 && !nth)  /* a heartbeat: the title's buffers after the logged ones; t=
 						 * CLOCK_MONOTONIC, the clock of /proc/uptime with no suspend:
 						 * it places the log's lines in time beside a board sampler */
@@ -3591,20 +4516,31 @@ static void run_job(struct subq *sq, const struct job *j)
  * 2 s stops the run naming the queue and the buffer's waits (3A; the console waits without a limit).
  * The walk let no flip, rendering wait or trace through: an interrupt release is the only cut on the
  * GPU. A wait on memory in the buffer's opening (W-A, above) makes one such submission of the part
- * before it and one of the part after it, the wait carried out on the CPU between them.
+ * before it and one of the part after it, the wait carried out on the CPU between them; a part of more
+ * IBs than one job takes goes on in further ones ("A job past the kernel's IB limit").
  */
-static void cq_part(struct subq *sq, const struct job *j, const struct part *t, unsigned nth)
+static void cq_part(struct subq *sq, const struct job *j, const struct part *t, unsigned nth, struct cq_regs *regs)
 {
 	const struct agc_gpu_ops *g = ariel_agc_gpu();
-	struct agc_ib ibs[AGC_MAX_IBS];
-	unsigned n = 0;
+	struct agc_ib ibs[AGC_MAX_CQ_IBS];     /* next_part ends the part before it holds more */
+	struct cq_saved saved[AGC_MAX_CQ_IBS / 2];      /* a run and its save */
+	unsigned n = 0, nsaved = 0;
 	int r = g->cq_preamble(j->queue, &ibs[n++]);
 	if (r)
 		job_stop(j, "the system's compute preamble could not be made", r);
+	if (t->resumed) {
+		uint32_t w[CQ_REG_DW];
+		const unsigned dw = cq_registers(j, regs, w);
+		if (dw && AGC_CUTS_MUTATION != 1 && (r = g->cmd_ib(j->queue, w, dw, &ibs[n++])))
+			job_stop(j, "the IB of the buffer's registers could not be made", r);
+	}
 	const uint32_t value = part_value(sq, j);
 	for (unsigned p = t->p0; p < t->p1; p++) {
 		const struct piece *pc = &j->pieces[p];
-		ib_room(j, n, 2);
+		if (pc->dw && j->save && p >= j->save_from && !t->last) {    /* another job may follow with this run's registers */
+			save_run(j, p, !nsaved, &saved[nsaved], &ibs[n]);
+			n++, nsaved++;
+		}
 		if (pc->dw)
 			ibs[n++] = (struct agc_ib){ pc->va, pc->dw };
 		if (pc->cut >= 0 && pc->cut != t->hold &&
@@ -3612,6 +4548,10 @@ static void cq_part(struct subq *sq, const struct job *j, const struct part *t, 
 			job_stop(j, "a mark could not be made", r);
 	}
 	uint64_t seq = 0, t0 = now_ns(), last = t0;
+	if (__builtin_expect(g_nop_work, false)) {
+		nop_work_scan(j, t);
+		nop_work_same(j, t);
+	}
 	final_gate(sq);                 /* fix B: nothing more to the kernel once the exit waits for it */
 	if ((r = g->cq_submit(j->queue, ibs, n, &seq))) {
 		__atomic_store_n(&sq->submitting, 0u, __ATOMIC_RELEASE);    /* fix B: nothing in flight */
@@ -3646,22 +4586,38 @@ static void cq_part(struct subq *sq, const struct job *j, const struct part *t, 
 	if (r)
 		fence_failed(j, r);
 	__atomic_store_n(&sq->seq_seen, seq, __ATOMIC_RELEASE);    /* fix B: no exit waits for it */
+	for (unsigned k = 0; k < nsaved; k++)   /* the job's fence wrote the GL2 back: the copies are whole */
+		cq_regs_add(regs, j, &saved[k]);
 	cq_time_add(j->queue, now_ns() - t0);
 	if (j->serial <= LOGGED)
 		printf("[agcdriver] queue %#x buffer #%u%s: %u IB(s), done after %" PRIu64 " us\n", j->queue, j->serial,
-		       nth ? " (a part after a wait carried on the CPU)" : "", n, (now_ns() - t0) / 1000u);
+		       part_name(t, nth), n, (now_ns() - t0) / 1000u);
 	else if (j->serial % 64u == 0 && !nth)
 		printf("[agcdriver] queue %#x buffer #%u done (%u dwords, %u cut(s), %" PRIu64 " us)\n", j->queue,
 		       j->serial, j->dw, j->ncuts, (now_ns() - t0) / 1000u);
 }
 
 /* a compute buffer: its parts in order, then the values its COPY_DATAs wrote (the first buffers) */
-static void run_cjob(struct subq *sq, const struct job *j)
+static void run_cjob(struct subq *sq, struct job *j)
 {
 	struct part t = { .hold = -1 };
+	struct cq_regs regs;
+	struct piece *split = NULL;
+	bool more = false;
+	while (!more && next_part(j, &t))
+		more = t.resumed;
+	if (more) {                     /* more than one job without a wait between: the runs as they are saved. The
+					 * queue's own slot keeps the walk's (the same dwords) */
+		if (!(split = save_points(j, &j->npieces, &j->save_from)))
+			job_stop(j, "no memory for the table of the buffer's runs", j->npieces);
+		j->pieces = split;
+		j->save = true;
+		memset(&regs, 0, sizeof regs);
+	}
+	t = (struct part){ .hold = -1 };
 	for (unsigned nth = 0; next_part(j, &t); nth++) {
 		if (!t.empty || (!nth && t.hold < 0))
-			cq_part(sq, j, &t, nth);
+			cq_part(sq, j, &t, nth, &regs);
 		else if (t.hold >= 0) {
 			bool pending = false;
 			hold_poll(sq, j, (unsigned)t.hold, 0, &pending, 0);
@@ -3669,6 +4625,7 @@ static void run_cjob(struct subq *sq, const struct job *j)
 	}
 	if (j->serial <= AGC_COPIES_LOGGED)
 		print_copies(j);
+	free(split);
 }
 
 /*
@@ -3780,17 +4737,21 @@ void ariel_agc_write_path(const struct agc_write *w, char *buf, size_t n)
 
 /* one pending buffer: its waits (those of its opening carried on the CPU, then those left on the
  * GPU) and the locations it writes, each with the value there now */
-static void report_job(const struct job *j, const char *who, const char *state)
+static void report_job(const struct job *j, const char *who, const char *state, bool locked)
 {
-	char now[AGC_NOW_LEN];
+	char now[AGC_NOW_LEN], opening[24] = "unknown";
+	const bool read = locked || AGC_CUTS_MUTATION == 6;
+	const unsigned ncuts = read ? j->ncuts : 0u;    /* the table is the worker's to free under the lock */
 	unsigned holds = 0;
-	for (unsigned k = 0; k < j->ncuts; k++)
+	for (unsigned k = 0; k < ncuts; k++)
 		holds += j->cuts[k].hold;
-	printf("[pending] %s buffer #%u (%u dwords at %#" PRIx64 "), %s: %u wait(s) at its opening on the CPU, %u "
-	       "left on the GPU; %u location(s) written%s, %u timestamp(s)\n", who, j->serial, j->dw, j->va, state, holds,
-	       j->memwaits, j->writes, j->writes_lost ? " (more not kept)" : "",
-	       j->stamps);
-	for (unsigned k = 0; k < j->ncuts; k++) {
+	if (read)
+		snprintf(opening, sizeof opening, "%u", holds);
+	printf("[pending] %s buffer #%u (%u dwords at %#" PRIx64 "), %s: %s wait(s) at its opening on the CPU%s, %u "
+	       "left on the GPU; %u location(s) written%s, %u timestamp(s)\n", who, j->serial, j->dw, j->va, state, opening,
+	       read ? "" : " (the queues' lock did not come free: its table not read)", j->memwaits, j->writes,
+	       j->writes_lost ? " (more not kept)" : "", j->stamps);
+	for (unsigned k = 0; k < ncuts; k++) {
 		const struct agc_memwait *w = &j->cuts[k].mw;
 		if (j->cuts[k].hold)
 			printf("[pending]   #%u opening wait at dword %u on %#" PRIx64 " (now %s): function %u, "
@@ -3835,7 +4796,8 @@ static void report_job(const struct job *j, const char *who, const char *state)
  * carried on the CPU, or not started, and those queued behind it), its waits and what it would
  * write, so a wait nobody ends shows whether its writer is queued, and behind what. The memory is
  * read as print_waits reads it (the title's mappings as they stand; a location unmapped since the
- * walk is not checked). The queues' lock as in ariel_agc_submit_report_queues.
+ * walk is not checked). The queues' lock as in ariel_agc_submit_report_queues; without it the buffers'
+ * tables of cuts, which the worker frees under it, are not read, and the line says so.
  */
 #define PENDING_SHOWN 32         /* buffers shown at one stop: about 60 lines each at most */
 void ariel_agc_submit_report_pending(void)
@@ -3860,7 +4822,7 @@ void ariel_agc_submit_report_pending(void)
 			shown++;
 			const char *state = k ? "queued behind it" : sq->held ? "the first, HELD at a wait on the CPU" :
 					    sq->busy ? "the first, being carried out" : "the first, not started";
-			report_job(&sq->q[(sq->head + k) % QUEUE_LEN], who, state);
+			report_job(&sq->q[(sq->head + k) % QUEUE_LEN], who, state, locked);
 		}
 	}
 	if (left)
@@ -3869,7 +4831,8 @@ void ariel_agc_submit_report_pending(void)
 		pthread_mutex_unlock(&g_qlock);
 }
 
-/* the same buffers in the same order, copied for the stop dump (agc_dump.c ariel_agc_stop_dump) */
+/* the same buffers in the same order, copied for the stop dump (agc_dump.c ariel_agc_stop_dump); without
+ * the lock, of the waits carried on the CPU only the one held now (kept in the queue itself) */
 unsigned ariel_agc_submit_pending_list(struct agc_pending_buf *out, unsigned max)
 {
 	bool locked = false;
@@ -3891,7 +4854,11 @@ unsigned ariel_agc_submit_pending_list(struct agc_pending_buf *out, unsigned max
 			b->queue = j->queue, b->serial = j->serial, b->dw = j->dw, b->va = j->va;
 			b->state = k ? "queued behind it" : sq->held ? "the first, HELD at a wait on the CPU" :
 				   sq->busy ? "the first, being carried out" : "the first, not started";
-			for (unsigned c = 0; c < j->ncuts && b->nwaits < AGC_MAX_MARKS; c++)     /* the first 16 holds */
+			if (!locked && !k && sq->held) {
+				b->opening[b->nwaits] = true;
+				b->wait[b->nwaits++] = sq->hold;
+			}
+			for (unsigned c = 0; locked && c < j->ncuts && b->nwaits < AGC_PENDING_HOLDS; c++)
 				if (j->cuts[c].hold) {
 					b->opening[b->nwaits] = true;
 					b->wait[b->nwaits++] = j->cuts[c].mw;
@@ -3946,6 +4913,14 @@ static void *worker(void *arg)
 #if AGC_TESS_MUTATION != 3      /* control (make check): the list never given back */
 		tess_list_put(j.tess_list);
 #endif
+		free(j.accepted);       /* under the lock: writes_commands reads the queued ones */
+		struct job *slot = &sq->q[sq->head];
+		slot->ncuts = slot->npieces = 0;        /* a stop's report reads the tables under the lock only */
+		if (slot->cuts != slot->cut_small)
+			free(slot->cuts);
+		if (slot->pieces != slot->piece_small)
+			free(slot->pieces);
+		slot->cuts = NULL, slot->pieces = NULL;
 		sq->head = (sq->head + 1) % QUEUE_LEN;
 		sq->n--;
 		sq->busy = false;
@@ -3962,8 +4937,9 @@ static void *worker(void *arg)
 	return NULL;
 }
 
-/* queues a walked buffer on its queue (waits while that queue is full); its serial */
-static uint32_t enqueue(uint64_t va, uint32_t dw, const struct census *c)
+/* queues a walked buffer on its queue (waits while that queue is full); its serial. The census's heap
+ * tables become the job's */
+static uint32_t enqueue(uint64_t va, uint32_t dw, struct census *c)
 {
 	struct subq *sq = subq_of(c->queue);
 	pthread_mutex_lock(&g_qlock);
@@ -3987,8 +4963,9 @@ static uint32_t enqueue(uint64_t va, uint32_t dw, const struct census *c)
 	j->dw = dw;
 	j->queue = c->queue;
 	j->serial = ++sq->serial;
-	j->ncuts = c->ncuts;            /* only the cuts and pieces it has: the tables are AGC_MAX_CUTS long */
-	memcpy(j->cuts, c->cut_heap ? c->cut_heap : c->cut_small, c->ncuts * sizeof j->cuts[0]);
+	j->ncuts = c->ncuts;
+	j->cuts = c->cut_heap ? c->cut_heap : memcpy(j->cut_small, c->cut_small, c->ncuts * sizeof j->cuts[0]);
+	c->cut_heap = NULL;
 	j->memwaits = c->memwaits;
 	memcpy(j->wait, c->wait, sizeof j->wait);
 	j->copies = c->copies;
@@ -3997,12 +4974,16 @@ static uint32_t enqueue(uint64_t va, uint32_t dw, const struct census *c)
 	j->writes_lost = c->writes_lost;
 	j->stamps = c->stamps;
 	memcpy(j->write, c->write, sizeof j->write);
+	j->save = false;
 	j->npieces = c->npieces;
-	memcpy(j->pieces, c->piece_heap ? c->piece_heap : c->piece_small, c->npieces * sizeof j->pieces[0]);
+	j->pieces = c->piece_heap ? c->piece_heap : memcpy(j->piece_small, c->piece_small,
+							   c->npieces * sizeof j->pieces[0]);
+	c->piece_heap = NULL;
 	j->ntess = c->ntess;
 	j->tess_list = c->tess_list;    /* the job holds the walk's list now */
 	j->njumps = c->njumps;          /* 0 on a compute queue */
 	memcpy(j->jump, c->jump, sizeof j->jump[0] * (c->njumps < AGC_MAX_JUMPS ? c->njumps : AGC_MAX_JUMPS));
+	j->accepted = c->accepted;
 	sq->n++;
 	uint32_t s = j->serial;
 	pthread_cond_broadcast(&g_qcv);
@@ -4029,18 +5010,107 @@ void ariel_agc_submit_drain(void)
 	pthread_mutex_unlock(&g_qlock);
 }
 
-/* closes the queues, then waits up to timeout_ns for the queued buffers; the buffers left */
-static unsigned wait_queue(uint64_t timeout_ns)
+/*
+ * The early end of a settle. With the queues closed, a buffer held on the CPU can wait for a label that
+ * only a buffer not accepted any more would write (title I: compute 0x3d handed over before its
+ * frame's graphics); no GPU work then ends the hold (a CPU thread of the title still can: its buffer
+ * is dropped all the same, with nothing on a ring). The settle ends when, under g_qlock, all of this
+ * holds and stays:
+ * - no submission is being handed over and every one made was seen signaled by its worker
+ *   (submitting, last_seq / seq_seen; the stopping worker's own queue too): no title job on a ring.
+ *   A buffer cut at its wait is held only once its earlier part's fence signaled (hold_poll);
+ * - the first buffer of every other non-empty queue is held (being taken, carried out or not started:
+ *   not held);
+ * - the same holds see HELD_WBS more GL2 write-backs done. The first may have been handed over before
+ *   the look that found this state, the second was after it, and the worker looks at the label again
+ *   before it sees the third done. Write-backs refused, failed or absent count nothing: the bound.
+ * g_final is set under the same lock: a held worker takes the lock before it hands a job over, so no
+ * title job reaches the kernel after this look. A write-back may still be on a ring: settle_kernel
+ * waits for it. line: the held buffers.
+ */
+#if AGC_HELD_MUTATION == 7      /* control (test_agc_submit_m66): one write-back too few */
+#define HELD_WBS 2u
+#else
+#define HELD_WBS 3u
+#endif
+struct settle_look {
+	bool on;
+	uint64_t t0[AGC_QUEUES];        /* the hold's start (0: nothing held) */
+	unsigned wb[AGC_QUEUES];
+};
+
+static bool settle_held(struct settle_look *s, const struct subq *own, char *line, size_t n)
+{
+#if AGC_HELD_MUTATION == 1      /* control (test_agc_submit_m60): no early end */
+	return false;
+#endif
+	bool same = s->on, any = false;
+	s->on = false;
+	for (unsigned q = 0; q < AGC_QUEUES; q++) {
+		const struct subq *sq = q ? &g_cq[q - 1] : &g_gfx;
+		uint64_t t0 = 0;
+#if AGC_HELD_MUTATION != 2      /* control (test_agc_submit_m61): the jobs in flight ignored */
+		if (__atomic_load_n(&sq->submitting, __ATOMIC_SEQ_CST) ||
+		    (__atomic_load_n(&sq->seq_set, __ATOMIC_ACQUIRE) &&
+		     __atomic_load_n(&sq->last_seq, __ATOMIC_RELAXED) != __atomic_load_n(&sq->seq_seen, __ATOMIC_ACQUIRE)))
+			return false;
+		if (sq != own && sq->n && !sq->held)
+			return false;
+#endif
+		if (sq != own && sq->n && sq->held)
+			t0 = sq->hold_t0, any = true;
+		same &= s->t0[q] == t0;
+		s->t0[q] = t0;
+	}
+	if (!any)
+		return false;
+	s->on = true;
+	for (unsigned q = 0; !same && q < AGC_QUEUES; q++)
+		s->wb[q] = __atomic_load_n(q ? &g_cq[q - 1].wb_seen : &g_gfx.wb_seen, __ATOMIC_RELAXED);
+#if AGC_HELD_MUTATION != 3      /* control (test_agc_submit_m62): ends on the first look */
+	if (!same)
+		return false;
+	for (unsigned q = 0; q < AGC_QUEUES; q++)
+		if (s->t0[q] && __atomic_load_n(q ? &g_cq[q - 1].wb_seen : &g_gfx.wb_seen, __ATOMIC_RELAXED) - s->wb[q] <
+		    HELD_WBS)
+			return false;
+#endif
+	__atomic_store_n(&g_final, 1u, __ATOMIC_SEQ_CST);
+	size_t l = (size_t)snprintf(line, n, "[settle] held buffer(s) that no GPU work left can release, not waited for:");
+	for (unsigned q = 0; q < AGC_QUEUES && l < n; q++) {
+		const struct subq *sq = q ? &g_cq[q - 1] : &g_gfx;
+		char who[32], now[AGC_NOW_LEN];
+		if (!s->t0[q])
+			continue;
+		if (n - l < 200u) {
+			l += (size_t)snprintf(line + l, n - l, " more;");
+			break;
+		}
+		l += (size_t)snprintf(line + l, n - l, " %s #%u on %#" PRIx64 " (reads %s);",
+				      queue_name(sq->queue, who, sizeof who), sq->q[sq->head].serial, sq->hold.va,
+				      now_of(sq->hold.va, sq->hold.wide ? 8u : 4u, now, sizeof now));
+	}
+	if (l < n)
+		snprintf(line + l, n - l, " no job of the title on a ring\n");
+	return true;
+}
+
+/* closes the queues, then waits up to timeout_ns for the queued buffers, or until no GPU work left
+ * can release them (settle_held; line, else ""); the buffers left */
+static unsigned wait_queue(uint64_t timeout_ns, char *line, size_t n)
 {
 	uint64_t t0 = now_ns();
+	struct settle_look look = { 0 };
+	line[0] = 0;
 	pthread_mutex_lock(&g_qlock);
 	g_closing = true;
 	pthread_mutex_unlock(&g_qlock);
 	for (;;) {
 		pthread_mutex_lock(&g_qlock);
 		unsigned left = queued_locked();
+		bool end = left && settle_held(&look, NULL, line, n);
 		pthread_mutex_unlock(&g_qlock);
-		if (!left || now_ns() - t0 > timeout_ns)
+		if (!left || end || now_ns() - t0 > timeout_ns)
 			return left;
 		struct timespec ts = { 0, 1000000 };
 		nanosleep(&ts, NULL);
@@ -4143,17 +5213,20 @@ static int kfence_look(const struct agc_gpu_ops *g, const struct kfence *f, uint
  * context; false when none (or its worker saw it signaled) */
 static bool kfence_of(struct subq *sq, uint64_t *seq, uint32_t *serial)
 {
-	if (!__atomic_load_n(&sq->seq_set, __ATOMIC_ACQUIRE))
-		return false;
-	*seq = __atomic_load_n(&sq->last_seq, __ATOMIC_RELAXED);
+	bool any = __atomic_load_n(&sq->seq_set, __ATOMIC_ACQUIRE);
+	*seq = any ? __atomic_load_n(&sq->last_seq, __ATOMIC_RELAXED) : 0;
 	*serial = __atomic_load_n(&sq->last_serial, __ATOMIC_RELAXED);
 	if (__atomic_load_n(&sq->wb_out, __ATOMIC_ACQUIRE) &&
 	    __atomic_load_n(&sq->wb_q, __ATOMIC_RELAXED) == sq->queue) {
 		uint64_t w = __atomic_load_n(&sq->wb_seq, __ATOMIC_RELAXED);
-		if (w > *seq)
+		if (w > *seq) {
 			*seq = w;
+#if AGC_HELD_MUTATION != 6      /* control (test_agc_submit_m65): a write-back with no job before it missed */
+			any = true;     /* also of a buffer held before its first job */
+#endif
+		}
 	}
-	return *seq != __atomic_load_n(&sq->seq_seen, __ATOMIC_ACQUIRE);
+	return any && *seq != __atomic_load_n(&sq->seq_seen, __ATOMIC_ACQUIRE);
 }
 
 static __attribute__((unused)) unsigned settle_kernel(const struct subq *own, int own_fence, char *line, size_t n)
@@ -4177,7 +5250,11 @@ static __attribute__((unused)) unsigned settle_kernel(const struct subq *own, in
 #if AGC_STOP_MUTATION == 6      /* control (test_agc_submit_m14): a submission in flight not waited for */
 		break;
 #endif
-		while (sq != own && __atomic_load_n(&sq->submitting, __ATOMIC_SEQ_CST) && now_ns() - t0 < bound) {
+		while (sq != own && (__atomic_load_n(&sq->submitting, __ATOMIC_SEQ_CST) ||
+#if AGC_HELD_MUTATION != 5      /* control (test_agc_submit_m64): a write-back being handed over not waited for */
+				     __atomic_load_n(&sq->wb_giving, __ATOMIC_SEQ_CST) ||
+#endif
+				     0) && now_ns() - t0 < bound) {
 			struct timespec ts = { 0, 100000 };
 			nanosleep(&ts, NULL);
 		}
@@ -4289,11 +5366,17 @@ static __attribute__((unused)) unsigned settle_kernel(const struct subq *own, in
  * a title thread that submits afterwards waits until the exit. A change of the title's memory waits
  * for no queue (sdk/PROPOSAL-vm-unmap-sync/proposal.md Amendment 1, A1: the pool keeps direct pages,
  * the quarantine flexible ones, ariel_agc_submit_mark; the console shows no such wait, level 3).
- * Then fix B (settle_kernel): a job left unsignaled on a ring is waited for until the kernel times
- * it out, its [settle] line printed here. */
+ * Buffers held for a label no GPU work left can write end the wait early (settle_held, its line printed
+ * here). Then fix B (settle_kernel): a job left unsignaled on a ring is waited for until the kernel
+ * times it out, its [settle] line printed here. */
 unsigned ariel_agc_submit_settle(uint64_t timeout_ns)
 {
-	unsigned left = wait_queue(timeout_ns);
+	char held[640];
+	unsigned left = wait_queue(timeout_ns, held, sizeof held);
+	if (held[0]) {
+		printf("%s", held);
+		fflush(stdout);
+	}
 #if AGC_STOP_MUTATION != 1      /* fix B after the settle (not in m9: as before fix A) */
 	char line[1024];
 	if (settle_kernel(NULL, 2, line, sizeof line), line[0]) {
@@ -4319,7 +5402,8 @@ unsigned ariel_agc_submit_settle(uint64_t timeout_ns)
  * on: a hold still gets its GL2 write-backs and is handed over, so the exchange completes. The gates
  * are opened once more at the end.
  *
- * Bounded by timeout_ns from the call, whatever happens (the callers give 3 s, as the import trap and
+ * Ended early when no GPU work left can release the held buffers (settle_held), else bounded by
+ * timeout_ns from the call, whatever happens (the callers give 3 s, as the import trap and
  * the run's end: a held exchange ends in milliseconds while the workers run; 3 s after job_stop's 2 s
  * and the stop dump's 2.5 s and one chunk (agc_dump.c) stays under the kernel's 10 s gfx timeout). A
  * caller that is a submission worker (its gettid equals
@@ -4350,6 +5434,9 @@ static void settle_kernel_after(const struct subq *own, int own_fence, char *lin
 	size_t l = strlen(line);
 	if (l < n)
 		settle_kernel(own, own_fence, line + l, n - l);
+	l = strlen(line);
+	if (n > 5u && l == n - 1u && line[l - 1u] != '\n')
+		memcpy(line + n - 5u, "...\n", 5);     /* the text was cut: shown */
 #endif
 }
 
@@ -4366,6 +5453,7 @@ unsigned ariel_agc_submit_settle_stop(uint64_t timeout_ns, char *line, size_t n)
 	uint32_t done0[AGC_QUEUES] = { 0 };
 	unsigned left = 0, own_left = 0, finished = 0;
 	bool locked = false;
+	char held[640] = "";            /* the early end's line (settle_held) */
 	int own_fence = 2;              /* 2: not waited for (none submitted, or the others never emptied) */
 /* controls: AGC_STOP_MUTATION 1 (test_agc_submit_m9) no settle, as before fix A; 2 (m10) a worker
  * waits for its own queue too; 3 (m11) a worker's own last submission not waited for; 4 (m12) the
@@ -4390,8 +5478,10 @@ unsigned ariel_agc_submit_settle_stop(uint64_t timeout_ns, char *line, size_t n)
 #if AGC_STOP_MUTATION != 4      /* control (test_agc_submit_m12): the process not marked ending */
 	ariel_agc_submit_exiting();     /* lock-free: the gates open, every later buffer's before it */
 #endif
+	struct settle_look look = { 0 };
 	for (;;) {
 		if (!pthread_mutex_trylock(&g_qlock)) {
+			bool end;
 			if (!locked)
 				g_closing = true;
 			left = own_left = finished = 0;
@@ -4408,8 +5498,9 @@ unsigned ariel_agc_submit_settle_stop(uint64_t timeout_ns, char *line, size_t n)
 				finished += sq->done - done0[q];
 			}
 			locked = true;
+			end = left && settle_held(&look, own, held, sizeof held);
 			pthread_mutex_unlock(&g_qlock);
-			if (!left)
+			if (!left || end)
 				break;
 		}
 		if (now_ns() - t0 >= timeout_ns)
@@ -4450,8 +5541,9 @@ unsigned ariel_agc_submit_settle_stop(uint64_t timeout_ns, char *line, size_t n)
 		snprintf(own_s, sizeof own_s, "; %u on this thread's own %s, not carried out (its worker is the one "
 			 "stopping), %s", own_left, queue_name(own->queue, who, sizeof who), fence);
 	}
-	snprintf(line, n, "[settle] GPU queues settled in %.1f ms: %u buffer(s) finished, %u left%s%s\n", ms,
-		 finished, left, left ? " (the bound passed: they stay on the GPU)" : "", own_s);
+	snprintf(line, n, "[settle] GPU queues settled in %.1f ms: %u buffer(s) finished, %u left%s%s\n%s", ms,
+		 finished, left, held[0] ? " (held on the CPU, the next line)" :
+		 left ? " (the bound passed: they stay on the GPU)" : "", own_s, held);
 	settle_kernel_after(own, own_fence, line, n);
 	return left + own_left;
 }
@@ -4588,6 +5680,10 @@ static int submit(uint32_t queue, const struct agc_submit_packet *packet, unsign
 		ariel_agc_nop_draws(packet->addr, dw, nth);     /* ARIEL_AGC_NOP_DRAWS, a diagnosis */
 	c.htile_diag = queue ? AGC_DIAG_HTILE_NONE : ariel_agc_diag_htile();
 	walk(p, dw, &c);
+	if (__builtin_expect(c.nop_work, false)) {
+		nop_work_report(&c, nth);
+		c.accepted = nop_work_accept(&c);
+	}
 	if (!queue) {
 		diag_report(&c, nth);
 		print_targets(&c);

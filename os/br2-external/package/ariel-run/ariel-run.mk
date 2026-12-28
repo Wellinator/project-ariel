@@ -22,7 +22,15 @@ ARIEL_RUN_OVERRIDE_SRCDIR_RSYNC_EXCLUSIONS = \
 ARIEL_RUN_LICENSE = MIT
 ARIEL_RUN_DEPENDENCIES = ariel-sdk libdrm ariel-ffmpeg openssl nghttp2 host-pkgconf
 
+ARIEL_RUN_INSTALL_IMAGES = YES
+
 ARIEL_RUN_DEST = $(TARGET_DIR)/system/ariel/system
+
+# libSceFont's engine and the system's fonts (system/fonts.mk, sdk/PROPOSAL-font.md 1A, 2A, 4A), kept in
+# Buildroot's download cache: this package is removed and built again on every build (os/build.sh).
+# tools/fetch_pinned.py hashes each file every time, and downloads only one that is missing or wrong.
+ARIEL_RUN_CACHE = $(DL_DIR)/ariel-run
+ARIEL_RUN_FETCH = PATH="/usr/bin:$$PATH" python3 -I $(@D)/tools/fetch_pinned.py --fonts $(@D)/system/libs/font_files.h $(ARIEL_RUN_CACHE)/fonts
 
 # The SDK where system/Makefile expects it (../sdk), from staging; "-o ../sdk/build/libariel.a"
 # keeps its FORCE rule that remakes the SDK from running. system/libs/sys_blobs.c is made by
@@ -37,17 +45,39 @@ define ARIEL_RUN_BUILD_CMDS
 	mkdir -p $(@D)/sdk/include
 	cp -a $(STAGING_DIR)/usr/include/ariel $(@D)/sdk/include/
 	$(HOST_MAKE_ENV) $(MAKE) -C $(@D)/tests/graphics tri_vs.asb tri_fs.asb
-	$(TARGET_MAKE_ENV) $(MAKE) CC="$(TARGET_CC)" -o ../sdk/build/libariel.a -C $(@D)/system ariel-run ariel-savedata-migrate
+	$(TARGET_MAKE_ENV) $(MAKE) CC="$(TARGET_CC)" FT_CACHE=$(ARIEL_RUN_CACHE) -o ../sdk/build/libariel.a -C $(@D)/system ariel-run ariel-savedata-migrate
 endef
 
+# The titles' option files (docs/TITLE-PATCHES.md) go beside the program, which looks for them there; only the
+# .json files. The 12 small fonts go to /system/ariel/fonts, where system/libs/font_files.c opens them.
 # The program 0755, its NID name table 0644 (the --names file of the "game =" line), the one-time
 # save-data migration 0755 (system/savedata_migrate.c, run once by the author after the clean-room
-# libSceSaveData lands). Only its own folder is replaced: /system/ariel/shell and tests are the package ariel-launcher's.
+# libSceSaveData lands). Only its own folders are replaced: /system/ariel/shell and tests are the package ariel-launcher's.
 define ARIEL_RUN_INSTALL_TARGET_CMDS
 	rm -rf $(ARIEL_RUN_DEST)
 	$(INSTALL) -D -m 0755 $(@D)/system/ariel-run $(ARIEL_RUN_DEST)/ariel-run
 	$(INSTALL) -D -m 0644 $(@D)/system/libs/nid_names.tsv $(ARIEL_RUN_DEST)/libs/nid_names.tsv
 	$(INSTALL) -D -m 0755 $(@D)/system/ariel-savedata-migrate $(ARIEL_RUN_DEST)/ariel-savedata-migrate
+	mkdir -p $(ARIEL_RUN_DEST)/title-options
+	$(INSTALL) -m 0644 $(@D)/system/title-options/*.json $(ARIEL_RUN_DEST)/title-options/
+	$(ARIEL_RUN_FETCH)
+	rm -rf $(TARGET_DIR)/system/ariel/fonts
+	mkdir -p $(TARGET_DIR)/system/ariel/fonts
+	$(INSTALL) -m 0644 $(ARIEL_RUN_CACHE)/fonts/*.ttf $(TARGET_DIR)/system/ariel/fonts/
+endef
+
+# The CJK fonts (the .ttc files, 57.7 MB) are for the boot partition, not the initramfs: under the name
+# font_files.c opens there (the first 8 digits of the file's SHA-256 before the extension), with their list
+# in sha256sum's format, which os/build.sh leaves beside the system file for an update.
+define ARIEL_RUN_INSTALL_IMAGES_CMDS
+	rm -rf $(BINARIES_DIR)/boot-fonts $(BINARIES_DIR)/boot-fonts.sha256
+	mkdir -p $(BINARIES_DIR)/boot-fonts
+	sed -n 's/.*F("\([A-Za-z-]*\)\.ttc", [0-9]*, "\(\([0-9a-f]\{8\}\)[0-9a-f]*\)").*/\1 \2 \3/p' $(@D)/system/libs/font_files.h | \
+	while read -r name sha short; do \
+		$(INSTALL) -m 0644 $(ARIEL_RUN_CACHE)/fonts/$$name.ttc $(BINARIES_DIR)/boot-fonts/$$name-$$short.ttc || exit 1; \
+		echo "$$sha  $$name-$$short.ttc" >> $(BINARIES_DIR)/boot-fonts.sha256; \
+	done
+	cd $(BINARIES_DIR)/boot-fonts && sha256sum -c ../boot-fonts.sha256
 endef
 
 $(eval $(generic-package))

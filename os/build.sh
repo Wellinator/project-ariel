@@ -14,7 +14,7 @@
 #                          partition grown, SSH by key, a second boot; and the controls. Skipped
 #                          when the image was built from the inputs of the last PASS
 #                          (os/image/test-stamp.sh); `test --force` always runs it
-#   os/build.sh hot        only ariel-run (and its NID names) by the image's recipe, into
+#   os/build.sh hot        only ariel-run (its NID names, the titles' option files) by the image's recipe, into
 #                          os/out/hot/, for `ariel hot` (a swap on the running board, no image)
 #   os/build.sh hot-launcher   only the launcher's program by the image's recipe, into
 #                          os/out/hot/launcher/, for `ariel hot --launcher`
@@ -693,8 +693,26 @@ image_checks() {
         echo "PASS control: a missing formatter and a busybox applet fail the formatters' check (the rest pass)"
     else echo "FAIL control: failed, but not only on the formatters"; grep '^FAIL' <<<"$out"; bad=$((bad+1)); fi
 
+    # 12k. Controls on the fonts and the option files (sdk/PROPOSAL-font.md, Amendment 1; docs/TITLE-PATCHES.md):
+    #      a list whose hashes of one small font and of one CJK font end in another digit must fail
+    #      the initramfs's fonts and the boot partition's, and only them; an option file the image
+    #      lacks must fail the option files' check, and only it.
+    if out="$(run_in "sed 's/\(\"NotoSans-Bold.ttf\".*\|\"NotoSansCJK-Bold.ttc\".*\)[0-9a-f]\")/\1x\")/' /work/tree/system/libs/font_files.h > /build/_fonts.h
+                      ARIEL_FONT_LIST=/build/_fonts.h $check $img $br_out/images; r=\$?; rm -f /build/_fonts.h; exit \$r")"; then
+        echo "FAIL control: fonts with another hash passed"; bad=$((bad+1))
+    elif grep -q "FAIL initramfs: .*fonts.*wrong: NotoSans-Bold.ttf$" <<<"$out" \
+         && grep -q "FAIL boot partition: .*fonts.*wrong: NotoSansCJK-Bold-faa5f365.ttc$" <<<"$out" \
+         && [ "$(grep -c '^FAIL' <<<"$out")" = 2 ]; then
+        echo "PASS control: a small and a CJK font with another hash fail (2 checks, the rest pass)"
+    else echo "FAIL control: failed, but not only on the two fonts"; grep '^FAIL' <<<"$out"; bad=$((bad+1)); fi
+    if out="$(run_in "ARIEL_OPTIONS_EXTRA=PPSA00000.json $check $img $br_out/images")"; then
+        echo "FAIL control: an option file the image lacks passed"; bad=$((bad+1))
+    elif grep -q "FAIL initramfs: .*option files.*wrong: PPSA00000.json$" <<<"$out" && [ "$(grep -c '^FAIL' <<<"$out")" = 1 ]; then
+        echo "PASS control: an option file the image lacks fails (the rest pass)"
+    else echo "FAIL control: failed, but not only on the option files"; grep '^FAIL' <<<"$out"; bad=$((bad+1)); fi
+
     # 12j. Control: the ESP's room (sdk/PROPOSAL-ssd-install.md, point 1: two copies of the system
-    #      file and the logs on the 256 MiB ESP) must fail a system file 100 MiB larger, and only it.
+    #      file, the fonts and the logs on the 256 MiB ESP) must fail a system file 100 MiB larger, and only it.
     if out="$(run_in "ARIEL_ESP_EXTRA=104857600 $check $img $br_out/images")"; then
         echo "FAIL control: a system file 100 MiB larger still fit twice on the ESP"; bad=$((bad+1))
     elif grep -qF "FAIL ESP room: " <<<"$out" && [ "$(grep -c '^FAIL' <<<"$out")" = 1 ]; then
@@ -827,6 +845,13 @@ build_steps="set -e; $br_make arielos_defconfig
             cp $br_out/images/bzImage /work/out/${img_name%.img}.efi.tmp
             mv /work/out/${img_name%.img}.efi.tmp /work/out/${img_name%.img}.efi
             (cd /work/out && sha256sum ${img_name%.img}.efi > ${img_name%.img}.efi.sha256)
+            # The fonts the system reads from the boot partition (sdk/PROPOSAL-font.md, Amendment 1): their
+            # list beside the system file, the files in fonts/ (a name carries its hash: one there stays).
+            mkdir -p /work/out/fonts
+            for f in $br_out/images/boot-fonts/*; do
+                cmp -s \"\$f\" \"/work/out/fonts/\${f##*/}\" || cp \"\$f\" /work/out/fonts/
+            done
+            cp $br_out/images/boot-fonts.sha256 /work/out/${img_name%.img}.fonts
             # The image's own stamp (commit-stamp.sh), copied: os/out says what the image says.
             cp $br_out/target/etc/arielos-commit /work/out/${img_name%.img}.commit
             echo \"build: commit \$(cat /work/out/${img_name%.img}.commit) (/etc/arielos-commit; os/out/${img_name%.img}.commit)\"
@@ -922,8 +947,8 @@ cmd_test() {
 
 # The title loader alone, for a hot swap on the running board (`ariel hot`, os/README/board.md
 # "Hot swap of ariel-run"): the packages ariel-sdk and ariel-run rebuilt from the tree by the
-# image's own recipe (the same make targets as cmd_build), and the two files the package installs
-# copied with their SHA256 into os/out/hot/. No image is made; the build volume's target tree gets
+# image's own recipe (the same make targets as cmd_build), and what the package installs beside it (the
+# NID names, the titles' option files) copied with their SHA256 into os/out/hot/; the fonts are not sent. No image is made; the build volume's target tree gets
 # the new ariel-run, which the next cmd_build rebuilds anyway. Shares cmd_build's container name, so
 # the two never run at once.
 cmd_hot() {
@@ -944,7 +969,8 @@ cmd_hot() {
             rm -f /work/out/hot/COMMIT   # the files and their commit change together
             cp \$d/ariel-run /work/out/hot/ariel-run.tmp && mv /work/out/hot/ariel-run.tmp /work/out/hot/ariel-run
             cp \$d/libs/nid_names.tsv /work/out/hot/nid_names.tsv
-            (cd /work/out/hot && sha256sum ariel-run nid_names.tsv > SHA256SUMS)
+            rm -rf /work/out/hot/title-options && cp -r \$d/title-options /work/out/hot/title-options
+            (cd /work/out/hot && sha256sum ariel-run nid_names.tsv title-options/*.json > SHA256SUMS)
             echo \"\$ARIEL_COMMIT\" > /work/out/hot/COMMIT
             echo \"hot: os/out/hot/ariel-run, \$(stat -c %s /work/out/hot/ariel-run) bytes, SHA256 \$(sha256sum /work/out/hot/ariel-run | cut -d' ' -f1), commit \$ARIEL_COMMIT\""
     record_commit hot "$commit" "$os_out/hot/COMMIT"

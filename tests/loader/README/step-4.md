@@ -117,7 +117,8 @@ author's choice; `20261107-152002-system`, 8/8). Title A's shipped modules impor
 here 7); that instance answers imports of `libSceLibcInternal` only, by NID in any of its export
 libraries (`struct module.serves`), and its `DT_INIT` runs right after the title's `libc.prx` (the
 PS5's order is not measured). Its start-up maps a second 256 MiB `dlmalloc_extra` (at
-0x210000000) and registers a second heap API, which Ariel ignores (the title's stays). The one
+0x210000000; no longer since 2026-12-24, `research/libkernel-spec/libc-heap-params.md`) and registers a
+second heap API, which Ariel ignores (the title's stays). The one
 symbol it does not export, an unnamed data object (`ZT4ODD2Ts9o`), stays a data trap. Title B
 imports nothing from `libSceLibcInternal`, so nothing changes for it. **Every module's `DT_INIT`
 of title A now returns** (`libSceNpCppWebApi.prx`'s `__cxa_atexit` included) and **title A enters

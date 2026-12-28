@@ -3,11 +3,12 @@
  * Project Ariel - libSceAvPlayer, the title's video player.
  *
  * Clean-room implementation (2026-12-08) written from research/libSceAvPlayer-spec/behaviour.md
- * alone; the section numbers below ("spec 6") point into that file. Software decode with FFmpeg
+ * alone; the section numbers below ("spec 6") point into that file. Init and SetTrickSpeed
+ * (2026-12-26) are written from init-trickspeed.md beside it. Software decode with FFmpeg
  * (sdk/PROPOSAL-avplayer.md option A); only APIs present in both FFmpeg 6.1 and 8.1.
  *
  * Design (the spec leaves it to the implementer, spec 15):
- *   - One worker thread per player, made by InitEx as a title-kind thread (scePthreadCreate), the
+ *   - One worker thread per player, made by Init or InitEx as a title-kind thread (scePthreadCreate), the
  *     only thread that demuxes, decodes, seeks and delivers events, so every title callback (file
  *     reads, events) runs on a title-kind thread. FFmpeg's own decoder threads run no title code.
  *   - Two locks per player: `api` serialises the control calls (AddSource, Start, Stop, Pause,
@@ -152,7 +153,7 @@ struct garbage {
 struct player {
 	pthread_mutex_t api, lk;
 	pthread_cond_t cv;
-	/* InitEx */
+	/* Init or InitEx */
 	void *mobj;
 	alloc_fn alloc, talloc;
 	dealloc_fn dealloc, tdealloc;
@@ -867,51 +868,39 @@ int sceAvPlayerSetLogCallback(void *callback, void *user_data)
 	return AVP_OK;
 }
 
-int sceAvPlayerInitEx(const void *init, struct player **out)
-{
-	ARIEL_CALL("%p, %p", init, (void *)out);
-	if (!init || !out)
-		return AVP_INVALID;
-	const uint8_t *b = init;
-	uint64_t this_size;
+/* what the two init blocks give the player */
+struct init_args {
 	void *mem[5], *files[5], *ev[2];
 	const char *lang;
-	memcpy(&this_size, b, 8);
-	memcpy(mem, b + 0x08, sizeof mem);
-	memcpy(files, b + 0x30, sizeof files);
-	memcpy(ev, b + 0x58, sizeof ev);
-	memcpy(&lang, b + 0x68, sizeof lang);
-	if (!mem[1] || !mem[2] || !mem[3] || !mem[4]) {
-		ariel_stop("libSceAvPlayer: InitEx without the title's four memory functions (allocate, deallocate, "
-			   "allocate_texture, deallocate_texture); Ariel has no heap of its own for the player\n");
+	int32_t bufs;
+	int auto_start;
+};
+
+/* a player from either init call's block: 0 and *out, or the code InitEx answers */
+static int make_player(const char *call, const struct init_args *a, struct player **out)
+{
+	if (!a->mem[1] || !a->mem[2] || !a->mem[3] || !a->mem[4]) {
+		char why[256];
+		snprintf(why, sizeof why, "libSceAvPlayer: %s without the title's four memory functions (allocate, "
+			 "deallocate, allocate_texture, deallocate_texture); Ariel has no heap of its own for the player\n", call);
+		ariel_stop(why);
 		return AVP_INVALID;
 	}
 	struct player *p = calloc(1, sizeof *p);
 	if (!p)
 		return AVP_NO_MEMORY;
-	p->mobj = mem[0];
-	p->alloc = (alloc_fn)mem[1], p->dealloc = (dealloc_fn)mem[2];
-	p->talloc = (alloc_fn)mem[3], p->tdealloc = (dealloc_fn)mem[4];
-	p->fobj = files[0];
-	p->f_open = (fopen_fn)files[1], p->f_close = (fclose_fn)files[2];
-	p->f_read = (fread_fn)files[3], p->f_size = (fsize_fn)files[4];
+	p->mobj = a->mem[0];
+	p->alloc = (alloc_fn)a->mem[1], p->dealloc = (dealloc_fn)a->mem[2];
+	p->talloc = (alloc_fn)a->mem[3], p->tdealloc = (dealloc_fn)a->mem[4];
+	p->fobj = a->files[0];
+	p->f_open = (fopen_fn)a->files[1], p->f_close = (fclose_fn)a->files[2];
+	p->f_read = (fread_fn)a->files[3], p->f_size = (fsize_fn)a->files[4];
 	p->use_fcb = p->f_open && p->f_close && p->f_read && p->f_size;
-	p->eobj = ev[0], p->evcb = (event_fn)ev[1];
-	if (lang)
-		memcpy(p->deflang, lang, strnlen(lang, 3));
-	int32_t bufs = 0;
-	if (this_size >= 0x230) {
-		p->auto_start = b[0x74] != 0;
-		memcpy(&bufs, b + 0x228, 4);
-	} else {   /* the PS4-era form */
-		if (this_size >= 0xA8)
-			memcpy(&bufs, b + 0xA4, 4);
-		if (this_size > 0xA8)
-			p->auto_start = b[0xA8] != 0;
-	}
-	if (!p->evcb)
-		p->auto_start = 1;
-	p->want_bufs = bufs;
+	p->eobj = a->ev[0], p->evcb = (event_fn)a->ev[1];
+	if (a->lang)
+		memcpy(p->deflang, a->lang, strnlen(a->lang, 3));
+	p->auto_start = a->auto_start || !p->evcb;
+	p->want_bufs = a->bufs;
 	p->state = S_NOSRC;
 	p->en_v = p->en_a = -1;
 	p->seek_req = -1;
@@ -925,10 +914,71 @@ int sceAvPlayerInitEx(const void *init, struct player **out)
 		return AVP_FAILED;
 	}
 	*out = p;
-	printf("[avplayer] player %p: this_size %#llx, %d buffers asked, auto start %d, file callbacks %s, event "
-	       "callback %s\n", (void *)p, (unsigned long long)this_size, bufs, p->auto_start, p->use_fcb ? "yes" : "no",
-	       p->evcb ? "yes" : "no");
+	printf("[avplayer] player %p: %s, %d buffers asked, auto start %d, file callbacks %s, event callback %s\n",
+	       (void *)p, call, p->want_bufs, p->auto_start, p->use_fcb ? "yes" : "no", p->evcb ? "yes" : "no");
 	return AVP_OK;
+}
+
+/* The older init call: a block of 0x78 bytes with no size field, and the handle returned, NULL on a
+ * failure (research/libSceAvPlayer-spec/init-trickspeed.md). The offsets are vita-headers'
+ * SceAvPlayerInitData with 8-byte pointers and a one-byte auto start. */
+struct player *sceAvPlayerInit(const void *init)
+{
+	ARIEL_CALL("%p", init);
+	if (!init)
+		return NULL;
+	const uint8_t *b = init;
+	struct init_args a;
+	int32_t debug;
+	uint32_t prio;
+	memcpy(a.mem, b + 0x00, sizeof a.mem);
+	memcpy(a.files, b + 0x28, sizeof a.files);
+	memcpy(a.ev, b + 0x50, sizeof a.ev);
+	memcpy(&debug, b + 0x60, 4);
+	memcpy(&prio, b + 0x64, 4);
+	memcpy(&a.bufs, b + 0x68, 4);
+	a.auto_start = b[0x6C] != 0;
+#if AVPLAYER_INIT_MUTATION == 1   /* control: a four-byte auto start, which moves the language to +0x78 */
+	memcpy(&a.lang, b + 0x78, sizeof a.lang);
+#else
+	memcpy(&a.lang, b + 0x70, sizeof a.lang);
+#endif
+	struct player *p = NULL;
+	int r = make_player("Init", &a, &p);
+	if (r) {
+		printf("[avplayer] Init failed (%#x), NULL returned\n", (unsigned)r);
+		return NULL;
+	}
+	printf("[avplayer] player %p: debug level %d and base priority %u have no effect here\n", (void *)p, debug, prio);
+	return p;
+}
+
+int sceAvPlayerInitEx(const void *init, struct player **out)
+{
+	ARIEL_CALL("%p, %p", init, (void *)out);
+	if (!init || !out)
+		return AVP_INVALID;
+	const uint8_t *b = init;
+	uint64_t this_size;
+	struct init_args a;
+	memcpy(&this_size, b, 8);
+	memcpy(a.mem, b + 0x08, sizeof a.mem);
+	memcpy(a.files, b + 0x30, sizeof a.files);
+	memcpy(a.ev, b + 0x58, sizeof a.ev);
+	memcpy(&a.lang, b + 0x68, sizeof a.lang);
+	a.bufs = 0, a.auto_start = 0;
+	if (this_size >= 0x230) {
+		a.auto_start = b[0x74] != 0;
+		memcpy(&a.bufs, b + 0x228, 4);
+	} else {   /* the PS4-era form */
+		if (this_size >= 0xA8)
+			memcpy(&a.bufs, b + 0xA4, 4);
+		if (this_size > 0xA8)
+			a.auto_start = b[0xA8] != 0;
+	}
+	char call[48];
+	snprintf(call, sizeof call, "InitEx, this_size %#llx", (unsigned long long)this_size);
+	return make_player(call, &a, out);
 }
 
 int sceAvPlayerPostInit(struct player *p, const void *data)
@@ -1642,6 +1692,25 @@ int sceAvPlayerSetLooping(struct player *p, bool loop)
 	pthread_mutex_lock(&p->lk);
 	p->looping = loop;
 	pthread_mutex_unlock(&p->lk);
+	return AVP_OK;
+}
+
+/* The speed is in percent, 100 the normal one (vita-headers' SceAvPlayerTrickSpeeds). The player never
+ * leaves the normal speed, so asking for it changes nothing; any other stops the run by name. */
+int sceAvPlayerSetTrickSpeed(struct player *p, int32_t speed)
+{
+	ARIEL_CALL("%p, %d", (void *)p, speed);
+	if (!p)
+		return AVP_INVALID;
+#if AVPLAYER_SPEED_MUTATION != 1   /* control: every speed answered OK with nothing done */
+	if (speed != 100) {
+		char why[128];
+		snprintf(why, sizeof why, "libSceAvPlayer: SetTrickSpeed %d (only 100, the normal speed, is done; no fast "
+			 "forward or rewind yet)\n", speed);
+		ariel_stop(why);
+		return AVP_NOT_SUPPORTED;
+	}
+#endif
 	return AVP_OK;
 }
 

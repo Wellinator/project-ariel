@@ -25,10 +25,12 @@ CFLAGS  += $(shell pkg-config --cflags libnghttp2)
 ATRAC9_SRC := $(sort $(wildcard libs/libatrac9/*.c)) $(sort $(wildcard libs/vgm_atrac9/*.c))
 ATRAC9_HDR := $(wildcard libs/libatrac9/*.h) $(wildcard libs/vgm_atrac9/*.h)
 
-LOADER  := loader/ariel_run.c loader/image.c loader/module.c loader/trap.c libs/nid_table.c libs/kernel_rtld.c libs/kernel_sanitizer.c libs/kernel_data.c libs/libc_internal.c libs/libc_core.c libs/libc_stdio.c libs/kernel_memory.c libs/kernel_direct.c libs/pthread_sync.c libs/kernel_time.c libs/kernel_tz.c libs/kernel_process.c libs/pthread_thread.c libs/sysmodule.c libs/kernel_file.c libs/kernel_module.c libs/nid.c libs/kernel_sync.c libs/kernel_exception.c libs/kernel_signal.c libs/kernel_apr.c libs/ampr.c libs/sync_on_address.c libs/pad.c libs/pad_control.c libs/mouse.c libs/keyboard.c libs/coredump.c libs/razor_cpu.c libs/ulobjmgr.c libs/user_service.c libs/np_manager.c libs/app_content.c libs/common_dialog.c libs/signin_dialog.c libs/web_browser_dialog.c libs/np_auth_authorized_app_dialog.c libs/np_commerce.c libs/ime_dialog.c libs/np_auth.c libs/agc.c libs/agc_regdefs.c libs/videoout.c libs/kernel_equeue.c libs/savedata.c libs/system_service.c libs/agc_driver.c libs/agc_cb.c libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_submit_gpu.c libs/sys_blobs.c libs/agc_shader.c libs/ajm.c libs/acm.c libs/audio_out2.c libs/audio_out.c libs/rtc.c libs/kernel_unwind.c libs/json2.c libs/net.c libs/ssl.c libs/http.c libs/http_xfer.c libs/http2.c libs/http2_cookie.c libs/np_web_api2.c libs/np_game_intent.c libs/game_update.c libs/playgo.c libs/app_inst_util.c libs/voice_qos.c libs/share.c libs/game_live_streaming.c libs/share_play.c libs/system_gesture.c libs/content_export.c libs/np_entitlement_access.c libs/np_session_signaling.c libs/np_uds.c libs/np_trophy2.c libs/json_read.c libs/ime.c libs/fps_overlay.c libs/avplayer.c libs/random.c libs/remoteplay.c libs/net_ctl.c libs/audio_in.c libs/kernel_aio.c libs/ngs2.c libs/kernel_sysinfo.c libs/kernel_context.c libs/kernel_socket.c libs/call_time.c libs/text_to_speech2.c libs/tts2_espeak.c libs/system_audio.c libs/convert_keycode.c libs/msg_dialog.c libs/error_dialog.c libs/savedata_dialog.c
+LOADER  := loader/ariel_run.c loader/image.c loader/module.c loader/trap.c loader/option_file.c loader/option_load.c libs/nid_table.c libs/kernel_rtld.c libs/kernel_sanitizer.c libs/kernel_data.c libs/libc_internal.c libs/libc_core.c libs/libc_stdio.c libs/kernel_memory.c libs/kernel_direct.c libs/pthread_sync.c libs/kernel_time.c libs/kernel_tz.c libs/kernel_process.c libs/pthread_thread.c libs/sysmodule.c libs/fiber.c libs/kernel_file.c libs/kernel_module.c libs/nid.c libs/kernel_sync.c libs/kernel_exception.c libs/kernel_signal.c libs/kernel_apr.c libs/ampr.c libs/sync_on_address.c libs/pad.c libs/pad_control.c libs/mouse.c libs/keyboard.c libs/coredump.c libs/razor_cpu.c libs/ulobjmgr.c libs/user_service.c libs/np_manager.c libs/app_content.c libs/common_dialog.c libs/signin_dialog.c libs/web_browser_dialog.c libs/np_auth_authorized_app_dialog.c libs/np_commerce.c libs/ime_dialog.c libs/np_auth.c libs/agc.c libs/agc_regdefs.c libs/videoout.c libs/kernel_equeue.c libs/savedata.c libs/system_service.c libs/agc_driver.c libs/agc_cb.c libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_submit_gpu.c libs/sys_blobs.c libs/agc_shader.c libs/ajm.c libs/acm.c libs/audio_out2.c libs/audio_out.c libs/rtc.c libs/kernel_unwind.c libs/json2.c libs/rudp.c libs/job_manager.c libs/font.c libs/font_open.c libs/font_metrics.c libs/font_draw.c libs/font_set.c libs/font_files.c libs/net.c libs/ssl.c libs/http.c libs/http_xfer.c libs/http2.c libs/http2_cookie.c libs/np_web_api2.c libs/np_game_intent.c libs/game_update.c libs/playgo.c libs/app_inst_util.c libs/voice_qos.c libs/share.c libs/game_live_streaming.c libs/share_play.c libs/system_gesture.c libs/content_export.c libs/np_entitlement_access.c libs/np_session_signaling.c libs/np_uds.c libs/np_trophy2.c libs/json_read.c libs/ime.c libs/fps_overlay.c libs/avplayer.c libs/random.c libs/remoteplay.c libs/net_ctl.c libs/audio_in.c libs/kernel_aio.c libs/ngs2.c libs/kernel_sysinfo.c libs/kernel_context.c libs/kernel_socket.c libs/call_time.c libs/text_to_speech2.c libs/tts2_espeak.c libs/system_audio.c libs/convert_keycode.c libs/msg_dialog.c libs/error_dialog.c libs/savedata_dialog.c
 
 ALL_BINS := ariel-run ariel-savedata-migrate test_direct test_submit bench_cpumem bench_gpumem kfd_probe cq_probe vm_unmap_probe label_vis_probe
 all: $(ALL_BINS)
+# libSceFont's FreeType and font files: fetched by their hashes, never versioned
+include fonts.mk
 
 # board probe (the GPU, KFD; only with the author at the board, it hung the board once):
 # tests/plans/system-kfd.tests `kfd-probe`; phase 4's CPU references
@@ -69,8 +71,13 @@ test_submit: test_submit.c $(SUBMIT) libs/agc_private.h libs/gpu_alloc_log.h lib
 	$(MAKE) -C ../tests/compute fill.asb fill_cl.asb
 cq_probe_blobs.c: blob2c.py ../tests/compute/fill.asb ../tests/compute/fill_cl.asb
 	python3 blob2c.py $@ cq_probe_fill=../tests/compute/fill.asb cq_probe_fill_cl=../tests/compute/fill_cl.asb
-cq_probe: cq_probe.c cq_probe_cb.h cq_probe_blobs.c $(SUBMIT) libs/agc_private.h libs/process.h $(SDK)/build/libariel.a
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ cq_probe.c cq_probe_blobs.c $(SUBMIT) $(LDLIBS)
+# AGC_CALLED_PROBE (libs/agc_submit.c): this probe, and the board-free test that walks its buffers, may let
+# packets (or a rendering wait's gate) not yet shown to work there into a called IB; never a build that
+# runs titles. LOGGED: the probe's cases hand over up to five buffers, each one's IB count is read
+cq_probe: cq_probe.c cq_probe_cb.h ../tests/graphics/tri_ref.h ../tests/graphics/pixel_pipe_stat.h cq_probe_blobs.c $(SUBMIT) libs/agc.c libs/agc_defaults.h libs/agc_private.h libs/process.h $(SDK)/build/libariel.a
+	$(CC) $(CFLAGS) -DAGC_CALLED_PROBE -DLOGGED=8 $(LDFLAGS) -o $@ cq_probe.c cq_probe_blobs.c libs/agc.c $(SUBMIT) $(LDLIBS)
+test_agc_submit: private CFLAGS += -DAGC_CALLED_PROBE
+test_agc_submit_m%: private CFLAGS += -DAGC_CALLED_PROBE
 
 # board probe (title D's stall: a GPU unmap + map holding a later compute submission behind a
 # running graphics job; sdk/PROPOSAL-vm-unmap-sync/proposal.md): tests/plans/system-vmunmap.tests,
@@ -85,7 +92,7 @@ vm_unmap_probe: vm_unmap_probe.c $(SUBMIT) libs/agc_private.h libs/process.h $(S
 label_vis_probe: label_vis_probe.c $(SUBMIT) libs/agc_private.h libs/process.h $(SDK)/build/libariel.a
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ label_vis_probe.c $(SUBMIT) $(LDLIBS)
 
-TESTS   := test_kmem test_trap test_sync test_threads test_files test_soa test_pad test_user test_nid test_ksync test_agc test_videoout test_equeue test_savedata test_savedata_migrate test_system_service test_agc_driver test_agc_cb test_agc_submit test_agc_shader test_ajm test_acm test_audio_out2 test_audio_out test_rtc test_unwind test_json2 test_net test_http test_http2 test_np_game_intent test_game_update test_playgo test_appinstutil test_voice_qos test_share test_np_entitlement_access test_np_session_signaling test_np_uds test_np_trophy2 test_signin_dialog test_web_browser_dialog test_np_auth_authorized_app_dialog test_np_commerce test_ime_dialog test_np_auth test_ime test_ime_panel test_tz test_fps test_avplayer test_kbatch2 test_ngs2 test_kbatch3 test_libc_internal test_libc_core test_stdio test_ksocket test_call_time test_va_fit test_rbtree test_kd_blocks test_kd_maps test_kd_choose_va test_text_to_speech2 test_tts2_engine test_audio_in test_convert_keycode test_msg_dialog test_error_dialog test_savedata_dialog test_vclock test_game_live_streaming test_share_play test_content_export test_system_gesture test_wgp_var test_wgp_boot test_wgp_map test_gpu_clock test_build_stamp test_ampr
+TESTS   := test_kmem test_trap test_sync test_threads test_files test_soa test_pad test_user test_nid test_ksync test_agc test_videoout test_equeue test_savedata test_savedata_migrate test_system_service test_agc_driver test_agc_cb test_agc_submit test_agc_shader test_ajm test_acm test_audio_out2 test_audio_out test_rtc test_unwind test_json2 test_json2_title_i test_rudp test_job_manager test_font test_font_open test_font_metrics test_font_draw test_net test_http test_http2 test_np_game_intent test_game_update test_playgo test_appinstutil test_voice_qos test_share test_np_entitlement_access test_np_session_signaling test_np_uds test_np_trophy2 test_title_options test_option_load test_signin_dialog test_web_browser_dialog test_np_auth_authorized_app_dialog test_np_commerce test_ime_dialog test_np_auth test_ime test_ime_panel test_tz test_fps test_avplayer test_kbatch2 test_ngs2 test_kbatch3 test_fiber test_libc_internal test_libc_core test_libc_heap test_stdio test_ksocket test_call_time test_va_fit test_rbtree test_kd_blocks test_kd_maps test_kd_choose_va test_text_to_speech2 test_tts2_engine test_audio_in test_convert_keycode test_msg_dialog test_error_dialog test_savedata_dialog test_vclock test_game_live_streaming test_share_play test_content_export test_system_gesture test_wgp_var test_wgp_boot test_wgp_map test_gpu_clock test_build_stamp test_ampr
 
 # always asked of the SDK's own Makefile (it rebuilds only what changed), so a change in sdk/src
 # reaches every program here (without it the library was built once and kept, 2026-11-10)
@@ -97,44 +104,53 @@ FORCE:
 # LibAtrac9's objects are made in a directory of their own for each link and never left in the tree
 # (the image's recipe copies the tree, os/br2-external/package/ariel-run/ariel-run.mk), with hidden
 # visibility so that -rdynamic does not export its generic names (Decode, Round, Min ...)
-ariel-run: $(LOADER) $(ATRAC9_SRC) $(ATRAC9_HDR) loader/image.h loader/module.h loader/trap.h libs/process.h libs/savedata_param.h libs/title_id_rule.h libs/frame_ring.h libs/va_fit.h libs/pad_ps5.h libs/pad_control.h libs/agc_defaults.h libs/tls.h libs/convert_keycode_base.h libs/gpu_alloc_log.h libs/build_stamp.h $(SDK)/build/libariel.a
+ariel-run: $(LOADER) $(ATRAC9_SRC) $(ATRAC9_HDR) loader/image.h loader/module.h loader/trap.h loader/option_file.h loader/option_load.h libs/process.h libs/savedata_param.h libs/title_id_rule.h libs/frame_ring.h libs/va_fit.h libs/pad_ps5.h libs/pad_control.h libs/agc_defaults.h libs/tls.h libs/convert_keycode_base.h libs/gpu_alloc_log.h libs/build_stamp.h libs/font.h libs/font_files.h $(FT_LIB) $(SDK)/build/libariel.a
 	d=$$(mktemp -d) && for f in $(ATRAC9_SRC); do $(CC) $(CFLAGS) -fvisibility=hidden -c -o $$d/$$(basename $$f .c).o $$f || { rm -rf $$d; exit 1; }; done; \
-	$(CC) $(CFLAGS) $(LDFLAGS) -rdynamic -o $@ $(LOADER) $$d/*.o $(LDLIBS) $(SSLLIBS) $(H2LIBS); s=$$?; rm -rf $$d; exit $$s   # -rdynamic: dladdr names Ariel's functions in thread samples
+	$(CC) $(CFLAGS) $(FT_CPPFLAGS) $(LDFLAGS) -rdynamic -o $@ $(LOADER) $$d/*.o $(FT_LDLIBS) $(LDLIBS) $(SSLLIBS) $(H2LIBS); s=$$?; rm -rf $$d; exit $$s   # -rdynamic: dladdr names Ariel's functions in thread samples
 
 # the rwlock controls: RW_MUTATION 1 (a reader ignores the writer that owns the lock), 2 (the last
 # read unlock does not wake a waiting writer), 3 (a writer reads the word before it sets the waiters
-# bit), 4 (destroy does not wait for a last reader's wake in flight), run on the parts that must see
-# them (`test_sync rw-stress`, `rw-wake`, `rw-order`, `rw-free`); `check` requires all four to fail.
+# bit), 4 (destroy does not wait for a last reader's wake in flight), 5 (an attribute's destroy leaves
+# the slot's value), 6 (it answers 0 for a foreign value), run on the parts that must see them
+# (`test_sync rw-stress`, `rw-wake`, `rw-order`, `rw-free`, `rw-attr` twice); `check` requires all six to fail.
 # RW_TEST_HOOKS: the test's hooks in pthread_sync.c's windows (test_sync only)
 test_sync: test_sync.c test_no_cancel.h libs/pthread_sync.c libs/process.h
 	$(CC) $(CFLAGS) -DRW_TEST_HOOKS $(LDFLAGS) -o $@ test_sync.c libs/pthread_sync.c
-	for m in 1 2 3 4; do $(CC) $(CFLAGS) -DRW_TEST_HOOKS -DRW_MUTATION=$$m $(LDFLAGS) -o test_sync_m$$m test_sync.c libs/pthread_sync.c || exit 1; done
+	for m in 1 2 3 4 5 6; do $(CC) $(CFLAGS) -DRW_TEST_HOOKS -DRW_MUTATION=$$m $(LDFLAGS) -o test_sync_m$$m test_sync.c libs/pthread_sync.c || exit 1; done
 
 # the library controls of thread cancellation: the same test against pthread_thread.c with
 # PTHREAD_CANCEL_MUTATION 1 (a pending cancel never acted on) and 2 (the target never woken), run on
-# the cancellation checks alone (`test_threads cancel`); `check` requires both to fail.
+# the cancellation checks alone (`test_threads cancel`); `check` requires both to fail. The title
+# stack's control: PTHREAD_TITLE_STACK_MUTATION 1 (a thread on a title's stack keeps the attribute's guard
+# size), run on `test_threads setstack` (test_threads_m4). The condition variable's controls: COND_MUTATION 1 to 7 (the list
+# in pthread_sync.c), test_threads_m5 to _m11, run on `test_threads signalto`
 # SEM_TEST_HOOKS: the test's hook in a cancelled sem_wait (pthread_sync.c), to post there
-THREADS_CANCEL_MUTANTS := test_threads_m1 test_threads_m2
+# COND_TEST_HOOKS: the count of wakeups given (pthread_sync.c), for the cond stress
+THREADS_CANCEL_MUTANTS := test_threads_m1 test_threads_m2 test_threads_m4 test_threads_m5 test_threads_m6 test_threads_m7 test_threads_m8 test_threads_m9 test_threads_m10 test_threads_m11
 THREADS_SRC := test_threads.c libs/pthread_thread.c libs/pthread_sync.c libs/kernel_signal.c libs/kernel_time.c
 test_threads: $(THREADS_SRC) libs/process.h
-	$(CC) $(CFLAGS) -DSEM_TEST_HOOKS $(LDFLAGS) -o $@ $(THREADS_SRC)
-	for m in 1 2; do $(CC) $(CFLAGS) -DSEM_TEST_HOOKS -DPTHREAD_CANCEL_MUTATION=$$m $(LDFLAGS) -o test_threads_m$$m $(THREADS_SRC) || exit 1; done
+	$(CC) $(CFLAGS) -DSEM_TEST_HOOKS -DCOND_TEST_HOOKS $(LDFLAGS) -o $@ $(THREADS_SRC)
+	for m in 1 2; do $(CC) $(CFLAGS) -DSEM_TEST_HOOKS -DCOND_TEST_HOOKS -DPTHREAD_CANCEL_MUTATION=$$m $(LDFLAGS) -o test_threads_m$$m $(THREADS_SRC) || exit 1; done
+	$(CC) $(CFLAGS) -DSEM_TEST_HOOKS -DCOND_TEST_HOOKS -DPTHREAD_TITLE_STACK_MUTATION=1 $(LDFLAGS) -o test_threads_m4 $(THREADS_SRC)
+	for m in 1 2 3 4 5 6 7; do $(CC) $(CFLAGS) -DSEM_TEST_HOOKS -DCOND_TEST_HOOKS -DCOND_MUTATION=$$m $(LDFLAGS) -o test_threads_m$$((m + 4)) $(THREADS_SRC) || exit 1; done
 
 test_files: test_files.c libs/kernel_file.c libs/kernel_socket.c libs/app_content.c libs/kernel_apr.c libs/ampr.c libs/kernel_aio.c libs/kernel_equeue.c libs/apr_cmd.h libs/process.h libs/root_rule.h libs/title_id_rule.h
 	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--wrap=sync -o $@ test_files.c libs/kernel_file.c libs/kernel_socket.c libs/app_content.c libs/kernel_apr.c libs/ampr.c libs/kernel_aio.c libs/kernel_equeue.c
 
 # libSceAmpr's recording calls and measures, libkernel's path calls (research/clean-room/lot5-ampr.md),
 # and the library controls: the same test against ampr.c with AMPR_MUTATION 1..19 (_m) and
-# kernel_apr.c with APR_PATH_MUTATION 1..6 (_p), each breaking one rule (their headers); `check`
-# requires every one of them to fail the check that names it
-AMPR_MUTANTS := test_ampr_m1 test_ampr_m2 test_ampr_m3 test_ampr_m4 test_ampr_m5 test_ampr_m6 test_ampr_m7 test_ampr_m8 test_ampr_m9 test_ampr_m10 test_ampr_m11 test_ampr_m12 test_ampr_m13 test_ampr_m14 test_ampr_m15 test_ampr_m16 test_ampr_m17 test_ampr_m18 test_ampr_m19 test_ampr_p1 test_ampr_p2 test_ampr_p3 test_ampr_p4 test_ampr_p5 test_ampr_p6
+# kernel_apr.c with APR_PATH_MUTATION 1..13 (_p), each breaking one rule (their headers); `check`
+# requires every one of them to fail the check that names it (10: a read through a closed number brings
+# another file or stops the case, so one check or the other)
+AMPR_MUTANTS := test_ampr_m1 test_ampr_m2 test_ampr_m3 test_ampr_m4 test_ampr_m5 test_ampr_m6 test_ampr_m7 test_ampr_m8 test_ampr_m9 test_ampr_m10 test_ampr_m11 test_ampr_m12 test_ampr_m13 test_ampr_m14 test_ampr_m15 test_ampr_m16 test_ampr_m17 test_ampr_m18 test_ampr_m19 test_ampr_p1 test_ampr_p2 test_ampr_p3 test_ampr_p4 test_ampr_p5 test_ampr_p6 test_ampr_p7 test_ampr_p8 test_ampr_p9 test_ampr_p10 test_ampr_p11 test_ampr_p12 test_ampr_p13
 AMPR_SRC := test_ampr.c libs/ampr.c libs/kernel_apr.c libs/kernel_file.c libs/kernel_socket.c libs/app_content.c libs/kernel_aio.c libs/kernel_equeue.c
-# the test sees the path each call looks up
-AMPR_WRAP := -Wl,--wrap=ariel_file_open_ro
+# the test sees the path each call looks up, stands in for an exFAT drive and a slow one, and raises the
+# title's exception with a lock held
+AMPR_WRAP := -Wl,--wrap=ariel_file_open_ro -Wl,--wrap=ariel_file_open_host_ro -Wl,--wrap=fstatfs -Wl,--wrap=statx -Wl,--wrap=pread -Wl,--wrap=pthread_mutex_lock
 test_ampr: $(AMPR_SRC) libs/apr_cmd.h libs/process.h libs/root_rule.h libs/title_id_rule.h
 	$(CC) $(CFLAGS) $(LDFLAGS) $(AMPR_WRAP) -o $@ $(AMPR_SRC)
 	for m in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19; do $(CC) $(CFLAGS) -DAMPR_MUTATION=$$m $(LDFLAGS) $(AMPR_WRAP) -o test_ampr_m$$m $(AMPR_SRC) || exit 1; done
-	for m in 1 2 3 4 5 6; do $(CC) $(CFLAGS) -DAPR_PATH_MUTATION=$$m $(LDFLAGS) $(AMPR_WRAP) -o test_ampr_p$$m $(AMPR_SRC) || exit 1; done
+	for m in 1 2 3 4 5 6 7 8 9 10 11 12 13; do $(CC) $(CFLAGS) -DAPR_PATH_MUTATION=$$m $(LDFLAGS) $(AMPR_WRAP) -o test_ampr_p$$m $(AMPR_SRC) || exit 1; done
 
 # batch 2c, the POSIX sockets on loopback (research/libkernel-spec/sockets.md)
 test_ksocket: test_ksocket.c libs/kernel_socket.c libs/kernel_file.c libs/app_content.c libs/kernel_apr.c libs/ampr.c libs/kernel_aio.c libs/kernel_equeue.c libs/apr_cmd.h libs/process.h libs/title_id_rule.h
@@ -164,8 +180,14 @@ test_pad: $(PAD_SRC) libs/pad_ps5.h libs/pad_control.h libs/process.h $(SDK)/bui
 test_user: test_user.c libs/user_service.c libs/np_manager.c libs/common_dialog.c libs/process.h
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_user.c libs/user_service.c libs/np_manager.c libs/common_dialog.c
 
-test_ksync: test_ksync.c libs/kernel_sync.c libs/kernel_exception.c libs/pthread_thread.c libs/pthread_sync.c libs/process.h
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_ksync.c libs/kernel_sync.c libs/kernel_exception.c libs/pthread_thread.c libs/pthread_sync.c
+# the controls of a title's handler that ends its thread inside a wait (process.h, "Waits"):
+# ARIEL_WAIT_MUTATION 1 (the raise is never deferred) and 2 (the ended thread's record stays in the
+# object), run on `test_ksync exit`; `check` requires 1 to fail, and 2 for each object alone (a sleep has
+# no object that could keep the record)
+KSYNC_SRC := test_ksync.c libs/kernel_sync.c libs/kernel_exception.c libs/pthread_thread.c libs/pthread_sync.c libs/sync_on_address.c libs/kernel_equeue.c libs/kernel_time.c
+test_ksync: $(KSYNC_SRC) libs/process.h libs/clock_seam.h
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(KSYNC_SRC)
+	for m in 1 2; do $(CC) $(CFLAGS) -DARIEL_WAIT_MUTATION=$$m $(LDFLAGS) -o test_ksync_m$$m $(KSYNC_SRC) || exit 1; done
 
 # the library controls of the context list's trinity patch: test_agc against agc.c with
 # AGC_CTX_MUTATION 1..5, each breaking one rule; `check` requires every one to fail
@@ -180,7 +202,7 @@ test_agc: test_agc.c agc_regdefs_tsv.h libs/agc.c libs/agc_regdefs.c libs/agc_de
 # a defective agc_regdefs.c. test_agc_flat has data in which versions 10 and 11 differ and must pass
 # `flat12`; test_agc_flat_m1 is the same with AGC_FLAT_MUTATION 1 and must fail. The files are named one
 # by one: as a pattern rule, make would also try to remake ../tools/agc_regdefs_test.py through it when the data is newer
-AGC_DATA_MS := value slots dual-blend control-points htile-last
+AGC_DATA_MS := value v7-value slots dual-blend control-points htile-last
 AGC_DATA_MUTANTS := $(AGC_DATA_MS:%=test_agc_data_%) test_agc_flat test_agc_flat_m1
 $(AGC_DATA_MS:%=agc_regdefs_%.c) agc_regdefs_v10-apart.c: agc_regdefs_%.c: ../tools/agc_regdefs.py ../tools/agc_regdefs_test.py ../research/clean-room/agc-defaults.tsv
 	python3 -I ../tools/agc_regdefs_test.py --mutant $* $@
@@ -256,9 +278,9 @@ test_agc_driver: test_agc_driver.c libs/agc_driver.c libs/kernel_equeue.c libs/a
 	$(CC) $(CFLAGS) -DAGC_EOS_MUTATION=2 $(LDFLAGS) -o test_agc_driver_m2 test_agc_driver.c libs/agc_driver.c libs/kernel_equeue.c
 
 # the controls of the wait, DMA_DATA and COPY_DATA writers (AGC_PKT_MUTATION 1..17) and of two
-# packets of test_own_packets (18, 19), libs/agc_cb.c:
+# packets of test_own_packets (18, 19) and the occlusion dump's (20, 21), libs/agc_cb.c:
 # `check` requires each to fail the check named beside it
-AGC_CB_RULES := 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19
+AGC_CB_RULES := 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21
 AGC_CB_MUTANTS := $(addprefix test_agc_cb_r,$(AGC_CB_RULES))
 # rows that are not in the repository, compared with when they are on the PC (test_agc_cb.c, its header)
 AGC_CB_LOCAL_ROWS := $(wildcard ../private/prosper-rows/*.inc)
@@ -267,16 +289,16 @@ test_agc_cb: test_agc_cb.c libs/agc_cb.c libs/process.h $(AGC_CB_LOCAL_ROWS)
 	$(CC) $(CFLAGS) -DAGC_RANGE_MUTATION=1 $(LDFLAGS) -o test_agc_cb_m1 test_agc_cb.c libs/agc_cb.c
 	for m in $(AGC_CB_RULES); do $(CC) $(CFLAGS) -DAGC_PKT_MUTATION=$$m $(LDFLAGS) -o test_agc_cb_r$$m test_agc_cb.c libs/agc_cb.c || exit 1; done
 
-test_agc_submit: test_agc_submit.c cq_probe_cb.h libs/gpu_alloc_log.h libs/mem_peek.h libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_cb.c libs/agc_regdefs.c libs/agc_defaults.h libs/agc_private.h libs/process.h $(SDK)/build/libariel.a
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_agc_submit.c libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_cb.c libs/agc_regdefs.c $(LDLIBS)
-	$(CC) $(CFLAGS) -DAGC_PLACE_MUTATION=1 -DAGC_WRITES_MUTATION=1 $(LDFLAGS) -o test_agc_submit_m1 test_agc_submit.c libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_cb.c libs/agc_regdefs.c $(LDLIBS)
-	$(CC) $(CFLAGS) -DAGC_EOS_MUTATION=1 $(LDFLAGS) -o test_agc_submit_m2 test_agc_submit.c libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_cb.c libs/agc_regdefs.c $(LDLIBS)
-	$(CC) $(CFLAGS) -DAGC_ISEL3_MUTATION=1 $(LDFLAGS) -o test_agc_submit_m3 test_agc_submit.c libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_cb.c libs/agc_regdefs.c $(LDLIBS)
-	$(CC) $(CFLAGS) -DAGC_MARK_MUTATION=1 $(LDFLAGS) -o test_agc_submit_m4 test_agc_submit.c libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_cb.c libs/agc_regdefs.c $(LDLIBS)
-	$(CC) $(CFLAGS) -DAGC_NAMES_MUTATION=1 $(LDFLAGS) -o test_agc_submit_m5 test_agc_submit.c libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_cb.c libs/agc_regdefs.c $(LDLIBS)
-	$(CC) $(CFLAGS) -DAGC_NAMES_MUTATION=2 $(LDFLAGS) -o test_agc_submit_m6 test_agc_submit.c libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_cb.c libs/agc_regdefs.c $(LDLIBS)
-	$(CC) $(CFLAGS) -DAGC_PEEK_MUTATION=1 $(LDFLAGS) -o test_agc_submit_m17 test_agc_submit.c libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_cb.c libs/agc_regdefs.c $(LDLIBS)
-	$(CC) $(CFLAGS) -DAGC_WB_MUTATION=1 $(LDFLAGS) -o test_agc_submit_m7 test_agc_submit.c libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_cb.c libs/agc_regdefs.c $(LDLIBS)
+test_agc_submit: test_agc_submit.c cq_probe_cb.h ../tests/graphics/pixel_pipe_stat.h libs/gpu_alloc_log.h libs/mem_peek.h libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_cb.c libs/agc_regdefs.c libs/sys_blobs.c libs/agc_defaults.h libs/agc_private.h libs/process.h $(SDK)/build/libariel.a
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_agc_submit.c libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_cb.c libs/agc_regdefs.c libs/sys_blobs.c $(LDLIBS)
+	$(CC) $(CFLAGS) -DAGC_PLACE_MUTATION=1 -DAGC_WRITES_MUTATION=1 $(LDFLAGS) -o test_agc_submit_m1 test_agc_submit.c libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_cb.c libs/agc_regdefs.c libs/sys_blobs.c $(LDLIBS)
+	$(CC) $(CFLAGS) -DAGC_EOS_MUTATION=1 $(LDFLAGS) -o test_agc_submit_m2 test_agc_submit.c libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_cb.c libs/agc_regdefs.c libs/sys_blobs.c $(LDLIBS)
+	$(CC) $(CFLAGS) -DAGC_ISEL3_MUTATION=1 $(LDFLAGS) -o test_agc_submit_m3 test_agc_submit.c libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_cb.c libs/agc_regdefs.c libs/sys_blobs.c $(LDLIBS)
+	$(CC) $(CFLAGS) -DAGC_MARK_MUTATION=1 $(LDFLAGS) -o test_agc_submit_m4 test_agc_submit.c libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_cb.c libs/agc_regdefs.c libs/sys_blobs.c $(LDLIBS)
+	$(CC) $(CFLAGS) -DAGC_NAMES_MUTATION=1 $(LDFLAGS) -o test_agc_submit_m5 test_agc_submit.c libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_cb.c libs/agc_regdefs.c libs/sys_blobs.c $(LDLIBS)
+	$(CC) $(CFLAGS) -DAGC_NAMES_MUTATION=2 $(LDFLAGS) -o test_agc_submit_m6 test_agc_submit.c libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_cb.c libs/agc_regdefs.c libs/sys_blobs.c $(LDLIBS)
+	$(CC) $(CFLAGS) -DAGC_PEEK_MUTATION=1 $(LDFLAGS) -o test_agc_submit_m17 test_agc_submit.c libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_cb.c libs/agc_regdefs.c libs/sys_blobs.c $(LDLIBS)
+	$(CC) $(CFLAGS) -DAGC_WB_MUTATION=1 $(LDFLAGS) -o test_agc_submit_m7 test_agc_submit.c libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_cb.c libs/agc_regdefs.c libs/sys_blobs.c $(LDLIBS)
 
 # the control of ariel-run --dump-shaders: AGC_DUMP_MUTATION 1 dumps the header after relocation;
 # `check` requires both "header as passed" checks to fail. The control of the GFX10 VERT_GRP_SIZE
@@ -284,8 +306,8 @@ test_agc_submit: test_agc_submit.c cq_probe_cb.h libs/gpu_alloc_log.h libs/mem_p
 # (test_agc_shader_m35, numbered after the agc controls' m34); `check` requires the "vert grp:"
 # checks of the rewritten values to fail
 # The controls of the primitive state, the payload, the oversubscription's waves, the interpolant
-# mapping, sceAgcLinkShaders and the fusion (AGC_SHADER_MUTATION 1..31): `check` requires each to fail the check named beside it
-AGC_SHADER_RULES := 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31
+# mapping, sceAgcLinkShaders and the fusion (AGC_SHADER_MUTATION 1..33): `check` requires each to fail the check named beside it
+AGC_SHADER_RULES := 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33
 AGC_SHADER_MUTANTS := $(addprefix test_agc_shader_r,$(AGC_SHADER_RULES))
 test_agc_shader: test_agc_shader.c libs/agc_shader.c libs/process.h
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_agc_shader.c libs/agc_shader.c
@@ -316,8 +338,9 @@ test_acm: test_acm.c libs/acm.c libs/process.h
 
 test_audio_out2: test_audio_out2.c libs/audio_out2.c libs/system_audio.c libs/system_audio.h libs/process.h $(SDK)/build/libariel.a
 	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--wrap=ariel_audio_out_output -o $@ test_audio_out2.c libs/audio_out2.c libs/system_audio.c $(SDK)/build/libariel.a -lm
-	@# AO2_MUTATION 1: the speaker report's arguments checked before the initialisation (libs/audio_out2.c)
-	$(CC) $(CFLAGS) -DAO2_MUTATION=1 $(LDFLAGS) -Wl,--wrap=ariel_audio_out_output -o test_audio_out2_m1 test_audio_out2.c libs/audio_out2.c libs/system_audio.c $(SDK)/build/libariel.a -lm
+	@# AO2_MUTATION 1: the speaker report's arguments checked before the initialisation; 2: 8 bits for a port's slot in its
+	@# handle; 3: the object ports' side not applied (libs/audio_out2.c)
+	for m in 1 2 3; do $(CC) $(CFLAGS) -DAO2_MUTATION=$$m $(LDFLAGS) -Wl,--wrap=ariel_audio_out_output -o test_audio_out2_m$$m test_audio_out2.c libs/audio_out2.c libs/system_audio.c $(SDK)/build/libariel.a -lm || exit 1; done
 
 test_audio_out: test_audio_out.c libs/audio_out.c libs/audio_in.c libs/system_audio.c libs/system_audio.h libs/audio_trace.h libs/process.h $(SDK)/build/libariel.a
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_audio_out.c libs/audio_out.c libs/audio_in.c libs/system_audio.c $(SDK)/build/libariel.a -lm
@@ -326,6 +349,8 @@ test_audio_out: test_audio_out.c libs/audio_out.c libs/audio_in.c libs/system_au
 
 test_audio_in: test_audio_in.c libs/audio_in.c libs/process.h
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_audio_in.c libs/audio_in.c
+	@# AUDIO_IN_MUTATION 1: HqOpen takes what Open takes; 2: a ninth handle; 3: twice the block; 4, 5: IsPadEmbeddedMic with no handle rule, answering 1 (libs/audio_in.c)
+	for m in 1 2 3 4 5; do $(CC) $(CFLAGS) -DAUDIO_IN_MUTATION=$$m $(LDFLAGS) -o test_audio_in_m$$m test_audio_in.c libs/audio_in.c || exit 1; done
 
 test_convert_keycode: test_convert_keycode.c libs/convert_keycode.c libs/convert_keycode_base.h libs/process.h
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_convert_keycode.c libs/convert_keycode.c
@@ -338,6 +363,55 @@ test_unwind: test_unwind.c libs/kernel_unwind.c libs/process.h
 
 test_json2: test_json2.c libs/json2.c libs/process.h
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_json2.c libs/json2.c
+
+# title I's rows; the controls are json2.c with JSON2_MUTATION 1..7 and rudp.c with RUDP_MUTATION 1..3
+JSON2_I_MUTANTS := test_json2_title_i_m1 test_json2_title_i_m2 test_json2_title_i_m3 test_json2_title_i_m4 test_json2_title_i_m5 test_json2_title_i_m6 test_json2_title_i_m7
+test_json2_title_i: test_json2_title_i.c libs/json2.c libs/process.h
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_json2_title_i.c libs/json2.c -lm
+	for m in 1 2 3 4 5 6 7; do $(CC) $(CFLAGS) -DJSON2_MUTATION=$$m $(LDFLAGS) -o test_json2_title_i_m$$m test_json2_title_i.c libs/json2.c -lm || exit 1; done
+
+RUDP_MUTANTS := test_rudp_m1 test_rudp_m2 test_rudp_m3
+test_rudp: test_rudp.c libs/rudp.c libs/process.h
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_rudp.c
+	for m in 1 2 3; do $(CC) $(CFLAGS) -DRUDP_MUTATION=$$m $(LDFLAGS) -o test_rudp_m$$m test_rudp.c || exit 1; done
+
+# worker threads for real: with the title's thread and semaphore code; the controls are JOBMGR_MUTATION 1..3
+JOBMGR_MUTANTS := test_job_manager_m1 test_job_manager_m2 test_job_manager_m3
+JOBMGR_SRC := test_job_manager.c libs/job_manager.c libs/kernel_sync.c libs/kernel_exception.c libs/pthread_thread.c libs/pthread_sync.c libs/kernel_time.c
+test_job_manager: $(JOBMGR_SRC) libs/process.h
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(JOBMGR_SRC)
+	for m in 1 2 3; do $(CC) $(CFLAGS) -DJOBMGR_MUTATION=$$m $(LDFLAGS) -o test_job_manager_m$$m $(JOBMGR_SRC) || exit 1; done
+
+# the controls: font.c with FONT_MUTATION 1 (a field moved by 8), 2 (malloc in place of the title's interface) and
+# 3 (a write at +0x30 of the descriptor); font_open.c, font_set.c and font_files.c with FONT_OPEN_MUTATION 1 (the Arabic
+# flag ignored), 2 (a file's hash not judged), 3 (the count of external fonts not kept), 4 (a system face kept
+# after its last set closes) and 5 (a JG2 set in the wrong weight); font_metrics.c with FONT_METRICS_MUTATION 1 (points for pixels), 2 (the top bearing's
+# sign), 3 (ascent and descent exchanged), 4 (width and height exchanged), 5 (the font's scale in place of the
+# drawing's) and 6 (the lock given back before the glyph is read); font_draw.c with FONT_DRAW_MUTATION 1 (one pixel lower), 2 (one
+# pixel past the right edge), 3 (w and h exchanged), 4 (coverage written, not added), 5 (the lock given back before the outline is
+# drawn) and 6 (the pen's fraction dropped)
+FONT_MUTANTS := test_font_m1 test_font_m2 test_font_m3 test_font_open_m1 test_font_open_m2 test_font_open_m3 test_font_open_m4 test_font_open_m5 \
+	test_font_metrics_m1 test_font_metrics_m2 test_font_metrics_m3 test_font_metrics_m4 test_font_metrics_m5 test_font_metrics_m6 \
+	test_font_draw_m1 test_font_draw_m2 test_font_draw_m3 test_font_draw_m4 test_font_draw_m5 test_font_draw_m6
+test_font: test_font.c libs/font.c libs/font.h libs/process.h
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_font.c
+	for m in 1 2 3; do $(CC) $(CFLAGS) -DFONT_MUTATION=$$m $(LDFLAGS) -o test_font_m$$m test_font.c || exit 1; done
+FONT_OPEN := test_font_open.c libs/font.c libs/font_open.c libs/font_set.c libs/font_files.c
+test_font_open: $(FONT_OPEN) libs/font.h libs/font_state.h libs/font_files.h libs/process.h $(FT_LIB)
+	$(CC) $(CFLAGS) $(FT_CPPFLAGS) $(LDFLAGS) -o $@ $(FONT_OPEN) $(FT_LDLIBS) $(SSLLIBS)
+	for m in 1 2 3 4 5; do $(CC) $(CFLAGS) $(FT_CPPFLAGS) -DFONT_OPEN_MUTATION=$$m $(LDFLAGS) -o test_font_open_m$$m $(FONT_OPEN) $(FT_LDLIBS) $(SSLLIBS) || exit 1; done
+FONT_METRICS := test_font_metrics.c libs/font_metrics.c $(filter libs/%,$(FONT_OPEN))
+test_font_metrics: $(FONT_METRICS) test_font_tables.h libs/font.h libs/font_state.h libs/font_files.h libs/process.h $(FT_LIB)
+	$(CC) $(CFLAGS) $(FT_CPPFLAGS) $(LDFLAGS) -o $@ $(FONT_METRICS) $(FT_LDLIBS) $(SSLLIBS) -lm
+	for m in 1 2 3 4 5 6; do $(CC) $(CFLAGS) $(FT_CPPFLAGS) -DFONT_METRICS_MUTATION=$$m $(LDFLAGS) -o test_font_metrics_m$$m $(FONT_METRICS) $(FT_LDLIBS) $(SSLLIBS) -lm || exit 1; done
+FONT_DRAW := test_font_draw.c libs/font_draw.c $(filter libs/%,$(FONT_METRICS))
+test_font_draw: $(FONT_DRAW) test_font_tables.h ../tools/fontc/stb_truetype.h libs/font.h libs/font_state.h libs/font_files.h libs/process.h $(FT_LIB)
+	$(CC) $(CFLAGS) $(FT_CPPFLAGS) $(LDFLAGS) -o $@ $(FONT_DRAW) $(FT_LDLIBS) $(SSLLIBS) -lm
+	for m in 1 2 3 4 5 6; do $(CC) $(CFLAGS) $(FT_CPPFLAGS) -DFONT_DRAW_MUTATION=$$m $(LDFLAGS) -o test_font_draw_m$$m $(FONT_DRAW) $(FT_LDLIBS) $(SSLLIBS) -lm || exit 1; done
+# one line of text drawn as title I draws its first, to look at
+font-picture: test_font_draw $(FONT_DIR)/.fetched
+	ARIEL_FONTS=$(FONT_DIR) ./test_font_draw picture build/font-first-text.pgm
+.PHONY: font-picture
 
 NETK := libs/kernel_socket.c libs/kernel_file.c libs/app_content.c libs/kernel_apr.c libs/ampr.c libs/kernel_aio.c libs/kernel_equeue.c
 # the controls of sceHttpUriEscape: the same test against http.c with HTTP_URI_MUTATION 1 ("/" kept)
@@ -354,12 +428,13 @@ test_http: test_http.c libs/http.c libs/http_xfer.c libs/http_xfer.h libs/net.c 
 WEBAPI2_MUTANTS := test_net_m1 test_net_m2 test_net_m3 test_net_m4
 # the control of the NetCtl callback slots: net_ctl.c with NET_CTL_MUTATION 1 (a removed callback still
 # called), run on that block alone (`test_net netctl`); `check` requires its events check to fail
-NET_CTL_MUTANTS := test_net_m5
+NET_CTL_MUTANTS := test_net_m5 test_net_m6
 test_net: test_net.c libs/net.c libs/ssl.c libs/tls.h libs/http2.c libs/http2_cookie.c libs/http2_cookie.h libs/http_xfer.c libs/http_xfer.h libs/np_web_api2.c libs/net_ctl.c libs/random.c libs/remoteplay.c $(NETK) libs/process.h libs/title_id_rule.h
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_net.c libs/net.c libs/ssl.c libs/http2.c libs/http2_cookie.c libs/http_xfer.c libs/np_web_api2.c libs/net_ctl.c libs/random.c libs/remoteplay.c $(NETK) $(SSLLIBS) $(H2LIBS)
 	for m in 1 2 3 4; do $(CC) $(CFLAGS) -DNET_TEXT_MUTATION=$$m $(LDFLAGS) -o test_net_t$$m test_net.c libs/net.c libs/ssl.c libs/http2.c libs/http2_cookie.c libs/http_xfer.c libs/np_web_api2.c libs/net_ctl.c libs/random.c libs/remoteplay.c $(NETK) $(SSLLIBS) $(H2LIBS) || exit 1; done
 	for m in 1 2 3 4; do $(CC) $(CFLAGS) -DWEBAPI2_MUTATION=$$m $(LDFLAGS) -o test_net_m$$m test_net.c libs/net.c libs/ssl.c libs/http2.c libs/http2_cookie.c libs/http_xfer.c libs/np_web_api2.c libs/net_ctl.c libs/random.c libs/remoteplay.c $(NETK) $(SSLLIBS) $(H2LIBS) || exit 1; done
 	$(CC) $(CFLAGS) -DNET_CTL_MUTATION=1 $(LDFLAGS) -o test_net_m5 test_net.c libs/net.c libs/ssl.c libs/http2.c libs/http2_cookie.c libs/http_xfer.c libs/np_web_api2.c libs/net_ctl.c libs/random.c libs/remoteplay.c $(NETK) $(SSLLIBS) $(H2LIBS)
+	$(CC) $(CFLAGS) -DNET_CTL_MUTATION=2 $(LDFLAGS) -o test_net_m6 test_net.c libs/net.c libs/ssl.c libs/http2.c libs/http2_cookie.c libs/http_xfer.c libs/np_web_api2.c libs/net_ctl.c libs/random.c libs/remoteplay.c $(NETK) $(SSLLIBS) $(H2LIBS)
 
 # the library controls of the WebSocket calls: the same test against http2.c with HTTP2_WS_MUTATION
 # 1..5, each breaking one answer (libs/http2.c, its header), run on the WebSocket checks alone
@@ -423,6 +498,24 @@ NP_UDS_MUTANTS := $(addprefix test_np_uds_m,$(NP_UDS_MS))
 test_np_uds: test_np_uds.c libs/np_uds.c libs/np_trophy2.h libs/process.h
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_np_uds.c libs/np_uds.c
 	for m in $(NP_UDS_MS); do $(CC) $(CFLAGS) -DNP_UDS_MUTATION=$$m $(LDFLAGS) -o test_np_uds_m$$m test_np_uds.c libs/np_uds.c || exit 1; done
+
+# a title's option file, read by loader/option_file.c and by tools/title_options.py (the same cases, tools/title_options_test.py);
+# loader/image.c gives the made-up modules' segments. The controls: TITLE_OPTIONS_MUTATION 1..21 (the list in option_file.c)
+TITLE_OPTIONS_MS := 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21
+TITLE_OPTIONS_MUTANTS := $(addprefix test_title_options_m,$(TITLE_OPTIONS_MS))
+TITLE_OPTIONS := test_title_options.c loader/option_file.c loader/image.c libs/json_read.c
+test_title_options: $(TITLE_OPTIONS) loader/option_file.h loader/image.h libs/json_read.h
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(TITLE_OPTIONS) -lm
+	for m in $(TITLE_OPTIONS_MS); do $(CC) $(CFLAGS) -DTITLE_OPTIONS_MUTATION=$$m $(LDFLAGS) -o test_title_options_m$$m $(TITLE_OPTIONS) -lm || exit 1; done
+
+# the options written into the title's modules (loader/option_load.c, tools/title_option_load_test.py); the controls:
+# OPTION_LOAD_MUTATION 1..16 (the list in option_load.c; 10 is option_file.c's own 22)
+OPTION_LOAD_MS := 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16
+OPTION_LOAD_MUTANTS := $(addprefix test_option_load_m,$(OPTION_LOAD_MS))
+OPTION_LOAD := test_option_load.c loader/option_load.c loader/option_file.c loader/module.c loader/image.c libs/json_read.c
+test_option_load: $(OPTION_LOAD) loader/option_load.h loader/option_file.h loader/module.h loader/image.h loader/trap.h libs/json_read.h libs/title_id_rule.h
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(OPTION_LOAD) $(SSLLIBS) -lm
+	for m in $(OPTION_LOAD_MS); do $(CC) $(CFLAGS) -DOPTION_LOAD_MUTATION=$$m $$([ $$m = 10 ] && echo -DTITLE_OPTIONS_MUTATION=22) $(LDFLAGS) -o test_option_load_m$$m $(OPTION_LOAD) $(SSLLIBS) -lm || exit 1; done
 
 # the same for np_trophy2.c with NP_TROPHY2_MUTATION 1..21
 NP_TROPHY2_MS := $(shell seq 1 21)
@@ -525,10 +618,33 @@ test_kbatch3: test_kbatch3.c test_no_cancel.h $(KBATCH3) libs/process.h libs/bui
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_kbatch3.c $(KBATCH3)
 	for m in 1 2 3 4; do $(CC) $(CFLAGS) -DMAKECONTEXT_MUTATION=$$m $(LDFLAGS) -o test_kbatch3_c$$m test_kbatch3.c $(KBATCH3) || exit 1; done
 	$(CC) $(CFLAGS) -DBARRIER_MUTATION=1 $(LDFLAGS) -o test_kbatch3_m1 test_kbatch3.c $(KBATCH3)
+# libSceFiber (research/clean-room/title-i-fiber.md) and its controls: FIBER_MUTATION 1 to 4 (the list
+# in fiber.c), each run on the group that must see it; with pthread_thread.c for the stops and
+# scePthreadExit inside a fiber
+FIBER_MUTANTS := test_fiber_m1 test_fiber_m2 test_fiber_m3 test_fiber_m4
+FIBER_SRC := test_fiber.c libs/fiber.c libs/pthread_thread.c libs/pthread_sync.c libs/kernel_signal.c libs/kernel_time.c
+test_fiber: $(FIBER_SRC) libs/process.h
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(FIBER_SRC)
+	for m in 1 2 3 4; do $(CC) $(CFLAGS) -DFIBER_MUTATION=$$m $(LDFLAGS) -o test_fiber_m$$m $(FIBER_SRC) || exit 1; done
 LIBCI := libs/libc_internal.c libs/kernel_sanitizer.c libs/kernel_file.c libs/kernel_socket.c libs/app_content.c libs/kernel_apr.c libs/ampr.c libs/kernel_aio.c libs/kernel_equeue.c
 test_libc_internal: test_libc_internal.c $(LIBCI) libs/apr_cmd.h libs/process.h libs/title_id_rule.h
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_libc_internal.c $(LIBCI)
 	for m in 1 2 3 4; do $(CC) $(CFLAGS) -DLIBCI_MUTATION=$$m $(LDFLAGS) -o test_libc_internal_m$$m test_libc_internal.c $(LIBCI) || exit 1; done
+# the two libc instances' heaps (research/libkernel-spec/libc-heap-params.md): a stand-in libc.prx, its
+# symbols given their "<NID>#<library>#<module>" names, loaded twice by loader/module.c; m1 the title's
+# process parameters given to both, as before, m2 the title's heap settings kept
+LIBCHEAP_SRC := test_libc_heap.c loader/module.c loader/image.c libs/kernel_rtld.c
+test_libc_heap_mod.so: test_libc_heap_mod.c
+	$(CC) -O2 -std=gnu11 -Wall -Wextra -fPIC -ffreestanding -fno-stack-protector -c -o test_libc_heap_mod.o test_libc_heap_mod.c
+	objcopy --redefine-sym 'sceKernelGetProcParam=959qrazPIrg#B#B' \
+		--redefine-sym 'sceKernelMapNamedFlexibleMemory=mL8NDH86iQI#B#B' \
+		--redefine-sym 'mod_malloc=gQX+4GDQjpM#A#A' --redefine-sym 'mod_free=tIhsqj0qsFE#A#A' test_libc_heap_mod.o
+	$(CC) -shared -nostdlib -Wl,-init,mod_init,-soname,libc,--auxiliary,libkernel,--hash-style=sysv,-z,max-page-size=0x4000 \
+		-o $@ test_libc_heap_mod.o
+	rm -f test_libc_heap_mod.o
+test_libc_heap: $(LIBCHEAP_SRC) loader/module.h loader/image.h libs/process.h test_libc_heap_mod.so
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(LIBCHEAP_SRC)
+	for m in 1 2; do $(CC) $(CFLAGS) -DRTLD_MUTATION=$$m $(LDFLAGS) -o test_libc_heap_m$$m $(LIBCHEAP_SRC) || exit 1; done
 test_libc_core: test_libc_core.c libs/libc_core.c libs/process.h
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_libc_core.c libs/libc_core.c -lm
 test_stdio: test_stdio.c libs/libc_stdio.c libs/libc_core.c libs/process.h
@@ -551,11 +667,12 @@ avplayer_clip.mp4:
 	ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=red:size=320x180:rate=30 -f lavfi \
 		-i sine=frequency=440:sample_rate=48000 -t 1 -pix_fmt yuv420p -c:v libopenh264 -c:a aac -y $@
 
-# the second clip: the same picture with two audio streams (440 and 880 Hz), for ChangeStream
+# the second clip: the same picture with two audio streams (440 Hz English, 880 Hz French), for
+# ChangeStream and Init's default language
 avplayer_clip2.mp4:
 	ffmpeg -hide_banner -loglevel error -f lavfi -i color=c=red:size=320x180:rate=30 -f lavfi \
 		-i sine=frequency=440:sample_rate=48000 -f lavfi -i sine=frequency=880:sample_rate=48000 \
-		-t 1 -map 0:v -map 1:a -map 2:a -pix_fmt yuv420p -c:v libopenh264 -c:a aac -y $@
+		-t 1 -map 0:v -map 1:a -map 2:a -metadata:s:a:0 language=eng -metadata:s:a:1 language=fra -pix_fmt yuv420p -c:v libopenh264 -c:a aac -y $@
 
 # the library controls of AddSource's type: AVPLAYER_SOURCE_MUTATION 1 (the extension compared
 # case-sensitively) and 2 (a URI's query kept), run on `test_avplayer . addsource`; the controls of
@@ -563,9 +680,11 @@ avplayer_clip2.mp4:
 # 2 (DisableStream OK with nothing disabled, test_avplayer_m4), run on `test_avplayer . streaminfo`;
 # the controls of playback: AVPLAYER_PLAY_MUTATION 1 (a looping pass's length counted from where it
 # began, test_avplayer_m5), 2 (the start position kept for every Start, m6) and 3 (only the last
-# frame handed out kept, m7), run on `test_avplayer . play`; `check` requires all seven to fail
+# frame handed out kept, m7), run on `test_avplayer . play`; Init's AVPLAYER_INIT_MUTATION 1
+# (the language read past the block, m8) and SetTrickSpeed's AVPLAYER_SPEED_MUTATION 1 (every speed OK,
+# m9), run on `test_avplayer . init`; `check` requires all nine to fail
 AVPLAYER_MUTANTS := test_avplayer_m1 test_avplayer_m2 test_avplayer_m3 test_avplayer_m4 test_avplayer_m5 \
-	test_avplayer_m6 test_avplayer_m7
+	test_avplayer_m6 test_avplayer_m7 test_avplayer_m8 test_avplayer_m9
 AVPLAYER_LIBS = $(shell pkg-config --libs libavformat libavcodec libswscale libswresample libavutil) -lpthread
 test_avplayer: test_avplayer.c libs/avplayer.c libs/process.h avplayer_clip.mp4 avplayer_clip2.mp4
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_avplayer.c libs/avplayer.c $(AVPLAYER_LIBS)
@@ -578,6 +697,8 @@ AVPLAYER_MUT_4 := -DAVPLAYER_STREAM_MUTATION=2
 AVPLAYER_MUT_5 := -DAVPLAYER_PLAY_MUTATION=1
 AVPLAYER_MUT_6 := -DAVPLAYER_PLAY_MUTATION=2
 AVPLAYER_MUT_7 := -DAVPLAYER_PLAY_MUTATION=3
+AVPLAYER_MUT_8 := -DAVPLAYER_INIT_MUTATION=1
+AVPLAYER_MUT_9 := -DAVPLAYER_SPEED_MUTATION=1
 $(AVPLAYER_MUTANTS): test_avplayer_m%: test_avplayer.c libs/avplayer.c libs/process.h
 	$(CC) $(CFLAGS) $(AVPLAYER_MUT_$*) $(LDFLAGS) -o $@ test_avplayer.c libs/avplayer.c $(AVPLAYER_LIBS)
 
@@ -585,7 +706,7 @@ $(AVPLAYER_MUTANTS): test_avplayer_m%: test_avplayer.c libs/avplayer.c libs/proc
 # queue's own context (amendment 3's path) instead of the system's own VM; a target of its own, a
 # prerequisite of check (as the avplayer controls: one built inside test_agc_submit's recipe is
 # skipped when an earlier test_agc_submit is up to date)
-AGC_SUBMIT_SRC := test_agc_submit.c libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_cb.c libs/agc_regdefs.c
+AGC_SUBMIT_SRC := test_agc_submit.c libs/agc_submit.c libs/agc_flat_slot.c libs/agc_dump.c libs/agc_cb.c libs/agc_regdefs.c libs/sys_blobs.c
 test_agc_submit_m8: $(AGC_SUBMIT_SRC) cq_probe_cb.h libs/agc_defaults.h libs/agc_private.h libs/process.h $(SDK)/build/libariel.a
 	$(CC) $(CFLAGS) -DAGC_WB_MUTATION=2 $(LDFLAGS) -o $@ $(AGC_SUBMIT_SRC) $(LDLIBS)
 # the initial context with its last register left out (sdk/src/draw.c INITIAL_CTX_MUTATION), linked
@@ -667,6 +788,16 @@ test_agc_submit_m40: $(AGC_SUBMIT_SRC) cq_probe_cb.h libs/gpu_alloc_log.h libs/a
 	$(CC) $(CFLAGS) -DAGC_SLOT_MUTATION=1 $(LDFLAGS) -o $@ $(AGC_SUBMIT_SRC) $(LDLIBS)
 test_agc_submit_m41: $(AGC_SUBMIT_SRC) cq_probe_cb.h libs/gpu_alloc_log.h libs/agc_defaults.h libs/agc_private.h libs/process.h libs/mem_peek.h $(SDK)/build/libariel.a
 	$(CC) $(CFLAGS) -DAGC_SLOT_MUTATION=2 $(LDFLAGS) -o $@ $(AGC_SUBMIT_SRC) $(LDLIBS)
+# AGC_CUTS_MUTATION=1 (m50): a full compute job's buffer goes on without its registers' IB; 2 (m51): the
+# runs of a graphics job past the kernel's IB limit chained, not called; 3 (m52): the registers of a further
+# job from the title's memory after the earlier one; 4 (m53): from that memory at the hand-over; 5 (m54):
+# no stop for a packet not shown to work in a called IB; 6 (m55): a stop's report reads the buffers'
+# tables without the queues' lock; 7 (m56): no new compute run after an EVENT_WRITE or ACQUIRE_MEM; 8 (m57):
+# four opcodes refused in a called IB, any other taken; 9 (m58): a nested COND_EXEC ends the outer range;
+# 10 (m59): an EVENT_WRITE or a wait let into a called IB whatever its words
+AGC_CUTS_MUTANTS := test_agc_submit_m50 test_agc_submit_m51 test_agc_submit_m52 test_agc_submit_m53 test_agc_submit_m54 test_agc_submit_m55 test_agc_submit_m56 test_agc_submit_m57 test_agc_submit_m58 test_agc_submit_m59
+$(AGC_CUTS_MUTANTS): test_agc_submit_m%: $(AGC_SUBMIT_SRC) cq_probe_cb.h libs/gpu_alloc_log.h libs/agc_defaults.h libs/agc_private.h libs/process.h libs/mem_peek.h $(SDK)/build/libariel.a
+	$(CC) $(CFLAGS) -DAGC_CUTS_MUTATION=$$(($* - 49)) $(LDFLAGS) -o $@ $(AGC_SUBMIT_SRC) $(LDLIBS)
 # AGC_NOW_MUTATION=1 (m32): now_of's callers' buffers back at 32 bytes, which cut the 62-byte "not
 # readable: EIO, ..." text of a report line; gcc's -Wformat-truncation sees that cut, so this target
 # alone builds without that warning (the cut is the defect it carries); a target of its own, as m21
@@ -676,12 +807,23 @@ test_agc_submit_m32: $(AGC_SUBMIT_SRC) cq_probe_cb.h libs/gpu_alloc_log.h libs/a
 # headers as they are; a target of its own, as m21
 test_agc_submit_m36: $(AGC_SUBMIT_SRC) cq_probe_cb.h libs/gpu_alloc_log.h libs/agc_defaults.h libs/agc_private.h libs/process.h libs/mem_peek.h $(SDK)/build/libariel.a
 	$(CC) $(CFLAGS) -DAGC_NOP_DRAWS_MUTATION=1 $(LDFLAGS) -o $@ $(AGC_SUBMIT_SRC) $(LDLIBS)
+# AGC_NOP_WORK_MUTATION (libs/agc_submit.c): 1 (m47) ARIEL_AGC_NOP_WORK leaves the dispatches, 2 (m48) the jump targets,
+# 3 (m49) compares no part with what the walk accepted
+AGC_NOP_WORK_MUTANTS := test_agc_submit_m47 test_agc_submit_m48 test_agc_submit_m49
+$(AGC_NOP_WORK_MUTANTS): test_agc_submit_m%: $(AGC_SUBMIT_SRC) cq_probe_cb.h libs/gpu_alloc_log.h libs/agc_defaults.h libs/agc_private.h libs/process.h libs/mem_peek.h $(SDK)/build/libariel.a
+	$(CC) $(CFLAGS) -DAGC_NOP_WORK_MUTATION=$$(($* - 46)) $(LDFLAGS) -o $@ $(AGC_SUBMIT_SRC) $(LDLIBS)
 # AGC_REZ_MUTATION=1 (m37): a title's Z_ORDER RE_Z is counted and left as it is
 test_agc_submit_m37: $(AGC_SUBMIT_SRC) cq_probe_cb.h libs/gpu_alloc_log.h libs/agc_defaults.h libs/agc_private.h libs/process.h libs/mem_peek.h $(SDK)/build/libariel.a
 	$(CC) $(CFLAGS) -DAGC_REZ_MUTATION=1 $(LDFLAGS) -o $@ $(AGC_SUBMIT_SRC) $(LDLIBS)
 AGC_STOP_MUTANTS := test_agc_submit_m9 test_agc_submit_m10 test_agc_submit_m11 test_agc_submit_m12 test_agc_submit_m13 test_agc_submit_m14 test_agc_submit_m15 test_agc_submit_m16
 $(AGC_STOP_MUTANTS): test_agc_submit_m%: $(AGC_SUBMIT_SRC) cq_probe_cb.h libs/agc_defaults.h libs/agc_private.h libs/process.h $(SDK)/build/libariel.a
 	$(CC) $(CFLAGS) -DAGC_STOP_MUTATION=$$(($* - 8)) $(LDFLAGS) -o $@ $(AGC_SUBMIT_SRC) $(LDLIBS)
+# AGC_HELD_MUTATION (libs/agc_submit.c settle_held, hold_poll): 1 (m60) no early end of a settle, 2 (m61) the jobs in
+# flight ignored, 3 (m62) ends on the first look, 4 (m63) a part still running taken as finished, 5 (m64) a write-back being
+# handed over not waited for, 6 (m65) one on the queue's own context with no job before it missed, 7 (m66) two write-backs, not 3
+AGC_HELD_MUTANTS := test_agc_submit_m60 test_agc_submit_m61 test_agc_submit_m62 test_agc_submit_m63 test_agc_submit_m64 test_agc_submit_m65 test_agc_submit_m66
+$(AGC_HELD_MUTANTS): test_agc_submit_m%: $(AGC_SUBMIT_SRC) cq_probe_cb.h libs/agc_defaults.h libs/agc_private.h libs/process.h $(SDK)/build/libariel.a
+	$(CC) $(CFLAGS) -DAGC_HELD_MUTATION=$$(($* - 59)) $(LDFLAGS) -o $@ $(AGC_SUBMIT_SRC) $(LDLIBS)
 
 test_nid: test_nid.c libs/nid.c libs/process.h
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_nid.c libs/nid.c
@@ -721,8 +863,8 @@ test_kmem: test_kmem.c libs/kernel_direct.c libs/kernel_memory.c libs/process.h 
 	$(CC) $(CFLAGS) -DKMEM_TEST_HOOKS -DKMEM_NAMED_MUTATION=1 $(LDFLAGS) -o test_kmem_m33 test_kmem.c libs/kernel_direct.c libs/kernel_memory.c -lpthread
 	$(CC) $(CFLAGS) -DKMEM_TEST_HOOKS -DKMEM_NAMED_MUTATION=2 $(LDFLAGS) -o test_kmem_m34 test_kmem.c libs/kernel_direct.c libs/kernel_memory.c -lpthread
 
-test_trap: test_trap.c loader/trap.c loader/trap.h libs/process.h $(SDK)/include/ariel/title_end.h
-	$(CC) $(CFLAGS) $(LDFLAGS) -rdynamic -o $@ test_trap.c loader/trap.c -lpthread   # -rdynamic: as ariel-run (dladdr names)
+test_trap: test_trap.c loader/trap.c loader/trap.h libs/kernel_exception.c libs/process.h $(SDK)/include/ariel/title_end.h
+	$(CC) $(CFLAGS) $(LDFLAGS) -rdynamic -o $@ test_trap.c loader/trap.c libs/kernel_exception.c -lpthread   # -rdynamic: as ariel-run (dladdr names)
 
 test_va_fit: test_va_fit.c libs/va_fit.h
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_va_fit.c
@@ -850,25 +992,27 @@ CHECK_SERIAL := check-pad check-tts2-engine check-kmem check-agc-submit check-vc
 CHECK_PARALLEL := check-ampr check-nids check-tls check-cq-probe check-vm-unmap-probe check-label-vis-probe \
 	check-user check-nid check-va-fit check-rbtree check-kd-blocks check-kd-maps check-kd-choose-va check-wgp-var check-wgp-boot check-wgp-map check-gpu-clock check-build-stamp \
 	check-agc check-savedata check-savedata-migrate check-system-service check-agc-driver check-agc-cb check-agc-shader \
-	check-ajm check-acm check-audio-in check-convert-keycode check-unwind check-json2 \
+	check-ajm check-acm check-audio-in check-convert-keycode check-unwind check-json2 check-json2-title-i check-rudp check-job-manager check-font check-font-open check-font-metrics check-font-draw \
 	check-np-game-intent check-game-update check-playgo check-appinstutil check-voice-qos check-share \
 	check-game-live-streaming check-share-play check-content-export check-system-gesture \
-	check-np-entitlement-access check-np-session-signaling check-np-uds check-np-trophy2 check-ime \
+	check-np-entitlement-access check-np-session-signaling check-np-uds check-np-trophy2 check-title-options check-option-load check-ime \
 	check-ime-panel check-signin-dialog check-web-browser-dialog check-np-auth-authorized-app-dialog \
 	check-np-commerce check-ime-dialog check-msg-dialog check-error-dialog check-savedata-dialog \
-	check-np-auth check-tz check-fps check-kbatch2 check-ngs2 check-libc-internal check-libc-core \
-	check-stdio check-cache
+	check-np-auth check-tz check-fps check-kbatch2 check-ngs2 check-libc-internal check-libc-core check-libc-heap \
+	check-stdio check-fiber check-cache
 # inputs the recipe text does not show (check_cache.mk): a script's own reads; outputs a test
 # writes under a name its source holds
 CHECK_IN_agc := ../research/clean-room/agc-defaults.tsv ../sdk/src/initial_ctx.h libs/agc_regdefs.c
 CHECK_IN_agc-submit := ../research/clean-room/agc-defaults.tsv
 CHECK_IN_nids := libs/nid_table.c ../tools/ps5scan/ps5scan.py
+CHECK_IN_title-options := ../tools/title_options.py ../tools/title_option_load_test.py loader/option_file.c $(wildcard title-options/*)
+CHECK_IN_option-load := ../tools/title_options.py
 CHECK_IN_cache := check_cache.mk depcc.mk depcc.sh
 CHECK_OUT_videoout := test_videoout_perf.csv test_videoout_gpu.csv
 include check_cache.mk
 .NOTPARALLEL: check-serial
 check-serial: $(CHECK_SERIAL)
-CHECK_BINS := $(TESTS) $(AGC_DATA_MUTANTS) test_agc_submit_m46 $(AVPLAYER_MUTANTS) $(AJM_MUTANTS) test_agc_submit_m8 test_agc_submit_m18 test_agc_submit_m19 test_agc_submit_m20 test_agc_submit_m21 test_agc_submit_m22 test_agc_submit_m23 test_agc_submit_m24 test_agc_submit_m25 test_agc_submit_m26 test_agc_submit_m27 test_agc_submit_m28 test_agc_submit_m32 test_agc_submit_m36 test_agc_submit_m37 test_agc_submit_m38 test_agc_submit_m39 test_agc_submit_m40 test_agc_submit_m41 test_agc_submit_m42 test_agc_submit_m43 test_agc_submit_m44 test_agc_submit_m45 $(STOPDUMP_MUTANTS) $(AGC_STOP_MUTANTS) $(SDM_MUTANTS)
+CHECK_BINS := $(TESTS) $(AGC_DATA_MUTANTS) test_agc_submit_m46 $(AVPLAYER_MUTANTS) $(AJM_MUTANTS) test_agc_submit_m8 test_agc_submit_m18 test_agc_submit_m19 test_agc_submit_m20 test_agc_submit_m21 test_agc_submit_m22 test_agc_submit_m23 test_agc_submit_m24 test_agc_submit_m25 test_agc_submit_m26 test_agc_submit_m27 test_agc_submit_m28 test_agc_submit_m32 test_agc_submit_m36 test_agc_submit_m37 test_agc_submit_m38 test_agc_submit_m39 test_agc_submit_m40 test_agc_submit_m41 test_agc_submit_m42 test_agc_submit_m43 test_agc_submit_m44 test_agc_submit_m45 $(AGC_CUTS_MUTANTS) $(AGC_NOP_WORK_MUTANTS) $(STOPDUMP_MUTANTS) $(AGC_STOP_MUTANTS) $(AGC_HELD_MUTANTS) $(SDM_MUTANTS)
 check-build: all $(CHECK_BINS)
 # every program built here: its headers from the compiler (depcc.mk)
 DEP_BINS := $(ALL_BINS) $(CHECK_BINS)
@@ -1046,6 +1190,12 @@ CASE_ONLY = $(4) ./$(1) $(2) > $(3); status=$$?; for g in $(2); do [ "$$(grep -c
 	@./test_sync_m4 rw-free > test_sync_m.log; status=$$?; bad=$$(grep -c '^\[bad\] rw free: destroy waits' test_sync_m.log); \
 	if [ $$status -eq 0 ] || [ $$bad -eq 0 ]; then echo "[bad] rwlock mutation 4 (destroy under a wake in flight): the free test did not see it"; exit 1; fi; \
 	echo "[sync] rwlock mutation 4 (destroy under a wake in flight): $$bad bad rw free check(s), failed as it must"
+	@./test_sync_m5 rw-attr > test_sync_m.log; status=$$?; bad=$$(grep -c '^\[bad\] rw attr: destroy clears the slot' test_sync_m.log); \
+	if [ $$status -eq 0 ] || [ $$bad -eq 0 ]; then echo "[bad] rwlock mutation 5 (the attribute's slot kept after destroy): the attribute test did not see it"; exit 1; fi; \
+	echo "[sync] rwlock mutation 5 (the attribute's slot kept after destroy): $$bad bad rw attr check(s), failed as it must"
+	@./test_sync_m6 rw-attr > test_sync_m.log; status=$$?; bad=$$(grep -c '^\[bad\] rw attr: a foreign value' test_sync_m.log); \
+	if [ $$status -eq 0 ] || [ $$bad -eq 0 ]; then echo "[bad] rwlock mutation 6 (a foreign attribute's destroy answers 0): the attribute test did not see it"; exit 1; fi; \
+	echo "[sync] rwlock mutation 6 (a foreign attribute's destroy answers 0): $$bad bad rw attr check(s), failed as it must"
 	@$(check_end)
 
 .check/threads.ok:
@@ -1054,6 +1204,15 @@ CASE_ONLY = $(4) ./$(1) $(2) > $(3); status=$$?; for g in $(2); do [ "$$(grep -c
 	@for m in 1 2; do ./test_threads_m$$m cancel > test_threads_m.log; status=$$?; bad=$$(grep -c '^\[bad\]' test_threads_m.log); \
 	if [ $$status -eq 0 ] || [ $$bad -eq 0 ]; then echo "[bad] cancel mutation $$m: the test did not see the broken library"; exit 1; fi; \
 	echo "[threads] cancel mutation $$m: $$bad bad, failed as it must"; done
+	@./test_threads_m4 setstack > test_threads_m.log; status=$$?; bad=$$(grep -c "^\[bad\] setstack: the thread's guard size is 0" test_threads_m.log); \
+	if [ $$status -eq 0 ] || [ $$bad -eq 0 ]; then echo "[bad] guard mutation 1 (the attribute's guard kept on a title's stack): the test did not see it"; exit 1; fi; \
+	echo "[threads] guard mutation 1 (the attribute's guard kept on a title's stack): $$bad bad, failed as it must"
+	@for p in "1 the others sleep on" "2 the target ([123] of 3) woke" "3 unknown thread ESRCH" "4 again after Signalto, the target not run yet" \
+		"5 woken by Signalto, then cancelled: its wait returned 0" "6 timed out: the signal went to the thread still waiting" "7 exit in a wait: nobody waits: destroy"; do \
+	m=$${p%% *}; want=$${p#* }; ./test_threads_m$$((m + 4)) signalto > test_threads_m.log; status=$$?; \
+	bad=$$(grep -c "^\[bad\] \(signalto: \)\?$$want" test_threads_m.log); \
+	if [ $$status -eq 0 ] || [ $$bad -eq 0 ]; then echo "[bad] cond mutation $$m: no [bad] line for \"$$want\""; exit 1; fi; \
+	echo "[threads] cond mutation $$m ($$want): $$bad bad, failed as it must"; done
 	@$(check_end)
 
 .check/files.ok:
@@ -1091,6 +1250,15 @@ CASE_ONLY = $(4) ./$(1) $(2) > $(3); status=$$?; for g in $(2); do [ "$$(grep -c
 	@$(call MUTANT_FAILS,test_ampr_p4,test_ampr_m.log,file size: an unknown id: errno 45:,an unknown id answering EINVAL)
 	@$(call MUTANT_FAILS,test_ampr_p5,test_ampr_m.log,paths: a joined path of 2047 characters: looked up whole:,the joined path's buffer a byte short)
 	@$(call MUTANT_FAILS,test_ampr_p6,test_ampr_m.log,paths: a joined path of 2048 characters: never looked up cut:,a joined path too long looked up cut)
+	@$(call MUTANT_FAILS,test_ampr_p7,test_ampr_m.log,file stat: an unknown id: errno 45 before the pointer:,the stat's pointer looked at before the id)
+	@$(call MUTANT_FAILS,test_ampr_p8,test_ampr_m.log,descriptors: 3000 files resolved and read with 256:,every resolved file kept open)
+	@$(call MUTANT_FAILS,test_ampr_p9,test_ampr_m.log,changed: another file in its place: a stop:,a file opened again not compared)
+	@$(call MUTANT_FAILS,test_ampr_p9,test_ampr_m.log,exfat: another file in its place: a stop:,a file opened again not compared)
+	@$(call MUTANT_FAILS,test_ampr_p10,test_ampr_m.log,descriptors: \(8 threads. every read and stat\|3000 files resolved and read\),a file in use closed)
+	@$(call MUTANT_FAILS,test_ampr_p11,test_ampr_m.log,handler: 300 threads ended,the size of an id looked at with the raise not deferred)
+	@$(call MUTANT_FAILS,test_ampr_p12,test_ampr_m.log,slow open: the other threads,a file opened with the lock held)
+	@$(call MUTANT_FAILS,test_ampr_p13,test_ampr_m.log,exfat: inode numbers made up at each open. times cut,a creation time on exFAT compared as read)
+	@$(call MUTANT_FAILS,test_ampr_p13,test_ampr_m.log,exfat: an empty file with its entry,the times of an empty exFAT file compared)
 	@$(check_end)
 
 .check/soa.ok:
@@ -1324,7 +1492,16 @@ CASE_ONLY = $(4) ./$(1) $(2) > $(3); status=$$?; for g in $(2); do [ "$$(grep -c
 
 .check/ksync.ok:
 	@$(check_begin)
-	./test_ksync > test_ksync.log; status=$$?; grep -v '^\[call\]' test_ksync.log; exit $$status
+	@# the logs in /tmp, copied here after: "woken first" needs two calls before the other thread runs, and the second one's log
+	@# line waits for the disk; on a Windows folder's mount 3 of 6 runs did not get their rounds, in /tmp 0 of 6 (2026-12-28)
+	@t=$$(mktemp) || exit 1; ./test_ksync > $$t; status=$$?; cat $$t > test_ksync.log; rm -f $$t; grep -v '^\[call\]' test_ksync.log; exit $$status
+	@t=$$(mktemp) || exit 1; for p in "1 random random" "2 sema exit: semaphore" "2 evf exit: event flag" "2 sem exit: sem_wait" "2 addr exit: address" \
+		"2 cond exit: cond" "2 rw exit: rwlock" "2 barrier exit: barrier" "2 equeue exit: event queue" \
+		"2 mutex exit: mutex, woken first" "2 join exit: join"; do \
+	m=$${p%% *}; want=$${p#* }; only=$${want%% *}; want=$${want#* }; ./test_ksync_m$$m exit $$only > $$t; status=$$?; cat $$t > test_ksync_m.log; \
+	bad=$$(grep -c "^\[bad\] $$want: " test_ksync_m.log); \
+	if [ $$status -eq 0 ] || [ $$bad -eq 0 ]; then echo "[bad] wait mutation $$m: no [bad] line for \"$$want\""; rm -f $$t; exit 1; fi; \
+	echo "[ksync] wait mutation $$m ($$want): $$bad bad, failed as it must"; done; rm -f $$t
 	@$(check_end)
 
 .check/agc.ok:
@@ -1342,6 +1519,7 @@ CASE_ONLY = $(4) ./$(1) $(2) > $(3); status=$$?; for g in $(2); do [ "$$(grep -c
 	python3 -I ../tools/agc_regdefs.py --check
 	python3 -I ../tools/agc_regdefs_test.py
 	@$(call MUTANT_FAILS,test_agc_data_value,test_agc_m.log,TSV: ,one value changed)
+	@$(call MUTANT_FAILS,test_agc_data_v7-value,test_agc_m.log,TSV: version 7,one value of version 7 changed)
 	@$(call MUTANT_FAILS,test_agc_data_slots,test_agc_m.log,order: ,two groups swapped)
 	@$(call MUTANT_FAILS,test_agc_data_dual-blend,test_agc_m.log,one value: ,0x1e0 changed in one group)
 	@$(call MUTANT_FAILS,test_agc_data_control-points,test_agc_m.log,FSR reach: ,the control points at 0x44)
@@ -1469,7 +1647,7 @@ CASE_ONLY = $(4) ./$(1) $(2) > $(3); status=$$?; for g in $(2); do [ "$$(grep -c
 	@./test_agc_cb_m1 > test_agc_cb_m1.log; status=$$?; bad=$$(grep -c '^\[bad\] range: the one-dword NOP left as written' test_agc_cb_m1.log); \
 	if [ $$status -eq 0 ] || [ $$bad -eq 0 ]; then echo "[bad] range mutation 1: the test did not see the one-dword NOP marked"; exit 1; fi; \
 	echo "[agc_cb] range mutation 1: $$bad bad, failed as it must"
-	@# AGC_PKT_MUTATION: 1..17 each breaks one rule of research/clean-room/av-agc.md, 18 and 19 one field of a packet; the check named must fail
+	@# AGC_PKT_MUTATION: 1..17 each breaks one rule of research/clean-room/av-agc.md, 18 to 21 one field of a packet; the check named must fail
 	@for m in $(AGC_CB_RULES); do case $$m in \
 	1) w='wait: size 2 is null' ;; \
 	2) w='wait: operation 1, size 1' ;; \
@@ -1490,6 +1668,7 @@ CASE_ONLY = $(4) ./$(1) $(2) > $(3); status=$$?; for g in $(2); do [ "$$(grep -c
 	17) w='copy: graphics src bit 0 is the engine' ;; \
 	18) w='packet: DcbSetPredication:' ;; \
 	19) w='packet: AcbSetWorkloadComplete:' ;; \
+	20|21) w='packet: DcbEventWrite PIXEL_PIPE_STAT_DUMP:' ;; \
 	esac; ./test_agc_cb_r$$m > test_agc_cb_r.log; status=$$?; bad=$$(grep -c "^\[bad\] $$w" test_agc_cb_r.log); \
 	if [ $$status -eq 0 ] || [ $$bad -eq 0 ]; then echo "[bad] agc_cb rule mutation $$m: the test did not see it ($$w)"; exit 1; fi; \
 	echo "[agc_cb] rule mutation $$m: failed as it must ($$w)"; done
@@ -1625,13 +1804,39 @@ CASE_ONLY = $(4) ./$(1) $(2) > $(3); status=$$?; for g in $(2); do [ "$$(grep -c
 	if [ $$status -eq 0 ] || [ $$bad -ne 1 ]; then echo "[bad] stop dump mutation 8 (m39): the test did not see an unwritten program said again ($$bad bad)"; exit 1; fi; \
 	echo "[agcsubmit] stop dump mutation 8 (m39, marked before written): $$bad bad, failed as it must"
 	@# AGC_SLOT_MUTATION=1 (m40): slots by the buffer's cut; the two 40-wait buffers (compute, graphics)
-	@# must stop at a mark past slot 15 (2 expects), and the three "parts: gates:" checks fail (the gates
-	@# and the flip of a later part in slots 1, 3, 4)
-	@$(call CASE_ONLY,test_agc_submit_m40,parts,test_agc_submit_m40.log) bad=$$(grep -c '^\[bad\] parts: a \(compute\|graphics\) buffer of 40 waits' test_agc_submit_m40.log); \
+	@# must use slots past their parts' (2 checks), the three "parts: gates:" checks fail (the gates
+	@# and the flip of a later part in slots 1, 3, 4), and so do the two of the lost mark (it is lost in
+	@# slot 0 of the third part, which has none there: nothing is lost); these 7 and no other
+	@$(call CASE_ONLY,test_agc_submit_m40,parts,test_agc_submit_m40.log) bad=$$(grep -c '^\[bad\] parts: \(compute\|graphics\): no slot past' test_agc_submit_m40.log); \
 	gates=$$(grep -c '^\[bad\] parts: gates: ' test_agc_submit_m40.log); \
+	lost=$$(grep -c "^\[bad\] parts: \(graphics: a mark lost in the third part\|the stop is the third part's cut\)" test_agc_submit_m40.log); \
+	all=$$(grep -c '^\[bad\]' test_agc_submit_m40.log); \
+	if [ $$lost -ne 2 ] || [ $$all -ne 7 ]; then echo "[bad] slot mutation 1 (m40): $$lost bad of the lost mark's 2, $$all bad in all of 7"; exit 1; fi; \
 	if [ $$status -eq 0 ] || [ $$bad -ne 2 ] || [ $$gates -ne 3 ]; then echo "[bad] slot mutation 1 (m40): the gates' and the flip's slots in a later part not seen ($$gates bad of 3)"; exit 1; fi; \
 	if [ $$status -eq 0 ] || [ $$bad -ne 2 ]; then echo "[bad] slot mutation 1 (m40): the test did not see the slots numbered by the buffer ($$bad bad)"; exit 1; fi; \
-	echo "[agcsubmit] slot mutation 1 (m40, slots by the buffer's cut): $$bad bad, failed as it must"
+	echo "[agcsubmit] slot mutation 1 (m40, slots by the buffer's cut): $$all bad, failed as it must"
+	@# AGC_CUTS_MUTATION=1 (m50): the registers' checks of the eight compute buffers of more than one job
+	@# (63 and 300 cuts, the board probe's 100, the three saved ones, the two of a flush); 2 (m51): the call's words of the two
+	@# graphics buffers past the limit whose words are checked (96 and 300 cuts); 3 (m52): the title's reuse
+	@# at an event; 4 (m53): the four writes made after the hand-over; 5 (m54): the thirteen stops in a called
+	@# run; 6 (m55): the report without the lock; 7 (m56): the two packets a dispatch wrote and the flush in a
+	@# COND_EXEC's range; 8 (m57): the stops of the two packets past the four and of the six forms of an
+	@# EVENT_WRITE or a wait; 10 (m59): those six. Each its own checks and no other
+	@for m in "50|8|\(compute: [0-9]* cuts: the registers\|the probe's 100 events\|\(saved\|flush\): .*: the registers at each\)" \
+	"51|2|graphics: [0-9]* cuts: each call" "52|1|saved: the title rewrites" \
+	"53|4|\(saved: the buffer writes the array\|saved: another queue writes\|flush: .*: the registers at each\)" "54|13|called: " "55|1|report: without the lock" \
+	"56|3|flush: " "57|8|called: the packet \(COND_WRITE\|DRAW_INDEX_MULTI_INST\|EVENT_WRITE\|WAIT_REG_MEM\)" \
+	"59|6|called: the packet \(EVENT_WRITE\|WAIT_REG_MEM\)"; do \
+	n=$${m%%|*}; pat=$${m#*|}; want=$${pat%%|*}; pat=$${pat#*|}; \
+	$(call CASE_ONLY,test_agc_submit_m$$n,cuts,test_agc_submit_m$$n.log) bad=$$(grep -c "^\[bad\] cuts: $$pat" test_agc_submit_m$$n.log); \
+	all=$$(grep -c '^\[bad\]' test_agc_submit_m$$n.log); \
+	if [ $$status -eq 0 ] || [ $$bad -ne $$want ] || [ $$all -ne $$want ]; then echo "[bad] cuts mutation m$$n: $$bad of $$want checks naming it, $$all bad in all"; exit 1; fi; \
+	echo "[agcsubmit] cuts mutation m$$n: $$bad bad, its own check alone, failed as it must"; done
+	@# 9 (m58): the register packet and the jump behind a nested COND_EXEC, one check in each group
+	@$(call CASE_ONLY,test_agc_submit_m58,cuts jumps,test_agc_submit_m58.log) bad=$$(grep -c '^\[bad\] .*nested COND_EXEC' test_agc_submit_m58.log); \
+	all=$$(grep -c '^\[bad\]' test_agc_submit_m58.log); \
+	if [ $$status -eq 0 ] || [ $$bad -ne 2 ] || [ $$all -ne 2 ]; then echo "[bad] cuts mutation m58: $$bad of 2 checks naming it, $$all bad in all"; exit 1; fi; \
+	echo "[agcsubmit] cuts mutation m58: $$bad bad, its own checks alone, failed as it must"
 	@# AGC_SLOT_MUTATION=2 (m41): the serial in every part; the mark lost in the third part must read as
 	@# reached (the expect of its stop, 1), and the two gates open with one value (1)
 	@$(call CASE_ONLY,test_agc_submit_m41,parts,test_agc_submit_m41.log) bad=$$(grep -c '^\[bad\] parts: graphics: a mark lost in the third part' test_agc_submit_m41.log); \
@@ -1666,6 +1871,17 @@ CASE_ONLY = $(4) ./$(1) $(2) > $(3); status=$$?; for g in $(2); do [ "$$(grep -c
 	@$(call CASE_ONLY,test_agc_submit_m36,context,test_agc_submit_m36.log) bad=$$(grep -c '^\[bad\] nop draws: ' test_agc_submit_m36.log); \
 	if [ $$status -eq 0 ] || [ $$bad -ne 2 ]; then echo "[bad] nop draws mutation (m36): the test did not see the draws left in place ($$bad bad)"; exit 1; fi; \
 	echo "[agcsubmit] nop draws mutation (m36, the draws left in place): $$bad bad, failed as it must"
+	@# AGC_NOP_WORK_MUTATION=1 (m47), the dispatches left, and 2 (m48), the jump targets left: the "nop work: a ..."
+	@# checks (3: the graphics buffer, the same handed over twice, the compute buffer) must fail
+	@for m in 47 48; do \
+	$(call CASE_ONLY,test_agc_submit_m$$m,nop_work,test_agc_submit_m$$m.log) bad=$$(grep -c '^\[bad\] nop work: a ' test_agc_submit_m$$m.log); \
+	if [ $$status -eq 0 ] || [ $$bad -ne 3 ]; then echo "[bad] nop work mutation (m$$m): the test did not see the work left in place ($$bad bad)"; exit 1; fi; \
+	echo "[agcsubmit] nop work mutation (m$$m): $$bad bad, failed as it must"; done
+	@# AGC_NOP_WORK_MUTATION=3 (m49), no comparison: the 24 "nop work: changed: " checks (12 on each queue) must fail
+	@# (anywhere in a line: a child its alarm ends can leave half a line before the [bad])
+	@$(call CASE_ONLY,test_agc_submit_m49,nop_work,test_agc_submit_m49.log) bad=$$(grep -c '\[bad\] nop work: changed: ' test_agc_submit_m49.log); \
+	if [ $$status -eq 0 ] || [ $$bad -ne 24 ]; then echo "[bad] nop work mutation (m49): the test did not see the comparison left out ($$bad bad)"; exit 1; fi; \
+	echo "[agcsubmit] nop work mutation (m49, no comparison): $$bad bad, failed as it must"
 	@# AGC_REZ_MUTATION=1 (m37): RE_Z left in the title's array; the two "rez: " value checks must fail
 	@$(call CASE_ONLY,test_agc_submit_m37,context,test_agc_submit_m37.log) bad=$$(grep -c '^\[bad\] rez: ' test_agc_submit_m37.log); \
 	if [ $$status -eq 0 ] || [ $$bad -ne 2 ]; then echo "[bad] rez mutation (m37): the test did not see RE_Z left in place ($$bad bad)"; exit 1; fi; \
@@ -1686,6 +1902,15 @@ CASE_ONLY = $(4) ./$(1) $(2) > $(3); status=$$?; for g in $(2); do [ "$$(grep -c
 	bad=$$(grep -c '^\[bad\] stop settle:' test_agc_submit_m$$n.log); \
 	if [ $$status -eq 0 ] || [ $$bad -ne $$want ]; then echo "[bad] stop settle mutation $$((n - 8)): $$bad bad, want $$want"; exit 1; fi; \
 	echo "[agcsubmit] stop settle mutation $$((n - 8)): $$bad bad, failed as it must"; done
+	@# AGC_HELD_MUTATION 1-7: each control of the settle's early end fails its own check (number:the check)
+	@for m in "60:cut at its wait, the first part's fence signaled" "61:a graphics job in flight releases it" \
+	"62:the value left in the GL2" "63:cut at its wait, the first part still running" \
+	"64:a write-back being handed over" "65:a write-back on the queue's own context, no job before" \
+	"66:the value shown at the second write-back's end"; do n=$${m%%:*}; want=$${m#*:}; \
+	$(call CASE_ONLY,test_agc_submit_m$$n,held_settle,test_agc_submit_m$$n.log) \
+	bad=$$(grep -c "^\[bad\] held settle: $$want" test_agc_submit_m$$n.log); \
+	if [ $$status -eq 0 ] || [ $$bad -ne 1 ]; then echo "[bad] held settle mutation $$((n - 59)): not seen by \"$$want\""; exit 1; fi; \
+	echo "[agcsubmit] held settle mutation $$((n - 59)): \"$$want\" failed as it must"; done
 	@$(check_end)
 
 .check/agc-shader.ok:
@@ -1708,8 +1933,8 @@ CASE_ONLY = $(4) ./$(1) $(2) > $(3); status=$$?; for g in $(2); do [ "$$(grep -c
 	r=$$(grep -c '^\[agc\] fusion refused [0-7]: sceAgc.*, types [0-9] + [0-9]: ' test_agc_shader.log); \
 	a=$$(grep -c '^\[agc\] fusion ' test_agc_shader.log); \
 	if [ $$n -ne 8 ] || [ $$r -ne 8 ] || [ $$a -ne 16 ]; then echo "[bad] fusion log: $$n fusions and $$r refusals in $$a lines, want 8 and 8 in 16"; exit 1; fi
-	@# AGC_SHADER_MUTATION=1..31: each breaks one rule of research/clean-room/av-agc.md or agc-shader-facts.md; the check named must fail
-	@for m in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31; do case $$m in \
+	@# AGC_SHADER_MUTATION=1..33: each breaks one rule of research/clean-room/av-agc.md or agc-shader-facts.md; the check named must fail
+	@for m in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33; do case $$m in \
 	1) w='oversubscription, wave32, the primitives are the larger: GE_PC_ALLOC' ;; \
 	2) w='oversubscription, wave64, 3 halved to 1: GE_PC_ALLOC' ;; \
 	3) w='oversubscription, wave64, 1 halved to 0, still one wave: GE_PC_ALLOC' ;; \
@@ -1739,8 +1964,10 @@ CASE_ONLY = $(4) ./$(1) $(2) > $(3); status=$$?; for g in $(2); do [ "$$(grep -c
 	27) w='fuse hull: scratch 12 and 5, the larger' ;; \
 	28) w='gs prim payload: a repeated register, the last write is 2' ;; \
 	29) w='hull: GS_EN only in the hull.s stages stops' ;; \
-	30) w='create: primitive type 17 stops' ;; \
+	30) w='create: primitive type 8 stops' ;; \
 	31) w='update prim state: the whole 6-bit field of cx' ;; \
+	32) w='first form, hull: user data the front half.s' ;; \
+	33) w='rect list: create with PRIMGEN_EN: the output is rectangles' ;; \
 	esac; ./test_agc_shader_r$$m > test_agc_shader_r.log; status=$$?; bad=$$(grep -c "^\[bad\] $$w" test_agc_shader_r.log); \
 	if [ $$status -eq 0 ] || [ $$bad -eq 0 ]; then echo "[bad] agc_shader rule mutation $$m: the test did not see it ($$w)"; exit 1; fi; \
 	echo "[agc_shader] rule mutation $$m: failed as it must ($$w)"; done
@@ -1780,6 +2007,9 @@ CASE_ONLY = $(4) ./$(1) $(2) > $(3); status=$$?; for g in $(2); do [ "$$(grep -c
 	@./test_audio_out2_m1 > test_audio_out2_m.log; status=$$?; bad=$$(grep -c '^\[bad\] A1: GetSpeakerInfo' test_audio_out2_m.log); \
 	if [ $$status -eq 0 ] || [ $$bad -eq 0 ]; then echo "[bad] audio_out2 mutation 1 (the report's arguments before the initialisation) was not caught"; exit 1; fi; \
 	echo "[audioout2] mutation 1 (the report's arguments before the initialisation): $$bad bad, failed as it must"
+	@for m in 2:handles 3:side; do ./test_audio_out2_m$${m%%:*} > test_audio_out2_m.log; status=$$?; bad=$$(grep -c "^\[bad\] title I: .*$${m#*:}" test_audio_out2_m.log); \
+	if [ $$status -eq 0 ] || [ $$bad -eq 0 ]; then echo "[bad] audio_out2 mutation $$m was not caught"; exit 1; fi; \
+	echo "[audioout2] mutation $$m: $$bad bad, failed as it must"; done
 	@$(check_end)
 
 .check/audio-out.ok:
@@ -1793,6 +2023,11 @@ CASE_ONLY = $(4) ./$(1) $(2) > $(3); status=$$?; for g in $(2); do [ "$$(grep -c
 .check/audio-in.ok:
 	@$(check_begin)
 	./test_audio_in > test_audio_in.log; status=$$?; grep -v '^\[call\]' test_audio_in.log; exit $$status
+	@for c in '1:HqOpen: other arguments stop' "2:HqOpen: the ports are Open's" "3:HqOpen: title I's thread" \
+	'4:IsPadEmbeddedMic: 0 on an open port' '5:IsPadEmbeddedMic: 0 on an open port'; do \
+	./test_audio_in_m$${c%%:*} > test_audio_in_m.log; status=$$?; \
+	if [ $$status -ne 1 ] || [ "$$(grep -c '^\[bad\]' test_audio_in_m.log)" -ne 1 ] || ! grep -qF "[bad] $${c#*:}" test_audio_in_m.log; then echo "[bad] audio_in mutation $${c%%:*}: not seen by its own check alone"; exit 1; fi; \
+	echo "[audioin] mutation $${c%%:*} ($${c#*:}): failed as it must"; done
 	@$(check_end)
 
 .check/convert-keycode.ok:
@@ -1815,6 +2050,73 @@ CASE_ONLY = $(4) ./$(1) $(2) > $(3); status=$$?; for g in $(2); do [ "$$(grep -c
 	./test_json2 > test_json2.log; status=$$?; grep -v '^\[call\]' test_json2.log; exit $$status
 	@$(check_end)
 
+# each mutant must fail, and only in its own row's checks
+.check/json2-title-i.ok:
+	@$(check_begin)
+	./test_json2_title_i > test_json2_title_i.log; status=$$?; grep -v '^\[call\]' test_json2_title_i.log; exit $$status
+	@for c in '1:global callback' '2:initialize(InitParameter)' '3:set(double)' '4:Value(const Value &)' '5:referValue(key)' '6:toString' '7:Array::iterator'; do \
+	./test_json2_title_i_m$${c%%:*} > test_json2_title_i_m.log; status=$$?; \
+	if [ $$status -ne 1 ] || ! grep -qF "[bad] $${c#*:}" test_json2_title_i_m.log || grep '^\[bad\]' test_json2_title_i_m.log | grep -qvF "[bad] $${c#*:}"; then echo "[bad] json2 mutation $${c%%:*}: not seen by its own checks alone"; exit 1; fi; \
+	echo "[json2-title-i] mutation $${c%%:*} ($${c#*:}): failed as it must"; done
+	@$(check_end)
+
+.check/rudp.ok:
+	@$(check_begin)
+	./test_rudp > test_rudp.log; status=$$?; grep -v '^\[call\]' test_rudp.log; exit $$status
+	@for c in '1:a second Init stops' '2:the handler is kept' '3:a second EnableInternalIOThread stops'; do \
+	./test_rudp_m$${c%%:*} > test_rudp_m.log; status=$$?; \
+	if [ $$status -ne 1 ] || [ "$$(grep -c '^\[bad\]' test_rudp_m.log)" -ne 1 ] || ! grep -qF "[bad] $${c#*:}" test_rudp_m.log; then echo "[bad] rudp mutation $${c%%:*}: not seen by its own check alone"; exit 1; fi; \
+	echo "[rudp] mutation $${c%%:*} ($${c#*:}): failed as it must"; done
+	@$(check_end)
+
+.check/job-manager.ok:
+	@$(check_begin)
+	./test_job_manager > test_job_manager.log; status=$$?; grep -v '^\[call\]\|^\[thread\]' test_job_manager.log; exit $$status
+	@for c in '1:a barrier holds the jobs after it' '2:the wait returns after the jobs' '3:every element runs once'; do \
+	./test_job_manager_m$${c%%:*} > test_job_manager_m.log; status=$$?; \
+	if [ $$status -ne 1 ] || [ "$$(grep -c '^\[bad\]' test_job_manager_m.log)" -ne 1 ] || ! grep -qF "[bad] $${c#*:}" test_job_manager_m.log; then echo "[bad] job manager mutation $${c%%:*}: not seen by its own check alone"; exit 1; fi; \
+	echo "[job-manager] mutation $${c%%:*} ($${c#*:}): failed as it must"; done
+	@$(check_end)
+
+.check/font.ok:
+	@$(check_begin)
+	./test_font > test_font.log; status=$$?; grep -v '^\[call\]' test_font.log; exit $$status
+	@for c in '1:the interface at +0x18' '2:the library is one block of the title'"'"'s interface' '3:the descriptor from +0x28 is untouched'; do \
+	./test_font_m$${c%%:*} > test_font_m.log; status=$$?; \
+	if [ $$status -ne 1 ] || [ "$$(grep -c '^\[bad\]' test_font_m.log)" -ne 1 ] || ! grep -qF "[bad] $${c#*:}" test_font_m.log; then echo "[bad] font mutation $${c%%:*}: not seen by its own check alone"; exit 1; fi; \
+	echo "[font] mutation $${c%%:*} ($${c#*:}): failed as it must"; done
+	@$(check_end)
+
+.check/font-open.ok: $(FONT_DIR)/.fetched
+.check/font-open.ok:
+	@$(check_begin)
+	ARIEL_FONTS=$(FONT_DIR) ./test_font_open > test_font_open.log; status=$$?; grep -v '^\[call\]' test_font_open.log; exit $$status
+	@for c in '1:8:the Arabic letter alef' '2:1:a system font with one byte changed stops' '3:1:a 17th external font stops' '4:1:the closed sets are freed, their faces too' '5:10:the weight of'; do m=$${c%%:*}; c=$${c#*:}; n=$${c%%:*}; \
+	ARIEL_FONTS=$(FONT_DIR) ./test_font_open_m$$m > test_font_open_m.log; status=$$?; \
+	if [ $$status -ne 1 ] || [ "$$(grep -c '^\[bad\]' test_font_open_m.log)" -ne $$n ] || [ "$$(grep '^\[bad\]' test_font_open_m.log | grep -cF "$${c#*:}")" -ne $$n ]; then echo "[bad] font open mutation $$m: not seen by its own check alone"; exit 1; fi; \
+	echo "[font] open mutation $$m ($${c#*:}): failed as it must"; done
+	@$(check_end)
+
+.check/font-metrics.ok: $(FONT_DIR)/.fetched
+.check/font-metrics.ok:
+	@$(check_begin)
+	ARIEL_FONTS=$(FONT_DIR) ./test_font_metrics > test_font_metrics.log; status=$$?; grep -v '^\[call\]' test_font_metrics.log; exit $$status
+	@for c in '1:7:, in pixels' '2:1:the top bearing' '3:1:the baseline' "4:2:the glyph's " "5:1:the drawing's scale is the metrics'" '6:1:threads over a shared face'; do m=$${c%%:*}; c=$${c#*:}; n=$${c%%:*}; \
+	ARIEL_FONTS=$(FONT_DIR) ./test_font_metrics_m$$m > test_font_metrics_m.log; status=$$?; \
+	if [ $$status -ne 1 ] || [ "$$(grep -c '^\[bad\]' test_font_metrics_m.log)" -ne $$n ] || [ "$$(grep '^\[bad\]' test_font_metrics_m.log | grep -cF "$${c#*:}")" -ne $$n ]; then echo "[bad] font metrics mutation $$m: not seen by its own checks alone"; exit 1; fi; \
+	echo "[font] metrics mutation $$m ($${c#*:}): failed as it must"; done
+	@$(check_end)
+
+.check/font-draw.ok: $(FONT_DIR)/.fetched
+.check/font-draw.ok:
+	@$(check_begin)
+	ARIEL_FONTS=$(FONT_DIR) ./test_font_draw > test_font_draw.log; status=$$?; grep -v '^\[call\]\|^\[stop\]' test_font_draw.log; exit $$status
+	@for c in '1:8:the coverage against' '2:1:no byte outside the surface' '3:3:w apart from h' '4:2:two glyphs in one pixel' '5:1:threads draw' '6:3:at a fraction of a pixel'; do m=$${c%%:*}; c=$${c#*:}; n=$${c%%:*}; \
+	ARIEL_FONTS=$(FONT_DIR) ./test_font_draw_m$$m > test_font_draw_m.log; status=$$?; \
+	if [ $$status -ne 1 ] || [ "$$(grep -c '^\[bad\]' test_font_draw_m.log)" -ne $$n ] || [ "$$(grep '^\[bad\]' test_font_draw_m.log | grep -cF "$${c#*:}")" -ne $$n ]; then echo "[bad] font draw mutation $$m: not seen by its own checks alone"; exit 1; fi; \
+	echo "[font] draw mutation $$m ($${c#*:}): failed as it must"; done
+	@$(check_end)
+
 .check/net.ok:
 	@$(check_begin)
 	./test_net > test_net.log; status=$$?; grep -v '^\[call\]' test_net.log; exit $$status
@@ -1828,6 +2130,9 @@ CASE_ONLY = $(4) ./$(1) $(2) > $(3); status=$$?; for g in $(2); do [ "$$(grep -c
 	@./test_net_m5 netctl > test_net_m.log; status=$$?; bad=$$(grep -c '^\[bad\] slots: one event for each callback' test_net_m.log); \
 	if [ $$status -eq 0 ] || [ $$bad -ne 1 ]; then echo "[bad] netctl mutation 1: the test did not see a removed callback called"; exit 1; fi; \
 	echo "[netctl] mutation 1 (a removed callback still called): failed as it must"
+	@./test_net_m6 netctl > test_net_m.log; status=$$?; bad=$$(grep -c '^\[bad\]' test_net_m.log); \
+	if [ $$status -eq 0 ] || [ $$bad -ne 1 ] || ! grep -q '^\[bad\] a second Init with no Term stops' test_net_m.log; then echo "[bad] netctl mutation 2: the test did not see a second Init answered"; exit 1; fi; \
+	echo "[netctl] mutation 2 (a second Init answered 0): failed as it must"
 	@$(check_end)
 
 .check/http.ok:
@@ -1926,6 +2231,18 @@ CASE_ONLY = $(4) ./$(1) $(2) > $(3); status=$$?; for g in $(2); do [ "$$(grep -c
 	@for m in $(NP_UDS_MS); do ./test_np_uds_m$$m > test_np_uds_m.log; status=$$?; bad=$$(grep -c '^\[bad\]' test_np_uds_m.log); \
 	if [ $$status -eq 0 ] || [ $$bad -eq 0 ]; then echo "[bad] np_uds mutation $$m: the test did not see the broken library"; exit 1; fi; \
 	echo "[np_uds] mutation $$m: $$bad bad, failed as it must"; done
+	@$(check_end)
+
+.check/title-options.ok:
+	@$(check_begin)
+	@python3 -I ../tools/title_options_test.py ./test_title_options
+	@for m in $(TITLE_OPTIONS_MS); do python3 -I ../tools/title_options_test.py --mutant $$m ./test_title_options_m$$m || exit 1; done
+	@$(check_end)
+
+.check/option-load.ok:
+	@$(check_begin)
+	@python3 -I ../tools/title_option_load_test.py ./test_option_load ./ariel-run
+	@for m in $(OPTION_LOAD_MS); do python3 -I ../tools/title_option_load_test.py --mutant $$m ./test_option_load_m$$m || exit 1; done
 	@$(check_end)
 
 .check/np-trophy2.ok:
@@ -2084,6 +2401,15 @@ CASE_ONLY = $(4) ./$(1) $(2) > $(3); status=$$?; for g in $(2); do [ "$$(grep -c
 	echo "[makecontext] mutation $$m: \"$$want\" failed as it must"; done
 	@$(check_end)
 
+.check/fiber.ok:
+	@$(check_begin)
+	./test_fiber > test_fiber.log; status=$$?; grep -v '^\[call\]' test_fiber.log; exit $$status
+	@$(call MUTANT_FAILS,test_fiber_m1 registers,test_fiber_m.log,registers: rbx.*kept by every call,r15 not saved)
+	@$(call MUTANT_FAILS,test_fiber_m2 states,test_fiber_m.log,states: two threads that run one fiber,the state taken with a load and a store)
+	@$(call MUTANT_FAILS,test_fiber_m3 stops,test_fiber_m.log,stops: a changed check word at Switch,the check word not looked at)
+	@$(call MUTANT_FAILS,test_fiber_m4 states,test_fiber_m.log,states: a fiber is offered only once,a fiber offered before it left its stack)
+	@$(check_end)
+
 .check/ngs2.ok:
 	@$(check_begin)
 	./test_ngs2 > test_ngs2.log; status=$$?; grep -v '^\[call\]' test_ngs2.log; exit $$status
@@ -2111,6 +2437,15 @@ CASE_ONLY = $(4) ./$(1) $(2) > $(3); status=$$?; for g in $(2); do [ "$$(grep -c
 	./test_libc_core > test_libc_core.log; status=$$?; grep -v '^\[call\]' test_libc_core.log; exit $$status
 	@$(check_end)
 
+.check/libc-heap.ok:
+	@$(check_begin)
+	./test_libc_heap ./test_libc_heap_mod.so > test_libc_heap.log; status=$$?; grep -v '^\[call\]' test_libc_heap.log; exit $$status
+	@for mp in "1:the title's initialiser after both" "2:libSceLibcInternal allocates"; do m=$${mp%%:*}; want=$${mp#*:}; \
+	./test_libc_heap_m$$m ./test_libc_heap_mod.so > test_libc_heap_m.log; status=$$?; bad=$$(grep -F -c "[bad] $$want" test_libc_heap_m.log); \
+	if [ $$status -eq 0 ] || [ $$bad -eq 0 ]; then echo "[bad] libc_heap mutation $$m: the check \"$$want\" did not see it"; exit 1; fi; \
+	echo "[libc_heap] mutation $$m: \"$$want\" failed as it must"; done
+	@$(check_end)
+
 .check/stdio.ok:
 	@$(check_begin)
 	./test_stdio > test_stdio.log; status=$$?; grep -v '^\[call\]' test_stdio.log; exit $$status
@@ -2133,10 +2468,14 @@ CASE_ONLY = $(4) ./$(1) $(2) > $(3); status=$$?; for g in $(2); do [ "$$(grep -c
 	@for m in 5 6 7; do ./test_avplayer_m$$m . play > test_avplayer_m.log; status=$$?; bad=$$(grep -c '^\[bad\]' test_avplayer_m.log); \
 	if [ $$status -eq 0 ] || [ $$bad -eq 0 ]; then echo "[bad] playback mutation $$m: the test did not see the broken library"; exit 1; fi; \
 	echo "[avplayer] playback mutation $$m: $$bad bad, failed as it must"; done
+	@for m in 8 9; do ./test_avplayer_m$$m . init > test_avplayer_m.log; status=$$?; bad=$$(grep -c '^\[bad\]' test_avplayer_m.log); \
+	if [ $$status -eq 0 ] || [ $$bad -eq 0 ]; then echo "[bad] Init / SetTrickSpeed mutation $$m: the test did not see the broken library"; exit 1; fi; \
+	echo "[avplayer] Init / SetTrickSpeed mutation $$m: $$bad bad, failed as it must"; done
 	@$(check_end)
 
 clean:
-	rm -f libs/sys_blobs.c cq_probe_blobs.c cq_probe vm_unmap_probe vm_unmap_probe.log label_vis_probe label_vis_probe.log ariel-run test_direct test_submit bench_cpumem bench_gpumem kfd_probe $(TESTS) test_sync.log test_sync_m1 test_sync_m2 test_sync_m3 test_sync_m4 test_sync_m.log test_threads.log test_threads_m.log $(THREADS_CANCEL_MUTANTS) test_files.log test_soa.log test_pad.log test_pad_m.log test_pad_sel.log $(PAD_CONTROL_MUTANTS) $(PAD_RULE_MUTANTS) test_user.log test_ksync.log test_agc.log test_agc_m.log $(AGC_CTX_MUTANTS) test_videoout.log test_videoout_sig_m1 test_videoout_sig_m2 test_videoout_2.log test_videoout_flt.log test_videoout_2_flt.log test_videoout_ctl_flt.log test_videoout_diff.log test_vclock.log test_vclock_m.log $(VCLOCK_MUTANTS) test_equeue.log test_savedata.log test_system_service.log test_agc_driver.log test_agc_driver_m2 test_agc_driver_m2.log test_agc_cb.log test_agc_cb_m1 test_agc_cb_m1.log test_agc_submit.log test_agc_submit_m.log test_agc_submit_m1 test_agc_submit_m2.log test_agc_submit_m2 test_agc_submit_m3.log test_agc_submit_m3 test_agc_shader.log test_agc_shader_m1 test_agc_shader_m1.log test_ajm.log test_ajm_m.log $(AJM_MUTANTS) test_acm.log test_audio_out2.log test_audio_out.log test_rtc.log test_unwind.log test_json2.log test_net.log test_net_m.log $(WEBAPI2_MUTANTS) test_http.log test_http2.log test_http2_m.log $(HTTP2_WS_MUTANTS) test_np_game_intent.log test_game_update.log test_playgo.log test_appinstutil.log test_voice_qos.log test_share.log test_np_entitlement_access.log test_np_session_signaling.log test_np_session_signaling_m.log $(SIGNALING_MUTANTS) test_np_uds.log test_np_uds_m.log $(NP_UDS_MUTANTS) test_np_trophy2.log test_np_trophy2_m.log $(NP_TROPHY2_MUTANTS) test_signin_dialog.log test_signin_dialog_m.log $(SIGNIN_MUTANTS) test_web_browser_dialog.log test_np_auth_authorized_app_dialog.log test_np_commerce.log test_np_commerce_m.log $(NP_COMMERCE_MUTANTS) test_ime_dialog.log test_ime_dialog_m.log $(IME_DIALOG_MUTANTS) test_np_auth.log test_np_auth_m.log $(NP_AUTH_MUTANTS) test_ime.log test_ime_panel.log test_ime_panel_m.log $(IME_MUTANTS) test_tz.log test_fps.log test_fps_m1 test_fps_m2 test_fps_m.log test_avplayer.log test_avplayer_m.log $(AVPLAYER_MUTANTS) avplayer_clip.mp4 avplayer_clip2.mp4 test_kbatch2.log test_ngs2.log test_kbatch3.log test_kbatch3_m1 test_kbatch3_m.log test_libc_internal.log test_libc_core.log test_stdio.log test_ksocket.log test_call_time.log test_call_time_m.log test_call_time_m1 test_va_fit.log test_rbtree.log test_rbtree_m.log $(RB_MUTANTS) test_kd_blocks.log test_kd_blocks_m.log $(KDB_MUTANTS) test_kd_maps.log test_kd_maps_m.log test_kd_maps_m5.log $(KMR_MUTANTS) test_kd_choose_va.log test_kd_choose_va_m.log $(KCV_MUTANTS) test_wgp_var.log test_wgp_var_m.log $(WGPV_MUTANTS) test_wgp_boot.log test_wgp_boot_m.log $(WGPB_MUTANTS) test_wgp_map.log test_wgp_map_m.log $(WGPM_MUTANTS) test_gpu_clock.log test_gpu_clock_m.log $(GCLK_MUTANTS) test_kmem.log test_kmem_m.log test_kmem_sel.log $(KMEM_MUTANTS) test_trap.log test_videoout_perf.csv test_videoout_perf_cut.csv test_videoout_gpu.csv test_text_to_speech2.log test_text_to_speech2_m.log $(TTS2_MUTANTS) test_tts2_engine.log test_tts2_engine_m.log $(SPEECH_MUTANTS) test_audio_in.log test_convert_keycode.log test_msg_dialog.log test_msg_dialog_m.log $(MSG_DIALOG_MUTANTS) test_error_dialog.log test_error_dialog_m.log $(ERROR_DIALOG_MUTANTS) test_savedata_dialog.log test_savedata_dialog_m.log $(SAVEDATA_DIALOG_MUTANTS) test_agc_submit_m4 test_agc_submit_m4.log test_agc_submit_m5 test_agc_submit_m5.log test_agc_submit_m6 test_agc_submit_m6.log test_agc_submit_m17 test_agc_submit_m17.log test_agc_submit_m18 test_agc_submit_m18.log test_agc_submit_m19 test_agc_submit_m19.log test_agc_submit_m20 test_agc_submit_m20.log test_agc_submit_m21 test_agc_submit_m21.log test_agc_submit_m24 test_agc_submit_m24.log test_agc_submit_m25 test_agc_submit_m25.log $(STOPDUMP_MUTANTS) test_agc_submit_m29.log test_agc_submit_m30.log test_agc_submit_m31.log test_agc_submit_m33.log test_agc_submit_m34.log test_agc_submit_m22 test_agc_submit_m22.log test_agc_submit_m23 test_agc_submit_m23.log test_agc_submit_m26 test_agc_submit_m26.log test_agc_submit_m27 test_agc_submit_m27.log test_agc_submit_m28 test_agc_submit_m28.log test_agc_submit_m32 test_agc_submit_m32.log test_agc_submit_m7 test_agc_submit_m7.log test_agc_submit_m8 test_agc_submit_m8.log $(AGC_STOP_MUTANTS) test_agc_submit_m9.log test_agc_submit_m10.log test_agc_submit_m11.log test_agc_submit_m12.log test_agc_submit_m13.log test_agc_submit_m14.log test_agc_submit_m15.log test_agc_submit_m16.log test_game_live_streaming.log test_share_play.log test_content_export.log test_system_gesture.log test_agc_shader_m35 test_agc_shader_m35.log test_agc_submit_m36 test_agc_submit_m37 test_agc_submit_m36.log test_agc_submit_m37.log test_agc_submit_m38 test_agc_submit_m39 test_agc_submit_m38.log test_agc_submit_m39.log test_agc_submit_m40 test_agc_submit_m41 test_agc_submit_m42 test_agc_submit_m40.log test_agc_submit_m41.log test_agc_submit_m42.log test_agc_submit_m43 test_agc_submit_m43.log test_agc_submit_m44 test_agc_submit_m44.log test_agc_submit_sel.log test_http_m.log $(HTTP_URI_MUTANTS) $(HTTP2_COOKIE_MUTANTS) $(HTTP2_ENGINE_MUTANTS) test_agc_cb_r.log $(AGC_CB_MUTANTS) test_agc_shader_r.log $(AGC_SHADER_MUTANTS) test_agc_submit_m45 test_agc_submit_m45.log test_videoout_opt_m1 test_videoout_opt_m.log test_audio_out_m1 test_audio_out_m.log test_ngs2_m.log $(NGS2_MUTANTS) test_net_t[1-4] test_kbatch3_c[1-4] test_libc_internal_m[1-4] test_libc_internal_m.log test_agc_s[1-7] $(AGC_DATA_MUTANTS) agc_regdefs_*.c test_agc_submit_m46 test_agc_submit_m46.log test_ampr.log test_ampr_m.log $(AMPR_MUTANTS) test_equeue_m.log $(EQUEUE_MUTANTS) test_audio_out2_m1 test_audio_out2_m.log $(NET_CTL_MUTANTS)
+	rm -f libs/sys_blobs.c cq_probe_blobs.c cq_probe vm_unmap_probe vm_unmap_probe.log label_vis_probe label_vis_probe.log ariel-run test_direct test_submit bench_cpumem bench_gpumem kfd_probe $(TESTS) test_sync.log test_sync_m1 test_sync_m2 test_sync_m3 test_sync_m4 test_sync_m5 test_sync_m6 test_sync_m.log test_threads.log test_threads_m.log $(THREADS_CANCEL_MUTANTS) test_files.log test_soa.log test_pad.log test_pad_m.log test_pad_sel.log $(PAD_CONTROL_MUTANTS) $(PAD_RULE_MUTANTS) test_user.log test_ksync.log test_ksync_m1 test_ksync_m2 test_ksync_m.log test_agc.log test_agc_m.log $(AGC_CTX_MUTANTS) test_videoout.log test_videoout_sig_m1 test_videoout_sig_m2 test_videoout_2.log test_videoout_flt.log test_videoout_2_flt.log test_videoout_ctl_flt.log test_videoout_diff.log test_vclock.log test_vclock_m.log $(VCLOCK_MUTANTS) test_equeue.log test_savedata.log test_system_service.log test_agc_driver.log test_agc_driver_m2 test_agc_driver_m2.log test_agc_cb.log test_agc_cb_m1 test_agc_cb_m1.log test_agc_submit.log test_agc_submit_m.log test_agc_submit_m1 test_agc_submit_m2.log test_agc_submit_m2 test_agc_submit_m3.log test_agc_submit_m3 test_agc_shader.log test_agc_shader_m1 test_agc_shader_m1.log test_ajm.log test_ajm_m.log $(AJM_MUTANTS) test_acm.log test_audio_out2.log test_audio_out.log test_rtc.log test_unwind.log test_json2.log test_net.log test_net_m.log $(WEBAPI2_MUTANTS) test_http.log test_http2.log test_http2_m.log $(HTTP2_WS_MUTANTS) test_np_game_intent.log test_game_update.log test_playgo.log test_appinstutil.log test_voice_qos.log test_share.log test_np_entitlement_access.log test_np_session_signaling.log test_np_session_signaling_m.log $(SIGNALING_MUTANTS) test_np_uds.log test_np_uds_m.log $(NP_UDS_MUTANTS) test_np_trophy2.log test_np_trophy2_m.log $(NP_TROPHY2_MUTANTS) test_signin_dialog.log test_signin_dialog_m.log $(SIGNIN_MUTANTS) test_web_browser_dialog.log test_np_auth_authorized_app_dialog.log test_np_commerce.log test_np_commerce_m.log $(NP_COMMERCE_MUTANTS) test_ime_dialog.log test_ime_dialog_m.log $(IME_DIALOG_MUTANTS) test_np_auth.log test_np_auth_m.log $(NP_AUTH_MUTANTS) test_ime.log test_ime_panel.log test_ime_panel_m.log $(IME_MUTANTS) test_tz.log test_fps.log test_fps_m1 test_fps_m2 test_fps_m.log test_avplayer.log test_avplayer_m.log $(AVPLAYER_MUTANTS) avplayer_clip.mp4 avplayer_clip2.mp4 test_kbatch2.log test_ngs2.log test_kbatch3.log test_kbatch3_m1 test_kbatch3_m.log test_libc_internal.log test_libc_core.log test_libc_heap.log test_libc_heap_m.log test_libc_heap_m[12] test_libc_heap_mod.so test_libc_heap_mod.o test_stdio.log test_ksocket.log test_call_time.log test_call_time_m.log test_call_time_m1 test_va_fit.log test_rbtree.log test_rbtree_m.log $(RB_MUTANTS) test_kd_blocks.log test_kd_blocks_m.log $(KDB_MUTANTS) test_kd_maps.log test_kd_maps_m.log test_kd_maps_m5.log $(KMR_MUTANTS) test_kd_choose_va.log test_kd_choose_va_m.log $(KCV_MUTANTS) test_wgp_var.log test_wgp_var_m.log $(WGPV_MUTANTS) test_wgp_boot.log test_wgp_boot_m.log $(WGPB_MUTANTS) test_wgp_map.log test_wgp_map_m.log $(WGPM_MUTANTS) test_gpu_clock.log test_gpu_clock_m.log $(GCLK_MUTANTS) test_kmem.log test_kmem_m.log test_kmem_sel.log $(KMEM_MUTANTS) test_trap.log test_videoout_perf.csv test_videoout_perf_cut.csv test_videoout_gpu.csv test_text_to_speech2.log test_text_to_speech2_m.log $(TTS2_MUTANTS) test_tts2_engine.log test_tts2_engine_m.log $(SPEECH_MUTANTS) test_audio_in.log test_audio_in_m.log test_audio_in_m[1-5] test_convert_keycode.log test_msg_dialog.log test_msg_dialog_m.log $(MSG_DIALOG_MUTANTS) test_error_dialog.log test_error_dialog_m.log $(ERROR_DIALOG_MUTANTS) test_savedata_dialog.log test_savedata_dialog_m.log $(SAVEDATA_DIALOG_MUTANTS) test_agc_submit_m4 test_agc_submit_m4.log test_agc_submit_m5 test_agc_submit_m5.log test_agc_submit_m6 test_agc_submit_m6.log test_agc_submit_m17 test_agc_submit_m17.log test_agc_submit_m18 test_agc_submit_m18.log test_agc_submit_m19 test_agc_submit_m19.log test_agc_submit_m20 test_agc_submit_m20.log test_agc_submit_m21 test_agc_submit_m21.log test_agc_submit_m24 test_agc_submit_m24.log test_agc_submit_m25 test_agc_submit_m25.log $(STOPDUMP_MUTANTS) test_agc_submit_m29.log test_agc_submit_m30.log test_agc_submit_m31.log test_agc_submit_m33.log test_agc_submit_m34.log test_agc_submit_m22 test_agc_submit_m22.log test_agc_submit_m23 test_agc_submit_m23.log test_agc_submit_m26 test_agc_submit_m26.log test_agc_submit_m27 test_agc_submit_m27.log test_agc_submit_m28 test_agc_submit_m28.log test_agc_submit_m32 test_agc_submit_m32.log test_agc_submit_m7 test_agc_submit_m7.log test_agc_submit_m8 test_agc_submit_m8.log $(AGC_STOP_MUTANTS) $(AGC_HELD_MUTANTS) test_agc_submit_m9.log test_agc_submit_m10.log test_agc_submit_m11.log test_agc_submit_m12.log test_agc_submit_m13.log test_agc_submit_m14.log test_agc_submit_m15.log test_agc_submit_m16.log test_game_live_streaming.log test_share_play.log test_content_export.log test_system_gesture.log test_agc_shader_m35 test_agc_shader_m35.log test_agc_submit_m36 test_agc_submit_m37 test_agc_submit_m36.log test_agc_submit_m37.log test_agc_submit_m38 test_agc_submit_m39 test_agc_submit_m38.log test_agc_submit_m39.log test_agc_submit_m40 test_agc_submit_m41 test_agc_submit_m42 test_agc_submit_m40.log test_agc_submit_m41.log test_agc_submit_m42.log test_agc_submit_m43 test_agc_submit_m43.log test_agc_submit_m44 test_agc_submit_m44.log test_agc_submit_sel.log test_http_m.log $(HTTP_URI_MUTANTS) $(HTTP2_COOKIE_MUTANTS) $(HTTP2_ENGINE_MUTANTS) test_agc_cb_r.log $(AGC_CB_MUTANTS) test_agc_shader_r.log $(AGC_SHADER_MUTANTS) test_agc_submit_m45 test_agc_submit_m45.log $(AGC_CUTS_MUTANTS) test_agc_submit_m5[0-9].log test_videoout_opt_m1 test_videoout_opt_m.log test_audio_out_m1 test_audio_out_m.log test_ngs2_m.log $(NGS2_MUTANTS) test_net_t[1-4] test_kbatch3_c[1-4] test_libc_internal_m[1-4] test_libc_internal_m.log test_agc_s[1-7] $(AGC_DATA_MUTANTS) agc_regdefs_*.c test_agc_submit_m46 test_agc_submit_m46.log test_ampr.log test_ampr_m.log $(AMPR_MUTANTS) test_equeue_m.log $(EQUEUE_MUTANTS) test_audio_out2_m1 test_audio_out2_m2 test_audio_out2_m3 test_audio_out2_m.log $(NET_CTL_MUTANTS) test_json2_title_i.log test_json2_title_i_m.log $(JSON2_I_MUTANTS) test_rudp.log test_rudp_m.log test_job_manager.log test_job_manager_m.log $(JOBMGR_MUTANTS) $(RUDP_MUTANTS) test_font.log test_font_m.log $(FONT_MUTANTS)
 	rm -rf .check .dep
+	rm -f test_fiber.log test_fiber_m.log $(FIBER_MUTANTS) $(TITLE_OPTIONS_MUTANTS) $(OPTION_LOAD_MUTANTS)
 
 .PHONY: all check clean

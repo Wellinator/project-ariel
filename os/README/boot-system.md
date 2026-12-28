@@ -413,6 +413,14 @@ both refuse an image that does not contain the board's commit, `--force` past it
 
 The first image that has `ariel-update` must still be written to the pendrive.
 
+**The fonts** (since 2026-12-28; `sdk/PROPOSAL-font.md`, Amendment 1). The three CJK fonts are files of the boot
+partition, not part of the `.efi`. `ariel sync` sends the ones the disk lacks and puts them in place before the system. By
+hand, send `arielos-<version>.fonts` and the folder `fonts/` to the same place as the `.efi`; without the list
+`ariel-update` says that the fonts are not checked and goes on. The `ariel-update` of a 0.1.0 disk knows nothing of the
+fonts: with or without the list it puts none in place and does not say so, so update such a disk with `ariel sync`. An update
+refuses while a title has one of them open: close the title first. A dropped SSH session (HUP, INT, PIPE, TERM)
+refuses it too and leaves no lock, mount or half copy; once the swap has begun signals are ignored and the update ends.
+
 How it does it (`rootfs-overlay/usr/bin/ariel-update`, a busybox `sh` script): the file must
 hash to the SHA-256 given and start with `MZ`; the boot partition must have room for it beside
 the old one; it is copied to `EFI/BOOT/BOOTX64.NEW` and synced, the partition unmounted and

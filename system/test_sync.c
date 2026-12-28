@@ -42,6 +42,8 @@ int scePthreadCondattrDestroy(slot *);
 int ariel_pthread_mutex_trylock(slot *);
 int scePthreadCondDestroy(slot *);
 int scePthreadCondSignal(slot *);
+int scePthreadCondBroadcast(slot *);
+int scePthreadCondSignalto(slot *, slot);
 int scePthreadCondWait(slot *, slot *);
 int scePthreadCondTimedwait(slot *, slot *, unsigned);
 struct ps5_timespec { int64_t tv_sec, tv_nsec; };
@@ -53,6 +55,9 @@ int scePthreadRwlockTrywrlock(slot *);
 int scePthreadRwlockTimedwrlock(slot *, unsigned);
 int scePthreadRwlockUnlock(slot *);
 int scePthreadRwlockDestroy(slot *);
+int scePthreadRwlockInit(slot *, slot *, const char *);
+int scePthreadRwlockattrInit(slot *);
+int scePthreadRwlockattrDestroy(slot *);
 int scePthreadKeyCreate(int *, void (*)(void *));
 int scePthreadKeyDelete(int);
 int scePthreadSetspecific(int, const void *);
@@ -202,6 +207,55 @@ static void *t_signal(void *a)
 	scePthreadCondSignal(&g_cv);
 	scePthreadMutexUnlock(&g_cm);
 	return NULL;
+}
+
+/* Signal wakes one waiter, Broadcast the rest (research/clean-room/title-i-libkernel.md 2.5): each
+ * waiter waits once, 3 s at most; 100 ms is the time a thread wrongly woken has to show itself */
+static slot g_om, g_oc;
+static int g_o_in, g_o_out, g_o_bad;            /* under g_om */
+static void *t_one_wait(void *a)
+{
+	(void)a;
+	scePthreadMutexLock(&g_om);
+	g_o_in++;
+	int r = scePthreadCondTimedwait(&g_oc, &g_om, 3000000);
+	g_o_out++;
+	g_o_bad += r != 0;
+	scePthreadMutexUnlock(&g_om);
+	return NULL;
+}
+static int o_read(int *v)
+{
+	scePthreadMutexLock(&g_om);
+	int r = *v;
+	scePthreadMutexUnlock(&g_om);
+	return r;
+}
+static void one_waiter_tests(void)
+{
+	pthread_t t[3];
+	expect("signal with no waiter", scePthreadCondSignal(&g_oc), 0);
+	for (int i = 0; i < 3; i++)
+		pthread_create(&t[i], NULL, t_one_wait, NULL);
+	while (o_read(&g_o_in) < 3)
+		usleep(1000);
+	expect("destroy with waiters: EBUSY", scePthreadCondDestroy(&g_oc), S_EBUSY);
+	expect("signal with 3 waiters", scePthreadCondSignal(&g_oc), 0);
+	usleep(100000);
+	expect("one signal wakes exactly one of 3", o_read(&g_o_out), 1);
+	expect("broadcast with 2 waiters", scePthreadCondBroadcast(&g_oc), 0);
+	usleep(100000);
+	expect("the broadcast wakes the other two", o_read(&g_o_out), 3);
+	for (int i = 0; i < 3; i++)
+		pthread_join(t[i], NULL);
+	expect("no wait of the three timed out", g_o_bad, 0);
+	/* scePthreadCondSignalto's EINVALs (no PS5 thread here: test_threads has the rest) */
+	slot zero = NULL;
+	expect("signalto null cond EINVAL", scePthreadCondSignalto(NULL, NULL), S_EINVAL);
+	expect("signalto null thread EINVAL", scePthreadCondSignalto(&g_oc, NULL), S_EINVAL);
+	expect("signalto null thread, zero slot EINVAL", scePthreadCondSignalto(&zero, NULL), S_EINVAL);
+	expect("destroy with no waiter left", scePthreadCondDestroy(&g_oc), 0);
+	expect("signalto destroyed cond EINVAL", scePthreadCondSignalto(&g_oc, (slot)(uintptr_t)0x12345), S_EINVAL);
 }
 
 /* the semaphore tests: Ariel writes only the first 8 bytes of a title's sem_t (the emulator's size,
@@ -372,8 +426,8 @@ static void *t_destroy(void *r)
 	return (void *)(intptr_t)e;
 }
 
-/* only: NULL every part, else "rw-wake", "rw-stress", "rw-order" or "rw-free" alone (the
- * RW_MUTATION controls) */
+/* only: NULL every part, else "rw-wake", "rw-stress", "rw-order", "rw-free" or "rw-attr" alone
+ * (the RW_MUTATION controls) */
 static void rw_fast_tests(const char *only)
 {
 	sem_init(&g_hk_at, 0, 0);
@@ -544,6 +598,35 @@ static void rw_fast_tests(const char *only)
 		expect("rw stress: wr unlock", scePthreadRwlockUnlock(&g_st), 0);
 		expect("rw stress: destroy", scePthreadRwlockDestroy(&g_st), 0);
 	}
+	if (!only || !strcmp(only, "rw-attr")) {
+		/* research/clean-room/title-i-rwlockattr.md, section 5 */
+		const slot junk = (slot)(uintptr_t)0xDEADBEEF0ull;
+		slot a = junk, b = junk, l = NULL;
+		expect("rw attr: init over junk", scePthreadRwlockattrInit(&a), 0);
+		expect("rw attr: init stored a new handle", a && a != junk, 1);
+		/* the title's sequence: the lock outlives its attribute */
+		expect("rw attr: rwlock init with it", scePthreadRwlockInit(&l, &a, "l"), 0);
+		expect("rw attr: destroy", scePthreadRwlockattrDestroy(&a), 0);
+		expect("rw attr: destroy clears the slot", (uintptr_t)a, 0);
+		expect("rw attr: the lock's wrlock", scePthreadRwlockWrlock(&l), 0);
+		expect("rw attr: the lock's unlock", scePthreadRwlockUnlock(&l), 0);
+		expect("rw attr: the lock's destroy", scePthreadRwlockDestroy(&l), 0);
+		expect("rw attr: destroy again (a slot of 0)", scePthreadRwlockattrDestroy(&a), S_EINVAL);
+		expect("rw attr: init null", scePthreadRwlockattrInit(NULL), S_EINVAL);
+		expect("rw attr: destroy null", scePthreadRwlockattrDestroy(NULL), S_EINVAL);
+		/* two live: each its own; the copy of a destroyed handle is a foreign value */
+		expect("rw attr: init on the destroyed slot", scePthreadRwlockattrInit(&a), 0);
+		expect("rw attr: a second init", scePthreadRwlockattrInit(&b), 0);
+		expect("rw attr: two handles", a && b && a != b, 1);
+		slot old = a, foreign = junk;
+		expect("rw attr: destroy the first", scePthreadRwlockattrDestroy(&a), 0);
+		expect("rw attr: a foreign value, destroyed handle", scePthreadRwlockattrDestroy(&old), S_EINVAL);
+		expect("rw attr: a foreign value, junk", scePthreadRwlockattrDestroy(&foreign), S_EINVAL);
+		expect("rw attr: the junk stays in the slot", (uintptr_t)foreign, (uintptr_t)junk);
+		expect("rw attr: the second is still valid", scePthreadRwlockInit(&l, &b, "l2"), 0);
+		expect("rw attr: the second lock's destroy", scePthreadRwlockDestroy(&l), 0);
+		expect("rw attr: destroy the second", scePthreadRwlockattrDestroy(&b), 0);
+	}
 	if (!only) {
 		/* timing, not a check: one thread, a lock nobody else uses */
 		slot t = NULL;
@@ -575,7 +658,8 @@ int main(int argc, char **argv)
 	expect("control (must fail)", (int)(0x80020000u | 110), S_ETIMEDOUT);
 	int control_ok = g_bad == before + 1;
 	g_bad = before;
-	/* `test_sync rw-wake|rw-stress|rw-order|rw-free`: that part alone (the RW_MUTATION controls) */
+	/* `test_sync rw-wake|rw-stress|rw-order|rw-free|rw-attr`: that part alone (the RW_MUTATION
+	 * controls) */
 	if (argc > 1) {
 		rw_fast_tests(argv[1]);
 		printf("[sync] %s: %d expectations, %d wrong\n", argv[1], g_checks - 1, g_bad);
@@ -669,6 +753,8 @@ int main(int argc, char **argv)
 	expect("cond destroy", scePthreadCondDestroy(&g_cv), 0);
 	expect("cond destroyed sentinel", (uintptr_t)g_cv, 1);
 	expect("signal after destroy", scePthreadCondSignal(&g_cv), S_EINVAL);
+
+	one_waiter_tests();
 
 	/* Condattr: an Ariel object (clock 0); a cond made with it works; one Ariel did not make is
 	 * EINVAL (AnyPS5 P/src/Cond.cpp:203-218) */

@@ -7,6 +7,7 @@
 #include "ariel/title_end.h"
 
 #include <dlfcn.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
@@ -163,8 +164,16 @@ static int sample(pthread_t host, uintptr_t stack_lo, uintptr_t stack_hi, char *
 		struct sigaction sa;
 		memset(&sa, 0, sizeof sa);
 		sa.sa_sigaction = on_sample;
-		sa.sa_flags = SA_SIGINFO | SA_RESTART;
-		sigemptyset(&sa.sa_mask);
+		/* on the alternate stack: the thread may stand on a fiber's context of 2 KiB (libs/fiber.c);
+		 * the handler reads the interrupted registers from ctx, never its own stack. Every signal
+		 * waits until it is done: a raised exception (kernel_exception.c, no SA_ONSTACK) taken inside
+		 * it would run the title's handler on the alternate stack and show it a stack pointer in there,
+		 * wrong for a title's garbage collector. SIGSEGV and SIGBUS stay open: the handler reads the
+		 * thread's stack, and a fault raised while blocked ends the process with no report */
+		sa.sa_flags = SA_SIGINFO | SA_RESTART | SA_ONSTACK;
+		sigfillset(&sa.sa_mask);
+		sigdelset(&sa.sa_mask, SIGSEGV);
+		sigdelset(&sa.sa_mask, SIGBUS);
 		sigaction(SIGPROF, &sa, NULL);
 		installed = true;
 	}
@@ -297,6 +306,28 @@ static void say(const char *msg)
 		(void)!write(g_status_fd, msg, strlen(msg));
 }
 
+static const char *g_note;      /* trap.h trap_note */
+
+void trap_note(const char *text)
+{
+	__atomic_store_n(&g_note, text, __ATOMIC_RELEASE);
+}
+
+void trap_note_say(void)         /* async-signal safe */
+{
+	const char *t = __atomic_load_n(&g_note, __ATOMIC_ACQUIRE);
+	const int fd[2] = { 1, g_status_fd };
+	/* a long note (hundreds of options) can take more than one write */
+	for (unsigned i = 0; t && i < 2; i++)
+		for (size_t n = fd[i] >= 0 ? strlen(t) : 0, at = 0; at < n;) {
+			const ssize_t w = write(fd[i], t + at, n - at);
+			if (w > 0)
+				at += (size_t)w;
+			else if (!w || errno != EINTR)
+				break;
+		}
+}
+
 /* a line for the log and, with --log, for the terminal too (async-signal safe) */
 void ariel_status(const char *msg)
 {
@@ -350,6 +381,7 @@ static void block_all(void)
 void ariel_stop_settle(void)
 {
 	char line[1024];
+	trap_note_say();
 	ariel_agc_submit_settle_stop(STOP_SETTLE_NS, line, sizeof line);
 	say(line);
 }
@@ -368,10 +400,11 @@ static void trap_handler(uint32_t idx)
 	char subj[160];
 	snprintf(subj, sizeof subj, "%s %s", e ? e->lib : "?", e ? name_of(e->lib, e->nid) : "?");
 	trap_end(ARIEL_END_MISSING_FUNC, subj, msg);
+	trap_note_say();
 	/* the GPU buffers the title queued before it: carried out (or stopped) before the exit */
 	unsigned left = ariel_agc_submit_settle(3000000000ull);
 	if (left) {
-		snprintf(msg, sizeof msg, "[trap] %u queued GPU buffer(s) not carried out within 3 s\n", left);
+		snprintf(msg, sizeof msg, "[trap] %u queued GPU buffer(s) not carried out (waited 3 s at most)\n", left);
 		say(msg);
 	}
 	ariel_agc_submit_report_queues();       /* W4-a: the held buffers, every queue's state */
@@ -459,7 +492,7 @@ int trap_term_init(void)
 {
 	struct sigaction sa = { 0 };
 	sa.sa_handler = on_term;
-	sa.sa_flags = SA_RESTART;               /* the title's own system calls go on */
+	sa.sa_flags = SA_RESTART | SA_ONSTACK;  /* the title's own system calls go on; on_sample's stack */
 	sigfillset(&sa.sa_mask);
 	return sigaction(SIGTERM, &sa, NULL) || sigaction(SIGINT, &sa, NULL) || sigaction(SIGHUP, &sa, NULL) ? -1 : 0;
 }

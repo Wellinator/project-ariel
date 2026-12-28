@@ -32,7 +32,7 @@
  *   callback (_sceKernelSetThreadDtors), the thread_local destructor list Ariel keeps
  *   (_sceLibcInternalThreadAtexit), the key destructors (pthread_sync.c), then the return value is
  *   published and joiners are woken, then the thread's dynamic TLS blocks are freed.
- *   scePthreadExit runs it and longjmps to the start routine, which returns normally: no glibc
+ *   scePthreadExit runs it and jumps to the start routine, which returns normally: no glibc
  *   forced unwind through the title's frames (open question 3).
  * - Cancellation (research/clean-room/pthread.md 3.4, 3.5; FreeBSD libthr's deferred model): a cancel
  *   is pending from scePthreadCancel on and acted on at the target's next cancellation point, which
@@ -47,9 +47,9 @@
  */
 #define _GNU_SOURCE
 #include <errno.h>
+#include <limits.h>
 #include <pthread.h>
 #include <sched.h>
-#include <setjmp.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -132,24 +132,22 @@ struct ps5_thread {
 	pthread_t host;
 	bool is_main;
 	pthread_mutex_t lk;             /* join state; held by the creator until the handle is published */
-	pthread_cond_t cv;
+	struct ariel_wait *joiner;      /* the thread asleep in scePthreadJoin on this one (one at most) */
 	int state;
 	bool detached, joining, joined;
 	void *retval;
-	jmp_buf exit_point;
+	void *exit_point[5];   /* __builtin_setjmp's buffer: five words (GCC, "Nonlocal Gotos") */
 	uint32_t sigmask[4];            /* the creator's signal mask, the new thread's first (kernel_signal.c) */
 	struct tls_dtor *dtors;         /* newest first */
 	void *dtv[ARIEL_MAX_MODULES + 1];
 	/* cancellation (research/clean-room/pthread.md 3.4, 5): all under cancel_lk, a leaf lock (no
 	 * other lock is taken while it is held) */
 	pthread_mutex_t cancel_lk;
-	pthread_cond_t cancel_seen;     /* broadcast at every begin / end: the canceller's acknowledgement */
-	pthread_cond_t *cancel_cv;      /* the condition the thread waits on at a cancellation point, or NULL */
-	unsigned cancel_epoch;          /* counts begin / end calls (see cancel_wake) */
+	struct ariel_wait *cancel_wait; /* the wait the thread is in at a cancellation point, or NULL */
+	uint32_t cancel_epoch;          /* counts begin / end calls: the canceller's acknowledgement, a futex */
+	bool cancel_watched;            /* a canceller sleeps on cancel_epoch */
 	bool cancel_pending;            /* scePthreadCancel was called */
 	bool cancel_closed;             /* the exit work began: no cancel acts any more */
-	pthread_mutex_t nap_lk;         /* ariel_cancel_sleep's own wait */
-	pthread_cond_t nap_cv;
 	struct ps5_thread *next;
 };
 
@@ -167,15 +165,30 @@ static cpu_set_t g_usable;              /* the CPUs this process may run on */
 static atomic_int g_next_tid = NO_PID + 1;
 static bool g_usable_read;
 
+/* The registry's lock and a thread's lk, always with the raise deferred: a title's handler run while
+ * this thread holds one would keep it from every other thread, the next raise included
+ * (ariel_thread_kill takes both), for as long as it runs, and for good if it ends the thread. */
+static void held_lock(pthread_mutex_t *m)
+{
+	ariel_defer_begin();
+	pthread_mutex_lock(m);
+}
+
+static void held_unlock(pthread_mutex_t *m)
+{
+	pthread_mutex_unlock(m);
+	ariel_defer_end();
+}
+
 static bool thread_known(const struct ps5_thread *t)
 {
 	if (!t)
 		return false;
-	pthread_mutex_lock(&g_reg);
+	held_lock(&g_reg);
 	struct ps5_thread *p = g_threads;
 	while (p && p != t)
 		p = p->next;
-	pthread_mutex_unlock(&g_reg);
+	held_unlock(&g_reg);
 	return p != NULL;
 }
 
@@ -184,21 +197,23 @@ static bool thread_live(struct ps5_thread *t)
 {
 	if (!thread_known(t))
 		return false;
-	pthread_mutex_lock(&t->lk);
+	held_lock(&t->lk);
 	bool live = t->state == T_RUNNING && !t->joined;
-	pthread_mutex_unlock(&t->lk);
+	held_unlock(&t->lk);
 	return live;
 }
+
+bool ariel_thread_is_live(struct ps5_thread *t) { return thread_live(t); }
 
 static struct ps5_attr *attr_of(struct ps5_attr *const *slot)
 {
 	if (!slot || !*slot)
 		return NULL;
-	pthread_mutex_lock(&g_reg);
+	held_lock(&g_reg);
 	struct ps5_attr *p = g_attrs;
 	while (p && p != *slot)
 		p = p->next;
-	pthread_mutex_unlock(&g_reg);
+	held_unlock(&g_reg);
 	return p;
 }
 
@@ -224,31 +239,29 @@ static struct ps5_thread *self_obj(void) { return ariel_thread()->self; }
 
 /* research/clean-room/pthread.md (3.4, 3.5, 5). The cancel state is always enabled (no title imports
  * scePthreadSetcancelstate) and no cleanup handler can be pushed, so acting on a cancel is
- * scePthreadExit(PS5_PTHREAD_CANCELED) exactly. A waiter registers the condition it blocks on
- * (ariel_cancel_wait_begin, with the wait's own mutex held); scePthreadCancel broadcasts that
- * condition without its mutex, so it never needs a lock the target holds. A broadcast can land just
- * before the waiter blocks; the canceller repeats it (every CANCEL_RETRY_NS) until the waiter has
- * been through begin / end once more, which it does as soon as it wakes. The registered condition
- * stays valid while the canceller reads it: the waiter can only leave its registration under
- * cancel_lk, and every object waited on outlives its waiters (cond destroy answers EBUSY, the
- * semaphore and thread objects are never freed).
+ * scePthreadExit(PS5_PTHREAD_CANCELED) exactly. A waiter registers its wait's record
+ * (ariel_cancel_wait_begin, with the wait's own lock held); scePthreadCancel wakes that record without
+ * the wait's lock, so it never needs a lock the target holds, and returns once the waiter has been
+ * through begin / end once more, which it does as soon as it wakes. The wake is kept in the record's
+ * word, so one that lands just before the sleep is not lost. The record is valid while the canceller
+ * writes it: the waiter can only leave its registration under cancel_lk, before the record dies. A wait
+ * made by a title's handler inside another wait registers over it, and its end puts the outer one back.
+ * cancel_lk is only ever held with the raise deferred: a handler that ends its thread (cancel_close)
+ * never finds it held by that same thread.
  * PTHREAD_CANCEL_MUTATION (test builds only, system/Makefile): 0 in every real build. 1: a pending
  * cancel is never acted on; 2: scePthreadCancel marks the target but does not wake it. */
 #ifndef PTHREAD_CANCEL_MUTATION
 #define PTHREAD_CANCEL_MUTATION 0
 #endif
 #define PS5_PTHREAD_CANCELED   ((void *)1)          /* PTHREAD_CANCELED, FreeBSD include/pthread.h */
-#define CANCEL_RETRY_NS        1000000              /* implementer's choice: 1 ms */
 
 __attribute__((noreturn)) void scePthreadExit(void *value);
 
 static void cancel_record_init(struct ps5_thread *t)
 {
 	pthread_mutex_init(&t->cancel_lk, NULL);
-	pthread_cond_init(&t->cancel_seen, NULL);
-	pthread_mutex_init(&t->nap_lk, NULL);
-	pthread_cond_init(&t->nap_cv, NULL);
-	t->cancel_cv = NULL;
+	t->cancel_wait = NULL;
+	t->cancel_watched = false;
 	t->cancel_epoch = 0;
 	t->cancel_pending = false;
 	t->cancel_closed = false;
@@ -264,10 +277,22 @@ static bool cancel_due_locked(const struct ps5_thread *t)
 
 static bool cancel_due(struct ps5_thread *t)
 {
+	ariel_defer_begin();
 	pthread_mutex_lock(&t->cancel_lk);
 	bool due = cancel_due_locked(t);
 	pthread_mutex_unlock(&t->cancel_lk);
+	ariel_defer_end();
 	return due;
+}
+
+/* the thread went through begin, end or its exit's start; cancel_lk held */
+static void cancel_moved(struct ps5_thread *t)
+{
+	__atomic_store_n(&t->cancel_epoch, t->cancel_epoch + 1, __ATOMIC_RELEASE);
+	if (t->cancel_watched) {
+		t->cancel_watched = false;
+		ariel_futex_wake(&t->cancel_epoch, INT_MAX);
+	}
 }
 
 /* the exiting mark: first thing in the exit work (FreeBSD _pthread_exit_mask sets no_cancel first) */
@@ -275,6 +300,8 @@ static void cancel_close(struct ps5_thread *t)
 {
 	pthread_mutex_lock(&t->cancel_lk);
 	t->cancel_closed = true;
+	t->cancel_wait = NULL;
+	cancel_moved(t);
 	pthread_mutex_unlock(&t->cancel_lk);
 }
 
@@ -294,49 +321,61 @@ void ariel_cancel_check(const char *point)
 
 /* Called again while registered (a waiter that woke and waits once more), it re-checks: false keeps
  * the registration, true drops it. */
-bool ariel_cancel_wait_begin(pthread_cond_t *cv)
+bool ariel_cancel_wait_begin(struct ariel_wait *w)
 {
 	struct ps5_thread *t = self_obj();
 	if (!t)
 		return false;
 	pthread_mutex_lock(&t->cancel_lk);
 	bool due = cancel_due_locked(t);
-	t->cancel_cv = due || t->cancel_closed ? NULL : cv;
-	t->cancel_epoch++;
-	pthread_cond_broadcast(&t->cancel_seen);
+	if (due && t->cancel_wait == w) {
+		t->cancel_wait = w->cancel_outer;
+	} else if (!due && !t->cancel_closed && t->cancel_wait != w) {
+		w->cancel_outer = t->cancel_wait;
+		t->cancel_wait = w;
+	}
+	cancel_moved(t);
 	pthread_mutex_unlock(&t->cancel_lk);
 	return due;
 }
 
-bool ariel_cancel_wait_end(void)
+bool ariel_cancel_wait_end(struct ariel_wait *w)
 {
 	struct ps5_thread *t = self_obj();
 	if (!t)
 		return false;
 	pthread_mutex_lock(&t->cancel_lk);
 	bool due = cancel_due_locked(t);
-	t->cancel_cv = NULL;
-	t->cancel_epoch++;
-	pthread_cond_broadcast(&t->cancel_seen);
+	if (t->cancel_wait == w) {
+		t->cancel_wait = w->cancel_outer;
+		if (due && t->cancel_wait)      /* the interrupted wait acts on it once the handler returns */
+			__atomic_store_n(&t->cancel_wait->word, 1, __ATOMIC_RELEASE);
+	}
+	cancel_moved(t);
 	pthread_mutex_unlock(&t->cancel_lk);
 	return due;
 }
 
-/* scePthreadCancel's wake; cancel_lk held. Ends as soon as the target is in no registered wait, or
- * has called begin / end since (it woke and saw the pending cancel), or began its exit work. */
+/* scePthreadCancel's wake; cancel_lk held, the raise deferred except while it sleeps. Ends as soon as
+ * the target is in no registered wait, or has called begin / end since (it woke and saw the pending
+ * cancel), or began its exit work. A thread that cancels itself from a handler does not wait for
+ * itself: its wait looks when the handler returns. */
 static void cancel_wake(struct ps5_thread *t)
 {
-	unsigned epoch = t->cancel_epoch;
-	while (t->cancel_cv && t->cancel_epoch == epoch && !t->cancel_closed) {
-		pthread_cond_broadcast(t->cancel_cv);
-		struct timespec dl;
-		clock_gettime(CLOCK_MONOTONIC, &dl);
-		dl.tv_nsec += CANCEL_RETRY_NS;
-		if (dl.tv_nsec >= 1000000000L)
-			dl.tv_sec++, dl.tv_nsec -= 1000000000L;
-		pthread_cond_clockwait(&t->cancel_seen, &t->cancel_lk, CLOCK_MONOTONIC, &dl);
+	uint32_t epoch = t->cancel_epoch;
+	if (t->cancel_wait)
+		ariel_wait_wake(t->cancel_wait);
+	while (t != self_obj() && t->cancel_wait && t->cancel_epoch == epoch) {
+		t->cancel_watched = true;
+		pthread_mutex_unlock(&t->cancel_lk);
+		int depth = ariel_defer_open();
+		ariel_futex_wait(&t->cancel_epoch, epoch, CLOCK_MONOTONIC, NULL);
+		ariel_defer_close(depth);
+		pthread_mutex_lock(&t->cancel_lk);
 	}
 }
+
+static void nap_abandon(struct ariel_wait *w) { (void)w; }
 
 /* the POSIX sleeps (FreeBSD thr_syscalls.c __thr_nanosleep: a cancellation point around the whole
  * sleep, of any length): monotonic time, signals do not shorten it */
@@ -354,14 +393,17 @@ void ariel_cancel_sleep(uint64_t ns, const char *point)
 			;
 		return;
 	}
-	pthread_mutex_lock(&t->nap_lk);
-	bool due = ariel_cancel_wait_begin(&t->nap_cv);
-	if (!due) {
-		while (!cancel_due(t) && pthread_cond_clockwait(&t->nap_cv, &t->nap_lk, CLOCK_MONOTONIC, &dl) != ETIMEDOUT)
-			;
-		due = ariel_cancel_wait_end();
-	}
-	pthread_mutex_unlock(&t->nap_lk);
+	struct ariel_wait w;
+	ariel_defer_begin();
+	ariel_wait_enter(&w, NULL, nap_abandon);
+	bool due;
+	while (!(due = ariel_cancel_wait_begin(&w)))
+		if (ariel_wait_sleep(&w, NULL, CLOCK_MONOTONIC, &dl) == ETIMEDOUT) {
+			due = ariel_cancel_wait_end(&w);
+			break;
+		}
+	ariel_wait_leave(&w);
+	ariel_defer_end();
 	if (due)
 		ariel_cancel_exit(point);
 }
@@ -537,10 +579,10 @@ int scePthreadAttrInit(struct ps5_attr **slot)
 	if (!a)
 		return sce(BSD_ENOMEM);
 	attr_defaults(a);
-	pthread_mutex_lock(&g_reg);
+	held_lock(&g_reg);
 	a->next = g_attrs;
 	g_attrs = a;
-	pthread_mutex_unlock(&g_reg);
+	held_unlock(&g_reg);
 	*slot = a;
 	return 0;
 }
@@ -551,13 +593,13 @@ int scePthreadAttrDestroy(struct ps5_attr **slot)
 	struct ps5_attr *a = attr_of(slot);
 	if (!a)
 		return sce(BSD_EINVAL);
-	pthread_mutex_lock(&g_reg);
+	held_lock(&g_reg);
 	for (struct ps5_attr **pp = &g_attrs; *pp; pp = &(*pp)->next)
 		if (*pp == a) {
 			*pp = a->next;
 			break;
 		}
-	pthread_mutex_unlock(&g_reg);
+	held_unlock(&g_reg);
 	free(a);
 	*slot = NULL;
 	return 0;
@@ -706,6 +748,11 @@ int scePthreadAttrGetstack(struct ps5_attr **slot, void **addr, size_t *size)
 	return 0;
 }
 
+/* PTHREAD_TITLE_STACK_MUTATION 1 (test builds only): a thread on a title-supplied stack keeps the attribute's guard size */
+#ifndef PTHREAD_TITLE_STACK_MUTATION
+#define PTHREAD_TITLE_STACK_MUTATION 0
+#endif
+
 int scePthreadAttrGetguardsize(struct ps5_attr **slot, size_t *size)
 {
 	ARIEL_CALL_HOT("%p, %p", (void *)slot, (void *)size);
@@ -762,7 +809,9 @@ int scePthreadAttrSetscope(struct ps5_attr **slot, int scope)
 
 /* the title's own stack (AnyPS5 P/src/Attr.cpp:237-242, P/Posix/Attr.cpp:174-177): a null address
  * or fewer than 16384 bytes EINVAL; the address (the lowest byte) and size are recorded and read
- * back by the getters; a thread created with it runs on that buffer (scePthreadCreate) */
+ * back by the getters; a thread created with it runs on that buffer (scePthreadCreate). FreeBSD
+ * release/11.0.0 lib/libthr/thread/thr_attr.c:509-528 is the same call with a smaller minimum
+ * (research/clean-room/title-i-libkernel.md section 1) */
 int scePthreadAttrSetstack(struct ps5_attr **slot, void *addr, size_t size)
 {
 	ARIEL_CALL_HOT("%p, %p, %#zx", (void *)slot, addr, size);
@@ -783,7 +832,7 @@ int scePthreadAttrGet(struct ps5_thread *t, struct ps5_attr **slot)
 	ATTR_OR_EINVAL(a, slot);
 	if (!thread_live(t))
 		return sce(BSD_ESRCH);
-	pthread_mutex_lock(&t->lk);
+	held_lock(&t->lk);
 	a->stackaddr = t->stackaddr;
 	a->stacksize = t->stacksize;
 	a->guardsize = t->guardsize;
@@ -794,7 +843,7 @@ int scePthreadAttrGet(struct ps5_thread *t, struct ps5_attr **slot)
 	a->mask = t->mask;
 	a->mask_explicit = true;
 	a->stack_given = false;         /* a report of the thread's stack, not a stack to reuse */
-	pthread_mutex_unlock(&t->lk);
+	held_unlock(&t->lk);
 	return 0;
 }
 
@@ -803,7 +852,16 @@ int scePthreadAttrGet(struct ps5_thread *t, struct ps5_attr **slot)
 /* the exit work, on the thread's own stack (the title's code runs in it) */
 static void thread_exit_work(struct ps5_thread *t, void *retval)
 {
+	struct ariel_thread *me = ariel_thread();
+	ariel_defer_begin();
 	cancel_close(t);                /* from here no cancel acts, in the destructors neither */
+	while (me->waiting) {           /* the waits a title's handler left for good (process.h, "Waits") */
+		struct ariel_wait *w = me->waiting;
+		me->waiting = w->outer;
+		if (ARIEL_WAIT_MUTATION != 2)
+			w->abandon(w);
+	}
+	ariel_defer_end();
 	if (g_ariel.thread_dtors)
 		((void (*)(void))g_ariel.thread_dtors)();
 	run_dtor_list(t);
@@ -815,21 +873,22 @@ static void thread_exit_work(struct ps5_thread *t, void *retval)
  * stack, since a joiner may free that memory as soon as the join returns */
 static void thread_publish(struct ps5_thread *t)
 {
-	pthread_mutex_lock(&t->lk);
+	held_lock(&t->lk);
 	t->state = T_FINISHED;
-	pthread_cond_broadcast(&t->cv);
-	pthread_mutex_unlock(&t->lk);
+	if (t->joiner)
+		ariel_wait_wake(t->joiner);
+	held_unlock(&t->lk);
 	for (unsigned id = 2; id <= ARIEL_MAX_MODULES; id++) {
 		free(t->dtv[id]);
 		t->dtv[id] = NULL;
 	}
 }
 
-/* the entry and the exit work; scePthreadExit longjmps back here, on the same stack */
+/* the entry and the exit work; scePthreadExit jumps back here, on the same stack */
 static void thread_body(void *p)
 {
 	struct ps5_thread *t = p;
-	if (!setjmp(t->exit_point))
+	if (!__builtin_setjmp(t->exit_point))
 		thread_exit_work(t, t->entry(t->arg));
 }
 
@@ -866,8 +925,8 @@ static void *thread_start(void *p)
 {
 	struct ps5_thread *t = p;
 	/* the creator holds lk until the handle and the host id are published */
-	pthread_mutex_lock(&t->lk);
-	pthread_mutex_unlock(&t->lk);
+	held_lock(&t->lk);
+	held_unlock(&t->lk);
 	ariel_thread()->self = t;
 	t->ltid = (int)gettid();
 	ariel_thread()->errno_bsd = 0;
@@ -931,14 +990,14 @@ int scePthreadCreate(struct ps5_thread **out, struct ps5_attr **attr, void *(*en
 	if (a->stack_given) {           /* the title's buffer, no guard page (FreeBSD's THR_STACK_USER) */
 		t->title_stack = true;
 		t->stackaddr = a->stackaddr;
-		t->guardsize = 0;
+		if (PTHREAD_TITLE_STACK_MUTATION != 1)
+			t->guardsize = 0;
 	}
 	t->detached = a->detach;
 	t->entry = entry;
 	t->arg = arg;
 	t->state = T_RUNNING;
 	pthread_mutex_init(&t->lk, NULL);
-	pthread_cond_init(&t->cv, NULL);
 	cancel_record_init(t);
 
 	pthread_attr_t pa;
@@ -956,23 +1015,23 @@ int scePthreadCreate(struct ps5_thread **out, struct ps5_attr **attr, void *(*en
 		printf("[warn] %s: mask %#llx has no CPU this process may use; not applied\n", __func__,
 		       (unsigned long long)t->mask);
 
-	pthread_mutex_lock(&g_reg);
+	held_lock(&g_reg);
 	t->next = g_threads;
 	g_threads = t;
-	pthread_mutex_unlock(&g_reg);
+	held_unlock(&g_reg);
 	*out = t;
-	pthread_mutex_lock(&t->lk);
+	held_lock(&t->lk);
 	int e = pthread_create(&t->host, &pa, thread_start, t);
-	pthread_mutex_unlock(&t->lk);
+	held_unlock(&t->lk);
 	pthread_attr_destroy(&pa);
 	if (e) {
-		pthread_mutex_lock(&g_reg);
+		held_lock(&g_reg);
 		for (struct ps5_thread **pp = &g_threads; *pp; pp = &(*pp)->next)
 			if (*pp == t) {
 				*pp = t->next;
 				break;
 			}
-		pthread_mutex_unlock(&g_reg);
+		held_unlock(&g_reg);
 		free(t);
 		*out = NULL;
 		printf("[thread] \"%s\": pthread_create failed (Linux errno %d)\n", name ? name : "", e);
@@ -1000,17 +1059,16 @@ int ariel_threads_init_main(void)
 	t->is_main = true;
 	t->state = T_RUNNING;
 	pthread_mutex_init(&t->lk, NULL);
-	pthread_cond_init(&t->cv, NULL);
 	cancel_record_init(t);
 	pthread_attr_t pa;
 	if (!pthread_getattr_np(pthread_self(), &pa)) {
 		pthread_attr_getstack(&pa, &t->stackaddr, &t->stacksize);
 		pthread_attr_destroy(&pa);
 	}
-	pthread_mutex_lock(&g_reg);
+	held_lock(&g_reg);
 	t->next = g_threads;
 	g_threads = t;
-	pthread_mutex_unlock(&g_reg);
+	held_unlock(&g_reg);
 	ariel_thread()->self = t;
 	t->ltid = (int)gettid();
 	if (!ariel_altstack_on())       /* kept to the run's end; the fault report's stack (C4) */
@@ -1032,12 +1090,12 @@ const char *ariel_thread_name(void)
 void ariel_threads_each(void (*cb)(void *arg, const char *name, int ltid, pthread_t host, uintptr_t stack_lo,
 				   uintptr_t stack_hi), void *arg)
 {
-	pthread_mutex_lock(&g_reg);
+	held_lock(&g_reg);
 	for (struct ps5_thread *t = g_threads; t; t = t->next)
 		if (t->state == T_RUNNING && t->ltid)
 			cb(arg, t->is_main ? "(main)" : t->name, t->ltid, t->host, (uintptr_t)t->stackaddr,
 			   (uintptr_t)t->stackaddr + t->stacksize);
-	pthread_mutex_unlock(&g_reg);
+	held_unlock(&g_reg);
 }
 
 /* trap.c (fix A, research/teardown-freeze.md): the GPU buffers already handed over carried out
@@ -1058,46 +1116,77 @@ void scePthreadExit(void *value)
 		_exit(0);
 	}
 	thread_exit_work(t, value);
-	longjmp(t->exit_point, 1);
+	/* the compiler's own jump, not longjmp: glibc's runs the clean-up of every wait it leaves, and that
+	 * of a glibc condition wait (a title's handler can exit inside one of a library whose waits are not
+	 * process.h's) takes the wait's lock again, which a thread that ends would then hold for good
+	 * (measured, glibc 2.43) */
+	__builtin_longjmp(t->exit_point, 1);
 }
 
 /* research/clean-room/pthread.md 3.3, the order of FreeBSD thr_join.c join_common: every error is
  * answered before the cancellation point, so a join that fails never acts on a cancel. A cancel
- * acted on while waiting leaves t joinable by anyone (FreeBSD's backout_join). A cancel that arrives
- * when t has already finished does not stop the join; it stays pending for the next point. */
+ * acted on while waiting, or a title's handler that ends the joiner there, leaves t joinable by anyone
+ * (FreeBSD's backout_join). A cancel that arrives when t has already finished does not stop the join;
+ * it stays pending for the next point. */
+static void join_abandon(struct ariel_wait *w)
+{
+	struct ps5_thread *t = w->obj;
+	held_lock(&t->lk);
+	t->joining = false;
+	t->joiner = NULL;
+	held_unlock(&t->lk);
+}
+
+/* 0, a FreeBSD errno, or -1: act on a cancel */
+static int join_wait(struct ps5_thread *t, void **rv)
+{
+	if (!thread_known(t))
+		return BSD_ESRCH;
+	if (t == self_obj())
+		return BSD_EDEADLK;
+	held_lock(&t->lk);
+	int e = t->detached ? BSD_EINVAL : t->joined ? BSD_ESRCH : t->joining ? BSD_EOPNOTSUPP : 0;
+	if (e) {
+		held_unlock(&t->lk);
+		return e;
+	}
+	struct ariel_wait w;
+	ariel_wait_enter(&w, t, join_abandon);
+	t->joining = true;
+	t->joiner = &w;
+	bool cancelled = ariel_cancel_wait_begin(&w);
+	while (!cancelled && t->state != T_FINISHED) {
+		ariel_wait_sleep(&w, &t->lk, CLOCK_MONOTONIC, NULL);
+		if (t->state != T_FINISHED)
+			cancelled = ariel_cancel_wait_begin(&w);
+	}
+	if (!cancelled)
+		ariel_cancel_wait_end(&w);
+	t->joining = false;
+	t->joiner = NULL;
+	t->joined = !cancelled;
+	*rv = t->retval;
+	held_unlock(&t->lk);
+	ariel_wait_leave(&w);
+	return cancelled ? -1 : 0;
+}
+
 int scePthreadJoin(struct ps5_thread *t, void **value)
 {
 	ARIEL_CALL("%p, %p", (void *)t, (void *)value);
 	if (!t)
 		return sce(BSD_EINVAL);
-	if (!thread_known(t))
-		return sce(BSD_ESRCH);
-	struct ps5_thread *self = self_obj();
-	if (t == self)
-		return sce(BSD_EDEADLK);
-	pthread_mutex_lock(&t->lk);
-	int e = t->detached ? BSD_EINVAL : t->joined ? BSD_ESRCH : t->joining ? BSD_EOPNOTSUPP : 0;
-	if (e) {
-		pthread_mutex_unlock(&t->lk);
-		return sce(e);
-	}
-	t->joining = true;
-	bool cancelled = ariel_cancel_wait_begin(&t->cv);
-	while (!cancelled && t->state != T_FINISHED) {
-		pthread_cond_wait(&t->cv, &t->lk);
-		if (t->state != T_FINISHED)
-			cancelled = ariel_cancel_wait_begin(&t->cv);
-	}
-	if (cancelled) {
-		t->joining = false;
-		pthread_mutex_unlock(&t->lk);
+	void *rv = NULL;
+	ariel_defer_begin();
+	int e = join_wait(t, &rv);
+	ariel_defer_end();
+	if (e < 0)
 		ariel_cancel_exit("scePthreadJoin");
-	}
-	ariel_cancel_wait_end();
-	t->joining = false;
-	t->joined = true;
-	void *rv = t->retval;
-	pthread_mutex_unlock(&t->lk);
+	if (e)
+		return sce(e);
+	/* the host thread's own end, a moment away. Not deferred: that thread can be in a title's handler,
+	 * stopped until this one is stopped too. A handler that ends this thread here leaves t joined, as it
+	 * is, and the host thread's small record unclaimed */
 	if (!t->is_main)
 		pthread_join(t->host, NULL);
 	if (value)
@@ -1112,11 +1201,11 @@ int scePthreadDetach(struct ps5_thread *t)
 		return sce(BSD_EINVAL);
 	if (!thread_known(t))
 		return sce(BSD_ESRCH);
-	pthread_mutex_lock(&t->lk);
+	held_lock(&t->lk);
 	int e = t->joined ? BSD_ESRCH : t->detached || t->joining ? BSD_EINVAL : 0;
 	if (!e)
 		t->detached = true;
-	pthread_mutex_unlock(&t->lk);
+	held_unlock(&t->lk);
 	if (!e && !t->is_main)
 		pthread_detach(t->host);
 	return sce(e);
@@ -1134,22 +1223,26 @@ int scePthreadCancel(struct ps5_thread *t)
 		return sce(BSD_EINVAL);
 	if (!thread_known(t))
 		return sce(BSD_ESRCH);
-	pthread_mutex_lock(&t->lk);
+	held_lock(&t->lk);
 	bool reclaimed = t->joined || (t->detached && t->state == T_FINISHED);
 	bool finished = t->state == T_FINISHED;
-	pthread_mutex_unlock(&t->lk);
+	held_unlock(&t->lk);
 	if (reclaimed)
 		return sce(BSD_ESRCH);
+	ariel_defer_begin();
 	pthread_mutex_lock(&t->cancel_lk);
 	bool recorded = !t->cancel_closed;
 	t->cancel_pending |= recorded;
 	pthread_mutex_unlock(&t->cancel_lk);
+	ariel_defer_end();
 	printf("[thread] cancel %p \"%s\": pending (%s)\n", (void *)t, t->name,
 	       recorded ? "running" : finished ? "finished, no effect" : "exiting, no effect");
 	if (recorded && PTHREAD_CANCEL_MUTATION != 2) {
+		ariel_defer_begin();
 		pthread_mutex_lock(&t->cancel_lk);
 		cancel_wake(t);
 		pthread_mutex_unlock(&t->cancel_lk);
+		ariel_defer_end();
 	}
 	return 0;
 }
@@ -1173,9 +1266,9 @@ int scePthreadGetname(struct ps5_thread *t, char *name)
 		return sce(BSD_EINVAL);
 	if (!thread_known(t))
 		return sce(BSD_ESRCH);
-	pthread_mutex_lock(&t->lk);
+	held_lock(&t->lk);
 	memcpy(name, t->name, NAME_BYTES);
-	pthread_mutex_unlock(&t->lk);
+	held_unlock(&t->lk);
 	return 0;
 }
 
@@ -1188,10 +1281,10 @@ int scePthreadRename(struct ps5_thread *t, const char *name)
 		return sce(BSD_ESRCH);
 	if (strlen(name) >= NAME_BYTES)
 		return sce(BSD_ENAMETOOLONG);   /* as creation (open for the sce form) */
-	pthread_mutex_lock(&t->lk);
+	held_lock(&t->lk);
 	snprintf(t->name, sizeof t->name, "%s", name);
 	bool running = t->state == T_RUNNING;
-	pthread_mutex_unlock(&t->lk);
+	held_unlock(&t->lk);
 	if (running)
 		linux_name(t);
 	return 0;
@@ -1263,9 +1356,9 @@ int ariel_thread_kill(struct ps5_thread *t, int hostsig)
 {
 	if (!t || !thread_known(t))
 		return -1;
-	pthread_mutex_lock(&t->lk);
+	held_lock(&t->lk);
 	int r = t->state == T_RUNNING && !t->joined ? pthread_kill(t->host, hostsig) : -1;
-	pthread_mutex_unlock(&t->lk);
+	held_unlock(&t->lk);
 	return r ? -1 : 0;
 }
 
@@ -1277,7 +1370,7 @@ int sceKernelIsStack(void *addr, void **start, void **end)
 {
 	ARIEL_CALL_HOT("%p, %p, %p", addr, (void *)start, (void *)end);
 	uintptr_t a = (uintptr_t)addr, lo = 0, hi = 0;
-	pthread_mutex_lock(&g_reg);
+	held_lock(&g_reg);
 	for (struct ps5_thread *t = g_threads; t; t = t->next) {
 		uintptr_t s = (uintptr_t)t->stackaddr;
 		if (s && t->state == T_RUNNING && a >= s && a - s < t->stacksize) {
@@ -1286,7 +1379,7 @@ int sceKernelIsStack(void *addr, void **start, void **end)
 			break;
 		}
 	}
-	pthread_mutex_unlock(&g_reg);
+	held_unlock(&g_reg);
 	if (!lo) {
 		long page = sysconf(_SC_PAGESIZE);
 		if (msync((void *)(a & ~(uintptr_t)(page - 1)), 1, MS_ASYNC) && errno == ENOMEM)
@@ -1429,13 +1522,13 @@ int ariel_pthread_getcpuclockid(struct ps5_thread *t, int *id)
 int ariel_thread_cpu_clock(int tid, clockid_t *out)
 {
 	int r = -1;
-	pthread_mutex_lock(&g_reg);
+	held_lock(&g_reg);
 	for (struct ps5_thread *t = g_threads; t; t = t->next)
 		if (t->tid == tid && t->state == T_RUNNING) {
 			r = pthread_getcpuclockid(t->host, out) ? -1 : 0;
 			break;
 		}
-	pthread_mutex_unlock(&g_reg);
+	held_unlock(&g_reg);
 	return r;
 }
 

@@ -58,6 +58,7 @@ static struct {
 } g_overlay;
 
 int ariel_file_open_ro(const char *path);   /* kernel_file.c: the title's mounts, read only */
+void ariel_file_close_ro(int fd);
 
 static void stop_open(const char *fn, const char *what)
 {
@@ -228,7 +229,7 @@ int sceShareSetScreenshotOverlayImage(const char *path, int32_t margin_x, int32_
 	int fd = ariel_file_open_ro(path);
 	if (fd < 0)
 		stop_open("sceShareSetScreenshotOverlayImage", "an image path that does not open");
-	close(fd);
+	ariel_file_close_ro(fd);
 	pthread_mutex_lock(&g_lock);
 	g_overlay.set = 1;
 	snprintf(g_overlay.path, sizeof g_overlay.path, "%s", path);
