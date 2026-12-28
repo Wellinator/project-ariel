@@ -249,7 +249,7 @@ day, `docs/DECISIONS.md`). Phases 0-5 and the Phase 7 MVP are closed with tags.
     beside a leased title's flips")
   - [x] **0.1.1** published on 2026-12-28, and installed on the board from the launcher's screen, from the real GitHub
     (`sdk/PROPOSAL-system-update.md` step 6)
-  - [ ] The release build faster and smaller (the author, 2026-12-28; before 0.2.0): the cross compiler made once, a cache
+  - [ ] The release build faster and smaller (the author, 2026-12-28; before the next version): the cross compiler made once, a cache
     filled on `main`, KVM for the boot test, each package's build folder removed once installed (`docs/RELEASE.md`)
   - [ ] First boot of a fresh drive (board, 2026-12-28; the code is 0.1.0's): `wgpcheck FAIL fused: factory-record: write
     failed`, `/system_data/priv/arielos` is not there yet when the record is written (`os/init/wgp_boot.h`)
