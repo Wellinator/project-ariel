@@ -54,6 +54,14 @@
 #define AJM_MUTATION 0          /* the controls of make check (system/Makefile, AJM_MUTANTS) */
 #endif
 
+/* AJM_MP3_MUTATION (test builds only: system/Makefile, test_ajm_mp3_mN): 0 in every real build;
+ * 1 ignores ID3 tag bytes across jobs, 2 keeps the first format after ClearContext, 3 keeps the
+ * first format when a later stream changes it */
+#ifndef AJM_MP3_MUTATION
+#define AJM_MP3_MUTATION 0
+#endif
+#define MP3_MUT(k) (AJM_MP3_MUTATION == (k))
+
 /* the function's answers (behaviour.md, "Error codes") */
 #define AJM_E_CONTEXT  ((int)0x80930002)
 #define AJM_E_INSTANCE ((int)0x80930003)
@@ -70,6 +78,7 @@
 
 #define JOB_SIDEBAND_STREAM (1ull << 47)   /* the only run-job flag Ariel's builders set */
 
+#define CODEC_MP3    0u
 #define CODEC_ATRAC9 1u
 #define CODEC_OPUS   24u
 
@@ -132,8 +141,11 @@ struct ajm_instance {
 	unsigned logged;                /* jobs logged */
 	int channels;
 	unsigned rate;
-	/* Opus */
+	/* Opus / MP3 (FFmpeg) */
 	AVCodecContext *opus;
+	AVCodecContext *mp3;
+	uint64_t mp3_tag_left;          /* ID3v2 tag bytes still to skip, across jobs */
+	unsigned mp3_synced;            /* a frame header was confirmed by the next one */
 	AVPacket *pkt;
 	AVFrame *frame;
 	uint8_t *pkt_buf;               /* a packet, contiguous, padded as FFmpeg asks */
@@ -222,6 +234,7 @@ static struct ajm_instance *instance_of(uint32_t id)
 static void opus_close(struct ajm_instance *in)
 {
 	avcodec_free_context(&in->opus);
+	avcodec_free_context(&in->mp3);
 	av_packet_free(&in->pkt);
 	av_frame_free(&in->frame);
 }
@@ -692,12 +705,14 @@ static int opus_no_samples(const uint8_t *p, unsigned n)
 	return n < 2 || (p[1] & 0x3f) == 0;
 }
 
-/* a decoded AVFrame as interleaved PCM in the encoding, then on its way */
-static int opus_take(struct run *rc, const AVFrame *f)
+/* a decoded AVFrame as interleaved PCM in the encoding, then on its way. MP3 decoders output
+ * S16P (mp3) or FLTP (mp3float); the float Opus decoder gives FLTP or FLT. */
+static int ff_take(struct run *rc, const AVFrame *f)
 {
 	struct ajm_instance *in = rc->in;
-	int planar = f->format == AV_SAMPLE_FMT_FLTP;
-	if (!planar && f->format != AV_SAMPLE_FMT_FLT)
+	const int fmt = f->format;
+	const int planar = fmt == AV_SAMPLE_FMT_FLTP || fmt == AV_SAMPLE_FMT_S16P || fmt == AV_SAMPLE_FMT_S32P;
+	if (!planar && fmt != AV_SAMPLE_FMT_FLT && fmt != AV_SAMPLE_FMT_S16 && fmt != AV_SAMPLE_FMT_S32)
 		return -1;
 	int have = f->ch_layout.nb_channels, ch = in->channels;
 	size_t n = (size_t)f->nb_samples;
@@ -706,9 +721,16 @@ static int opus_take(struct run *rc, const AVFrame *f)
 	for (size_t i = 0; i < n; i++)
 		for (int c = 0; c < ch; c++) {
 			double x = 0;   /* choice: a channel the decoder did not give is silence */
-			if (c < have)
-				x = planar ? ((const float *)(const void *)f->extended_data[c])[i]
-					   : ((const float *)(const void *)f->data[0])[i * (size_t)have + (size_t)c];
+			if (c < have) {
+				const uint8_t *base = (const uint8_t *)(const void *)(planar ? f->extended_data[c] : f->data[0]);
+				const size_t k = planar ? i : i * (size_t)have + (size_t)c;
+				if (fmt == AV_SAMPLE_FMT_FLTP || fmt == AV_SAMPLE_FMT_FLT)
+					x = ((const float *)(const void *)base)[k];
+				else if (fmt == AV_SAMPLE_FMT_S16P || fmt == AV_SAMPLE_FMT_S16)
+					x = ((const int16_t *)(const void *)base)[k] / 32768.0;
+				else
+					x = ((const int32_t *)(const void *)base)[k] / 2147483648.0;
+			}
 			put_sample(in->pcm + (i * (size_t)ch + (size_t)c) * (size_t)rc->ss, rc->enc, x * scale);
 		}
 	emit(rc, in->pcm, n, 1);
@@ -763,7 +785,7 @@ static void opus_run(struct run *rc)
 		rc->frames++;
 		int r;
 		while ((r = avcodec_receive_frame(in->opus, in->frame)) == 0) {
-			if (opus_take(rc, in->frame))
+			if (ff_take(rc, in->frame))
 				rc->result |= RES_DATA;
 			av_frame_unref(in->frame);
 		}
@@ -773,6 +795,292 @@ static void opus_run(struct run *rc)
 			rs_produce(rc);
 	}
 	if (!packet && !rc->written && !rc->result && !rc->rd.left)
+		rc->result = RES_PARTIAL;
+}
+
+/* ---- MP3 (codec 0): implicit setup from the stream ---- */
+
+/* MPEG-1/2/2.5 Layer III frame header: frame length, channels, sample rate, samples in the frame.
+ * ISO/IEC 11172-3 and 13818-3 frame header fields; the tables are the standard ones. */
+static int mp3_header_info(const uint8_t *p, unsigned n, unsigned *flen, unsigned *ch, unsigned *rate,
+			   unsigned *samples)
+{
+	if (n < 4)
+		return 0;
+	uint32_t h = (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+	if ((h & 0xffe00000u) != 0xffe00000u)
+		return 0;
+	const unsigned ver = h >> 19 & 3u, layer = h >> 17 & 3u, br_i = h >> 12 & 0xfu, sr_i = h >> 10 & 3u;
+	const unsigned pad = h >> 9 & 1u, mode = h >> 6 & 3u;
+	if (ver == 1 || layer != 1 || sr_i == 3)
+		return 0;
+	static const int br1[16] = { 0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0 };
+	static const int br2[16] = { 0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0 };
+	static const int sr[3][3] = { { 11025, 12000, 8000 }, { 0, 0, 0 }, { 22050, 24000, 16000 } };
+	const int br = (ver == 3 ? br1 : br2)[br_i];
+	const int r = ver == 3 ? (const int[3]){ 44100, 48000, 32000 }[sr_i] : sr[ver][sr_i];
+	if (!br || !r)
+		return 0;
+	const unsigned len = (unsigned)((ver == 3 ? 144 : 72) * br * 1000 / r + pad);
+	if (len < 21 || len > 65535)
+		return 0;
+	*flen = len;
+	*ch = mode == 3 ? 1 : 2;
+	*rate = (unsigned)r;
+	*samples = ver == 3 ? 1152 : 576;   /* MPEG-1 Layer III 1152, MPEG-2/2.5 576 */
+	return 1;
+}
+
+static void mp3_open(struct ajm_instance *in)
+{
+	if (in->mp3)
+		return;
+	const AVCodec *d = avcodec_find_decoder(AV_CODEC_ID_MP3);
+	if (!d)
+		ajm_stop("libSceAjm: FFmpeg has no MP3 decoder (instance %#x)\n", in->id);
+	AVCodecContext *c = avcodec_alloc_context3(d);
+	if (!c)
+		ajm_stop("libSceAjm: out of memory\n");
+	if (avcodec_open2(c, d, NULL) < 0) {
+		avcodec_free_context(&c);
+		ajm_stop("libSceAjm: FFmpeg's MP3 decoder refused to open (instance %#x)\n", in->id);
+	}
+	if (!in->pkt && !(in->pkt = av_packet_alloc()))
+		ajm_stop("libSceAjm: out of memory\n");
+	if (!in->frame && !(in->frame = av_frame_alloc()))
+		ajm_stop("libSceAjm: out of memory\n");
+	if (!in->pkt_buf && !(in->pkt_buf = malloc(65535 + AV_INPUT_BUFFER_PADDING_SIZE)))
+		ajm_stop("libSceAjm: out of memory\n");
+	in->mp3 = c;
+}
+
+static uint32_t mp3_id3_size(const uint8_t *h)
+{
+	return (uint32_t)(h[6] & 0x7f) << 21 | (uint32_t)(h[7] & 0x7f) << 14 | (uint32_t)(h[8] & 0x7f) << 7 |
+	       (uint32_t)(h[9] & 0x7f);
+}
+
+/* the format of the first confirmed frame header in the input; a header with not enough bytes for
+ * its next header yet answers its format (the run waits for the confirmation before decoding).
+ * An ID3v2 tag is skipped when it lies whole in the input; a tag that continues into a later job
+ * is handled by mp3_run's mp3_tag_left. */
+static int mp3_probe(const struct ajm_buffer *bin, unsigned nin, unsigned *ch, unsigned *rate)
+{
+	struct stream s;
+	stream_init(&s, bin, nin);
+	if (s.left >= 10) {
+		uint8_t h[10];
+		stream_read(&s, h, 10, 0);
+		if (!memcmp(h, "ID3", 3)) {
+			uint64_t total = 10 + mp3_id3_size(h);
+			if (s.left < total)
+				return 0;
+			stream_read(&s, NULL, total, 1);
+		}
+	} else if (s.left >= 3) {
+		uint8_t h[3];
+		stream_read(&s, h, 3, 0);
+		if (!memcmp(h, "ID3", 3))
+			return 0;
+	}
+	for (int k = 0; k < 8192 && s.left >= 4; k++) {
+		uint8_t b[4];
+		stream_read(&s, b, 4, 0);
+		unsigned fl, c, r, smp;
+		if (mp3_header_info(b, 4, &fl, &c, &r, &smp)) {
+			if (s.left < (uint64_t)fl + 4) {
+				*ch = c;
+				*rate = r;
+				return 1;
+			}
+			struct stream t = s;
+			stream_read(&t, NULL, fl, 1);
+			uint8_t nb[4];
+			stream_read(&t, nb, 4, 0);
+			unsigned nfl, nc, nr, ns;
+			if (mp3_header_info(nb, 4, &nfl, &nc, &nr, &ns)) {
+				*ch = c;
+				*rate = r;
+				return 1;
+			}
+		}
+		stream_read(&s, NULL, 1, 1);
+	}
+	return 0;
+}
+
+/* codec 0 has no Initialize job in the stream a title sends: the bitstream carries the format.
+ * Open the FFmpeg MP3 decoder and take the format from a header when the input has one; the runs
+ * re-detect it when a job brings another stream or after ClearContext. */
+static int mp3_prepare(struct ajm_instance *in, const struct ajm_buffer *bin, unsigned nin)
+{
+	mp3_open(in);
+	if (!in->channels && bin && nin) {
+		unsigned ch, rate;
+		if (mp3_probe(bin, nin, &ch, &rate)) {
+			in->channels = (int)ch;
+			in->rate = rate;
+		}
+	}
+	in->initialized = 1;
+	if (in->channels && in->rate)
+		printf("[ajm] instance %#x: implicit MP3 decoder (%d channels, %u Hz, flags %#llx)\n", in->id,
+		       in->channels, in->rate, (unsigned long long)in->flags);
+	else
+		printf("[ajm] instance %#x: implicit MP3 decoder (format from the first confirmed frame, flags %#llx)\n",
+		       in->id, (unsigned long long)in->flags);
+	return 1;
+}
+
+/* a frame header at the stream's current position confirmed by the header that follows its frame:
+ * false leaves the stream untouched. The caller has checked that the next header is in the stream. */
+static int mp3_confirm_next(struct stream *s, unsigned flen)
+{
+	struct stream t = *s;
+	stream_read(&t, NULL, flen, 1);
+	uint8_t nb[4];
+	stream_read(&t, nb, 4, 0);
+	unsigned nfl, nc, nr, ns;
+	return mp3_header_info(nb, 4, &nfl, &nc, &nr, &ns);
+}
+
+static void mp3_run(struct run *rc)
+{
+	struct ajm_instance *in = rc->in;
+	int progress = 0;
+	/* before a format is known (an ID3 tag alone in these jobs) there is no PCM frame to hold */
+	if (rc->fb > 0) {
+		pending_out(rc);
+		if (pending(rc)) {
+			if (!rc->written)
+				rc->result |= RES_ROOM;
+			return;
+		}
+	}
+	for (;;) {
+		/* ID3v2 tag bytes left from this or an earlier job */
+		if (in->mp3_tag_left) {
+			uint64_t n = rc->rd.left < in->mp3_tag_left ? rc->rd.left : in->mp3_tag_left;
+			if (n) {
+				stream_read(&rc->rd, NULL, n, 1);
+				rc->consumed += n;
+#if MP3_MUT(1)                   /* control: the tag's remaining bytes forgotten between jobs */
+				in->mp3_tag_left = 0;
+#else
+				in->mp3_tag_left -= n;
+#endif
+			}
+			if (in->mp3_tag_left) {
+				rc->result |= RES_PARTIAL;
+				break;
+			}
+			continue;
+		}
+		/* an ID3v2 tag at the head of the stream */
+		if (rc->rd.left >= 10) {
+			uint8_t h[10];
+			stream_read(&rc->rd, h, 10, 0);
+			if (!memcmp(h, "ID3", 3)) {
+				stream_read(&rc->rd, NULL, 10, 1);
+				rc->consumed += 10;
+				in->mp3_tag_left = mp3_id3_size(h);
+				continue;
+			}
+		} else if (rc->rd.left >= 3) {
+			uint8_t h[3];
+			stream_read(&rc->rd, h, 3, 0);
+			if (!memcmp(h, "ID3", 3)) {
+				rc->result |= RES_PARTIAL;       /* the ID3 header is cut by the job's end */
+				break;
+			}
+		}
+		if (rc->rd.left == 0)
+			break;
+		if (rc->rd.left < 4) {
+			rc->result |= RES_PARTIAL;
+			break;
+		}
+		uint8_t hdr[4];
+		stream_read(&rc->rd, hdr, 4, 0);
+		unsigned flen, ch, rate, fsamples;
+		if (!mp3_header_info(hdr, 4, &flen, &ch, &rate, &fsamples)) {
+			stream_read(&rc->rd, NULL, 1, 1);       /* resync: one byte further */
+			rc->consumed += 1;
+			rc->result |= RES_DATA;
+			in->mp3_synced = 0;
+			continue;
+		}
+		if (rc->rd.left < flen) {
+			rc->result |= RES_PARTIAL;
+			break;
+		}
+		int changed = in->channels != (int)ch || in->rate != rate;
+#if MP3_MUT(2) || MP3_MUT(3)   /* control: the first format kept after ClearContext / on a later stream */
+		if (in->channels != 0)
+			changed = 0;
+#endif
+		if (!in->mp3_synced || changed) {
+			if (rc->rd.left < (uint64_t)flen + 4) {
+				rc->result |= RES_PARTIAL;
+				break;
+			}
+			if (!mp3_confirm_next(&rc->rd, flen)) {
+				stream_read(&rc->rd, NULL, 1, 1);
+				rc->consumed += 1;
+				rc->result |= RES_DATA;
+				in->mp3_synced = 0;
+				continue;
+			}
+			if (changed) {
+				in->channels = (int)ch;
+				in->rate = rate;
+				rc->fb = rc->ss * in->channels;
+				avcodec_flush_buffers(in->mp3);
+				in->held_bytes = 0;
+				rs_drop(in);
+			}
+			in->mp3_synced = 1;
+		}
+		if (in->channels == 0) {        /* input arrived without a confirmed format yet */
+			in->channels = (int)ch;
+			in->rate = rate;
+			rc->fb = rc->ss * in->channels;
+		}
+		uint64_t pcm_bytes = (uint64_t)fsamples * (size_t)in->channels * (size_t)rc->ss;
+		if (rc->resampling || rs_active(in)) {
+			if (rc->wr.left < (uint64_t)rc->fb) {
+				rc->result |= RES_ROOM;
+				break;
+			}
+		} else if (rc->wr.left < pcm_bytes) {
+			rc->result |= RES_ROOM;
+			break;
+		}
+		stream_read(&rc->rd, in->pkt_buf, flen, 0);
+		memset(in->pkt_buf + flen, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+		in->pkt->data = in->pkt_buf;
+		in->pkt->size = (int)flen;
+		int sent = avcodec_send_packet(in->mp3, in->pkt);
+		stream_read(&rc->rd, NULL, flen, 1);
+		rc->consumed += flen;
+		if (sent < 0) {
+			rc->result |= RES_DATA;
+			continue;
+		}
+		progress = 1;
+		rc->frames++;
+		int r;
+		while ((r = avcodec_receive_frame(in->mp3, in->frame)) == 0) {
+			if (ff_take(rc, in->frame))
+				rc->result |= RES_DATA;
+			av_frame_unref(in->frame);
+		}
+		if (r != AVERROR(EAGAIN) && r != AVERROR_EOF)
+			rc->result |= RES_DATA;
+		if (rc->resampling || rs_active(in))
+			rs_produce(rc);
+	}
+	if (!progress && !rc->written && !rc->result && !rc->rd.left)
 		rc->result = RES_PARTIAL;
 }
 
@@ -992,8 +1300,8 @@ static void job_initialize(struct ajm_instance *in, const uint8_t *par, unsigned
 	else if (in->codec == CODEC_OPUS)
 		r = opus_initialize(in, par, n);
 	else
-		ajm_stop("sceAjmBatchStart: an initialize job for codec %u: only ATRAC9 (1) and Opus (24) are decoded "
-			 "(instance %#x)\n", in->codec, in->id);
+		ajm_stop("sceAjmBatchStart: an initialize job for codec %u: only ATRAC9 (1) and Opus (24) have one "
+			 "(codec 0, MP3, is set up by its run; instance %#x)\n", in->codec, in->id);
 	if (r) {
 		/* Ariel's rule for both codecs: a refused initialize leaves the instance not initialized */
 		in->initialized = 0;
@@ -1013,7 +1321,20 @@ static void job_clear(struct ajm_instance *in, void *sb)
 {
 	common_reset(in);       /* the gapless total and skip are kept */
 	if (in->initialized) {
-		if (in->codec == CODEC_ATRAC9) {
+		if (in->codec == CODEC_MP3) {
+			if (in->mp3)
+				avcodec_flush_buffers(in->mp3);
+#if MP3_MUT(2)           /* control: the first stream's format kept across ClearContext */
+			/* the defect: no reset; the pooled instance keeps the old channels and rate */
+#else
+			/* the next run's stream is probed again: a pooled instance may change its format */
+			in->initialized = 0;
+			in->channels = 0;
+			in->rate = 0;
+			in->mp3_tag_left = 0;
+			in->mp3_synced = 0;
+#endif
+		} else if (in->codec == CODEC_ATRAC9) {
 #if AJM_MUTATION != 5
 			at9_renew(in, "ClearContext");
 #endif
@@ -1028,8 +1349,12 @@ static void job_run(struct ajm_instance *in, const struct ajm_buffer *bin, unsig
 		    unsigned nout, void *sb, int log)
 {
 	if (!in->initialized) {
-		sb_result(sb, RES_NOT_INIT);
-		return;
+		if (in->codec == CODEC_MP3) {
+			mp3_prepare(in, bin, nin);      /* implicit decoder setup from the stream */
+		} else {
+			sb_result(sb, RES_NOT_INIT);
+			return;
+		}
 	}
 	struct run rc = { .in = in, .enc = encoding_of(in) };
 	if (rc.enc > 2)
@@ -1052,6 +1377,8 @@ static void job_run(struct ajm_instance *in, const struct ajm_buffer *bin, unsig
 	if (nin || nout) {
 		if (in->codec == CODEC_ATRAC9)
 			at9_run(&rc);
+		else if (in->codec == CODEC_MP3)
+			mp3_run(&rc);
 		else
 			opus_run(&rc);
 	}

@@ -31,7 +31,7 @@ ARIEL_FFMPEG_CONF_OPTS = \
 	--disable-avdevice --disable-avfilter --disable-network \
 	--disable-autodetect --disable-hwaccels \
 	--disable-everything \
-	--enable-decoder=h264,hevc,vp9,aac,opus \
+	--enable-decoder=h264,hevc,vp9,aac,opus,mp3,mp3float \
 	--enable-demuxer=mov,matroska \
 	--enable-parser=h264,hevc,vp9,aac,opus \
 	--enable-protocol=file \
