@@ -85,9 +85,8 @@ The system update and fixes only (the number: `docs/DECISIONS.md`, 2026-12-27). 
 | A monitor that comes late; a restart after a kernel panic | in; the first tested in QEMU only; `os/README/boot-system.md` |
 | libSceAcm's panner jobs | in; CPU tests only; `research/libSceAcm-spec.md` |
 
-**What remains:** the
-publication (`docs/RELEASE.md`, "Checklist: a version", steps 4 to 10). An update from the launcher's
-screen against the real GitHub can only be seen once this version is published.
+**Published on 2026-12-28.** The same day the board updated itself to it from the launcher's screen,
+from the real GitHub. The next version is 0.2.0 (`docs/DECISIONS.md`, 2026-12-27: a new feature).
 
 ## The order
 

@@ -10,7 +10,7 @@ This file is the index (split on 2026-11-23, `docs/DOC-RULES.md`): each part bel
 
 ## Parts
 
-- [`TODO/now.md`](TODO/now.md): Now: where the project stands, the 2026-11-12 course, what is open on each track, the offline queue (15 open `[ ]`, 0 in progress `[~]`, 13 done `[x]`)
+- [`TODO/now.md`](TODO/now.md): Now: where the project stands, the 2026-11-12 course, what is open on each track, the offline queue (14 open `[ ]`, 0 in progress `[~]`, 14 done `[x]`)
 - [`TODO/part1-phases-0-5.md`](TODO/part1-phases-0-5.md): Part I, environment and Phases 0 to 5 (all done, tags `phase0-done` to `phase5-done`) (18 open `[ ]`, 0 in progress `[~]`, 43 done `[x]`)
 - [`TODO/part1-phase6-image.md`](TODO/part1-phase6-image.md): Part I, Phase 6: the mini system image (PREEMPT_RT, init, Buildroot, USB stick; track `os`) (36 open `[ ]`, 4 in progress `[~]`, 44 done `[x]`)
 - [`TODO/part1-phase7-shell.md`](TODO/part1-phase7-shell.md): Part I, Phase 7: console shell, MVP slice, overlay plane, title end notice (up to the system UI's design item) (31 open `[ ]`, 1 in progress `[~]`, 28 done `[x]`)

@@ -7,7 +7,7 @@ soon as possible as **0.1.1**, which carries steps 1 to 5. Steps 1 and 2 are don
 and tested offline (`shell/README.md`, "The system update"); the screens of 5
 are written (approved by the author on 2026-12-27; `DESIGN/screens.md` "Settings, System Software") and made a whole update in QEMU. **On the
 board, 2026-12-28: the loader's way back and the update from the published 0.1.0 with real saves** (step 6 below).
-Left of step 6: an update from the screen on the board, once 0.1.1 is published.
+Step 6 ended the same day: the published 0.1.1 installed from the launcher's screen, from the real GitHub.
 
 ## Why
 
@@ -164,8 +164,10 @@ Each with a test, a control and the review gate. All but the board parts of 1 an
    layout, and the next restart came through it. All 1509 files of the data partition and 335 of the games partition had the
    same SHA-256 before the update, after it and after that restart. The same day 0.1.1's own `ariel-update`, by hand in that
    system, installed the 0.1.1 image of 2200163 beside it in 11 s: one restart, marked good after 60 s, the 1509 data files
-   the same, About shows 0.1.1 and a game opened (the author). Left: an update from the screen on the board, which
-   needs a published release with a manifest (the page asked GitHub and said that there is none yet).
+   the same, About shows 0.1.1 and a game opened (the author). Last, with 0.1.1 published,
+   the author's official drive went from 0.1.1-dev to it from the launcher's screen, from the real GitHub: the installed file
+   has the published SHA-256, marked good, About shows 0.1.1 and title E opened. Not seen on the board: the way back when it
+   is the launcher that fails.
 7. After 0.1.1: **the USB folder** (point 5), and **the SSD** (QEMU, with steps 8 and 9 of the
    paused install).
 

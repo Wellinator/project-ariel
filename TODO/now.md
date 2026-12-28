@@ -247,10 +247,10 @@ day, `docs/DECISIONS.md`). Phases 0-5 and the Phase 7 MVP are closed with tags.
     (`drm_atomic_helper.c`, amdgpu_dm, `drm_lease.c`) and why the recovery modeset does not end it,
     offline; then a proposal with a board case ready (`docs/BOARD-FACTS/input-and-display.md`, "The system's overlay
     beside a leased title's flips")
-  - [ ] **0.1.1**: the publication (the image of 2200163 passed on the board 2026-12-28; only documents changed since)
-    (`docs/ROADMAP.md`, "0.1.1"; `docs/RELEASE.md`, "Checklist: a version", steps 4 to 10)
-  - [ ] The system update: an update from the screen on the board, once 0.1.1 is published (the first with a manifest)
-    (`sdk/PROPOSAL-system-update.md` step 6; the rest of step 6 passed on 2026-12-28)
+  - [x] **0.1.1** published on 2026-12-28, and installed on the board from the launcher's screen, from the real GitHub
+    (`sdk/PROPOSAL-system-update.md` step 6)
+  - [ ] The release build faster and smaller (the author, 2026-12-28; before 0.2.0): the cross compiler made once, a cache
+    filled on `main`, KVM for the boot test, each package's build folder removed once installed (`docs/RELEASE.md`)
   - [ ] First boot of a fresh drive (board, 2026-12-28; the code is 0.1.0's): `wgpcheck FAIL fused: factory-record: write
     failed`, `/system_data/priv/arielos` is not there yet when the record is written (`os/init/wgp_boot.h`)
   - [ ] The launcher on any screen mode (2026-12-27, CPU; `sdk/PROPOSAL-display-plane.md` amendment 1): on the
