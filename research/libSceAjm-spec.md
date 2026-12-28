@@ -240,8 +240,8 @@ as in AnyPS5 (its note line 69).
 
 **Not decoded yet** (the run stops at the instance's initialize job, by name):
 
-- MP3 (0) and AAC (2): AnyPS5 has them (FFmpeg); no title of Ariel's has reached them. The image's
-  FFmpeg has `aac` and not `mp3`.
+- AAC (2): AnyPS5 has it (FFmpeg); no title of Ariel's has reached it. The image's FFmpeg has
+  `aac`. MP3 (0) has no initialize job; its runs set it up from the stream ("MP3" below).
 - 14 (Wwise's hardware Vorbis by title D's code), 23 and the rest: 14 in no source.
 
 **Test** (`system/test_ajm.c`, 230 checks with the 34 of the contexts and instances and the 65 of
@@ -345,6 +345,49 @@ rebuilds tables shared by all decoders when one is made.
   tests); a console's answer to a job with less room than a frame (AnyPS5's whole-frame rule
   followed); multichannel configs; the vibration configs' PCM (only zeros, against vgmstream's
   own decode); the time a decode takes on the board.
+
+## MP3 (codec 0, implicit, 2026-12-28)
+
+Ariel's own path (no console source describes a codec-0 job's bytes or answers; FFmpeg's
+`AV_CODEC_ID_MP3` decoder and the ISO/IEC 11172-3 and 13818-3 Layer III frame header are the
+sources). The image's FFmpeg recipe enables `mp3` and `mp3float` (previously only `aac` and
+`opus` were present).
+
+- **Setup from the stream.** A codec-0 instance gets no Initialize job: its first run opens
+  FFmpeg's MP3 decoder and reads the format from the stream's frame header (`research/
+  clean-room` holds no MP3 facts; the frame header fields and tables are the standard's). The
+  job returns `0x1` (not initialized) only if the decoder cannot be opened, which stops the run
+  by name. A frame header at the input's start (or after an ID3v2 tag) gives the channels
+  (mono/stereo) and sample rate; a header with not enough bytes after it for its next header
+  answers the format and the run returns `0x8` until the next header arrives. Format changes are
+  detected again after ClearContext and when a later job's stream changes channels or rate; the
+  decoder is flushed and held PCM dropped.
+- **ID3v2 tags.** An ID3v2 tag at the start (header `ID3`, size in its four synchsafe bytes) is
+  skipped and counted in the job's consumed bytes. A tag that extends past the job's input leaves
+  `tag_left` in the instance; later jobs skip those bytes first and count them as consumed. A tag
+  cut in the middle returns `0x8` and advances by what the job carried.
+- **Frames and sync.** Input is one byte stream of whole Layer III frames; the frame length and
+  guard bits follow the header (MPEG-1: 144 * bitrate * 1000 / rate + padding, 1152 samples;
+  MPEG-2/2.5: 72 * bitrate * 1000 / rate + padding, 576 samples). Invalid bytes are skipped one
+  at a time (`0x2` in the result, the consumed count includes them). A first sync is accepted
+  only when the header that follows the first frame's length is a valid header too; until then
+  the job returns `0x8` without consuming the frame. Each accepted frame is one FFmpeg packet;
+  decoded frames are interleaved to the instance's PCM encoding (flags bits 7-9: 0 S16, 1 S32,
+  2 float) and go through the same held-PCM, gapless, resampler and output-buffer rules as Opus
+  and ATRAC9. Result bits: `0x2` skipped bytes or a decoder error, `0x8` a header/tag/frame cut by
+  the input (whole frames only are consumed), `0x10` no output room (nothing consumed for that
+  frame); a job with nothing to do and no result is `0x8`. The stream record carries consumed
+  input bytes, output bytes and decoded PCM frames since the last reset.
+- **Test** (`system/test_ajm_mp3.c`): synthetic vectors (8 MPEG-1 Layer III 32 kHz mono frames,
+  4 stereo frames), exact S16 comparison with FFmpeg's own `mp3float` decode (the same decoder, so
+  this judges framing, held samples, tags and the counts, not a second decoder's rounding); frames
+  cut mid-frame, header-only, a tag before frames, tags across three jobs, no room, room for one
+  frame, a false sync header, mono -> stereo -> mono after ClearContext and on later jobs. It
+  also checks one job per shape. Controls `test_ajm_mp3_m1` (rest of a tag forgotten between jobs),
+  `m2` (first format kept after ClearContext and on a later stream), `m3` (first format kept on a
+  later stream), each must fail its checks. **Not judged**: any console behaviour (no source); MP3
+  resampling (the generic resampler path is not exercised with MP3); an independent decoder's
+  PCM.
 
 ## Title F's use (2026-12-08)
 
