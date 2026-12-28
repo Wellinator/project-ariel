@@ -30,6 +30,8 @@ TYPE_PS4, TYPE_PS5 = 1, 0x00020001  # the container's type word
 STORE_PS5 = 0x80                    # first block, byte 5
 PFS_MAGIC = 0x01332A0B              # image superblock + 8, little-endian
 PFS_ENCRYPTED = 0x4                 # image superblock + 0x1C, the mode word
+PFS_VERSION = {"PS4": 1, "PS5": 2}  # image superblock + 0
+IMAGE_PS5 = 0x10000                 # the PS5 image's place, always
 PLAIN_SEED = b"PPRPLAIN-NOAUTH!"    # image superblock + 0x370: a clear image whose mode word still says encrypted
 ID_PARAM_SFO, ID_ICON, ID_PARAM_JSON = 0x1000, 0x1200, 0x2000
 KIND_PS4 = {"gd": "base", "gp": "update", "ac": "add-on"}
@@ -180,14 +182,17 @@ class Container:
         return self.src.read(self.base + at, size, f"entry {ident:#06x}")
 
 
-def image_state(src, c, superblock, ps5):
+def image_state(src, c, superblock, platform):
     """clear, encrypted, or unreadable (no image superblock where one belongs)."""
     if not c.image <= superblock <= c.image + c.image_size - 0x380:
         raise damaged("the image's superblock is outside the image")
     b = src.read(superblock, 0x380, "the image's superblock")
     if struct.unpack_from("<Q", b, 8)[0] != PFS_MAGIC:
         return "unreadable"
-    if not struct.unpack_from("<H", b, 0x1C)[0] & PFS_ENCRYPTED or ps5 and b[0x370:0x380] == PLAIN_SEED:
+    version, = struct.unpack_from("<Q", b, 0)
+    if version != PFS_VERSION[platform]:
+        raise Refused("unknown-format", f"image version {version} is not known on the {platform}")
+    if not struct.unpack_from("<H", b, 0x1C)[0] & PFS_ENCRYPTED or platform == "PS5" and b[0x370:0x380] == PLAIN_SEED:
         return "clear"
     return "encrypted"
 
@@ -228,7 +233,7 @@ def read_ps4(src, c, base_name, row):
     read_icon(c, row)
     if c.image < c.end:
         raise damaged("the image starts inside the entries' area")
-    row["image"] = image_state(src, c, c.image, False)
+    row["image"] = image_state(src, c, c.image, "PS4")
 
 
 def read_ps5(src, first, base_name, row):
@@ -243,7 +248,7 @@ def read_ps5(src, first, base_name, row):
     c = Container(src, at)
     if c.type != TYPE_PS5:
         raise Refused("unknown-format", f"container type {c.type:#x} in a PS5 package")
-    if (image, image_size) != (c.image, c.image_size) or image + image_size > at:
+    if (image, image_size) != (c.image, c.image_size) or image != IMAGE_PS5 or image + image_size > at:
         raise damaged("the first block and the container disagree on the image's place")
     row["private"]["content_id"] = c.content_id
     row["kind"] = KIND_PS5.get(c.content_type, "unknown")
@@ -257,7 +262,7 @@ def read_ps5(src, first, base_name, row):
     row["version"] = text(j.get("contentVersion"))
     row["private"].update(name=ps5_name(j), title_id=j.get("titleId"))
     read_icon(c, row)
-    row["image"] = image_state(src, c, superblock, True)
+    row["image"] = image_state(src, c, superblock, "PS5")
 
 
 def read_exfat(src, row):
@@ -311,6 +316,8 @@ def read_package(f, size, base_name=""):
             row["platform"] = "PS4"
             read_ps4(src, c, base_name, row)
         else:
+            if re.search(r"_[1-9]\d*\.pkg$", base_name, re.I):
+                raise Refused("incomplete-split", "named as a later part of a split package")
             raise Refused("unknown-format", "wrong magic: not a package")
         row["verdict"] = row["verdict"] or verdict(row)
         row["why"] = REASONS[row["verdict"]]

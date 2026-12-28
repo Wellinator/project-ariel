@@ -152,6 +152,9 @@ def checks(m):
     is_("PS4 image of no size", put(ps4(), 0x418, ">Q", 0), "damaged", "outside the image")
     is_("PS5 superblock outside the image", put(ps5(), 0x20, "<Q", 0x22000), "damaged", "outside the image")
     is_("PS5 image's place told twice, differently", put(ps5(), 0x10, "<Q", 0x8000), "damaged", "disagree")
+    is_("PS5 image over the first block", put(put(put(ps5(), 0x10, "<Q", 0), 0x20, "<Q", 0), 0x20410, ">Q", 0), "damaged", "disagree")
+    is_("an image version nobody names", put(ps5(), 0x10000, "<Q", 99), "unknown-format", "image version 99")
+    is_("a later part of a split package", bytes(64), "incomplete-split", name="x_1.pkg")
     is_("PS4 image inside the entries", put(ps4(), 0x410, ">Q", 0x2000), "damaged", "inside the entries")
     is_("the PS5's clear mark on a PS4 image", ps4(mode=0xD, seed=b"PPRPLAIN-NOAUTH!"), "encrypted-image")
     # 50 rows that all name the same 900 bytes
@@ -248,7 +251,7 @@ MUTANTS = [
     (" and c.flags & PATCH_FLAGS", " and False", "PS5 update, by its flag"),
     ("if room < 0:", "if False:", "overlapping param.sfo rows"),
     ("if at + size > end:", "if False:", "entry past the end"),
-    (" or ps5 and b[0x370:0x380] == PLAIN_SEED", "", "PS5 application, marked clear"),
+    (' or platform == "PS5" and b[0x370:0x380] == PLAIN_SEED', "", "PS5 application, marked clear"),
     ('if row["store"]:', "if False:", "PS5 store package"),
     ("if not inside(a.details, private):", "if False:", "--details outside private/ is refused"),
     ('version = row["version"] if re.fullmatch(r"[0-9.]{1,10}", row["version"] or "") else "-"',

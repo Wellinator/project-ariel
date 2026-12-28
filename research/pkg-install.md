@@ -11,7 +11,7 @@ PS4 title is a later stage, outside this track (section 5).
   packages (FPKG), built from the owner's own dumps. Retail store packages need Sony's keys and
   stay outside the project's legal limits (`README.md`, "What Ariel is not").
 - Both package kinds the author holds are in scope for **install**: PS5 packages (add-ons; corrected
-  2026-12-28, this line said homebrew) and PS4 packages (FPKG of a backwards-compatible title). Only PS5 titles **run** on Ariel today.
+  2026-12-28, this line said homebrew) and PS4 packages (of a backwards-compatible title). Only PS5 titles **run** on Ariel today.
 - The package file and anything extracted from it stay in `private/` and on the board. This file
   names no title id and no content id (title labels only, `CONTRIBUTING.md`, "The limits that never move").
 
@@ -37,7 +37,8 @@ PS4 title is a later stage, outside this track (section 5).
 
 ## 3. Observed on the author's PS4 package (title P, 2026-12-15)
 
-Title P: a PS4 open-world title, the author's own dump as an FPKG, version 1.00, 85.3 GB
+Title P: a PS4 open-world title as a package, version 1.00 (where it came from: open, point 8 of
+`sdk/PROPOSAL-pkg-install.md`), 85.3 GB
 (79.4 GiB). Read only (header, entry table, 8 bytes of each entry, 1 MiB samples of the image);
 nothing extracted or decrypted. The tool since 2026-12-28: `tools/pkg/pkgread.py`.
 
@@ -53,14 +54,15 @@ Fields P2 reads. "Observed" = consistent on the files held (four PS4, six PS5).
 | Entries `0x1000` `param.sfo`, `0x1200` `icon0.png`, `0x2000` `param.json` | the table | OP and PI (PS4), LP (PS5); observed |
 | `param.sfo` keys `TITLE`, `TITLE_ID`, `VERSION`, `APP_VER` | `param.sfo` | PI; observed. The update's new version is in `APP_VER`; an add-on has only `VERSION` |
 | PS4 container: the image is after the entries' area | `0x410` | observed (four files) |
+| PNG: signature; `IHDR` first, width and height at 16 and 20 | `icon0.png` | W3C, "Portable Network Graphics (PNG) Specification", the signature and the `IHDR` chunk; observed |
 | `param.sfo`: key table, value table, count; 16-byte rows | `0x08`, `0x0C`, `0x10`; from `0x14` | PI; observed |
 | The number format `0x0404` in a row (2 bytes at `+2`) | row | observed (PI reads its high byte only) |
 | `CATEGORY`: `gd` application, `gp` its patch, `ac` additional content | `param.sfo` | PI; observed on one, one and two files |
 | PS5 content types `0x20` application, `0x21`, `0x22` add-on | `0x74` | LP; `0x21` observed |
 | PS5 update: a container flag bit, `0x40000000` subsequent patch, `0x00100000` first patch | `0x78` | AM (PS5, the first bit), OP (both names, PS4); observed set on the PS4 update, clear on the other nine; no PS5 base title or update seen |
 | PS5 update of changed blocks: magic `\x7FLIH`, total size (little-endian) | `0x00`, `0x18` | AM, single source; not observed |
-| PS5 first block (little-endian): byte `0x05`, image's place and size `0x10`, `0x18`, superblock's place `0x20`, container's place `0x58` | first block | LP; observed, except `0x80` (store) |
-| Image superblock (little-endian): magic, mode, bit `0x4` = encrypted | `+0x08`, `+0x1C` | SP (the places and the bit); the magic's value `0x01332A0B` and `0x0D`: observed on all ten |
+| PS5 first block (little-endian): byte `0x05`, image's place (always `0x10000`) and size `0x10`, `0x18`, superblock's place `0x20`, container's place `0x58` | first block | LP; observed, except `0x80` (store) |
+| Image superblock (little-endian): magic, mode, bit `0x4` = encrypted | `+0x08`, `+0x1C` | SP (the places and the bit); version at `+0x00`: 1 on PS4 (observed), 2 on PS5 (LP; observed); the magic's value `0x01332A0B` and `0x0D`: observed on all ten |
 | A PS5 image left in clear although its mode is `0x0D`: a fixed 16-byte text in the seed's place | superblock `+0x370` | LP section 4.1, single source; **not observed** |
 | A split PS5 package: `_0`, `_1`, ... hold the first block and the image, `_sc` the container | file names | LP section 10, single source; not observed |
 | exFAT boot sector: name, volume length in sectors, sector size as a power of two (9 to 12), signature `55 AA` | 3, 72, 108, 510 (decimal) | MS; observed on three images |

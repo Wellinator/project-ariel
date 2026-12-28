@@ -72,7 +72,7 @@ reading, commits not recorded except the first). The addresses of ShadowMountPlu
 | Way in | Settings > System > Debug Settings > Game > Package Installer | 4: amithm3 README, ps5upload changelog |
 | Sources | USB. Network only through homebrew (etaHEN: port 9090, web page on 12800, both off by default). An internal `/data/pkg` is documented for the PS4 (GoldHEN) | 4. Folders scanned on USB: **not known** |
 | Destination | The drive of Settings > Storage > Installation Location | 4: ps5upload FAQ |
-| Installed as | `/user/app/<id>/app.pkg`, updates in `/user/patch/<id>/`, add-ons in `/user/addcont/<id>` | 4: ps5upload FAQ; PS5-Cleanup (add-ons: a comment only) |
+| Installed as | `/user/app/<id>/app.pkg`, updates in `/user/patch/<id>/`, add-ons in `/user/addcont/<id>` | 4: ps5upload FAQ; PS5-Cleanup (add-ons: a comment only). **Sources differ on updates**: amithm3 says a changed-blocks (`\x7FLIH`) update is merged into the installed `app.pkg`, with no `/user/patch` folder |
 | Progress | A queue, one package at a time, a bar; the system does the work and the menu polls it | 4: etaHEN `pkg-writeup.md` |
 | Errors | A code. Official: CE-107527-2 "Installation failed", CE-100028-1 not enough SSD space. Internal: `0x80A3xxxx` | official: playstation.com error list; internal, 4: ps5upload `hints.c` |
 | Order | Base, update, add-ons | 4: ps5upload FAQ |
@@ -132,7 +132,7 @@ Only Package Installer is in the first version. The other stock entries of the P
 ### 6. Updates, add-ons and PS4
 
 - **6A (recommended): base titles first.** Updates and add-ons are recognised and refused with their own reason.
-  Each then gets its own step: an update needs `/user/patch` over the base; an add-on needs
+  Each then gets its own step: an update needs `/user/patch` over the base, or merging into it (the sources differ, "What the PS5 does"); an add-on needs
   `/user/addcont` and `libSceAppContent`.
 - 6B: all at once.
 - PS4 (decided 2026-12-15): installed and listed, marked "cannot run yet", when its image is readable.
