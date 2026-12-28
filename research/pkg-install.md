@@ -8,7 +8,7 @@ PS4 title is a later stage, outside this track (section 5).
 ## 1. Scope and legal limit
 
 - Only packages **not encrypted with the console's keys**: homebrew packages and community "fake"
-  packages (FPKG), built from the owner's own dumps. Retail store packages need Sony's keys and
+  packages (FPKG), and of these only the ones built from the owner's own dumps. Retail store packages need Sony's keys and
   stay outside the project's legal limits (`README.md`, "What Ariel is not").
 - Both package kinds the author holds are in scope for **install**: PS5 packages (add-ons; corrected
   2026-12-28, this line said homebrew) and PS4 packages (of a backwards-compatible title). Only PS5 titles **run** on Ariel today.
