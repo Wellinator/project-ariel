@@ -9,7 +9,8 @@ PS4 title is a later stage, outside this track (section 5).
 ## 1. Scope and legal limit
 
 - Only packages **not encrypted with the console's keys**: homebrew packages and community "fake"
-  packages (FPKG), and of these only the ones built from the owner's own dumps. Retail store packages need Sony's keys and
+  packages (FPKG). The condition of use is copies of games one owns; Ariel cannot check who made a
+  package (`sdk/PROPOSAL-pkg-install.md`, "To decide" 8). Retail store packages need Sony's keys and
   stay outside the project's legal limits (`README.md`, "What Ariel is not").
 - Both package kinds the author holds are in scope for **install**: PS5 packages (add-ons; corrected
   2026-12-28, this line said homebrew) and PS4 packages (of a backwards-compatible title). Only PS5 titles **run** on Ariel today.
@@ -38,7 +39,7 @@ PS4 title is a later stage, outside this track (section 5).
 
 ## 3. Observed on the author's PS4 package (title P, 2026-12-15)
 
-Title P: a PS4 open-world title as a package, version 1.00 (where it came from is not recorded), 85.3 GB
+Title P: a PS4 open-world title as a package, version 1.00 (the author does not say which packages are from his backups), 85.3 GB
 (79.4 GiB). Read only (header, entry table, 8 bytes of each entry, 1 MiB samples of the image);
 nothing extracted or decrypted. The tool since 2026-12-28: `tools/pkg/pkgread.py`.
 
@@ -133,7 +134,7 @@ The four PS4 packages held (title P, its update, two add-ons) have the mode word
 | P3 | Image decryption for packages not bound to console keys | a known block decrypts to a valid PFS structure; control: a wrong key gives a refused superblock / inode table |
 | P4 | P4a: an exFAT disk image copied whole and mounted. P4b: the PFS file system of a package, walked and read in place | `sdk/PROPOSAL-pkg-install.md`, "Steps and checks" |
 | P5 | `sdk/PROPOSAL-pkg-install.md` (rule 4): where install runs (PC tool vs. on the board, closest to the PS5: the console installs on itself), space checks, the library entry (`/user/app/<id>`, `appmeta`, `app.db`, as `ariel_copy` does), PS4 metadata (`param.sfo`) in the library | approved by the author |
-| P6 | Install on the board into the library; a PS5 homebrew package first, then title P | the title is listed with its art; a PS5 package's title starts; title P is listed and marked "PS4, cannot run yet" |
+| P6 | Install on the board into the library; homebrew packages made for the test, a PS5 one and a PS4 one | the title is listed with its art; the PS5 title starts; the PS4 one is listed and marked "PS4, cannot run yet" |
 
 Space: title P's package is 85.3 GB; the board's USB disk had 643 GB free on 2026-12-15.
 The PC's C: drive is not a place for packages (it filled during the download of 2026-12-15).

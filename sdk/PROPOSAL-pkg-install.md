@@ -10,7 +10,8 @@ caminhos conforme o PS5"). No point is open.
 
 A Debug Settings page in the launcher with a Package Installer, as on a PS5 with debug settings
 enabled: list the packages on a drive, install the chosen ones, see them in the library
-(the author, 2026-12-28). Only packages already decrypted, or homebrew, from the owner's own copies.
+(the author, 2026-12-28). Which packages: option 1C below; the condition of use is
+copies of games one owns.
 
 ## Main finding
 
@@ -66,7 +67,7 @@ No official document describes this menu. "4" = reverse engineering or user guid
 2026-12-28 at the head of: amithm3 `github.com/amithm3/ps5-fpkg-update-rebuild` (`fb5cc83`), ps5upload
 `github.com/phantomptr/ps5upload`, etaHEN `github.com/etaHEN/etaHEN`, PS5-Cleanup
 `github.com/xXBneutzerNameXx/PS5-Cleanup`, GoldHEN `github.com/GoldHEN/GoldHEN` (addresses added after the
-reading, commits not recorded except the first). The addresses of ShadowMountPlus and the ps5-payload-dev list were not recorded.
+reading, commits not recorded except amithm3's; ps5upload's FAQ was read again at `dcecf33`). The addresses of ShadowMountPlus and the ps5-payload-dev list were not recorded.
 
 | Point | PS5 | Level |
 |---|---|---|
@@ -182,7 +183,7 @@ Only Package Installer is in the first version. The other stock entries of the P
 | P4b | The package image (clear, or opened by P3): walk and read in place, under `/app0` | a package made for the test; control: a damaged inode refused |
 | P5 | This proposal approved | the author |
 | P6 | The board: install, list, start, cancel, delete, pulled drive | the author, one test at a time |
-| later | updates; add-ons; mount in place; network | own proposals |
+| later | updates; add-ons; mounting on the source drive (2B); network | own proposals |
 
 ## Deviations to record
 
@@ -193,11 +194,12 @@ Ariel's own error reasons; disk images accepted; a reader of Ariel's own under `
 1. ~~What can be installed~~: **1C**, decided 2026-12-28.
 2. ~~How a title is installed~~: **2C**, the PS5's way, decided 2026-12-28. Unpacking is not shipped.
 3. ~~Where~~: **3A**, the Installation Location setting, decided 2026-12-28.
-4. ~~Sources~~: **4A**, the root and the other places the PS5 reads, decided 2026-12-28.
+4. ~~Sources~~: **4A**, the drive's root and `/data/pkg` (our reading of "pasta raiz e demais"), decided 2026-12-28.
 5. ~~Debug Settings~~: **5A**, always visible, decided 2026-12-28.
 6. ~~Order~~: **6A**, base titles first, decided 2026-12-28.
 7. ~~Disk images~~: exFAT images are installable too, decided 2026-12-28 (an addition to the PS5's menu).
-8. ~~Where the files came from~~: closed 2026-12-28. Community packages are supported as a format; Ariel cannot tell
+8. ~~Where the files came from~~: closed 2026-12-28. The author: some packages were made with homebrew tools from his
+   backups, others by the community; he does not say which and supplies no backups. Community packages are supported as a format; Ariel cannot tell
    who made a package and does not ask; whoever installs one answers for it. The project's rule (copies of games one
-   owns) stays as the stated condition of use. The author supplies no backups for tests, so P3 and P4 are built and
+   owns) stays as the stated condition of use. Our consequence: P3 and P4 are built and
    tested on packages and images made for the test from homebrew content, with the community's tools.

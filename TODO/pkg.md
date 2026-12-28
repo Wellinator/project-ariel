@@ -16,7 +16,7 @@ section 5).
 - [ ] **P3**: the image's decryption for packages not bound to console keys.
 - [ ] **P4**: P4a, an exFAT image copied whole and mounted; P4b, the PFS file system of a package, read in place.
 - [x] **P5** (2026-12-28): `sdk/PROPOSAL-pkg-install.md`, every point decided by the author.
-- [ ] **P6**: install on the board (a PS5 homebrew package first, then title P, listed as
-      "cannot run yet").
+- [ ] **P6**: install on the board (homebrew packages made for the test: a PS5 one that starts, a PS4 one
+      listed as "cannot run yet").
 - [ ] **Later stage, not this track**: running PS4 titles (gfx1013 backwards compatibility modes
       to research; `research/pkg-install.md` section 5).
