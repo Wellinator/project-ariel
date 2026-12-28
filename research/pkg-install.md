@@ -10,8 +10,8 @@ PS4 title is a later stage, outside this track (section 5).
 - Only packages **not encrypted with the console's keys**: homebrew packages and community "fake"
   packages (FPKG), built from the owner's own dumps. Retail store packages need Sony's keys and
   stay outside the project's legal limits (`README.md`, "What Ariel is not").
-- Both package kinds the author holds are in scope for **install**: PS5 packages (homebrew) and
-  PS4 packages (FPKG of a backwards-compatible title). Only PS5 titles **run** on Ariel today.
+- Both package kinds the author holds are in scope for **install**: PS5 packages (add-ons; corrected
+  2026-12-28, this line said homebrew) and PS4 packages (FPKG of a backwards-compatible title). Only PS5 titles **run** on Ariel today.
 - The package file and anything extracted from it stay in `private/` and on the board. This file
   names no title id and no content id (title labels only, `CONTRIBUTING.md`, "The limits that never move").
 
@@ -21,7 +21,10 @@ PS4 title is a later stage, outside this track (section 5).
   is the one the PS4 developer wiki gives for "PKG files" (psdevwiki.com/ps4), **taken from memory
   in the session of 2026-12-15, not re-read**. Task P1 reads and cites it (page, date); until then
   section 3's offsets count only as what was observed to be consistent (rank 4, not a source).
-- The PS5 package and its PFS image: not checked yet (`docs/ROADMAP.md`).
+- 2026-12-28: psdevwiki answered HTTP 403, not read. An independent reader (docs.rs `orbis-pkg` 0.1.0,
+  licence not checked) agrees with section 3's offsets, except the name of `0x0C`.
+- The PS5 package: LibProsperoPKG `docs/ps5-pkg-format.md` (GPL-3.0, facts only, read through a
+  summary: P1 reads it again); what the six files showed is in section 3.1.
 - **Licence trap:** most package tools of the scene are GPL (`research/appdb-spec.md` lists
   several, `ps5-pkg-manager` among them). The rule of the GPL rewrite applies
   (`docs/DECISIONS.md`, 2026-12-08): facts only, no code and no tables from a GPL source; every
@@ -67,6 +70,21 @@ The entries:
 What this means for the plan: the library entry (name, icon, background, sound) can be built
 from the clear entries alone, without the image; the install proper needs the image's
 decryption (P3) and its file system (P4).
+
+### 3.1 Observed on six PS5 packages (add-ons, 2026-12-28)
+
+Headers of all six; the entry table of two. Nothing extracted or decrypted.
+
+| What | Value |
+|---|---|
+| First block | `7F 46 49 48` (`\x7FFIH`) at 0; byte `0x05` = 0 |
+| Image superblock | at `0x30000`: version 2, the PFS magic; mode word (`+0x1C`) `0x0D`, encrypted (two of six read) |
+| Container | `\x7FCNT` at `0x80000`, big-endian, type `0x20001`, 15 entries (two of six listed), DRM type `0x10`, content type `0x21` |
+| In clear | `0x2000` `param.json`, `0x1200` PNG, `0x1280` DDS, `0x1001` `plgx` |
+| Flags 1 bit 31 set | ids `0x0400`, `0x0401` |
+| After the container | an XML with the package's configuration and digests |
+
+The four PS4 packages held (title P, its update, two add-ons) have the mode word `0x0D` too.
 
 ## 4. The plan (each task its own step, done when its check and control pass)
 

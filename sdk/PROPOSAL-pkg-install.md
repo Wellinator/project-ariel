@@ -1,0 +1,172 @@
+# Proposal: Debug Settings and the Package Installer (2026-12-28)
+
+Status: **proposed 2026-12-28**. Nothing implemented. Track `pkg` (`TODO/pkg.md`), version 0.2.0 or
+later, after titles I and D. **Point 1 decided 2026-12-28: 1C** (the author: "Os meus PKGs não são cifrados pela
+sony, mas pela comunidade, esses são liberados!"): P3 is in, for community packages only. Points 2-6 open.
+
+## What is needed
+
+A Debug Settings page in the launcher with a Package Installer, as on a PS5 with debug settings
+enabled: list the packages on a drive, install the chosen ones, see them in the library
+(the author, 2026-12-28). Only packages already decrypted, or homebrew, from the owner's own copies.
+
+## Main finding
+
+**None of the ten packages found on the author's disks has a decrypted image.** All are "fake" or
+debug-style packages: made from a decrypted dump, then packed again with an encrypted image. Their
+metadata and art are in clear; every game file is inside the encrypted image. That encryption is the
+community packing tool's, not Sony's store encryption (the author; the header byte agrees for the six
+PS5 files, and a PS4 header cannot show it). Installing them needs plan P3.
+
+The author does hold PS5 titles in a form Ariel may be able to read with no decryption: **three
+exFAT disk images**. Only their boot sector was read (`EXFAT` in clear); their files were not listed.
+
+## Facts
+
+Rank = `docs/PS5-ALIGNMENT.md`, "Evidence levels". "Observed" = read on the author's files on
+2026-12-28 with `private/work/pkg/*.py`: headers of all ten, entry tables of eight (the four PS4, two PS5), plus the whole
+contents of the six small PS5 files for entropy; nothing extracted or decrypted.
+
+### The author's files
+
+| Files | Kind | Header | Image |
+|---|---|---|---|
+| 1 | PS4 base title (`CATEGORY` gd), 1.00 | `\x7FCNT`, content type `0x1A` | encrypted |
+| 1 | PS4 update (`CATEGORY` gp) | `\x7FCNT`, `0x1A`, flags `0x62300000` | encrypted |
+| 2 | PS4 add-ons (`CATEGORY` ac) | `\x7FCNT`, `0x1B` | encrypted, 640 KiB |
+| 6, about 1 MB each | PS5 add-ons of one title | `\x7FFIH`, byte `0x05` = 0; `\x7FCNT` at `0x80000`, `0x21` | encrypted (mode read on 2 of 6; near-8-bit entropy in all 6) |
+| 3 | PS5 titles as disk images | `EXFAT` boot sector | no container encryption at the boot sector |
+
+- "Encrypted": the image superblock's mode word (image + `0x1C`) is `0x0D`. Bit `0x4` is
+  "encrypted" (level 3: shadPS4 `8317cf4`, `src/core/file_format/pfs.h:16-22`, GPL-2.0, fact only).
+- `research/pkg-install.md` section 1 said the author holds PS5 homebrew packages. None was found in the
+  folders searched; the PS5 ones found are add-ons (corrected there on 2026-12-28).
+
+### The formats
+
+| Fact | Source |
+|---|---|
+| PS4: big-endian `\x7FCNT` header; the offsets of `research/pkg-install.md` section 3 agree with an independent reader (except the name of `0x0C`) | docs.rs `orbis-pkg` 0.1.0 `header.rs` (licence not checked); observed |
+| PS5: a 64 KiB little-endian `\x7FFIH` block, the image, a big-endian `\x7FCNT` container, then install data; entry `0x2000` = `param.json` | LibProsperoPKG `docs/ps5-pkg-format.md` (GPL-3.0, fact only); magics, container and `0x2000` observed on the six |
+| PS5 byte `0x05`: `0x80` store, `0x00` debug or fake-signed | same document, single source; the six have `0x00`, no store package was seen |
+| PS5 content types: `0x20` application, `0x21` add-on, `0x22` add-on without data | same; `0x21` observed |
+| PS4: no simple header test tells store from fake | ps5upload FAQ (GPL-3.0) |
+| A delta update can start with `\x7FLIH`; a large package can be split in `_0`, `_1`, `_sc` files | amithm3 README (MIT, single source); LibProsperoPKG document |
+
+psdevwiki could not be read (HTTP 403): no fact here rests on it.
+
+### What the PS5 does
+
+No official document describes this menu. "4" = reverse engineering or user guides from modified consoles.
+
+| Point | PS5 | Level |
+|---|---|---|
+| Way in | Settings > System > Debug Settings > Game > Package Installer | 4: amithm3 README, ps5upload changelog |
+| Sources | USB. Network only through homebrew (etaHEN: port 9090, web page on 12800, both off by default). An internal `/data/pkg` is documented for the PS4 (GoldHEN) | 4. Folders scanned on USB: **not known** |
+| Destination | The drive of Settings > Storage > Installation Location | 4: ps5upload FAQ |
+| Installed as | `/user/app/<id>/app.pkg`, updates in `/user/patch/<id>/`, add-ons in `/user/addcont/<id>` | 4: ps5upload FAQ; PS5-Cleanup (add-ons: a comment only) |
+| Progress | A queue, one package at a time, a bar; the system does the work and the menu polls it | 4: etaHEN `pkg-writeup.md` |
+| Errors | A code. Official: CE-107527-2 "Installation failed", CE-100028-1 not enough SSD space. Internal: `0x80A3xxxx` | official: playstation.com error list; internal, 4: ps5upload `hints.c` |
+| Order | Base, update, add-ons | 4: ps5upload FAQ |
+| Cancel, end notice, deleting the package file | The library exports `CancelInstall`; what the menu offers is **not known** | 4: ps5-payload-dev stub list |
+| Uninstall | Deleting the package file does not remove the title, nor the reverse | 4: ShadowMountPlus README |
+
+### Ariel today
+
+| Fact | Source |
+|---|---|
+| `ariel_copy` has most of an install's machinery: staging folder and rename, space check, progress lines, cancel by SIGTERM, sweep after a power loss, targets `console`, `usb<N>`, `ext1` | `shell/ariel_copy.c` header |
+| On a live disk `ARIEL-DATA` is at most 4 GiB; titles belong on exFAT `ARIEL-GAMES` | `sdk/PROPOSAL-ssd-install.md`, point 1 |
+| No add-on is ever reported as installed | `docs/PS5-ALIGNMENT.md`, "Known deviations" |
+| `CONFIG_BLK_DEV_LOOP` is not in the image's kernel fragment (the final config was not checked); exFAT is | `os/kernel/arielos.fragment:150` |
+
+## Options
+
+### 1. What can be installed
+
+- 1A: what needs no decryption. Packages whose image is not flagged encrypted, and
+  exFAT disk images holding a PS5 title. Everything else is listed with its reason and refused.
+  Install from a disk image is an addition: the PS5's menu takes only packages. On modified consoles
+  ShadowMountPlus mounts such images.
+- 1B: only packages with a clear image. Faithful to the name, but no such file is in hand, so
+  nothing could be tested except on a package made for the test.
+- **1C (decided): 1A plus P3**, opening images packed by the community's tools. Never store packages: no Sony
+  key is used, searched for or accepted. A PS5 store package is refused by its header byte; a PS4 one because
+  its image does not open. `PROJECT.md` "Limits" ("does not obtain, decrypt or distribute games") needs a line
+  saying this, worded by the author. The owner's-own-copies rule does not change.
+
+### 2. How a title is installed
+
+- **2A (recommended first): unpack** into a title folder, through `ariel_copy`'s machinery. Works with the
+  library, Delete and Storage as they are. Costs the title's size again, and the source can then go.
+- 2B: keep the image and mount it. Closer to the PS5 and no second copy, but it needs a loop device
+  in the kernel and mount handling at start, stop and drive removal. Later step (P7).
+
+### 3. Where it is installed
+
+- **3A (recommended): the storage set as Installation Location**, a new setting, as on the PS5. Default: the
+  installed system's console storage; `ARIEL-GAMES` on a live disk.
+- 3B: ask at each install. Fewer settings, not what the sources describe.
+
+### 4. Sources
+
+- **4A (recommended): USB drives and an internal `/data/pkg`**, the top level and one `pkg` folder of each
+  drive (the folders are Ariel's choice: the PS5's are not known). SFTP already reaches `/data`.
+- 4B: 4A plus a network installer. Later and separate: it opens a port that takes files from the LAN.
+
+### 5. Where the menu is
+
+- **5A (recommended): Settings > System > Debug Settings > Game > Package Installer**, always visible.
+- 5B: hidden until enabled. The PS5 shows it only on enabled consoles, but Ariel has no locked state.
+
+Only Package Installer is in the first version. The other stock entries of the PS5's page are not known.
+
+### 6. Updates, add-ons and PS4
+
+- **6A (recommended): base titles first.** Updates and add-ons are recognised and refused with their own reason.
+  Each then gets its own step: an update needs `/user/patch` over the base; an add-on needs
+  `/user/addcont` and `libSceAppContent`.
+- 6B: all at once.
+- PS4 (decided 2026-12-15): installed and listed, marked "cannot run yet", when its image is readable.
+
+## The state contract (this track gives it, the UI track draws it)
+
+- **Package row**: file, storage, size, name, version, icon, platform (PS5 / PS4), kind (base / update / add-on /
+  disk image), verdict (`ready`, or a reason below).
+- **Job**: `queued`, `checking`, `installing` (bytes done / total, file), `finishing`, `done`, `cancelled`,
+  `failed <reason>`. One job at a time, paused while a title runs, as the copy (`sdk/PROPOSAL-title-copy.md` 3A).
+- **Reasons**: `encrypted-store`, `encrypted-image`, `damaged`, `incomplete-split`, `unknown-format`, `update-not-supported`,
+  `add-on-not-supported`, `already-installed`, `no-space`, `source-gone`, `io <errno>`. No CE or `0x80A3` code is shown: these are Ariel's own.
+- **Messages**: `encrypted-store`: "This is a PlayStation Store package. Ariel cannot install it." `encrypted-image`:
+  "Ariel cannot open this package. It may be a store package or be damaged." PS4 store packages get the
+  second: their header does not tell store from fake.
+- **Cancel** removes the staging folder. **Delete** of the title is the existing one. The package file
+  stays unless the person deletes it: its own action, with a confirmation.
+- A damaged file never leaves a partial title in the library.
+
+## Steps and checks
+
+| Step | What | Check and control |
+|---|---|---|
+| P0 | Worktree, branch `track/pkg`, hand-off, table row | done 2026-12-28 |
+| P1 | Cite the formats, licences included; list the files of one disk image, read only | every field used has a source or is marked observed |
+| P2 | The reader on the PC: header, kind, name, icon, verdict | the ten files give the table above; controls: wrong magic, cut table, entry past the end, each refused |
+| P3 | Open the image of a community package, PS4 and PS5 | the opened image has a valid file table; controls: a wrong key and a store-marked header, each refused |
+| P4a | Install from a disk image: exFAT read, tree unpacked | the tree equals the image's listing and sizes; control: a cut image refused |
+| P4b | The package image (clear, or opened by P3): walk and unpack | a package made for the test; control: a damaged inode refused |
+| P5 | This proposal approved | the author |
+| P6 | The board: install, list, start, cancel, delete, pulled drive | the author, one test at a time |
+| later | updates; add-ons; mount in place; network | own proposals |
+
+## Deviations to record
+
+Ariel's own error reasons; disk images accepted; unpacked folders instead of `app.pkg`; the folders scanned.
+
+## To decide
+
+1. ~~What can be installed~~: **1C**, decided 2026-12-28.
+2. Unpack first (**2A**) or mount in place (2B)?
+3. Installation Location setting (**3A**) or ask each time (3B)?
+4. USB and `/data/pkg` (**4A**), or the network too (4B)?
+5. Debug Settings always visible (**5A**) or enabled first (5B)?
+6. Base titles first (**6A**) or everything at once (6B)?

@@ -21,6 +21,7 @@ added 2026-11-10.)
 | Title I's missing imports and its board runs (Part III; since 2026-12-23, `TODO/part3-title-i.md`): the first title whose executable holds hardware ray tracing instructions | `D:\BC-250\Project Ariel-title-i` | `title-i` | `next_prompt-title-i.md` |
 | The GPU clock the PS5's way: clock reading, power model from activity, the kernel's power management (since 2026-11-26, `research/bc250-ps5-power-model.md`) | `D:\BC-250\Project Ariel-power` | `power` | `next_prompt-power.md` |
 | The automatic GPU clock (S9's investigation: run M, the counters' sample, the M-P refit, the policy; then S10), a sub-track of the power track: it branches from `power` and merges back into `power` when done, not into `main` (the author, 2026-12-14) | `D:\BC-250\Project Ariel-power-clock` | `power-clock` | `next_prompt-power-clock.md` |
+| Installing packages: Debug Settings and the Package Installer (since 2026-12-28, `TODO/pkg.md`, `sdk/PROPOSAL-pkg-install.md`) | `D:\BC-250\Project Ariel-pkg` | `track/pkg` | `next_prompt-pkg.md` |
 
 ### Rules for every track
 
