@@ -75,10 +75,11 @@ The system keeps the connector's mode for itself too. The launcher draws 1080 de
 | A source scaled down across is at most 3840 px wide | `dcn201_resource.c` `max_downscale_src_width`, `dc/dpp/dcn201/dcn201_dpp.c` `dpp201_get_optimal_number_of_taps()` |
 | A 1920x1080 picture is 2x at 3840x2160, 1.33x at 2560x1440, 0.67x at 1280x720: inside all three | arithmetic; `shell/picture_test` |
 
-**Unproven on the board: upscaling by the plane.** Only 2:1 down was seen there (title B, 3840x2160 in 2560x1080).
+**On the board, 2026-12-28: the plane scales up** (1280x540 at 2x) **and down** (3840x1620 at 2/3), full screen and steady on the
+2560x1080 monitor (the author; `picture-up`, `picture-down`, `picture-title`). Before, only title B's 2:1 down was seen there.
 If the display refuses the scaled commit, the launcher shows the picture unscaled and centred, or, on a mode smaller
-than the picture, ends with status 21 (1 when the display's check refuses it unscaled too: not the scaling's fault). Board cases ready: `tests/plans/shell-kms.tests`, `picture-up`, `picture-down`,
-`picture-title`, `picture-screen`.
+than the picture, ends with status 21 (1 when the display's check refuses it unscaled too: not the scaling's fault). Still to see: `picture-screen`
+(`tests/plans/shell-kms.tests`), a 4K, 1440p or 720p screen.
 
 **Titles.** A title opens the display itself and places its own buffers (`system/libs/videoout.c` `display_up()`), so it
 does not see the launcher's picture. Every commit of either writes the plane's whole source and place

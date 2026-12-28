@@ -247,9 +247,11 @@ day, `docs/DECISIONS.md`). Phases 0-5 and the Phase 7 MVP are closed with tags.
     (`drm_atomic_helper.c`, amdgpu_dm, `drm_lease.c`) and why the recovery modeset does not end it,
     offline; then a proposal with a board case ready (`docs/BOARD-FACTS/input-and-display.md`, "The system's overlay
     beside a leased title's flips")
+  - [ ] First boot of a fresh drive (board, 2026-12-28; the code is 0.1.0's): `wgpcheck FAIL fused: factory-record: write
+    failed`, `/system_data/priv/arielos` is not there yet when the record is written (`os/init/wgp_boot.h`)
   - [ ] The launcher on any screen mode (2026-12-27, CPU; `sdk/PROPOSAL-display-plane.md` amendment 1): on the
-    board `shell-kms` `picture-up`, `picture-down`, `picture-title`, then `picture-screen` on a 4K, 1440p or 720p
-    screen. Upscaling by the plane is unproven. Then a proposal to scale the overlay plane too: text over a title is
+    board `picture-up`, `picture-down` and `picture-title` passed on 2026-12-28; left: `picture-screen` on a 4K, 1440p or
+    720p screen. Then a proposal to scale the overlay plane too: text over a title is
     half as tall at 4K and too large for its boxes at 720p
   - [ ] Follow-up (found 2026-11-18, `home-open-a`): **title A launched by the launcher (`--auto`)
     sometimes never makes its first draw** (2432 buffers of 245 dwords, black, no save mounted;

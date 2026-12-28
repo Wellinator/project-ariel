@@ -2952,7 +2952,9 @@ picture (covers, buffers, backdrop, blur); the primary plane scales it to the mo
 
 CPU: `picture_test` 15 checks, 4 of them controls: `sdk/src/display.c` itself, its commits taken by a made-up display;
 16 modes by table, 17 888 swept (640x480 to 7680x4320), degenerate ones; the launcher of before fails at 4K, 1440p and
-720p. **No scaled launcher picture has been on the board, and no plane there has scaled up; only title B's 2:1 down has.**
+720p. On the board, 2026-12-28 (image 70b9014, 2560x1080 monitor; the author): 1280x540
+shown 2x and 3840x1620 shown at 2/3 filled the screen, steady; with the first, Cube was started and ended twice, it and the
+launcher full screen each time. The text did not fit at 1280x540, as expected: no screen gets that picture. **Not seen: a 4K, 1440p or 720p screen.**
 
 ### `ariel_copy`: a title copied, moved or deleted (2026-11-22, `sdk/PROPOSAL-title-copy.md` step 1a)
 
@@ -4654,7 +4656,8 @@ System > System Software. The navigation only asks (`NAV_UPDATE`), `launcher.c` 
 again what changed. While `upd_holds` says so, `play_refused` starts no title and Restart and Power off are off (`home.h` `ui_power_rule`).
 Check: `update_screen_test`, 18 checks, 16 controls: the rules and the drawing at 1920 and 2560, on states set by hand.
 `--dump-update STATE[:ROW]` draws each state. In QEMU the image's launcher made a whole update through the page,
-by its buttons (2026-12-27, `os/image/update-screen-test.sh`), on a card that draws nothing. Not judged: the page on a real screen, the
-board, and in `launcher.c` what is held during an install.
+by its buttons (2026-12-27, `os/image/update-screen-test.sh`), on a card that draws nothing. On the board
+(2026-12-28) the page asked the real GitHub twice and said that the server does not have the update (404: 0.1.0 has no manifest), and the
+setting was saved. Not judged: an update through the page on the board, and in `launcher.c` what is held during an install.
 
 Check of the state: `update_run_test`, 30 checks, 41 controls: against a stand-in (also killed, it or the process it started, while a child holds the lock), and every sequence of up to 4 operations with no process. Not judged: `launcher.c`'s loop (it needs the screen).

@@ -195,7 +195,7 @@ audio-holder        | kms | 20  | fuser -v /dev/snd/pcmC0D3p; pgrep -a pipewire;
 launcher-audio      | kms | 200 | bash ./shell/with_audio_device.sh sudo ./shell/ariel_launcher --no-games --seconds 40 --audio required | A short beep on every menu move; after starting Cube and holding Home to leave it, beeps again on the moves; the menu on screen as before?
 launcher-audio-mute | kms | 80  | bash ./shell/with_audio_device.sh sudo ./shell/ariel_launcher --no-games --seconds 20 --audio mute | No beep at all while you moved the selection for these 20 s?
 # sdk/PROPOSAL-display-plane.md amendment 1 (2026-12-27): the launcher's picture scaled to the mode by the primary plane.
-# Scaling UP was never seen on the board. The first three run on the 2560x1080 monitor: --size gives the picture another
+# Scaling up and down passed on the board on 2026-12-28 (the first three, by the author). The first three run on the 2560x1080 monitor: --size gives the picture another
 # size, at the scale another screen would need. Text is not laid out for these sizes (one font pixel per picture pixel):
 # judge the scaling, not the layout. Objective: exit 0, the log's "[screen] the mode 2560x1080 kept; the picture ...
 # scaled by the plane", and no "[warn] the display refused". The pixel checks judge the picture before the plane.
