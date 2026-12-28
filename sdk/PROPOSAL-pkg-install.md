@@ -1,9 +1,10 @@
 # Proposal: Debug Settings and the Package Installer (2026-12-28)
 
-Status: **proposed 2026-12-28**. Implemented so far: the reader on the PC (P2, 2026-12-28). Track `pkg` (`TODO/pkg.md`), version 0.2.0 or
+Status: **approved 2026-12-28**, point by point ("To decide"). Implemented so far: the reader on the PC (P2, 2026-12-28). Track `pkg` (`TODO/pkg.md`), version 0.2.0 or
 later, after titles I and D. **Point 1 decided 2026-12-28: 1C** (the author: "Os meus PKGs não são cifrados pela
 sony, mas pela comunidade, esses são liberados!"): P3 is in, for community packages only. Decided the same day: 4A as
-the PS5 does it, 5A, 7. Open: points 2, 3, 6.
+the PS5 does it, 5A, 7. Decided last: 2C, 3A, 6A ("Vamos seguir os
+caminhos conforme o PS5"). No point is open.
 
 ## What is needed
 
@@ -109,11 +110,11 @@ reading, commits not recorded except the first). The addresses of ShadowMountPlu
 Corrected 2026-12-28, after the author asked which is closest to the PS5: **2C is**. 2B, as first written here, plays
 from the source drive, which is what ShadowMountPlus does, not the PS5's installer.
 
-- **2C (recommended as the final form): copy the package whole to the Installation Location, mount its image when the
+- **2C (decided 2026-12-28, for images and packages alike): copy the package whole to the Installation Location, mount its image when the
   title runs.** The PS5's model. An exFAT image needs only a loop device in the kernel. A package needs a
   reader of its own under `/app0`: Linux has no driver for its file system, and a PS5 image can be packed in Kraken
   blocks (LibProsperoPKG section 3.3), which the CPU would unpack while the title runs: cost not measured.
-- **2A (a first step for packages only): unpack** into a title folder, through `ariel_copy`'s machinery. Works with the
+- 2A (not taken; it was proposed as a first step for packages): unpack into a title folder, through `ariel_copy`'s machinery. Works with the
   library, Delete and Storage as they are, and is the deviation already accepted for installed titles
   (`docs/PS5-ALIGNMENT.md`, "plain folders where the console mounts images"): a title sees only `/app0`. It uses the
   same reading code 2C needs (P3, P4b). Limit: a changed-blocks (`\x7FLIH`) update replaces 64 KiB blocks of the base's
@@ -124,7 +125,7 @@ from the source drive, which is what ShadowMountPlus does, not the PS5's install
 
 ### 3. Where it is installed
 
-- **3A (recommended): the storage set as Installation Location**, a new setting, as on the PS5. Default: the
+- **3A (decided): the storage set as Installation Location**, a new setting, as on the PS5. Default: the
   installed system's console storage; `ARIEL-GAMES` on a live disk.
 - 3B: ask at each install. Fewer settings, not what the sources describe.
 
@@ -145,7 +146,7 @@ Only Package Installer is in the first version. The other stock entries of the P
 
 ### 6. Updates, add-ons and PS4
 
-- **6A (recommended): base titles first.** Updates and add-ons are recognised and refused with their own reason.
+- **6A (decided): base titles first,** then updates, then add-ons: the PS5's order. Updates and add-ons are recognised and refused with their own reason.
   Each then gets its own step: an update needs `/user/patch` over the base, or merging into it (the sources differ, "What the PS5 does"); an add-on needs
   `/user/addcont` and `libSceAppContent`.
 - 6B: all at once.
@@ -177,25 +178,24 @@ Only Package Installer is in the first version. The other stock entries of the P
 | P1 | Cite the formats, licences included; list the files of one disk image, read only | every field used has a source or is marked observed |
 | P2 | The reader on the PC (`tools/pkg/`): header, kind, name, icon, verdict | the ten files give the table above; controls: wrong magic, cut table, entry past the end, each refused |
 | P3 | Open the image of a community package, PS4 and PS5 | the opened image has a valid file table; controls: a wrong key and a store-marked header, each refused |
-| P4a | Install from a disk image: exFAT read, tree unpacked | the tree equals the image's listing and sizes; control: a cut image refused |
-| P4b | The package image (clear, or opened by P3): walk and unpack | a package made for the test; control: a damaged inode refused |
+| P4a | An exFAT disk image: copied whole, mounted read only when the title runs (loop device) | an image made for the test: the mounted tree equals its listing and sizes; control: a cut image refused |
+| P4b | The package image (clear, or opened by P3): walk and read in place, under `/app0` | a package made for the test; control: a damaged inode refused |
 | P5 | This proposal approved | the author |
 | P6 | The board: install, list, start, cancel, delete, pulled drive | the author, one test at a time |
 | later | updates; add-ons; mount in place; network | own proposals |
 
 ## Deviations to record
 
-Ariel's own error reasons; disk images accepted; unpacked folders instead of `app.pkg`; the folders scanned.
+Ariel's own error reasons; disk images accepted; a reader of Ariel's own under `/app0` instead of a mounted package image; the folders scanned.
 
-## To decide
+## To decide (all decided)
 
 1. ~~What can be installed~~: **1C**, decided 2026-12-28.
-2. The PS5's way (**2C**: exFAT images from the start, packages unpacked first, 2A, then moved to 2C), or unpacked
-   folders only (2A)?
-3. Installation Location setting (**3A**) or ask each time (3B)?
+2. ~~How a title is installed~~: **2C**, the PS5's way, decided 2026-12-28. Unpacking is not shipped.
+3. ~~Where~~: **3A**, the Installation Location setting, decided 2026-12-28.
 4. ~~Sources~~: **4A**, the root and the other places the PS5 reads, decided 2026-12-28.
 5. ~~Debug Settings~~: **5A**, always visible, decided 2026-12-28.
-6. Base titles first (**6A**) or everything at once (6B)?
+6. ~~Order~~: **6A**, base titles first, decided 2026-12-28.
 7. ~~Disk images~~: exFAT images are installable too, decided 2026-12-28 (an addition to the PS5's menu).
 8. ~~Where the files came from~~: closed 2026-12-28. Community packages are supported as a format; Ariel cannot tell
    who made a package and does not ask; whoever installs one answers for it. The project's rule (copies of games one

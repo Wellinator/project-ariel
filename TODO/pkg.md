@@ -2,7 +2,7 @@
 
 Part of [TODO](../TODO.md). Track `pkg`, decided 2026-12-15 (the author), **opened 2026-12-28**
 (`D:\BC-250\Project Ariel-pkg`, branch `track/pkg`). The proposal: `sdk/PROPOSAL-pkg-install.md`
-(points 1, 4, 5, 7, 8 decided; 2, 3, 6 waiting for the author). The plan, the facts observed on title P's package and each task's "done when":
+(every point decided on 2026-12-28). The plan, the facts observed on title P's package and each task's "done when":
 `research/pkg-install.md`. Running a PS4 title is a later stage, outside this track (same file,
 section 5).
 
@@ -14,11 +14,9 @@ section 5).
       then PS5). The part P2 uses: 2026-12-28. Open: FPKG key entries, PFS inodes, PFSC.
 - [x] **P2** (2026-12-28, reviewed at `b863d3f`): the package reader on the PC, `tools/pkg/pkgread.py`, with its test and controls.
 - [ ] **P3**: the image's decryption for packages not bound to console keys.
-- [ ] **P4**: the PFS file system, walk and extract.
-- [~] **P5**: `sdk/PROPOSAL-pkg-install.md`, to the author: proposed 2026-12-28, before P1 to P4;
-      points 1, 4, 5, 7, 8 decided, 2, 3, 6 open.
+- [ ] **P4**: P4a, an exFAT image copied whole and mounted; P4b, the PFS file system of a package, read in place.
+- [x] **P5** (2026-12-28): `sdk/PROPOSAL-pkg-install.md`, every point decided by the author.
 - [ ] **P6**: install on the board (a PS5 homebrew package first, then title P, listed as
       "cannot run yet").
-- [ ] **P7** (later): mount the image in place, the PS5's model.
 - [ ] **Later stage, not this track**: running PS4 titles (gfx1013 backwards compatibility modes
       to research; `research/pkg-install.md` section 5).

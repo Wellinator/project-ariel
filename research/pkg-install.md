@@ -1,8 +1,9 @@
 # Installing packages (PKG / FPKG): what is known and the plan
 
 The plan of the package track (`TODO/pkg.md`; the author, 2026-12-15: "Essa feature tornar-se-á
-uma trilha específica"). Installing a package means unpacking it into a folder of the launcher's
-library, where it is a title like any other (`docs/ROADMAP.md`, "Installing PKG files"). Running a
+uma trilha específica"). Installing a package means copying it whole to
+the Installation Location and mounting its image when the title runs, the PS5's way (decided 2026-12-28,
+`sdk/PROPOSAL-pkg-install.md` 2C; until then the plan was to unpack it into a folder). Running a
 PS4 title is a later stage, outside this track (section 5).
 
 ## 1. Scope and legal limit
@@ -130,12 +131,11 @@ The four PS4 packages held (title P, its update, two add-ons) have the mode word
 | P1 | Research: the PS4 package container and PFS (cited, licence of each source), then the PS5's; what an FPKG's key entries hold and how its image key is derived without console keys; PFS inodes, directories and compressed blocks (PFSC) | `research/pkg-install.md` sections 2-3 rewritten with citations; every row of section 3 cited or marked observed |
 | P2 | A reader on the PC (`tools/`): header, entries, names, `param.sfo`; refuses a damaged package | test on a built sample package + control (a corrupted magic, a truncated entry table, an entry past the end: each refused) |
 | P3 | Image decryption for packages not bound to console keys | a known block decrypts to a valid PFS structure; control: a wrong key gives a refused superblock / inode table |
-| P4 | The PFS file system: walk and extract | the extracted tree's file list and sizes equal the image's directory; control: a damaged inode is refused |
+| P4 | P4a: an exFAT disk image copied whole and mounted. P4b: the PFS file system of a package, walked and read in place | `sdk/PROPOSAL-pkg-install.md`, "Steps and checks" |
 | P5 | `sdk/PROPOSAL-pkg-install.md` (rule 4): where install runs (PC tool vs. on the board, closest to the PS5: the console installs on itself), space checks, the library entry (`/user/app/<id>`, `appmeta`, `app.db`, as `ariel_copy` does), PS4 metadata (`param.sfo`) in the library | approved by the author |
 | P6 | Install on the board into the library; a PS5 homebrew package first, then title P | the title is listed with its art; a PS5 package's title starts; title P is listed and marked "PS4, cannot run yet" |
-| P7 | Mounting the image in place instead of unpacking (the PS5's own model) | a later option, after P6 (`docs/ROADMAP.md`) |
 
-Space: title P unpacked is about 80 GB; the board's USB disk had 643 GB free on 2026-12-15.
+Space: title P's package is 85.3 GB; the board's USB disk had 643 GB free on 2026-12-15.
 The PC's C: drive is not a place for packages (it filled during the download of 2026-12-15).
 
 ## 5. Running a PS4 title: a later stage, not this track

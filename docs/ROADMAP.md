@@ -287,9 +287,8 @@ a folder, `sdk/PROPOSAL-game-library.md`).
 **Installing PKG files (planned 2026-11-09, the author; a proposal first).** Only packages that
 are not encrypted with the console's keys (homebrew and community "fake" packages); retail store
 packages need Sony's keys and stay outside the project's legal limits (`README.md`, "What Ariel is not"). Install =
-unpack: the package's entries and the PFS image inside it extracted to a folder of the launcher's
-library, where it is a title like any other (mounting the PFS image in place, closer to the PS5,
-is the later option). First step: what the sources document of the PS4 and PS5 package and PFS
+the package copied whole to the Installation Location, its image mounted when the title runs, the
+PS5's way (decided 2026-12-28, `sdk/PROPOSAL-pkg-install.md` 2C; until then: unpack to a folder). First step: what the sources document of the PS4 and PS5 package and PFS
 formats (the PS4's is community-documented; the PS5's not checked yet). With title H, it closes
 the loop download, install, play. Since 2026-12-15 its own track (`pkg`, `TODO/pkg.md`), with
 the plan and the facts read from the author's PS4 package in `research/pkg-install.md`; PS4
