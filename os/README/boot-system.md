@@ -494,6 +494,6 @@ Result 2026-12-27, in QEMU only. At 70b9014: check 17, 108 passed; 28, 0 bad; in
 `test-update`, all 15 cases in one run, 71 passed, 0 failed, 37 min (limit 900 s a start: a loaded PC took 374 s
 to `ready` before; [the test](kernel-image/image-and-boot-test.md), "The update test"): every case back to the system it names, with its `why`; a panicking system with two entries gave
 way after 5 starts, and with a start's number used twice never (the control). The stand-in plays the launcher but in
-case 15: the real one's statuses for a screen are not seen there. The panic's 10 s were not measured.
+case 15: the real one's statuses for a screen are not seen there. The panic's 10 s were not measured. On the board: the proposal's step 6.
 
 The swap of one file that this replaced, on the board: [board.md](board.md), its last section.

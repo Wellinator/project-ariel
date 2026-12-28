@@ -5,7 +5,8 @@ Status: **approved 2026-12-26** with the author's choices ("Decided", at the end
 soon as possible as **0.1.1**. Steps 1 (offline part) and 2 are done, both in QEMU only: `research/system-update-loader.md`,
 `os/README/boot-system.md` "Updating the system without writing the pendrive". Steps 3, 4 and the backend of 5 are written
 and tested offline (`shell/README.md`, "The system update"); the screens of 5
-are written (approved by the author on 2026-12-27; `DESIGN/screens.md` "Settings, System Software"), not run on an image yet.
+are written (approved by the author on 2026-12-27; `DESIGN/screens.md` "Settings, System Software") and made a whole update in QEMU. **On the
+board, 2026-12-28: the loader's way back and the update from the published 0.1.0 with real saves** (step 6 below).
 
 ## Why
 
@@ -152,11 +153,16 @@ Each with a test, a control and the review gate. All but the board parts of 1 an
    wrong clock, no network, a lower version, a wrong hash. `install` gives the file to `ariel-update`.
 5. **The launcher's contract** (`shell/launcher/update_run.h`, `system/libs/update_state.h`) for the UI track,
    which owns the screens: Settings > System > System Software, the notification, progress, "the previous
-   system was restored". Written: the contract, the check at start and the two notifications. Open: the
-   screens (the list is in `update_run.h`'s header).
+   system was restored". Written, the screens too.
 6. **The board**: from the published 0.1.0, with real saves, to a test build; one update from the
    screen; a deliberately broken system that must give way. A daily build is never "latest", so
    the test points the helper at its tag.
+   Done on 2026-12-28: the broken system gave way to 0.1.0 after three tries (`research/system-update-loader.md`); the
+   published 0.1.0 on the author's old drive, its real saves and a 1.8 GB game, updated to 0.1.1-dev (70b9014) by `scp` and
+   0.1.0's own `ariel-update --reboot`: 49 s from the copy's start to SSH again; the system then moved itself to the loader's
+   layout, and the next restart came through it. All 1509 files of the data partition and 335 of the games partition had the
+   same SHA-256 before the update, after it and after that restart. Left: an update from the screen on the board, which
+   needs a published release with a manifest (the page asked GitHub and said that there is none yet).
 7. After 0.1.1: **the USB folder** (point 5), and **the SSD** (QEMU, with steps 8 and 9 of the
    paused install).
 
