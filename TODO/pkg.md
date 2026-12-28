@@ -12,7 +12,7 @@ section 5).
       `next_prompt-pkg.md`, a row in `docs/WORKFLOW/parallel-tracks.md` "Parallel tracks").
 - [~] **P1**: research the package and PFS formats with cited sources and their licences (PS4,
       then PS5). The part P2 uses: 2026-12-28. Open: FPKG key entries, PFS inodes, PFSC.
-- [~] **P2** (2026-12-28, in review): the package reader on the PC, `tools/pkg/pkgread.py`, with its test and controls.
+- [x] **P2** (2026-12-28, reviewed at `b863d3f`): the package reader on the PC, `tools/pkg/pkgread.py`, with its test and controls.
 - [ ] **P3**: the image's decryption for packages not bound to console keys.
 - [ ] **P4**: the PFS file system, walk and extract.
 - [~] **P5**: `sdk/PROPOSAL-pkg-install.md`, to the author: proposed 2026-12-28, before P1 to P4;

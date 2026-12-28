@@ -1,6 +1,6 @@
 # Proposal: Debug Settings and the Package Installer (2026-12-28)
 
-Status: **proposed 2026-12-28**. Nothing implemented. Track `pkg` (`TODO/pkg.md`), version 0.2.0 or
+Status: **proposed 2026-12-28**. Implemented so far: the reader on the PC (P2, 2026-12-28). Track `pkg` (`TODO/pkg.md`), version 0.2.0 or
 later, after titles I and D. **Point 1 decided 2026-12-28: 1C** (the author: "Os meus PKGs não são cifrados pela
 sony, mas pela comunidade, esses são liberados!"): P3 is in, for community packages only. Open: points 2-6, the
 disk images in 1A (his words cover packages only) and where the files came from (points 7, 8).
