@@ -3,7 +3,7 @@
 Status: **proposed 2026-12-28**. Implemented so far: the reader on the PC (P2, 2026-12-28). Track `pkg` (`TODO/pkg.md`), version 0.2.0 or
 later, after titles I and D. **Point 1 decided 2026-12-28: 1C** (the author: "Os meus PKGs não são cifrados pela
 sony, mas pela comunidade, esses são liberados!"): P3 is in, for community packages only. Decided the same day: 4A as
-the PS5 does it, 5A, 7. Open: points 2, 3, 6, and which files come from his own backups (8).
+the PS5 does it, 5A, 7. Open: points 2, 3, 6.
 
 ## What is needed
 
@@ -184,5 +184,7 @@ Ariel's own error reasons; disk images accepted; unpacked folders instead of `ap
 5. ~~Debug Settings~~: **5A**, always visible, decided 2026-12-28.
 6. Base titles first (**6A**) or everything at once (6B)?
 7. ~~Disk images~~: exFAT images are installable too, decided 2026-12-28 (an addition to the PS5's menu).
-8. Which files come from the author's own backups? Answered in part (2026-12-28: some packages were made with
-   homebrew tools from his backups, others by the community). Work on P3 and P4a uses only the ones he names.
+8. ~~Where the files came from~~: closed 2026-12-28. Community packages are supported as a format; Ariel cannot tell
+   who made a package and does not ask; whoever installs one answers for it. The project's rule (copies of games one
+   owns) stays as the stated condition of use. The author supplies no backups for tests, so P3 and P4 are built and
+   tested on packages and images made for the test from homebrew content, with the community's tools.

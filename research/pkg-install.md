@@ -37,8 +37,7 @@ PS4 title is a later stage, outside this track (section 5).
 
 ## 3. Observed on the author's PS4 package (title P, 2026-12-15)
 
-Title P: a PS4 open-world title as a package, version 1.00 (where it came from: open, point 8 of
-`sdk/PROPOSAL-pkg-install.md`), 85.3 GB
+Title P: a PS4 open-world title as a package, version 1.00 (where it came from is not recorded), 85.3 GB
 (79.4 GiB). Read only (header, entry table, 8 bytes of each entry, 1 MiB samples of the image);
 nothing extracted or decrypted. The tool since 2026-12-28: `tools/pkg/pkgread.py`.
 
