@@ -16,8 +16,9 @@
  * `home` (the PS button is the system's; only the launcher's host takes it): control 10 (`home` taken
  * in a title run) must fail the "pc home" checks. Controls 11 to 32 (libs/pad.c's list) each break one
  * rule of the ports, the reads, the other calls, the SDK pad's life or the log, and must fail the check
- * that names it. The library's calls into the SDK pad are counted on the way (the linker's --wrap,
- * system/Makefile).
+ * that names it. Controls 33 and 34 break `real` (injection not turned off; the next input command not
+ * turning it on again) and must fail the "pc real" checks. The library's calls into the SDK pad are
+ * counted on the way (the linker's --wrap, system/Makefile).
  */
 #include <dirent.h>
 #include <errno.h>
@@ -609,6 +610,44 @@ static void pc_sticks(void)
 	rd_last(&last);
 	expect("pc release: buttons 0, l2 0", last.buttons == 0 && last.l2 == 0, 1);
 	check_stick_lines(capture_end(cap));
+}
+
+/* the --pad-control `real` command: injection off until the next input command, which begins it
+ * again from rest (controls 33: real does not turn injection off; 34: the next input command does
+ * not turn it on again) */
+static void pc_real(void)
+{
+	char r[1024];
+	struct rd_rec last = { 0 };
+	if (!pc_up())
+		return;
+	reader_run(true);
+	sleep_ms(80);
+
+	expect("pc real: hold cross", req("hold cross", r, sizeof r) == 0 && !strcmp(r, "ok"), 1);
+	sleep_ms(120);
+	rd_last(&last);
+	expect("pc real: injection on, cross read", last.buttons == ARIEL_PAD_BUTTON_CROSS && last.connected == 1, 1);
+
+	uint64_t t_real = now_ms();
+	expect("pc real: ok real", req("real", r, sizeof r) == 0 && !strcmp(r, "ok real"), 1);
+	expect("pc real: real takes no arguments", req("real x", r, sizeof r) == 0 && !strcmp(r, "error usage: real"), 1);
+	expect("pc real: injection off", ariel_pad_inject_active(), 0);
+	sleep_ms(150);
+	rd_last(&last);
+	expect("pc real: the title reads the SDK pad after real", last.at_ms >= t_real && last.buttons == 0 &&
+	       last.connected == 0, 1);
+
+	uint64_t t_press = now_ms();
+	unsigned rec = 0;
+	bool pressed = req("press cross", r, sizeof r) == 0 && sscanf(r, "ok read record %u", &rec) == 1;
+	expect("pc real: a press after real turns injection on again and is read", pressed, 1);
+	expect("pc real: injection on again", ariel_pad_inject_active(), 1);
+	struct rd_rec down = { 0 };
+	bool got = rd_first_down(t_press, ARIEL_PAD_BUTTON_CROSS, &down);
+	expect("pc real: the title read cross down after the press", got, 1);
+	expect("pc real: release", req("release", r, sizeof r) == 0 && !strcmp(r, "ok"), 1);
+	sleep_ms(80);
 }
 
 static void pc_read_state(void)
@@ -1715,6 +1754,7 @@ static const struct {
 	{ "pc_read_state", pc_read_state },
 	{ "pc_idle", pc_idle },
 	{ "pc_busy", pc_busy },
+	{ "pc_real", pc_real },
 	{ "pc_end", pc_end },
 	{ "script", pad_script_tests },
 	{ "stubs", stub_tests },

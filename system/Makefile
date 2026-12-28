@@ -149,11 +149,12 @@ test_soa: test_soa.c libs/sync_on_address.c libs/process.h
 # time only), 4 (the cleanup's second pass cut: a frame written in its window stays), 5 (note()'s
 # [pad] sticks lines disabled), 6 (the device's dead zone in the controller information); and of
 # --pad-script: 7 (every `wait` met at once), 8 (a failed line does not stop the script); 10 (`home`
-# taken in a title run); `check` requires each to fail its own checks. 11 to 32 (PAD_RULE_MUTANTS)
+# taken in a title run); 33 (`real` does not turn injection off) and 34 (the next input command
+# does not turn injection on again); `check` requires each to fail its own checks. 11 to 32 (PAD_RULE_MUTANTS)
 # each break one rule of libs/pad.c's ports, reads, other calls, SDK pad or log (the list: its head).
 # PAD_WRAP: the test counts the library's calls into the SDK's pad
 PAD_CONTROL_MUTANTS := test_pad_m1 test_pad_m2 test_pad_m3 test_pad_m4 test_pad_m5 test_pad_m6 test_pad_m7 test_pad_m8 test_pad_m9 test_pad_m10
-PAD_RULE_MUTATIONS := 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32
+PAD_RULE_MUTATIONS := 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34
 PAD_WRAP := -Wl,--wrap=ariel_pad_open,--wrap=ariel_pad_close,--wrap=ariel_pad_read_state,--wrap=ariel_pad_read
 PAD_RULE_MUTANTS := $(PAD_RULE_MUTATIONS:%=test_pad_m%)
 PAD_SRC := test_pad.c libs/pad.c libs/pad_control.c libs/mouse.c libs/keyboard.c
@@ -1149,6 +1150,14 @@ CASE_ONLY = $(4) ./$(1) $(2) > $(3); status=$$?; for g in $(2); do [ "$$(grep -c
 	@$(call CASE_ONLY,test_pad_m10,api pc_start pc_home,test_pad_m.log) bad=$$(grep -c '^\[bad\] pc home' test_pad_m.log); \
 	if [ $$status -eq 0 ] || [ $$bad -eq 0 ]; then echo "[bad] pad-control mutation 10 (home in a title run): the home checks did not see it"; exit 1; fi; \
 	echo "[pad] pad-control mutation 10 (home in a title run): $$bad bad pc home check(s), failed as it must"
+	@# PAD_CONTROL_MUTATION 33: real does not turn injection off; the pc real checks must fail
+	@$(call CASE_ONLY,test_pad_m33,api pc_start pc_real pc_end,test_pad_m.log) bad=$$(grep -c '^\[bad\] pc real' test_pad_m.log); \
+	if [ $$status -eq 0 ] || [ $$bad -eq 0 ]; then echo "[bad] pad-control mutation 33 (real no-op): the pc real checks did not see it"; exit 1; fi; \
+	echo "[pad] pad-control mutation 33 (real no-op): $$bad bad pc real check(s), failed as it must"
+	@# PAD_CONTROL_MUTATION 34: the next input command does not turn injection on again; the pc real checks must fail
+	@$(call CASE_ONLY,test_pad_m34,api pc_start pc_real pc_end,test_pad_m.log) bad=$$(grep -c '^\[bad\] pc real' test_pad_m.log); \
+	if [ $$status -eq 0 ] || [ $$bad -eq 0 ]; then echo "[bad] pad-control mutation 34 (no injection resume): the pc real checks did not see it"; exit 1; fi; \
+	echo "[pad] pad-control mutation 34 (no injection resume): $$bad bad pc real check(s), failed as it must"
 	@# PAD_CONTROL_MUTATION 11 to 32: one rule of libs/pad.c each, on the group that checks it
 	@$(call MUTANT_FAILS,test_pad_m11 ports,test_pad_m.log,.* port: a stale handle closed again,a closed handle still accepted)
 	@$(call MUTANT_FAILS,test_pad_m12 ports,test_pad_m.log,.* a handle never given before,a port's handle given again)

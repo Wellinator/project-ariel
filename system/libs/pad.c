@@ -453,6 +453,16 @@ bool ariel_pad_inject_active(void)
 	return a;
 }
 
+void ariel_pad_inject_end(void)
+{
+	pthread_mutex_lock(&g_lock);
+	bool was = g_inj.active;
+	g_inj.active = false;
+	pthread_mutex_unlock(&g_lock);
+	if (was)
+		printf("[pad-control] injection off: the real controller's input reaches the title again\n");
+}
+
 uint64_t ariel_pad_inject_set(uint32_t buttons, const uint8_t sticks[4], bool watch)
 {
 	pthread_mutex_lock(&g_lock);
