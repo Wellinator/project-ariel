@@ -4756,10 +4756,13 @@ the stick's speed and the drawing's cost over a running title.
   `ariel_copy` runs, without what only a copy needs. It also gives the kind, and what a refused package has in clear: `param.json`, `icon0.png`.
 - **`pkg-check` is not trusted:** 10 s for a package, `param.json` 1 MiB, the icon 4 MiB and 1024 px a side. One that hangs, ends or
   says what cannot be costs its own row: `refused`, `io`. It ends with the launcher, even in a loop, and has 10 s of CPU.
-- **A file that cannot be opened** is `refused`, `io`, with its errno in `pkg_row.io`, and is looked at again once each time the page opens. A
-  folder or a file's `fstatat` that fails keeps the rows of the last read; the drive is then tried (`slow_ask`).
+- **A file that cannot be opened** is `refused`, `io`, with its errno in `pkg_row.io`, and is looked at again once each time the page opens,
+  after the files that did not fail. So is one whose look did not end in the drive's 15 s (`io` 0), and an icon that could not be read again (its row stays).
+- **One damaged file** (its `fstatat` fails, another's does not) does not stop the list: its row stays as it was, or, with none, it is left out,
+  because neither its size nor that it is a file is known. A folder that cannot be read, or whose every file fails, keeps the rows of the last read, and
+  the drive is tried (`slow_ask`).
 - **Names** go up to 765 bytes: vfat, exFAT and NTFS give 255 UTF-16 units. A longer one is left out.
 - `not-a-title` is told in the list for a package: `pkg-check` knows it. For an exFAT image only the install does.
 
-`pkg_list_test`: 24 tests, 19 controls and no descriptor or icon left after each, packages of `os/image/pkg-make.c` through the real `pkg-check`, and `pkg_check_fake.c` for the lies.
-Not judged: a drive that stops while a package is looked at (state D), the board.
+`pkg_list_test`: 29 tests, 26 controls and no descriptor or icon left after each, packages of `os/image/pkg-make.c` through the real `pkg-check`, and `pkg_check_fake.c` for the lies.
+A drive that stops while a file is opened is imitated (an `open` that does not return). Not judged: a real one (state D), the board.

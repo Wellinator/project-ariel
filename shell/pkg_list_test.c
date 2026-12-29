@@ -26,6 +26,8 @@
 static atomic_int bad_open, bad_dir, bad_read, bad_stat, longer;        /* errno: a file's open, a folder's, its reading, a file's fstatat */
 static atomic_int opens, swap;                  /* files opened; the next one is another by then */
 static char swap_with[128];
+static char bad_file[32];                       /* bad_stat is this file's alone; "": every file's */
+static atomic_bool stuck;                       /* a file's open does not return */
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static void *held[4096];                        /* the blocks of an icon's size */
 
@@ -76,6 +78,8 @@ static int t_open(const char *p, int flags)
 	char b[PATH_MAX];
 	if (flags & O_NOCTTY) {
 		atomic_fetch_add(&opens, 1);
+		while (atomic_load(&stuck))
+			usleep(1000);
 		if (t_bad(&bad_open))
 			return -1;
 		if (atomic_exchange(&swap, 0) && rename(swap_with, p))
@@ -88,7 +92,7 @@ static int t_open(const char *p, int flags)
 static int t_fstatat(int fd, const char *p, struct stat *st, int flags)
 {
 	char b[PATH_MAX];
-	return t_bad(&bad_stat) ? -1 : fstatat(fd, t_path(p, b, sizeof b), st, flags);
+	return t_bad(&bad_stat) && (!bad_file[0] || !strcmp(p, bad_file)) ? -1 : fstatat(fd, t_path(p, b, sizeof b), st, flags);
 }
 static struct dirent *t_readdir(DIR *d)
 {
@@ -261,6 +265,7 @@ static bool again(void)
 /* an empty root, USB 0 there, the list at its beginning; ctl: the rule left out */
 static void begin(unsigned ctl)
 {
+	atomic_store(&stuck, false);
 	pkg_list_stop(&l);
 	for (int i = 0; l.task.j && atomic_load(&l.task.j->state) != SLOW_DONE && i < 5000; i++)
 		usleep(1000);
@@ -274,6 +279,13 @@ static void begin(unsigned ctl)
 	l.cfg = (struct pkg_look_cfg){ .prog = check, .ms = 5000, .side = SIDE };
 	l.installed = in_library, l.ctx = &library;
 	sh("cd %s && rm -rf mnt data looks && mkdir -p mnt/usb0 mnt/usb1 data looks", top);
+	for (int k = 0; k < SLOW_N; k++) {      /* a probe under way */
+		for (int i = 0; io.s[k].probe.j && atomic_load(&io.s[k].probe.j->state) != SLOW_DONE && i < 5000; i++)
+			usleep(1000);
+		struct slow_job *const p = slow_take(&io.s[k].probe);
+		if (p)
+			slow_probe_drop(p);
+	}
 	if (io.fd > 0)
 		close(io.fd);
 	mask = 1, ids[0]++;
@@ -283,6 +295,7 @@ static void begin(unsigned ctl)
 	asked = false;
 	atomic_store(&bad_open, 0), atomic_store(&bad_dir, 0), atomic_store(&bad_read, 0), atomic_store(&bad_stat, 0);
 	atomic_store(&longer, 0), atomic_store(&swap, 0), atomic_store(&opens, 0);
+	bad_file[0] = 0;
 }
 static void give(const char *made, const char *as) { sh("cp -p %s/made/%s %s/%s", top, made, top, as); }
 static unsigned looks(void)             /* since the last call */
@@ -546,6 +559,163 @@ static bool t_trouble(void)
 	}
 	return true;
 }
+/* one damaged file of a drive that reads: the others come and go as ever, and the drive is not tried. It is left out, or keeps
+ * the row it had. When every file fails it is the drive */
+static bool t_damaged(void)
+{
+	give("disk.exfat", "mnt/usb0/a.pkg"), give("disk.exfat", "mnt/usb0/bad.pkg"), give("disk.exfat", "mnt/usb0/c.pkg");
+	snprintf(bad_file, sizeof bad_file, "bad.pkg");
+	atomic_store(&bad_stat, EUCLEAN);
+	if (!settle(2000) || !is("a.pkg c.pkg "))
+		return false;
+	unlink(at("mnt/usb0/a.pkg")), give("disk.exfat", "mnt/usb0/d.pkg");
+	if (!again() || !again() || !is("c.pkg d.pkg ") || asked)
+		return false;
+	atomic_store(&bad_stat, 0);
+	if (!again() || !again() || !is("bad.pkg c.pkg d.pkg ") || row("bad.pkg")->state != PKG_ST_READY)
+		return false;
+	atomic_store(&bad_stat, EIO);
+	unlink(at("mnt/usb0/c.pkg"));
+	if (!again() || !is("bad.pkg d.pkg ") || row("bad.pkg")->state != PKG_ST_READY || asked)
+		return false;
+	unlink(at("mnt/usb0/d.pkg"));           /* the damaged one is all there is */
+	const bool ok = again() && is("bad.pkg d.pkg ") && asked;
+	snprintf(why + strlen(why), sizeof why - strlen(why), "; the drive tried %d", asked);
+	return ok;
+}
+
+/* the file being looked at, or "" */
+static const char *looking(void)
+{
+	const struct pkg_job *const o = (const struct pkg_job *)l.task.j;
+	return o && o->look ? o->f->file : "";
+}
+static bool wait_look(const char *file)
+{
+	for (const uint64_t end = slow_now() + 6000000000u; slow_now() < end && strcmp(looking(), file);)
+		turn();
+	return !strcmp(looking(), file);
+}
+/* its look is left behind */
+static bool wait_lost(void)
+{
+	for (const uint64_t end = slow_now() + 3000000000u; slow_now() < end && !slow_silent(&io, 0);)
+		turn();
+	return slow_silent(&io, 0);
+}
+/* the threads left behind end */
+static bool all_back(void)
+{
+	int n = 1;
+	atomic_store(&stuck, false);
+	for (int i = 0; i < 3000 && n; i++, usleep(1000))
+		for (int g = n = 0; g < SLOW_GENS; g++)
+			n += atomic_load(&io.set.left[0][g]) > 0;
+	return !n;
+}
+static void short_limit(void) { io.limit = 1000000000u, io.again = 50000000u; }
+
+/* a file whose look does not end in the drive's time: looked at once, then the others; once more each time the page opens, the last */
+static bool t_endless(void)
+{
+	setenv("PKG_FAKE", "hang", 1);
+	give("five.pkg", "mnt/usb0/bad.pkg"), give("four.pkg", "mnt/usb0/good.pkg"), give("disk.exfat", "mnt/usb0/z.pkg");
+	l.cfg.ms = 9000;
+	short_limit();
+	bool ok = settle(6000) && row("bad.pkg")->state == PKG_ST_REFUSED && row("bad.pkg")->reason == PKG_R_IO && !row("bad.pkg")->io && row("good.pkg")->state == PKG_ST_READY &&
+	          row("z.pkg")->state == PKG_ST_READY;
+	const int first = atomic_load(&opens);
+	pkg_list_stop(&l);
+	ok = ok && wait_look("bad.pkg") && row("good.pkg")->icon >= 0;
+	const int icon = row("good.pkg")->icon;
+	ok = ok && settle(6000) && row("bad.pkg")->reason == PKG_R_IO;
+	snprintf(why, sizeof why, "opened %d times, then %d; bad.pkg: state %u, good.pkg: state %u, its icon before the second try %d", first, atomic_load(&opens), row("bad.pkg")->state,
+	         row("good.pkg")->state, icon);
+	return all_back() && ok && first == 3 && atomic_load(&opens) == 5;
+}
+/* one stuck in the kernel: what it finds when it returns is not used; the page opened again, it comes after the rows not looked at yet */
+static bool t_behind(void)
+{
+	bool ok = true;
+	unsigned left = 0;
+	for (int again_open = 0; ok && again_open < 2; again_open++) {
+		begin(pkg_ctl);
+		short_limit();
+		give("five.pkg", "mnt/usb0/a.pkg"), give("disk.exfat", "mnt/usb0/b.pkg"), give("disk.exfat", "mnt/usb0/c.pkg");
+		atomic_store(&stuck, true);
+		ok = wait_lost();
+		for (int i = 0; i < 100; i++)
+			turn();
+		ok = ok && row("a.pkg")->reason == PKG_R_IO && l.v.reading == 2 && atomic_load(&opens) == 1;
+		if (again_open)
+			pkg_list_stop(&l);
+		ok = all_back() && ok;
+		if (again_open) {
+			ok = ok && wait_look("a.pkg");
+			left = l.v.reading;
+			ok = ok && left == 1 && settle(6000) && row("a.pkg")->state == PKG_ST_READY && atomic_load(&opens) == 4;
+		} else {
+			ok = ok && settle(6000) && row("a.pkg")->reason == PKG_R_IO && !strcmp(row("a.pkg")->name, "a.pkg") && row("b.pkg")->state == PKG_ST_READY && atomic_load(&opens) == 3;
+		}
+		snprintf(why, sizeof why, "the page opened again %d: a.pkg state %u reason %u, opened %d times, rows not looked at as it began again %u", again_open, row("a.pkg")->state,
+		         row("a.pkg")->reason, atomic_load(&opens), left);
+	}
+	return ok;
+}
+/* a look for the icon alone that fails, or is left behind: the row stays, and the icon is tried again when the page opens, once */
+static bool t_icon_lost(void)
+{
+	give("five.pkg", "mnt/usb0/a.pkg");
+	bool ok = settle(5000) && row("a.pkg")->icon >= 0;
+	atomic_store(&bad_open, EIO);
+	pkg_list_stop(&l);
+	ok = settle(3000) && again() && ok && row("a.pkg")->state == PKG_ST_READY && row("a.pkg")->icon < 0;
+	const int failed = atomic_load(&opens);
+	atomic_store(&bad_open, 0);
+	pkg_list_stop(&l);
+	ok = settle(5000) && ok;
+	const int icon = row("a.pkg")->icon;
+	short_limit();
+	atomic_store(&stuck, true);
+	pkg_list_stop(&l);
+	const bool lost = wait_lost();
+	ok = all_back() && lost && ok;
+	for (const uint64_t end = slow_now() + 3000000000u; slow_now() < end && slow_silent(&io, 0);)
+		turn();
+	ok = again() && ok && row("a.pkg")->state == PKG_ST_READY && row("a.pkg")->icon < 0;
+	const int behind = atomic_load(&opens);
+	pkg_list_stop(&l);
+	ok = settle(5000) && ok;
+	snprintf(why, sizeof why, "right %d; opened %d times by the failed one, icon %d after it; left behind %d, %d times, icon %d after it", ok, failed, icon, lost, behind, row("a.pkg")->icon);
+	return ok && failed == 2 && icon >= 0 && behind == 4 && row("a.pkg")->icon > icon;
+}
+/* a look that failed, or was left behind, and was not taken before the page closed: looked at again at that opening, once */
+static bool t_ended(void)
+{
+	bool ok = true;
+	for (int i = 0; ok && i < 3; i++) {     /* 0: it can be read by then; 1: it still cannot; 2: left behind */
+		begin(pkg_ctl);
+		short_limit();
+		give("five.pkg", "mnt/usb0/a.pkg");
+		atomic_store(&bad_open, i < 2 ? EIO : 0);
+		atomic_store(&stuck, i == 2);
+		ok = wait_look("a.pkg");
+		for (int t = 0; i < 2 && t < 2000 && atomic_load(&l.task.j->state) != SLOW_DONE; t++)
+			usleep(1000);
+		for (int t = 0; i == 2 && t < 2000 && !atomic_load(&opens); t++)
+			usleep(1000);           /* stuck, not only started */
+		pkg_list_stop(&l);
+		for (int t = 0; i == 2 && t < 3000 && l.task.j; t++, usleep(1000))
+			slow_turn(&io, slow_now());
+		ok = all_back() && ok;
+		if (i == 0)
+			atomic_store(&bad_open, 0);
+		ok = settle(6000) && again() && ok;
+		snprintf(why, sizeof why, "case %d: opened %d times, state %u io %d", i, atomic_load(&opens), row("a.pkg")->state, row("a.pkg")->io);
+		ok = ok && atomic_load(&opens) == 2 && row("a.pkg")->state == (i == 1 ? PKG_ST_REFUSED : PKG_ST_READY);
+	}
+	return ok;
+}
 /* the icons of the shown source alone; back again, they are made again and the rows stay as they were */
 static bool t_icons(void)
 {
@@ -556,9 +726,9 @@ static bool t_icons(void)
 	pkg_list_show(&l, 1);
 	const unsigned left = icons();
 	ok = settle(5000) && ok && icons() == 1 && row("c.pkg")->icon >= 0 && !pkg_list_icon(&l, icon);
+	looks();
 	pkg_list_show(&l, 0), turn();
 	ok = ok && l.v.nrow == 2 && !l.v.reading && row("a.pkg")->state == PKG_ST_READY && row("a.pkg")->icon < 0;
-	looks();
 	ok = settle(5000) && ok && icons() == 2 && row("a.pkg")->icon > icon && pkg_list_icon(&l, row("a.pkg")->icon) && !strcmp(row("a.pkg")->name, "delta");
 	const unsigned n = looks();
 	pkg_list_stop(&l);
@@ -834,6 +1004,11 @@ static const struct { const char *what; bool (*f)(void); unsigned ctl[4]; } test
 	{ "a file that is another when it is opened", t_swapped, { 0 } },
 	{ "a file that cannot be opened (control inside: one gone)", t_unread, { 0 } },
 	{ "a drive in trouble keeps its rows", t_trouble, { 0 } },
+	{ "one damaged file is not the drive", t_damaged, { PKG_CTL_BAD } },
+	{ "a look that does not end in the drive's time", t_endless, { PKG_CTL_STALL, PKG_CTL_FIRST } },
+	{ "a look stuck in the kernel: the other rows, and nothing late", t_behind, { PKG_CTL_STALL, PKG_CTL_FIRST } },
+	{ "an icon that could not be read again", t_icon_lost, { PKG_CTL_ICON } },
+	{ "a look that failed as the page closed", t_ended, { PKG_CTL_ENDED } },
 	{ "the icons: the shown source's alone", t_icons, { 0 } },
 	{ "a drive pulled, and another in its place", t_drive, { PKG_CTL_LATE } },
 	{ "a drive that does not answer", t_silent, { PKG_CTL_SILENT } },
