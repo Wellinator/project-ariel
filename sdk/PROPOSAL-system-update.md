@@ -118,6 +118,8 @@ above, the alternative is a small EFI program of our own with the same rule.
 The same two files in `ARIEL/UPDATE/` on a USB drive or on the disk's own `ARIEL-GAMES`, with the
 same checks: the PS5's update from USB.
 
+Its design, its cases and what was decided on 2026-12-29: `sdk/PROPOSAL-system-update-usb.md`.
+
 ### 6. The user's data
 
 An update never writes `ARIEL-GAMES`, nor changes what is on `ARIEL-DATA`. A future version that
