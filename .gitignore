@@ -149,6 +149,8 @@ desktop.ini
 /shell/pkg_list_test
 /shell/pkg_queue_test
 /shell/pkg_place_test
+/shell/pkg_screen_test
+/shell/pkg_wire_test
 /shell/lease_test
 /shell/hud_test
 /shell/menu_test
