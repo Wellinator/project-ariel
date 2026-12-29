@@ -74,6 +74,7 @@ struct pkg_queue_job {
 	bool remove;                    /* the file is deleted, not installed: no location; PKG_JOB_DELETING for the four states of an install */
 	char target[8];                 /* its location, as pkg_place.target; "" with remove */
 	/* the queue's own */
+	bool ran;                       /* ariel_copy was started for it */
 	char id[16];
 	unsigned source_gen, target_gen;
 	uint64_t target_id;
@@ -392,6 +393,8 @@ static inline bool pkg_queue_cancel(struct pkg_queue *q, struct copy_run *r, int
 
 /* ---- the turn ---- */
 
+/* the job makes a drive writable */
+static inline bool pkg_job_opens(const struct pkg_queue_job *j) { return j->remove ? j->source != PKG_CONSOLE : pkg_target_key(j->target) != SLOW_NONE; }
 /* the run's end, in the contract's words */
 static inline void pkg_queue_end(struct pkg_queue *q, const struct copy_run *r)
 {
@@ -406,6 +409,8 @@ static inline void pkg_queue_end(struct pkg_queue *q, const struct copy_run *r)
 		state = PKG_JOB_DONE;
 		if (copy_win_done(&w) && !(q->dctl & PKG_DCTL_WIN))
 			j->win = w;
+		else if (!strcmp(r->status, "lost") && pkg_job_opens(j) && !(q->dctl & PKG_DCTL_WIN))         /* killed as it closed the drive */
+			j->win = (struct copy_win){ .at = COPY_WIN_OPEN, .ext1 = pkg_target_key(j->target) == SLOW_SSD };
 	} else if (!strcmp(r->status, "cancelled") && !q->have)
 		state = PKG_JOB_CANCELLED;
 	else if (!strcmp(r->status, "cancelled") || (!strcmp(r->status, "exists") && !(q->ctl & PKG_QCTL_WORDS)))
@@ -471,6 +476,7 @@ static inline void pkg_queue_start(struct pkg_queue *q, struct copy_run *r, cons
 	printf("[packages] %s%s: pid %d\n", j->remove ? "file deletion" : "install to ", j->target, (int)r->pid);
 	q->runs = true, q->known = q->have = false;
 	q->busy = true, q->pid = q->mine = r->pid;
+	j->ran = true;
 	j->state = j->remove ? PKG_JOB_DELETING : PKG_JOB_CHECKING;
 }
 /* the list's look at the file of the first job, a deletion, goes: it ends in PKG_LOOK_MS at most */

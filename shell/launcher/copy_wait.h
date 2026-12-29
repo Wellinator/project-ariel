@@ -23,7 +23,7 @@
  * takes hold of it (copy_ask_start).
  *
  * The log. <root>/system_data/priv/arielos/copy-errors.log, beside the user's settings: one line for each run that
- * failed, "<UTC date> <operation> <title id or -> | <end line> | <usb-write's reason or ->", the newest last. At most
+ * failed, "<UTC date> <operation> <title id, a package's file, or -> | <end line> | <usb-write's reason or ->", the newest last. At most
  * COPY_LOG_MAX bytes: the oldest lines go first. Each write is a new file synced and renamed over the old, so a power cut
  * leaves one of the two. Its texts are the ones the launcher's log has. Written on a thread of its own (copy_log_post): the
  * console's storage can be a USB stick, whose fsync may take seconds; the exit waits for it, for a while.

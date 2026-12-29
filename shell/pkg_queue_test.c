@@ -402,7 +402,7 @@ static bool t_window(void)
 	       !ask("e.pkg", "PPSA00005", 0, "usb1", "9|kill") && !ask("f.pkg", "PPSA00006", 0, "usb1", "9|!kill") &&
 	       !ask("g.pkg", "PPSA00007", 0, "usb1", "9|!io 0 usb-write end: exit 1|usb-write: the drive is gone") &&
 	       !ask("h.pkg", "PPSA00008", 0, "usb1", "9|!io 28 rename a to b") && until_ends(8) &&
-	       is("a.pkg:6//0 open b.pkg:6//0 locked c.pkg:8/io/0 d.pkg:6//0 e.pkg:6//0 f.pkg:8/io/0? g.pkg:8/io/0? h.pkg:8/io/28 ") &&
+	       is("a.pkg:6//0 open b.pkg:6//0 locked c.pkg:8/io/0 d.pkg:6//0 e.pkg:6//0 open f.pkg:8/io/0? g.pkg:8/io/0? h.pkg:8/io/28 ") &&
 	       copy_window_text(COPY_OP_INSTALL, &ends[0].win, "A", "USB drive 2", "USB drive 1", t, sizeof t) &&
 	       (!strcmp(t, "A was installed, but USB drive 2 is still open: turn the console off before removing it") || no_("%s", t));
 }
@@ -832,7 +832,7 @@ static bool r_ssd(void)
 static bool r_placed(void)
 {
 	static const struct { const char *usbw, *ctl, *end; } t[] = {
-		{ "kill -9 $PPID", "", "five.pkg:6//0 " }, { "echo 'usb-write: /mnt/usb1: the drive is gone (sdb1)' >&2; exit 1", "", "five.pkg:6//0 " },
+		{ "kill -9 $PPID", "", "five.pkg:6//0 open " }, { "echo 'usb-write: /mnt/usb1: the drive is gone (sdb1)' >&2; exit 1", "", "five.pkg:6//0 " },
 		{ "exit 0", "kill-swapped", "five.pkg:8/io/0? " },
 	};
 	for (unsigned i = 0; i < sizeof t / sizeof *t; i++) {
@@ -982,7 +982,7 @@ static bool d_ends(void)
 		"9|!io 5 remove d.pkg", "-1|changed", "-1|read-only exfat", "-1|source-gone", "-1|busy", "-1|usage x", "-1|cancelled",
 		"-1|io 0 usb-write 0 begin: exit 1|usb-write: is marked dirty" };
 	char all[400] = "";
-	static const char *const want[] = { "6//0 open", "6//0", "8/io/0?", "8/io/5?", "8/io/5", "8/changed/0", "8/read-only/0", "8/source-gone/0", "8/busy/0", "8/io/0",
+	static const char *const want[] = { "6//0 open", "6//0 open", "8/io/0?", "8/io/5?", "8/io/5", "8/changed/0", "8/read-only/0", "8/source-gone/0", "8/busy/0", "8/io/0",
 		"7//0", "8/io/0" };
 	for (unsigned i = 0; i < sizeof t / sizeof *t; i++) {
 		char f[16];
@@ -1062,7 +1062,7 @@ static bool r_gone(void)
 		put("usbw", s), chmod(at("usbw"), 0755), put("mnt/usb0/a.pkg", "x");
 		q.prog = real_copy, nends = 0;
 		const struct pkg_row a = listed("mnt/usb0", "a.pkg");
-		ok = !pkg_queue_delete(&q, &run, &io, &a, 0) && until_ends(1) && is(i ? "a.pkg:6//0 " : "a.pkg:6//0 open ") && names("$T/mnt/usb0", "");
+		ok = !pkg_queue_delete(&q, &run, &io, &a, 0) && until_ends(1) && is("a.pkg:6//0 open ") && names("$T/mnt/usb0", "");
 	}
 	return ok;
 }

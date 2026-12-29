@@ -38,6 +38,7 @@
 
 #define PKG_ROWS     256u
 #define PKG_EVERY_NS 2000000000ull
+#define PKG_COUNT_NS 30000000000ull     /* a count that failed is made again after this */
 #define PKG_ICON_SIDE 256u
 #define PKG_FILE     766u               /* a name: NAME_MAX, but vfat, exfat and ntfs give 255 UTF-16 units, up to 3 bytes each in UTF-8 */
 #define PKG_SOURCES  (SLOW_SSD + 1)     /* 0 .. 7: /mnt/usb<k>; PKG_CONSOLE */
@@ -85,7 +86,7 @@ struct pkg_ent {
 	bool again;                     /* its icon was let go: to be looked at for it alone */
 	bool failed;                    /* its last look did: again when the page opens, after the others */
 };
-struct pkg_source { unsigned gen; bool there, known, unread, more, counted; unsigned n; struct pkg_ent *e; uint64_t at; };
+struct pkg_source { unsigned gen; bool there, known, unread, more, counted; unsigned n; struct pkg_ent *e; uint64_t at, tried; };   /* tried: counted then, or a count of it failed */
 
 struct pkg_job {
 	struct slow_job j;
@@ -113,6 +114,7 @@ struct pkg_list {
 	int under_k;
 	char leave[PKG_FILE];           /* this file of source leave_k is not to be looked at; "": none */
 	int leave_k;
+	int count_k;                    /* the source the last job counts; -1: it does something else */
 	bool closed;                    /* pkg_list_stop was called, and no turn since */
 	int icons;                      /* the pictures' numbers given */
 	struct pkg_row row[PKG_ROWS];
@@ -379,6 +381,8 @@ static inline void pkg_list_show(struct pkg_list *l, unsigned i)
 		return;
 	pkg_icons_drop(&l->s[l->k]);
 	l->k = l->v.at[i];
+	for (int k = 0; k < PKG_SOURCES; k++)           /* a count told to end for it is made after it */
+		l->s[k].tried = 0;
 }
 static inline void pkg_job_stop(struct pkg_list *l)
 {
@@ -410,7 +414,7 @@ static inline void pkg_opened(struct pkg_list *l)
 {
 	l->closed = false;
 	for (int k = 0; k < PKG_SOURCES; k++) {
-		l->s[k].counted = false;
+		l->s[k].counted = false, l->s[k].tried = 0;
 		for (unsigned i = 0; i < l->s[k].n; i++) {
 			struct pkg_ent *const e = &l->s[k].e[i];
 			if (e->looked && e->r.reason == PKG_R_IO)
@@ -439,6 +443,7 @@ static inline void pkg_job_start(struct pkg_list *l, struct slow_io *io, int k, 
 	o->j.run = pkg_job_run, o->j.drop = pkg_job_drop;
 	o->k = k, o->gen = l->s[k].gen;
 	o->count = count;
+	l->count_k = count ? k : -1;
 	o->cfg = l->cfg;
 	l->under[0] = 0;
 	if (e) {
@@ -467,8 +472,12 @@ static inline void pkg_list_take(struct pkg_list *l, struct slow_io *io)
 		if (l->s[k].there)
 			l->k = k;
 	struct pkg_job *const o = (struct pkg_job *)slow_take(&l->task);
-	if (slow_lost(&l->task))                        /* its drive stopped or went */
-		pkg_look_lost(l);
+	if (slow_lost(&l->task)) {                      /* its drive stopped or went */
+		if (l->count_k >= 0)
+			l->s[l->count_k].counted = (pkg_ctl & PKG_CTL_ONCE) != 0;
+		else
+			pkg_look_lost(l);
+	}
 	if (o) {
 		slow_ask_all(io, o->j.failed);
 		struct pkg_source *const of = &l->s[o->k];
@@ -479,8 +488,8 @@ static inline void pkg_list_take(struct pkg_list *l, struct slow_io *io)
 				pkg_folder_take(of, o);
 			else if (o->failed)
 				of->unread = true;
-			else if (o->count)              /* told to end */
-				of->counted = false;
+			if (o->count && !o->done)       /* told to end, or it failed: again, but not at once */
+				of->counted = (pkg_ctl & PKG_CTL_ONCE) != 0;
 		}
 		pkg_job_drop(&o->j);
 	}
@@ -491,9 +500,10 @@ static inline void pkg_count_next(struct pkg_list *l, struct slow_io *io, bool s
 	const unsigned shut = atomic_load(&io->set.silent) | atomic_load(&io->set.closed);
 	for (int k = 0; k < PKG_SOURCES && !(pkg_ctl & PKG_CTL_COUNT); k++) {
 		struct pkg_source *const c = &l->s[k];
-		if ((shown && k == l->k) || !c->there || (c->counted && !(pkg_ctl & PKG_CTL_RECOUNT)) || (k != PKG_CONSOLE && shut >> k & 1u))
+		const bool had = c->counted || (c->tried && slow_now() - c->tried < PKG_COUNT_NS);
+		if ((shown && k == l->k) || !c->there || (had && !(pkg_ctl & PKG_CTL_RECOUNT)) || (k != PKG_CONSOLE && shut >> k & 1u))
 			continue;
-		c->counted = true;
+		c->counted = true, c->tried = slow_now();
 		pkg_job_start(l, io, k, NULL, true);
 		break;
 	}
@@ -514,7 +524,7 @@ static inline const struct pkg_view *pkg_list_turn(struct pkg_list *l, struct sl
 	pkg_view_make(l);
 	if (l->task.j) {
 		const struct pkg_job *const other = (struct pkg_job *)l->task.j;
-		if (other->k != l->k && (!other->count || !s->known))   /* another source's: not waited for longer than it must */
+		if (other->k != l->k && (!other->count || (!s->known && (!s->unread || pkg_ctl & PKG_CTL_RESTART))))   /* another source's: not waited for longer than it must */
 			pkg_job_stop(l);
 		return &l->v;
 	}
@@ -546,6 +556,7 @@ static inline const struct pkg_view *pkg_list_closed_turn(struct pkg_list *l, st
 {
 	l->closed = true;
 	pkg_list_take(l, io);
+	pkg_icons_drop(&l->s[l->k]);            /* of a look that ended as the page closed */
 	pkg_view_make(l);
 	if (!l->task.j)
 		pkg_count_next(l, io, false);

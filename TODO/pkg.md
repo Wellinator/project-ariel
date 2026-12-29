@@ -23,29 +23,36 @@ Location setting and the Package Installer's state for both formats; the landing
       2026-12-28; P4a-2, PID 1's shutdown unmounts it: done, 2026-12-28; P4a-3, `ariel_copy install`, the library and the title's start and end: done, 2026-12-28; next: the Installation Location setting and the Package Installer's state for the UI track; open: a real title on the board); P4b, the PFS file system of a package, read in place:
       the Kraken decoder (`system/libs/kraken.c`, reviewed) and the game's files (`system/libs/pkg_files.c`) done 2026-12-29;
       a real PS5 game package reads whole and mounts on the PC; the mount (`system/pkg_mount.c`, FUSE) done, its review fixed (`1d04158`);
-      P4c, `ariel_copy install` of a `.pkg` (`system/pkg_check.c`): done, reviewed at `1cf8923`, its findings fixed after; the package list's logic (`shell/launcher/pkg_list.h`, not wired in the launcher): done, in review; next: a test image with FUSE on the board, the Installation Location and the queue.
+      P4c, `ariel_copy install` of a `.pkg` (`system/pkg_check.c`): done, reviewed at `1cf8923`, its findings fixed after; the package list's logic (`shell/launcher/pkg_list.h`), the queue and the Installation Location: done, reviewed, wired in the launcher; next: the review of the wiring, a test image with FUSE on the board.
       A hostile 2 MB package can cost 5 s of CPU before it is refused (`pkg_files.c`, WORK): bounded, accepted for now.
 - [x] **P5** (2026-12-28): `sdk/PROPOSAL-pkg-install.md`, every point decided by the author.
 - [ ] **Patches of a title kept as a package:** `launcher/title_tune.h` knows a title by the files of its folder, and a package's are inside it: read from the code (not
       run), such a title starts with no Patches rows. To decide: look at them while it is mounted, or when it is installed.
 - [ ] **Before landing:** `slow_drive_test` fails on a busy PC, on `main` as here (2026-12-29: 4 of 4 on each under the same load, 6 of 6 passed here with it quieter): run the
       full check with the PC free. One failure of `copy_test.sh` section 12 ("the first line, the total and the states of a copy") was seen now and then: the test's own random image, fixed in `fd3f5aa`.
-      The queue (`shell/launcher/pkg_queue.h`): written 2026-12-29, in review, not wired. For the wiring: `pkg_queue_turn` right after `copy_poll`, before `copy_wait_go`; the job's drives (`pkg_queue_stores`) among those probed. Copy and move to a drive swapped
-      in its slot have no identity check yet (`ariel_copy --to` is for install only; a small change). Open in it: `no-space` of console storage, when another location was chosen, names the wrong storage;
-      Storage's `busy` toast says "is copying" during an install and a package file's deletion.
-      Deleting a package's file (`ariel_copy delete-package`, `pkg_queue_delete`): written 2026-12-29, to be reviewed, not wired. For the wiring: `pkg_queue.list` is the launcher's list. Open in it: its texts
-      (contract, section 5) to be shown to the author; never run on a real FAT or exFAT drive (their inode numbers, times and the remount back to read only); a run that is killed leaves its drive
+      **The wiring** (`shell/launcher/pkg_wire.h`): written 2026-12-29, to be reviewed; no page calls it yet (the UI track; its calls: the contract, section 9). Open in it:
+      - three texts to be shown to the author (contract, section 5): the ends of a deletion, "<name> is installing: one at a time", and the refusal of a title on the internal SSD during an install there. No text for a cancel
+        that cannot be, nor for a setting that could not be written;
+      - an install on the internal SSD keeps the launcher off it from its beginning to its end (`ext1-write` takes it off at both): no new title is seen meanwhile, on any storage, and a title kept there does not start. To shorten it, the
+        guard would have to be let go in the middle and taken again before the end (not studied);
+      - Storage's row of a drive that stops answering under a package's run says "Not answering", without "Busy";
+      - a system update can be installed while `ariel_copy` runs (true of a copy before this too): only a new job waits for it;
+      - not run: the launcher's loop with a screen, the board.
+      The queue (`shell/launcher/pkg_queue.h`): written 2026-12-29, reviewed. Copy and move to a drive swapped
+      in its slot have no identity check yet (`ariel_copy --to` is for install only; a small change). Open in it: `no-space` of console storage, when another location was chosen, names the wrong storage.
+      Deleting a package's file (`ariel_copy delete-package`, `pkg_queue_delete`): written 2026-12-29, reviewed. Open in it: never run on a real FAT or exFAT drive (their inode numbers, times and the remount back to read only); a run that is killed leaves its drive
       writable until the next write anywhere or the console's end, as a title's delete killed before its rename does; a drive not closed after it is `done`, told in the log alone, as for an install.
       The queue's second review: PASS at `c354b1a`; two low points left: an install whose last folder `fsync` fails is told `done` where `maybe` would be honest; a move
       without `--to` relies on `usb-write end` alone to see a swapped drive before its source goes. The test image's boot test: 398 passed, 1 not reached in its 120 s on a busy PC (`twob`), to run again.
       The deletion's review: PASS at `5aa3f29` (real FAT32, 13 deletions, ro again after each), its findings fixed after. Not tested: exFAT (no driver on the PC: on the board, list, drop the caches,
       delete, look that the drive is read-only and clean), the `fsync` before `state closing` being made, and the real `BLKROGET` answer in `copy_test.sh`.
-      The Installation Location (`shell/launcher/pkg_place.h`): written 2026-12-29, reviewed three times (PASS at `fca6cc4`), no path left to a wrong drive, not wired. Accepted in it, all low: two drives
+      Accepted in the queue: for about a second after an install on the SSD ends its free space is the old one, so a package that no longer fits can be taken and end in `no-space` at its turn (`ariel_copy` looks again).
+      An install on the internal SSD keeps the launcher off it to its end (`ssd_guard.h`: a file open there at `ext1-write end` blocks the SSD until a restart): meanwhile no title there starts and no library folder is read again.
+      The Installation Location (`shell/launcher/pkg_place.h`): written 2026-12-29, reviewed three times (PASS at `fca6cc4`), no path left to a wrong drive. Accepted in it, all low: two drives
       with one serial stay "not chosen" until the person chooses again or the launcher starts again, even with one of them taken out; an SSD first read while `ariel_copy` works on it may have the wrong
       identity until that run ends; an SSD really lost during a run shows as there until the run ends;
       the SSD's free space does not move during a run (the queue counts the running job whole there for that, `pkg_queue_needed`); a FAT drive first read in the instant a write begins (the mark written, the mount not
-      yet read-write) shows read-only until that write is over, or until the next one when it was shorter than a second (the kernel's order not checked). Its wiring: `pkg_loc_open` (it takes the shared run, `g_copy`) after `slow_open`; `pkg_loc_turn` in `drives_turn` after
-      `slow_turn`; `view.now` to the queue; its functions in the table of `shell/docs/slow-drives.md` (`menu_calls.py`).
+      yet read-write) shows read-only until that write is over, or until the next one when it was shorter than a second (the kernel's order not checked).
       Accepted in the list for now (review of `7d644cf`, all low): an icon that fails at the first look is not tried again; a `param.json` that cannot be read gives `not-a-title`, not `io`;
       a drive failing midway through its folder shows only the files that were read; a look under way when another job finds the drive silent becomes `io 0` until the page opens again.
 - [~] **The UI contract**: `sdk/CONTRACT-package-installer.md`, a draft; the author reads it, answers its section 10, then it goes to the UI track.

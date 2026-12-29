@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Project Ariel - the launcher keeps off the internal SSD while a delete works there. Header-only, CPU only; used by
+ * Project Ariel - the launcher keeps off the internal SSD while a delete, or a package's install (pkg_wire.h), works there. Header-only, CPU only; used by
  * launcher.c and shell/copy_run_test (both define _GNU_SOURCE).
  *
  * ext1-write takes /mnt/ext1 off at its begin and again at its end, puts it back read only, and any file or folder open
@@ -28,6 +28,7 @@ struct ssd_win {
 	bool on;                        /* the run, or the answer that waits, writes on the internal SSD */
 	bool clearing;                  /* the readers are told to stop, the run not started yet */
 	bool sweep;                     /* it is the start's sweep */
+	bool install;                   /* it is a package's install */
 };
 struct ssd_readers {
 	struct dirsize *sizes;
@@ -61,7 +62,7 @@ static inline bool ssd_clear(struct ssd_win *w, const struct ssd_readers *r, con
 }
 
 /* Play of a title in folder dir, refused while the SSD is busy when it is there, with the toast's text. name: the title
- * being deleted; paused: ariel_copy is stopped by a title kept open. */
+ * being deleted or installed; paused: ariel_copy is stopped by a title kept open. */
 static inline bool ssd_play_refused(const struct ssd_win *w, const struct copy_run *r, bool paused, const char *mp,
                                     const char *name, const char *dir, char *out, size_t n, unsigned wctl)
 {
@@ -70,6 +71,8 @@ static inline bool ssd_play_refused(const struct ssd_win *w, const struct copy_r
 		return false;
 	if (w->sweep)
 		snprintf(out, n, COPY_SWEEP_TOAST);
+	else if (w->install)
+		snprintf(out, n, "%.90s is installing on the internal SSD: %s", name, paused ? "close the open title first" : "try again when it ends");
 	else
 		snprintf(out, n, "%.90s is being deleted from the internal SSD: %s", name, paused ? "close the open title first"
 		                                                                                   : "try again in a moment");

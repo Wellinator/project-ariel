@@ -73,6 +73,7 @@ static const char *t_path(const char *p, char *b, size_t n)
 	return b;
 }
 static atomic_int usb1_reads;                   /* the folder of USB 1 opened */
+static atomic_int usb1_slow, bad_usb0;          /* its open takes so many ms; USB 0's fails */
 static bool t_bad(atomic_int *e) { return (errno = atomic_load(e)) != 0; }
 static int t_open(const char *p, int flags)
 {
@@ -87,7 +88,9 @@ static int t_open(const char *p, int flags)
 			perror(swap_with);
 	} else if (flags & O_DIRECTORY) {
 		atomic_fetch_add(&usb1_reads, strstr(p, "/mnt/usb1") != NULL);
-		if (t_bad(&bad_dir))
+		if (strstr(p, "/mnt/usb1"))
+			usleep((useconds_t)atomic_load(&usb1_slow) * 1000);
+		if (t_bad(strstr(p, "/mnt/usb0") && atomic_load(&bad_usb0) ? &bad_usb0 : &bad_dir))
 			return -1;
 	}
 	return open(t_path(p, b, sizeof b), flags);
@@ -302,6 +305,7 @@ static void begin(unsigned ctl)
 	atomic_store(&longer, 0), atomic_store(&swap, 0), atomic_store(&opens, 0);
 	bad_file[0] = 0;
 	atomic_store(&made_up, false);
+	atomic_store(&usb1_slow, 0), atomic_store(&bad_usb0, 0);
 }
 static void give(const char *made, const char *as) { sh("cp -p %s/made/%s %s/%s", top, made, top, as); }
 static unsigned looks(void)             /* since the last call */
@@ -1057,18 +1061,57 @@ static bool t_count_closed(void)
 	give("five.pkg", "mnt/usb0/a.pkg"), give("junk.pkg", "mnt/usb1/b.pkg"), give("four.pkg", "mnt/usb1/c.pkg");
 	looks(), atomic_store(&usb1_reads, 0);
 	const struct pkg_view *v = NULL;
+	bool both = false;
 	for (int i = 0; i < 900; i++) {
 		if (i == 300)                   /* plugged in */
 			mask = 3, ids[1]++, mounts();
-		if (i == 600 && (v->nsource != 3 || !v->count[1].known || v->count[1].n != 2 || !v->count[0].known || v->count[0].n != 1))
-			break;
+		if (i == 600)
+			both = v->nsource == 3 && v->count[1].known && v->count[1].n == 2 && v->count[0].known && v->count[0].n == 1;
 		slow_turn(&io, slow_now());
 		v = pkg_list_closed_turn(&l, &io);
 		usleep(500);
 	}
 	const unsigned n = looks();
 	snprintf(why, sizeof why, "USB 0: %d, %u; USB 1: %d, %u, read %d times; %u looked at", v->count[0].known, v->count[0].n, v->count[1].known, v->count[1].n, atomic_load(&usb1_reads), n);
-	return v->count[1].known && v->count[1].n == 2 && atomic_load(&usb1_reads) == 1 && !n && settle(5000) && is("a.pkg ") && looks() == 1;
+	return both && v->count[1].known && v->count[1].n == 2 && atomic_load(&usb1_reads) == 1 && !n && settle(5000) && is("a.pkg ") && looks() == 1;
+}
+/* a shown source that cannot be read does not stop the others' count, however slow */
+static bool t_count_beside(void)
+{
+	give("four.pkg", "mnt/usb1/c.pkg");
+	mask = 3, ids[1]++, mounts();
+	atomic_store(&bad_usb0, EIO), atomic_store(&usb1_slow, 60), atomic_store(&usb1_reads, 0);
+	for (int i = 0; i < 1500; i++)
+		turn();
+	snprintf(why, sizeof why, "USB 1: known %d, read %d times; the shown one known %d", l.v.count[1].known, atomic_load(&usb1_reads), l.v.known);
+	return !l.v.known && l.v.unread && l.v.count[1].known && l.v.count[1].n == 1 && atomic_load(&usb1_reads) == 1;
+}
+/* one that failed is made again, not at once; and an icon that came as the page closed is not kept */
+static bool t_count_again(void)
+{
+	give("four.pkg", "mnt/usb1/c.pkg"), give("five.pkg", "mnt/usb0/a.pkg");
+	mask = 3, ids[1]++, mounts();
+	atomic_store(&bad_dir, EIO), atomic_store(&usb1_reads, 0);
+	for (int i = 0; i < 600; i++)
+		slow_turn(&io, slow_now()), pkg_list_closed_turn(&l, &io), usleep(500);
+	const int reads = atomic_load(&usb1_reads);
+	const bool none = !l.v.count[1].known;
+	atomic_store(&bad_dir, 0);
+	l.s[0].tried -= PKG_COUNT_NS, l.s[1].tried -= PKG_COUNT_NS;
+	for (int i = 0; i < 600; i++)
+		slow_turn(&io, slow_now()), pkg_list_closed_turn(&l, &io), usleep(500);
+	snprintf(why, sizeof why, "failed: known %d, read %d times; then known %d", !none, reads, l.v.count[1].known);
+	if (!none || reads != 1 || !l.v.count[1].known)
+		return false;
+	for (int i = 0; i < 4000 && !(l.task.j && !strcmp(l.under, "a.pkg")); i++)
+		turn();
+	for (int i = 0; i < 4000 && l.task.j && atomic_load(&l.task.j->state) != SLOW_DONE; i++)
+		usleep(500);
+	const bool look = l.task.j && !strcmp(l.under, "a.pkg");
+	pkg_list_stop(&l);
+	pkg_list_closed_turn(&l, &io);
+	snprintf(why, sizeof why, "looked at %d, its icon kept %d", look, l.s[0].n && l.s[0].e[0].icon);
+	return look && l.s[0].n == 1 && l.s[0].e[0].looked && !l.s[0].e[0].icon;
 }
 static bool t_count(void)
 {
@@ -1131,6 +1174,8 @@ static const struct { const char *what; bool (*f)(void); unsigned ctl[4]; } test
 	{ "installed: a base title of the library", t_installed, { PKG_CTL_INSTALLED } },
 	{ "the packages of the sources not shown", t_count, { PKG_CTL_COUNT, PKG_CTL_RECOUNT } },
 	{ "counted with the page closed", t_count_closed, { PKG_CTL_COUNT, PKG_CTL_RECOUNT } },
+	{ "counted beside a shown source that cannot be read", t_count_beside, { PKG_CTL_RESTART } },
+	{ "a count that failed", t_count_again, { PKG_CTL_ONCE } },
 	{ "which file a row is", t_was, { PKG_CTL_INODE } },
 	{ "a file being deleted is left alone", t_leave, { PKG_CTL_LEAVE } },
 };

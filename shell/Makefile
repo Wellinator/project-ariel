@@ -59,6 +59,8 @@
 #                 on the real one with a package of pkg-make, with controls
 #   pkg_place_test CPU: launcher/pkg_place.h, Settings' Installation Location, on drives said by a file, and handed to the queue and the real
 #                 ariel_copy, with controls; on FAT volumes on loop devices where they can be mounted (docker run --privileged)
+#   pkg_wire_test CPU: launcher/pkg_wire.h, the three of them as the launcher turns them and the page asks, on a stand-in of ariel_copy (the
+#                 test itself), its texts against the contract's file, and the order of launcher.c's calls, with controls
 #   title_test    CPU: launcher/title.h with stand-in children and a scripted clock,
 #                 ARIEL_DISPLAY_FD in the SDK, and their controls
 # The Home menu over a title (sdk/PROPOSAL-home-menu-over-title.md):
@@ -188,7 +190,7 @@ LDLIBS  += $(SDK)/build/libariel.a $(shell pkg-config --libs $(PKGS)) -lm
 PACK    := python3 ../tools/asb_pack.py
 FONTC   := ../tools/fontc
 
-PROGS   := patches_test patches_tune_test slow_drive_test notify_test notif_draw_test notif_set_test notif_live_test notif_list_test icons_test pad_ctl_test about_test update_screen_test about_data_test usb_sign_test usb_state_test usb_reg_test ariel_copy ariel_report ariel_report_ctl ariel-system-update update_manifest_test update_certs update_run_test report_run_test copy_run_test copy_draw_test copy_show_test copy_store_test wgp_screen_test gclk_row_test pad_test pad_sony_test pad_sdl_test pad_dump ui_cpu_test ui_layout_test ui_test blur_test ariel_launcher title_test title_image_test pkg_list_test pkg_queue_test pkg_place_test lease_test hud_test menu_test osk_test osk_draw_test msg_draw_test save_draw_test dialog_test osk_pad_test osk_move_test msg_pad_test hold_test home_open_test audio_test tone png_test param_test reg_sched_test reg_usb_test run_end_test on_screen_test picture_test power_test played_test title_opts_test title_tune_test appdb_test ariel-dialog-host dialog_host_run_test
+PROGS   := patches_test patches_tune_test slow_drive_test notify_test notif_draw_test notif_set_test notif_live_test notif_list_test icons_test pad_ctl_test about_test update_screen_test about_data_test usb_sign_test usb_state_test usb_reg_test ariel_copy ariel_report ariel_report_ctl ariel-system-update update_manifest_test update_certs update_run_test report_run_test copy_run_test copy_draw_test copy_show_test copy_store_test wgp_screen_test gclk_row_test pad_test pad_sony_test pad_sdl_test pad_dump ui_cpu_test ui_layout_test ui_test blur_test ariel_launcher title_test title_image_test pkg_list_test pkg_queue_test pkg_place_test pkg_wire_test lease_test hud_test menu_test osk_test osk_draw_test msg_draw_test save_draw_test dialog_test osk_pad_test osk_move_test msg_pad_test hold_test home_open_test audio_test tone png_test param_test reg_sched_test reg_usb_test run_end_test on_screen_test picture_test power_test played_test title_opts_test title_tune_test appdb_test ariel-dialog-host dialog_host_run_test
 BLOBS   := ui_vs.asb ui_fs.asb ui_img_fs.asb ui_shafts_fs.asb ui_dust_vs.asb ui_dust_fs.asb ui_move_vs.asb \
           ui_move_fs.asb ui_move_img_fs.asb ui_blur_across.asb ui_blur_comp.asb
 UI_H    := launcher/ui.h launcher/ui_gpu.h launcher/backdrop.h launcher/shafts.h launcher/dust.h launcher/move.h launcher/afn.h launcher/patches.h launcher/patches_sample.h ../tests/graphics/blend_ref.h
@@ -265,7 +267,7 @@ TUNE_SRC := ../system/loader/option_file.c ../system/libs/json_read.c
 TUNE_INC := -I../system/libs
 TUNE_H   := launcher/title_tune.h launcher/title_tune_look.h ../system/loader/option_file.h ../system/libs/json_read.h ../system/libs/title_id_rule.h
 
-ariel_launcher: launcher/launcher.c launcher/title_image.h launcher/update_run.h ../system/libs/update_state.h net_address.h launcher/lib_look.h launcher/drive_space.h launcher/place_look.h launcher/title_follow.h launcher/copy_wait.h launcher/copy_nested.h launcher/damaged.h launcher/ssd_guard.h $(PAD_CTL_SRC) $(PAD_CTL_H) launcher/title.h launcher/notify.h ../system/libs/gpu_clock.h ../system/libs/wgp_file.h ../system/libs/wgp_var.h launcher/dialog_host.h launcher/osk.h launcher/osk_pad.h launcher/osk_move.h launcher/msg_pad.h launcher/msg_draw.h launcher/save_draw.h launcher/save_list.h ../system/libs/savedata_param.h ../system/libs/dialog_page.h launcher/lease.h launcher/overlay_probe.h launcher/hud.h launcher/hud_draw.h launcher/hud_live.h launcher/notif_live.h launcher/notif_draw8.h launcher/home_menu.h launcher/notif_list.h launcher/home_menu_draw.h launcher/notif_panel.h launcher/icons.h launcher/hold.h launcher/home_open.h launcher/canvas.h ../system/libs/frame_ring.h launcher/sound.h launcher/register.h launcher/usb_reg.h launcher/run_end.h launcher/on_screen.h launcher/picture.h ../system/libs/launcher_start.h launcher/played.h launcher/appdb.h launcher/title_options.h launcher/patches_tune.h $(TUNE_H) $(TUNE_SRC) ../system/libs/process.h ../system/libs/root_rule.h $(HOME_H) $(UI_H) $(LIB_H) $(SDK)/include/ariel/pad.h $(SDK)/include/ariel/audio.h $(SDK)/build/libariel.a
+ariel_launcher: launcher/launcher.c launcher/title_image.h launcher/update_run.h ../system/libs/update_state.h net_address.h launcher/lib_look.h launcher/drive_space.h launcher/place_look.h launcher/title_follow.h launcher/copy_wait.h launcher/copy_nested.h launcher/damaged.h launcher/ssd_guard.h launcher/pkg_wire.h launcher/pkg_place.h launcher/pkg_queue.h launcher/pkg_list.h launcher/pkg_look.h ../system/libs/pkg_check.h $(PAD_CTL_SRC) $(PAD_CTL_H) launcher/title.h launcher/notify.h ../system/libs/gpu_clock.h ../system/libs/wgp_file.h ../system/libs/wgp_var.h launcher/dialog_host.h launcher/osk.h launcher/osk_pad.h launcher/osk_move.h launcher/msg_pad.h launcher/msg_draw.h launcher/save_draw.h launcher/save_list.h ../system/libs/savedata_param.h ../system/libs/dialog_page.h launcher/lease.h launcher/overlay_probe.h launcher/hud.h launcher/hud_draw.h launcher/hud_live.h launcher/notif_live.h launcher/notif_draw8.h launcher/home_menu.h launcher/notif_list.h launcher/home_menu_draw.h launcher/notif_panel.h launcher/icons.h launcher/hold.h launcher/home_open.h launcher/canvas.h ../system/libs/frame_ring.h launcher/sound.h launcher/register.h launcher/usb_reg.h launcher/run_end.h launcher/on_screen.h launcher/picture.h ../system/libs/launcher_start.h launcher/played.h launcher/appdb.h launcher/title_options.h launcher/patches_tune.h $(TUNE_H) $(TUNE_SRC) ../system/libs/process.h ../system/libs/root_rule.h $(HOME_H) $(UI_H) $(LIB_H) $(SDK)/include/ariel/pad.h $(SDK)/include/ariel/audio.h $(SDK)/build/libariel.a
 	$(CC) $(CFLAGS) $(TUNE_INC) -pthread $(shell pkg-config --cflags $(PKGS) sqlite3 libcrypto) -o $@ $< $(PAD_CTL_SRC) $(TUNE_SRC) $(LDLIBS) -lz $(shell pkg-config --libs sqlite3 libcrypto)
 
 # the test and its controls: PAD_CTL_MUTATION 1 (no injection), 2 (the merge drops the real pad), 3 (the file
@@ -472,6 +474,7 @@ check: all pkg-make pkg-check-fake pkg-try ../system/pkg-check
 	./pkg_list_test
 	./pkg_queue_test
 	./pkg_place_test
+	./pkg_wire_test
 	./lease_test
 	./hud_test
 	./menu_test
@@ -606,6 +609,9 @@ pkg_queue_test: pkg_queue_test.c launcher/pkg_queue.h launcher/pkg_list.h launch
 
 pkg_place_test: pkg_place_test.c launcher/pkg_place.h launcher/pkg_queue.h launcher/pkg_list.h launcher/pkg_look.h launcher/drive_space.h launcher/report_run.h ../system/libs/wgp_file.h ../system/libs/pkg_check.h $(HOME_H) $(LIB_H) ariel_copy
 	$(CC) $(CFLAGS) -o $@ $< -lz -lm -lpthread
+
+pkg_wire_test: pkg_wire_test.c launcher/launcher.c ../sdk/CONTRACT-package-installer.md launcher/pkg_wire.h launcher/pkg_place.h launcher/pkg_queue.h launcher/pkg_list.h launcher/pkg_look.h launcher/ssd_guard.h launcher/copy_wait.h launcher/copy_nested.h launcher/damaged.h launcher/drive_space.h launcher/register.h ../system/libs/pkg_check.h $(HOME_H) $(LIB_H)
+	$(CC) $(CFLAGS) -pthread -Wno-format-truncation -o $@ $< -lz -lm
 
 title_test: title_test.c launcher/title.h ../system/libs/frame_ring.h ../system/libs/dialog_page.h $(SDK)/include/ariel/device.h $(SDK)/include/ariel/title_end.h $(SDK)/build/libariel.a
 	$(CC) $(CFLAGS) $(shell pkg-config --cflags $(PKGS)) -o $@ $< $(LDLIBS)

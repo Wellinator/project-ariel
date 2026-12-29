@@ -4750,7 +4750,7 @@ the stick's speed and the drawing's cost over a running title.
 
 ### The Package Installer's list (2026-12-29, `sdk/PROPOSAL-pkg-install.md` 4A, `sdk/CONTRACT-package-installer.md`)
 
-`launcher/pkg_list.h`, the state only: no drawing, no queue, no Installation Location, and `launcher.c` does not use it yet.
+`launcher/pkg_list.h`, the state only: no drawing, no queue, no Installation Location. In the launcher: `launcher/pkg_wire.h`, below.
 
 - **For the page:** once a turn, after `slow_turn`, `pkg_list_turn` gives a `struct pkg_view`: the sources, the shown one, its rows in
   order. `pkg_list_show` changes the source, `pkg_list_icon` gives a row's picture (RGBA, the side in `cfg.side`, 256 at most), `pkg_focus_set` and
@@ -4775,12 +4775,12 @@ the stick's speed and the drawing's cost over a running title.
 - **Which file a row is** (`pkg_row.was`): its folder's mount, its inode (not on FAT and exFAT), its size and time, for its deletion. The file of a deletion that runs is not looked at.
 - `not-a-title` is told in the list for a package: `pkg-check` knows it. For an exFAT image only the install does.
 
-`pkg_list_test`: 31 tests, 28 controls and no descriptor or icon left after each, packages of `os/image/pkg-make.c` through the real `pkg-check`, and `pkg_check_fake.c` for the lies.
+`pkg_list_test`: 35 tests, 34 controls and no descriptor or icon left after each, packages of `os/image/pkg-make.c` through the real `pkg-check`, and `pkg_check_fake.c` for the lies.
 A drive that stops while a file is opened is imitated (an `open` that does not return). Not judged: a real one (state D), the board.
 
 ### The Package Installer's queue (2026-12-29, `sdk/CONTRACT-package-installer.md` sections 5, 6 and 9)
 
-`launcher/pkg_queue.h`, the state only: no drawing and no text, and `launcher.c` does not use it yet. `launcher/copy_run.h` runs
+`launcher/pkg_queue.h`, the state only: no drawing and no text. In the launcher: `launcher/pkg_wire.h`, below. `launcher/copy_run.h` runs
 `ariel_copy install <file> <storage>` as it runs a copy, and reads its `blocks` line; an install shows no toast of a copy.
 
 - **Ask:** `pkg_queue_add` with a row of the list, its source and the location (`struct pkg_place`): 0, or the reason (`enum pkg_reason`). It
@@ -4803,13 +4803,13 @@ A drive that stops while a file is opened is imitated (an `open` that does not r
   file is in the queue. It begins once the list's look at that file ended (`pkg_queue.list`): a deleted file that is still open would keep its drive from being closed.
 - **A drive that stops answering under the running job:** `pkg_queue_stores` gives the job's drives, for the launcher's probes (`slow_ask_all`). The queue times nothing.
 
-`pkg_queue_test`: 40 tests and 60 controls, no child or descriptor left after each. 29 use a stand-in of `ariel_copy` (the test itself); eleven the real one with the
+`pkg_queue_test`: 42 tests and 65 controls, no child or descriptor left after each. 31 use a stand-in of `ariel_copy` (the test itself); eleven the real one with the
 real `pkg-check`: a package installed, one cancelled in the middle and as it starts, one with a damaged block, the target changed before it is opened and in the middle
 (another folder on another mount: no drive is mounted), the SSD by its file system, and one cut after its swap; a file deleted, one changed since, a drive not closed after it. Not judged: an exFAT image through the real `ariel_copy`, the board.
 
 ### The Installation Location (2026-12-29, `sdk/CONTRACT-package-installer.md` section 4)
 
-`launcher/pkg_place.h`, the state only: no drawing, and `launcher.c` does not use it yet. It gives the `struct pkg_place` that the queue takes.
+`launcher/pkg_place.h`, the state only: no drawing. In the launcher: `launcher/pkg_wire.h`, below. It gives the `struct pkg_place` that the queue takes.
 
 - **For the page:** `pkg_loc_turn`, once a turn after `slow_turn`, keeps `pkg_loc.view`: the choices, which one is the location (`at`, -1 when it is not there), which one
   is `ARIEL-GAMES` (`games`), and the location itself (`now`). `known` is false until every storage there was read: `missing` is not to be shown then.
@@ -4835,3 +4835,23 @@ real `pkg-check`: a package installed, one cancelled in the middle and as it sta
 `ariel_copy`, on the SSD too, taken off and put back by a stand-in of `ext1-write`; the first sectors read are counted. Two tests mount FAT volumes from loop devices, one compares the serial with `blkid`'s; they need
 `docker run --privileged` and say `[not run]` without it. Not judged: a mounted exFAT volume (the
 PC's kernel has no exFAT; the serial's place was compared once with `blkid` on an image of `mkfs.exfat`), the board.
+
+### The Package Installer in the launcher (2026-12-29, `sdk/CONTRACT-package-installer.md` sections 5, 6 and 9)
+
+`launcher/pkg_wire.h`: the list, the queue and the location as one thing that `launcher.c` turns and the page asks. No drawing and no input: no page calls it yet. Its first
+comment says when each call is made.
+
+- **Opened** with the default library alone, after `slow_open`. Without it (`--games`, `--no-games`) every call does nothing.
+- **One turn:** `slow_turn`, `pkg_wire_drives` (the location, then the list), `copy_turn` (the shared run's poll), `pkg_wire_turn` (the queue), then what else can start a run there: Storage's answer, the
+  start's sweep. With the queue after them, a job's end would be read from another's run.
+- **What holds the queue** (`struct pkg_wire_now`): the launcher's stop, a title open or its launch screen, the report being saved, an answer of Storage, its end still on the screen, the start's sweep not done,
+  the system update, the library being read after a run. Only a new job waits; the one that runs goes on.
+- **A run of the queue is not a title's copy:** Storage's bar, the title's page and its Options show nothing for it. Its lines, its refusals and the failed runs' log name the job: the package's name, a deletion's
+  file. A job that never started has its own line there, "not started: <reason>".
+- **The internal SSD:** an install there is a guarded run (`launcher/ssd_guard.h`), as a delete, because `ext1-write` takes the SSD off at both ends of it. Its readers go first, and for the whole install, minutes, the
+  library is not read again, the SSD's pictures and sizes wait, and a title kept there does not start: it says why.
+- **A title starts:** the list's memory is given back and its jobs end; none begins until the title is over, with Home in front too. The run is paused and goes on as a copy. The sources still follow the mounts.
+- **An end** is told once by a notification, of a copy's kind, in the contract's words. A long name is cut, never the words after it.
+
+`pkg_wire_test`: 15 tests, 26 controls, no child, job or descriptor left after each, on a stand-in of `ariel_copy` (the test itself). Its texts are looked for in the contract's file, and the order of the calls in
+`launcher.c`'s text. Not judged: `launcher.c`'s loop itself (it needs the screen), the board.
