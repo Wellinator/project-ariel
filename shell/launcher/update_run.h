@@ -59,7 +59,7 @@
  *   UPD_INSTALLED    version: starts at the next restart. The last state: nothing else starts after it
  *   UPD_FAILED       fail, fail_op, detail. UPD_F_LOST_INSTALL: the program died while ariel-update wrote, which goes on
  *                    without it, so the result is not known. "Try Again" is busy until that ends, then finds it out; if
- *                    the program had already removed the file, it gives no-file, and the next one is a download.
+ *                    the program had already removed the file, it gives no-file, and the next one is a download (after upd_found none: no source is known).
  *                    Dismissed, it leads to UPD_DOWNLOADED for the same reason, maybe of a file that is gone: the
  *                    install then ends with no-file. A restart shows it too: the new system starts if it was installed
  *
@@ -204,7 +204,7 @@ enum upd_fail { UPD_F_NONE, UPD_F_NETWORK, UPD_F_RESOLVE, UPD_F_SERVER, UPD_F_HT
                 UPD_F_NO_MANIFEST, UPD_F_NO_SYSTEM, UPD_F_DRIVE_LOST, UPD_F_LOST, UPD_F_LOST_INSTALL, UPD_F_START,
                 UPD_F_TITLE_OPEN, UPD_F_GOING, UPD_F_RESTART, UPD_FAILS };
 
-/* Try again: the same operation; the same, but a download when it was an install (the file is no good, or gone); no */
+/* Try again: the same operation; the same, but a download when it was an install (the file is no good, or gone; none when its source is not known); no */
 enum upd_again { UPD_R_NO, UPD_R_SAME, UPD_R_FETCH };
 /* usb: the sentence when it came from a drive, NULL the same one; '@' is the drive, '$' the file the program names.
  * only: the one source that can end so */
@@ -248,9 +248,9 @@ static const struct upd_fail_def { const char *status, *text; enum upd_again aga
 	[UPD_F_RESTART]      = { NULL, "The update is installed. Restart the console to use it.", UPD_R_NO, UPD_ANY, NULL },
 };
 /* an install finds these in the copy in RAM: the drive's files may be good */
+#define UPD_COPY_BAD "The copy of the update in the console's memory is damaged. Connect @ and try again."
 /* the same, and a file that is gone, when its source is not known: nothing to fetch it from again */
 #define UPD_COPY_GONE "The update in the console's memory is damaged or no longer there. Look for the update again."
-#define UPD_COPY_BAD "The copy of the update in the console's memory is damaged. Connect @ and try again."
 
 struct upd_was { enum upd_at at; char version[32]; unsigned long long bytes; struct upd_from from; };
 struct upd_run {

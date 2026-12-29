@@ -4642,8 +4642,8 @@ are safe are in `ariel_system_update.c`'s header. For example:
 
 Check (`make check-system-update`, part of `make check`; about 30 s): `update_manifest_test`, each refusal of the format with
 samples that must be refused for it and near ones that must be taken, each rule turned off in turn as its control;
-`system_update_test.py`, 39 cases against HTTPS servers on 127.0.0.1 with certificates made at the start, no internet
-needed, and 44 controls (a copy of the source with one check broken, which its case must see); one that cannot run here is
+`system_update_test.py`, 55 cases, against HTTPS servers on 127.0.0.1 with certificates made at the start, no internet
+needed, and with folders as USB drives, and 65 controls (a copy of the source with one check broken, which its case must see); one that cannot run here is
 said and counted as not run. The container needs
 `libcurl-devel`. `install` runs a stand-in for `ariel-update`, and in one case the overlay's own on a folder in place of the
 boot partition. Not judged: the image (not built), the board, GitHub's own two redirects.
@@ -4653,7 +4653,7 @@ boot partition. Not judged: the image (not built), the board, GitHub's own two r
 with a title open. The version and the bytes shown are always those of what the state names. While a file is in RAM, a
 cancel and a dismissed failure (`upd_dismiss`) lead back to it, whatever a later check found; a check that finds another
 version still shows that one. When the program dies while `ariel-update` writes, the result is not known and is said so;
-trying again finds it out, or asks for a new download when the file was already removed; a restart shows it too. Until nothing
+trying again finds it out, or asks for a new download when the file was already removed (after a restart of the launcher, for a new check); a restart shows it too. Until nothing
 of an install that failed writes any more (also when `ariel-update` was killed and the `cp` it started goes on), no
 title starts and Restart and Power off stay off: who writes keeps the download folder's lock, which the launcher looks at
 when the install ends, then once a second (`upd_look`), and once when it starts, for an install begun before PID 1 started
@@ -4673,7 +4673,7 @@ by its buttons (2026-12-27, `os/image/update-screen-test.sh`), on a card that dr
 (2026-12-28) the page asked the real GitHub twice and said that the server does not have the update (404: 0.1.0 has no manifest), and the
 setting was saved. Not judged: an update through the page on the board, and in `launcher.c` what is held during an install.
 
-Check of the state: `update_run_test`, 37 checks, 51 controls: against a stand-in (also killed, it or the process it started, while a child holds the lock), and every sequence of up to 4 operations with no process. Not judged: `launcher.c`'s loop (it needs the screen).
+Check of the state: `update_run_test`, 37 checks, 52 controls: against a stand-in (also killed, it or the process it started, while a child holds the lock), and every sequence of up to 4 operations with no process. Not judged: `launcher.c`'s loop (it needs the screen).
 
 ### A title's Patches: the title page and the Home menu (2026-12-27, the previews approved by the author)
 

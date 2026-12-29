@@ -2,7 +2,7 @@
 
 Status: **approved 2026-12-29** ("Prossiga": the plan and both recommendations). It details point 5 of
 `sdk/PROPOSAL-system-update.md`. Steps 1 and 2 are
-written and tested offline, in review; the screen (`shell/UPDATE-USB-UI.md`) and the board are not done.
+written, tested offline and reviewed; the screen (`shell/UPDATE-USB-UI.md`) and the board are not done.
 
 ## Why
 
