@@ -273,3 +273,10 @@ showed `space_cache=v2`. Space: 235.9 GiB, 112.5 GiB used, 121.7 GiB free.
 Note (2026-11-25, `sdk/PROPOSAL-nvme-games.md` Amendment 2): ArielOS shows this volume's
 `home/ariel` at `/mnt/ext1` (the PS5's M.2 path), first planned at `/mnt/ext0`; the reads above are
 unchanged.
+- **Packages read on the board** (2026-12-29, over ssh, the image `v0.1.1-15-g4095911`, `pkg_outer` of `4839207` run from `/tmp`; no
+  capture folder: the commands are `pkg_outer FILE --files` and `--read`). Eleven community packages in the root of a USB 3 hard disk
+  (exFAT, mounted read only by the image): all open with the default passcode, in 0.01 to 0.41 s each (nine PS5, 1 MiB to 101 GiB, three
+  of them games in clear and six add-ons encrypted; two PS4). Read whole, every block's digest checked, none bad, the package already in memory, **one
+  thread**: a PS5 game nearly all Kraken (5.7 GB, 28.7 GB of files) 48.5 s, 591 MB/s of files; one mostly stored (6.9 GB) 18.0 s,
+  383 MB/s. The disk itself gives 111 MB/s. One run each. Not measured: the mount (this image's kernel has no FUSE), several
+  threads, small reads, the SSD.

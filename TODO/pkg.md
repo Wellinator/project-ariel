@@ -30,7 +30,8 @@ Location setting and the Package Installer's state for both formats; the landing
       title included, and reported to it. Six add-ons in hand hold no game file: they only grant access. The libraries that
       answer (libSceAppContent, libSceNpEntitlementAccess) are claimed first (`tools/claims.py`).
 - [ ] **Updates**: whole files over the base; a changed-blocks update (`\x7FLIH`) fits only the exact base package, never an exFAT title.
-- [ ] **P6**: install on the board (homebrew packages made for the test: a PS5 one that starts, a PS4 one
+- [~] **P6**: the reader alone ran on the board on 2026-12-29 (eleven packages open, two read whole: `docs/BOARD-FACTS/sound-titles-image.md`);
+      the mount needs an image with FUSE. Then: install on the board (homebrew packages made for the test: a PS5 one that starts, a PS4 one
       listed as "cannot run yet").
 - [ ] **Later stage, not this track**: running PS4 titles (gfx1013 backwards compatibility modes
       to research; `research/pkg-install.md` section 5).
