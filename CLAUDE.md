@@ -56,6 +56,10 @@ unmodified (Ariel's own loader and libraries, no conversion).
     clock (S9, opened 2026-12-14) works in
     `D:\BC-250\Project Ariel-power-clock` on `power-clock` (hand-off `next_prompt-power-clock.md`
     there) and merges back into `power`, not into `main`.
+    The USB update track (the system updated by file, with no network, opened 2026-12-28) works in
+    `D:\BC-250\Project Ariel-usb-update` on `track/usb-update` (hand-off `next_prompt-usb-update.md` there).
+    **Nothing is implemented on `main`** (the author, 2026-12-28): each feature has its own folder and
+    branch; `main` receives landings, the release's steps and records of decisions.
     **Every track, present or future**
     (another title, any other task) follows `docs/WORKFLOW/parallel-tracks.md` "Rules for every track": `main`
     is the stable release line and a track lands there the steps that passed their review at the
