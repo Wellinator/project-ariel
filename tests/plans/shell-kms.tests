@@ -18,7 +18,7 @@
 #   title-pad           sdk/PROPOSAL-title-launch.md step 3, with the pad: 40 s of menu time
 #                       (the titles' time is not counted). The author starts Cube with the
 #                       bottom button and leaves it from the Home menu (Home, Close game, Close
-#                       title in the question; since 2026-11-18, M3), then starts Triangle and
+#                       game in the question; since 2026-11-18, M3), then starts Triangle and
 #                       lets it end by itself (30 s).
 #   launcher-games      sdk/PROPOSAL-game-library.md step 3: the launcher on the board's folder of
 #                       titles, the default library ~/ariel-lab/root/user/app (no --games: the
@@ -28,7 +28,7 @@
 #                       runs through system/ariel-run until its first missing import, or until
 #                       closed from the Home menu), and comes back to the launcher.
 #   launcher-game-auto  first, with no pad needed: title A (private/gameA/title) run by --auto 2 s
-#                       after the launcher, Home held for it 30 s later (the Home menu opened and
+#                       after the launcher, Home pressed for it 30 s later (the Home menu opened and
 #                       Close game chosen in it by --auto-home's presses). The first PS5 title on the
 #                       lease: ariel-run's display takes the leased primary plane with atomic
 #                       commits (ariel_display_place), never run under a lease before (cube_kms
@@ -167,9 +167,9 @@ home-open-load | kms | 180 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_devi
 #   title-exit         Cube5 twice: each run "exit 0" with the cube's own frame checks passing on
 #                      the lease, the launcher's scanout check after each return
 #   title-crash        Cube30 sent SIGSEGV after 3 s: "signal 11", the launcher back
-#   title-hang         Cube30 sent SIGSTOP after 3 s, Home held from 3 s: the Home menu at 4 s
-#                      over the stopped title, Close game through it at 6.5 s (the lease
-#                      revoked, SIGTERM), SIGKILL at 8.5 s: "signal 9", the launcher back
+#   title-hang         Cube30 sent SIGSTOP after 3 s, Home pressed at 3 s: the Home menu at about 3.3 s
+#                      over the stopped title, Close game through it at about 6.8 s (the lease
+#                      revoked, SIGTERM), SIGKILL at about 8.8 s: "signal 9", the launcher back
 #   title-no-modeset   the control: the crash case without the launcher's modeset; the scanout
 #                      check after the return must see the launcher's buffer missing
 title-exit         | kms | 90 | sudo ./shell/ariel_launcher --no-games --titles shell/titles-test.conf --auto Cube5 --auto-count 2 | The launcher, then the spinning cube for about 5 s, the launcher again, the cube again, the launcher again; no console text in between?
