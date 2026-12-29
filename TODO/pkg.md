@@ -17,7 +17,8 @@ Location setting and the Package Installer's state for both formats; the landing
 - [~] **P1**: research the package and PFS formats with cited sources and their licences (PS4,
       then PS5). The part P2 uses: 2026-12-28. Open: FPKG key entries, PFS inodes, PFSC.
 - [x] **P2** (2026-12-28, reviewed at `b863d3f`): the package reader on the PC, `tools/pkg/pkgread.py`, with its test and controls.
-- [ ] **P3**: the image's decryption for packages not bound to console keys.
+- [~] **P3**: the image's decryption for packages not bound to console keys. The format: `research/pkg-image-format.md`
+      (2026-12-29, tried on two public packages; not reviewed yet). Open: the code, and the Kraken decoder for PS5 files (the author's decision).
 - [~] **P4**: P4a, an exFAT image copied whole and mounted (P4a-1, the mount program `image-mount`: done,
       2026-12-28; P4a-2, PID 1's shutdown unmounts it: done, 2026-12-28; P4a-3, `ariel_copy install`, the library and the title's start and end: done, 2026-12-28; next: the Installation Location setting and the Package Installer's state for the UI track; open: a real title on the board); P4b, the PFS file system of a package, read in place.
 - [x] **P5** (2026-12-28): `sdk/PROPOSAL-pkg-install.md`, every point decided by the author.

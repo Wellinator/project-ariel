@@ -117,7 +117,8 @@ Headers, entry tables and image superblocks of all six. Nothing extracted or dec
 | Flags 1 bit 31 set | ids `0x0400`, `0x0401` |
 | After the container | a ZIP archive with an XML of the package's configuration and digests |
 
-**Who encrypted them is not settled**, and the sources differ. LP: a fake-signed package's image is in clear;
+**Settled as a format on 2026-12-29** (`research/pkg-image-format.md`, section 7): community tools make both kinds,
+encrypted and clear. Which tool made these six is still not known. As written on 2026-12-28, the sources differ. LP: a fake-signed package's image is in clear;
 "packages of the publishing tools are encrypted" (sections 3.5, 4.1). AM: "Fake packages derive the key from
 the passcode", so an encrypted fake package exists too (section 4). Byte `0x05` = 0 covers both. The files
 do not say which tool made them; P3 has to settle it before any image is opened.
