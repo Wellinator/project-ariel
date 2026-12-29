@@ -33,7 +33,7 @@ than 0 is a refusal, the reason on stderr: 2 neither of the two, 3 cut or damage
 
 Test: `os/image/image-mount-test.sh`, 29 checks in QEMU on the build's kernel and busybox, two of them
 controls; run by `os/build.sh test`. So is
-`os/image/image-install-test.sh`, 29 checks: an image, and a package, installed to `/user/app` and onto the drive it is on, started and
+`os/image/image-install-test.sh`, 30 checks: an image, and a package, installed to `/user/app` and onto the drive it is on, started and
 ended by the launcher's code, on the same kernel. **Not tested: a real title, the board, the SSD as the target of an
 install with its real helper.**
 
@@ -104,7 +104,7 @@ mounted at its start and unmounted at its end.
 
 - **Who looks inside it:** `usr/lib/arielos/pkg-check` (`system/pkg_check.c`, installed with `pkg-mount`), as the user `ariel-pkg`, with no
   capability and 15 system calls: no open, no socket. `ariel_copy`, which is root, gives it the open file and takes back a verdict, the
-  metadata's names (checked again) and bytes, and a yes or no for each piece of the copy.
+  metadata's names and sizes (checked again) and bytes, and a yes or no for each piece of the copy.
 - **Refused before a byte is copied:** what a mount would refuse, plus updates and add-ons. The kinds are `tools/pkg/pkgread.py`'s
   rules, in `system/libs/pkg_kind.c`; `shell/copy_test.sh` runs both on the same packages.
 - **The copy is checked as its bytes pass**, block by block, with no second read, and what a mount reads first is looked at again in the copy.
@@ -114,6 +114,7 @@ mounted at its start and unmounted at its end.
 - **PS4:** installed, listed, not started: "Ariel cannot run PS4 titles yet". Its `param.json` is Ariel's, made from `param.sfo`, because every reader of a
   title's folder looks for that file.
 - **A passcode of its own** is kept as `app.passcode`; `pkg-mount` does not read it yet, so that title does not start.
-- **Tests:** `shell/copy_test.sh` section 13; `os/image/image-install-test.sh` in QEMU, with the power cut in five phases on ext4 and on exFAT. A drive
+- **Tests:** `shell/copy_test.sh` section 13, with a `pkg-check` that lies (`shell/pkg_check_fake.c`) and the real one made to try 15 system calls
+  (`os/image/pkg-try.c`); `os/image/image-install-test.sh` in QEMU, the same calls with root's rights given up, with the power cut in five phases on ext4 and on exFAT. A drive
   cut in a write is marked dirty and must be repaired elsewhere before Ariel writes to it, as for any copy: the test repairs it.
 - **Not tested:** the board, the internal SSD with its real helper, a drive pulled in the middle of a package's copy, a real PS4 or encrypted PS5 title's install.

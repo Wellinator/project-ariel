@@ -69,6 +69,7 @@
  * memory the copy goes through, so nothing is read twice; and at the end opens the copy, which must have the same digests and
  * metadata. A block that differs ends "damaged"; a file changed meanwhile "io 116". W: a passcode of 32 characters; when the
  * package opens with no other it is kept beside it, "app.passcode", readable by root only where the file system knows owners.
+ * It is on this program's command line, which every process of the system can read while it runs (shell/README.md).
  *
  * The records: before a staging folder or a delete's rename, a link ".copy.rec-<token>" in R/user/app,
  * whose text says what is made and where; dropped once that is gone and synced (the records' comment
@@ -127,6 +128,9 @@
  *
  *   ariel-copy 1 <op> <titleId or -> <source or ->
  *   total <bytes> <files>                    the regular files' lengths, before any writing
+ *   blocks <image blocks> <with no digest>   "install" of a package, after "total": the 64 KiB blocks of its image, and
+ *                                            those the package has no digest for, which the copy cannot check (a kind
+ *                                            added to version 1, as "why")
  *   state <copying|syncing|swapping|deleting|closing|sweeping>
  *                                            "closing" (added to version 1): a delete's, or a move's delete's, last
  *                                            file is gone; what is left is the links, the sync and the drive's
@@ -143,8 +147,8 @@
  *   nested <titleId or -> <path>             "nested": a game inside; the end: "ok <lines printed> <games found>"
  *   name <text>                              "nested": the game of the line before has this name in its param.json
  *                                            (no line: it has none; a kind added to version 1, as "why")
- *   why <text>                               the drive's helper (P or E) refused: the last line it wrote on
- *                                            stderr, before the end line (a kind added to version 1: a reader
+ *   why <text>                               a helper (P, E, M or C) refused or failed: the last line it wrote on
+ *                                            stderr, or what was wrong in C's answer, before the end line (a kind added to version 1: a reader
  *                                            that does not know it ignores it, launcher/copy_run.h)
  *   end <status> [detail]                    the last line, always
  *
@@ -199,6 +203,7 @@
  * fail with EIO ("end io 5 fsync"), "fail-dirsync" makes the fsync of the target's folder after
  * the swap fail with EIO (a move: "end io 5 fsync <folder> (the source kept)"), "sync-every=<KiB>"
  * stands for FLUSH_BYTES (the image test's kill mid-copy: the staging folder on disk before it).
+ * "hold=<offset>" stops the program (SIGSTOP) once, before it reads the package at that offset or past it.
  * "flip=<offset>" changes one byte of the written package, which its second look must see; "no-look" leaves that out, and "no-check" the
  * blocks' check as they are copied.
  * "no-why" prints no "why" line. "one-group" runs the helpers in this program's process group (the tests' control). A delete's lines: "rm-quiet" (none after "state deleting", as before they were added),
@@ -241,6 +246,7 @@
 #include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/random.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/wait.h>
@@ -315,10 +321,26 @@ static int64_t now_ms(void)
 	return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
+/* another program's words: no control character reaches a terminal or a log */
+static void plain(char *b, size_t n)
+{
+	for (size_t i = 0; i < n; i++)
+		if (((unsigned char)b[i] < 0x20 && b[i] && b[i] != '\n' && b[i] != '\t') || b[i] == 0x7F)
+			b[i] = '?';
+}
+
 /* What the helper wrote on its stderr, kept in the memory file fd: passed on to this program's stderr, and
  * after a failure its last line printed as "why <text>", so the launcher can say the reason */
 static bool g_why_wait;                     /* install's first line is not printed yet: a "why" waits for it in g_why */
 static char g_why[240];
+
+static void why_said(const char *text)
+{
+	if (g_why_wait)
+		snprintf(g_why, sizeof(g_why), "%s", text);
+	else if (!ctl("no-why"))
+		say("why %s", text);
+}
 
 static void helper_said(int fd, bool failed)
 {
@@ -327,6 +349,7 @@ static void helper_said(int fd, bool failed)
 	bool fresh = true;                  /* the next byte starts a line */
 	off_t at = 0;
 	for (ssize_t got; (got = pread(fd, b, sizeof(b), at)) > 0; at += got) {
+		plain(b, (size_t)got);
 		if (write(STDERR_FILENO, b, (size_t)got) < 0) {
 			/* a closed stderr loses the copy only */
 		}
@@ -344,10 +367,8 @@ static void helper_said(int fd, bool failed)
 			}
 		}
 	}
-	if (failed && last[0] && g_why_wait)
-		snprintf(g_why, sizeof(g_why), "%s", last);
-	else if (failed && last[0] && !ctl("no-why"))
-		say("why %s", last);
+	if (failed && last[0])
+		why_said(last);
 }
 
 /* prog a b (b NULL: none) run and waited for, in a process group of its own: a Ctrl-C at a terminal goes to this
@@ -422,7 +443,9 @@ static int image_up(const char *file)
 /* ---- a package: pkg-check, which looks inside it (the program's comment above) ---- */
 struct pkg {
 	pid_t pid;                          /* 0: not running */
-	int fd, ask, say, err;              /* the package; pkg-check's pipes; its stderr */
+	int fd, ask, say, err;              /* the package; pkg-check's pipes; its stderr, kept in memory (helper_said) */
+	bool lost;                          /* it failed: its own words are the reason, */
+	const char *wrong;                  /* or this, what was not right in its answer */
 	struct stat st;                     /* the package as it was opened */
 	struct pkgc_head h;
 	struct pkgc_meta m[PKGC_METAS];
@@ -431,17 +454,29 @@ static struct pkg g_pkg, g_copied;          /* the package; its copy, looked at 
 static char *g_room = MAP_FAILED;           /* the memory shared with both: the copy's buffer */
 static int g_room_fd = -1;
 enum { PKG_LOST = -1, PKG_CANCELLED = -2, PKG_BAD = -3 };
+#define PKG_WORDS (64u << 10)               /* its stderr at most: it may not fill the memory */
 
-static void pkg_stop(struct pkg *p, bool failed)
+static int pkg_lost(struct pkg *p, const char *wrong)
+{
+	p->lost = true;
+	p->wrong = wrong;
+	return PKG_LOST;
+}
+
+static void pkg_stop(struct pkg *p)
 {
 	if (!p->pid)
 		return;
 	kill(p->pid, SIGKILL);              /* it has nothing to finish: it writes no file */
 	while (waitpid(p->pid, NULL, 0) < 0 && errno == EINTR)
 		;
-	if (p->err >= 0)
-		helper_said(p->err, failed);
-	close(p->fd), close(p->ask), close(p->say), close(p->err);
+	if (p->err >= 0) {
+		helper_said(p->err, p->lost && !p->wrong);
+		close(p->err);
+	}
+	if (p->wrong)
+		why_said(p->wrong);
+	close(p->fd), close(p->ask), close(p->say);
 	p->pid = 0;
 }
 
@@ -458,7 +493,7 @@ static int pkg_hear(struct pkg *p, void *to, size_t n)
 		if (r < 0 && errno == EINTR)
 			continue;
 		if (r <= 0)
-			return PKG_LOST;
+			return pkg_lost(p, NULL);
 		b += r;
 		n -= (size_t)r;
 	}
@@ -471,14 +506,20 @@ static int pkg_start(struct pkg *p, int fd, const char *name)
 	int in[2] = { -1, -1 }, out[2] = { -1, -1 };
 	char pass[PKGC_PASSCODE] = "";
 	p->fd = fd;
+	p->lost = false, p->wrong = NULL;
+	p->err = memfd_create("pkg-check-stderr", MFD_CLOEXEC);     /* none: its stderr is this one's */
 	if (fstat(fd, &p->st) || (g_room_fd < 0 && ((g_room_fd = memfd_create("pkg-room", MFD_CLOEXEC)) < 0 || ftruncate(g_room_fd, PKGC_ROOM))) ||
 	    (g_room == MAP_FAILED && (g_room = mmap(NULL, PKGC_ROOM, PROT_READ | PROT_WRITE, MAP_SHARED, g_room_fd, 0)) == MAP_FAILED) ||
 	    pipe2(in, O_CLOEXEC) || pipe2(out, O_CLOEXEC) || (p->pid = fork()) < 0) {
+		char b[160];
+		snprintf(b, sizeof(b), "pkg-check: it could not be started: %s", strerror(errno));
+		why_said(b);
 		close(fd), close(in[0]), close(in[1]), close(out[0]), close(out[1]);
+		if (p->err >= 0)
+			close(p->err);
 		p->pid = 0;
 		return PKG_LOST;
 	}
-	p->err = p->pid ? -1 : 2;
 	if (!p->pid) {
 		setpgid(0, 0);              /* a Ctrl-C is this program's to act on (helper) */
 		const int from[] = { in[0], out[1], fd, g_room_fd }, to[] = { 0, 1, 3, 4 };
@@ -488,25 +529,35 @@ static int pkg_start(struct pkg *p, int fd, const char *name)
 		for (int i = 0; i < 4; i++)
 			if (high[i] < 0 || dup2(high[i], to[i]) < 0)
 				_exit(127);
+		if (p->err >= 0)
+			dup2(p->err, 2);
+		setrlimit(RLIMIT_FSIZE, &(struct rlimit){ PKG_WORDS, PKG_WORDS });      /* that file is all it can write to */
 		execl(g_pkgc, g_pkgc, name, (char *)NULL);
-		dprintf(2, "pkg-check could not run: %s\n", strerror(errno));
+		dprintf(2, "pkg-check: it could not run: %s\n", strerror(errno));
 		_exit(127);
 	}
 	close(in[0]), close(out[1]);
 	p->ask = in[1], p->say = out[0];
 	if (g_pass)
 		memcpy(pass, g_pass, sizeof(pass));
-	int rc = write(p->ask, pass, sizeof(pass)) == sizeof(pass) ? pkg_hear(p, &p->h, sizeof(p->h)) : PKG_LOST;
+	int rc = write(p->ask, pass, sizeof(pass)) == sizeof(pass) ? pkg_hear(p, &p->h, sizeof(p->h)) : pkg_lost(p, NULL);
 	if (!rc && (p->h.word != PKGC_WORD || p->h.nmeta > PKGC_METAS))
-		rc = PKG_LOST;
+		rc = pkg_lost(p, "pkg-check: not an answer of this version");
 	p->h.verdict[sizeof(p->h.verdict) - 1] = p->h.why[sizeof(p->h.why) - 1] = 0;
+	plain(p->h.why, sizeof(p->h.why));
 	for (uint32_t i = 0; !rc && i < p->h.nmeta; i++) {
 		char *const nm = p->m[i].name;
 		rc = pkg_hear(p, &p->m[i], sizeof(p->m[i]));
-		/* it gives file names to a program that is root: only ones that stay in the folder */
+		/* it gives file names to a program that is root: only ones that stay in the folder, one file each on any
+		 * drive (case ignored), and of a size that pkg-check itself would take */
 		nm[sizeof(p->m[i].name) - 1] = 0;
 		if (!rc && (!nm[0] || nm[0] == '.' || nm[strspn(nm, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-")]))
-			rc = PKG_LOST;
+			rc = pkg_lost(p, "pkg-check: it named a file outside sce_sys");
+		for (uint32_t k = 0; !rc && k < i; k++)
+			if (!strcasecmp(p->m[k].name, nm))
+				rc = pkg_lost(p, "pkg-check: it named one file twice");
+		if (!rc && p->m[i].size > PKGC_LARGEST)
+			rc = pkg_lost(p, "pkg-check: a file of sce_sys over 32 MiB");
 	}
 	return rc;
 }
@@ -514,16 +565,21 @@ static int pkg_start(struct pkg *p, int fd, const char *name)
 static bool pkg_ask(struct pkg *p, uint32_t op, uint32_t meta, uint64_t at, uint32_t n)
 {
 	const struct pkgc_ask a = { .op = op, .meta = meta, .n = n, .at = at };
-	return write(p->ask, &a, sizeof(a)) == sizeof(a);
+	if (write(p->ask, &a, sizeof(a)) == sizeof(a))
+		return true;
+	pkg_lost(p, NULL);
+	return false;
 }
 /* 0, PKG_LOST, PKG_CANCELLED, or PKG_BAD with its reason in why */
 static int pkg_answer(struct pkg *p, char *why, size_t n)
 {
 	struct pkgc_say s;
 	const int rc = pkg_hear(p, &s, sizeof(s));
-	s.why[sizeof(s.why) - 1] = 0;
-	if (!rc && !s.ok)
+	if (!rc && !s.ok) {
+		s.why[sizeof(s.why) - 1] = 0;
+		plain(s.why, sizeof(s.why));
 		snprintf(why, n, "%s", s.why);
+	}
 	return rc ? rc : s.ok ? 0 : PKG_BAD;
 }
 
@@ -2042,8 +2098,8 @@ static int finish(const char *fmt, ...)
 		g_sfd = -1;
 	}
 	image_down();
-	pkg_stop(&g_pkg, false);
-	pkg_stop(&g_copied, false);
+	pkg_stop(&g_pkg);
+	pkg_stop(&g_copied);
 	if (g_top >= 0)
 		stage_done(!ok && g_stage[0] && !rm_at(g_top, g_stage_name, 0));
 	let_go();
@@ -2192,9 +2248,14 @@ static int copy_file(const char *from, const char *rel, const struct stat *st)
 	char key[P + 16];
 	snprintf(key, sizeof(key), "short=%s", rel);
 	const bool cut = ctl(key);          /* the control: this file written one byte short */
-	unsigned long long wrote = 0, at = 0;
+	const char *const stop = pkg ? strstr(g_ctl, "hold=") : NULL;
+	unsigned long long wrote = 0, at = 0, hold_at = stop ? strtoull(stop + 5, NULL, 10) : ULLONG_MAX;
 	int rc = 0;
 	for (;;) {
+		if (at >= hold_at) {
+			hold_at = ULLONG_MAX;
+			raise(SIGSTOP);
+		}
 		if (g_cancel) {
 			rc = -2;
 			break;
@@ -2297,11 +2358,18 @@ static int visit_nested(const char *path, const struct stat *st, int flag, struc
 	return 0;
 }
 
+/* a sum that stops at the largest length a file may have, never past it: sizes that a drive or pkg-check says could wrap
+ * it to a small one, and the space check would pass. A delete goes on: its total is only shown */
+static void add_size(unsigned long long *sum, unsigned long long n)
+{
+	*sum = n > LLONG_MAX - *sum ? LLONG_MAX : *sum + n;
+}
+
 static int count_file(const char *rel, unsigned long long size)
 {
 	W.files++;
-	W.total += size;
-	W.need += (size + W.block - 1) / W.block * W.block;
+	add_size(&W.total, size);
+	add_size(&W.need, (size + W.block - 1) / W.block * W.block);
 	if (size >= W.largest) {
 		W.largest = size;
 		snprintf(W.largest_file, sizeof(W.largest_file), "%s", rel);
@@ -2448,7 +2516,7 @@ static int visit_package(void)
 		return walk_fail(errno, false, "open the copy");
 	rc = pkg_start(&g_copied, fd, TITLE_PACKAGE);
 	const bool same = !rc && g_copied.h.ready && !memcmp(g_copied.h.print, g_pkg.h.print, sizeof(g_pkg.h.print));
-	pkg_stop(&g_copied, rc == PKG_LOST);
+	pkg_stop(&g_copied);
 	return rc == PKG_CANCELLED ? -2 : same ? 0 : walk_fail(EIO, false, "the copy is not the package that was checked");
 }
 
@@ -2568,7 +2636,7 @@ static int package_begin(int fd, const char *name, char *id, size_t n, char *why
 	int rc = pkg_start(&g_pkg, fd, name);
 	if (rc || !g_pkg.h.ready) {
 		if (rc == PKG_LOST)
-			pkg_stop(&g_pkg, true);
+			pkg_stop(&g_pkg);
 		else if (!rc)
 			snprintf(g_why, sizeof(g_why), "pkg-check: %s", g_pkg.h.why);
 		return rc;
@@ -3035,6 +3103,8 @@ int main(int argc, char **argv)
 	if (rc)
 		return walk_end(rc);
 	say("total %llu %llu", W.total, W.files);
+	if (g_pkg.pid)
+		say("blocks %u %u", g_pkg.h.image_blocks, g_pkg.h.unchecked);
 	if (del)
 		return delete_title(real, from, W.total, W.files, NULL);
 

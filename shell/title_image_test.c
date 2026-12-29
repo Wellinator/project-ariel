@@ -122,6 +122,15 @@ int main(void)
 	put("pk/PPSA00011/app.pkg", "\x7f" "FIH, another package", 0644);
 	expect(p0 != lib_signature(at("pk")), "the library's signature changes with the package");
 	unlink(at("pk/PPSA00011/app.exfat"));
+	/* the file's bytes say what it is, not its name */
+	put("nm/CUSA00021/app.exfat", "\x7f" "CNT, a package", 0644);
+	put("nm/CUSA00021/sce_sys/param.json", PARAM("CUSA00021"), 0644);
+	put("nm/PPSA00022/app.exfat", "\x7f" "FIH, a package", 0644);
+	put("nm/PPSA00022/sce_sys/param.json", PARAM("PPSA00022"), 0644);
+	static struct lib_title nm[8];
+	expect(lib_scan(at("nm"), &g, nm, 8) == 2 && nm[0].ps4 && !nm[1].ps4, "a PS4 package named app.exfat is known as one, a PS5 one not");
+	expect(!strcmp(title_file_word(at("nm/PPSA00022")), "package") && !strcmp(title_file_word(at("pk/PPSA00011")), "package") &&
+	       !strcmp(title_file_word(at("app/PPSA00001")), "disk image"), "a notice says \"package\" of a package, \"disk image\" of an image");
 
 	/* the stand-in: $busy unmounts say "in use" first; the image's text "bad": refused; "stuck": never ends */
 	char prog[2048];
@@ -158,6 +167,8 @@ int main(void)
 	expect(calls("-u PPSA00011\n"), "and its end unmounts it");
 	up = title_image_up(&m, at("pk/CUSA00012"), "CUSA00012", run, sizeof run, why, sizeof why);
 	expect(!up && !m.name[0] && !strcmp(why, TITLE_PS4_WHY) && calls(""), "a PS4 title: refused with its reason, nothing called");
+	up = title_image_up(&m, at("nm/CUSA00021"), "CUSA00021", run, sizeof run, why, sizeof why);
+	expect(!up && !m.name[0] && !strcmp(why, TITLE_PS4_WHY) && calls(""), "a PS4 title named app.exfat: the same");
 	put("app/PPSA00001/app.exfat", "bad", 0644);
 	up = title_image_up(&m, at("app/PPSA00001"), "PPSA00001", run, sizeof run, why, sizeof why);
 	expect(!up && !m.name[0] && !strcmp(why, "the image is cut"), "a refused image: no start, its reason");

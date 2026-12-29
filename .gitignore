@@ -327,6 +327,8 @@ __pycache__/
 /system/pkg-mount
 /system/pkg-check
 /shell/pkg-make
+/shell/pkg-check-fake
+/shell/pkg-try
 /system/test_pkg_image
 /system/test_pkg_image.log
 /system/test_kraken

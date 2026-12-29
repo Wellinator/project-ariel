@@ -51,19 +51,35 @@ static inline const char *title_exe_name(const char *folder)
 	return TITLE_EXE;
 }
 
-/* The title cannot run yet: it is a PS4 package (its first four bytes, "\x7fCNT": research/pkg-install.md section 3). It is
+/* The first four bytes of the title's one file, whichever of the two names it has: what it is follows from them, not from
+ * its name, as image-mount decides. false: a plain folder, or a file that cannot be read. */
+static inline bool title_magic(const char *folder, char b[4])
+{
+	char p[PATH_MAX + 16];
+	const char *const file = title_exe_name(folder);
+	if (!strcmp(file, TITLE_EXE))
+		return false;
+	snprintf(p, sizeof p, "%.*s/%s", PATH_MAX, folder, file);
+	const int fd = open(p, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+	const bool ok = fd >= 0 && read(fd, b, 4) == 4;
+	if (fd >= 0)
+		close(fd);
+	return ok;
+}
+
+/* The title cannot run yet: it is a PS4 package ("\x7fCNT": research/pkg-install.md section 3). It is
  * installed and listed (sdk/PROPOSAL-pkg-install.md, "6. Updates, add-ons and PS4"). */
 static inline bool title_is_ps4(const char *folder)
 {
-	char p[PATH_MAX + 16], b[4] = "";
-	if (strcmp(title_exe_name(folder), TITLE_PACKAGE))
-		return false;
-	snprintf(p, sizeof p, "%.*s/" TITLE_PACKAGE, PATH_MAX, folder);
-	const int fd = open(p, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
-	const bool ps4 = fd >= 0 && read(fd, b, 4) == 4 && !memcmp(b, "\x7f" "CNT", 4);
-	if (fd >= 0)
-		close(fd);
-	return ps4;
+	char b[4];
+	return title_magic(folder, b) && !memcmp(b, "\x7f" "CNT", 4);
+}
+
+/* what a notice calls that file: a package begins "\x7fCNT", "\x7fFIH" or "\x7fLIH"; one that cannot be read, by its name */
+static inline const char *title_file_word(const char *folder)
+{
+	char b[4];
+	return (title_magic(folder, b) ? b[0] == 0x7F : !strcmp(title_exe_name(folder), TITLE_PACKAGE)) ? "package" : "disk image";
 }
 
 #endif /* ARIEL_LAUNCHER_TITLE_EXE_H */

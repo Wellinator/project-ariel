@@ -18,6 +18,7 @@
 # A package (PS5) the same: installed to /user/app and onto its drive, what the title sees equal to its source and its
 #   container's files, no mount and no server after its end; a PS4 one installed and refused at its start; one with a damaged
 #   block in its middle not installed; one with a passcode of its own installed, its start refused (pkg-mount has no way to it yet).
+# pkg-check, with root's rights given up: the system calls its code can still make.
 # The power cut (the guest stopped at once, nothing written back) in each phase of a package's install, to /user on ext4 and
 #   onto the exFAT drive, a boot each, judged by the next: before the swap, no title and nothing left after a sweep; after "end
 #   ok", the title whole. The control: the same check says no when there is no title.
@@ -85,6 +86,7 @@ int main(int argc, char **argv)
 }
 C
 gcc -O2 -static -std=gnu11 -Wall -Wextra -I"$tree/shell" -o "$r/bin/run-title" "$w/run.c"
+gcc -O2 -static -std=gnu11 -Wall -Wextra -o "$r/bin/pkg-try" "$here/image/pkg-try.c" -lpthread
 truncate -s 8M "$r/t.exfat"; mkfs.exfat "$r/t.exfat" > /dev/null
 truncate -s 64M "$w/usb.img"; mkfs.exfat "$w/usb.img" > /dev/null
 cat > "$r/init" <<'G'
@@ -155,6 +157,12 @@ rm -rf $P5; ariel_copy install /data/pkg/bad.pkg console > /tmp/o 2>&1; rc=$?
 [ $rc = 1 ] && grep -qx "end damaged" /tmp/o && grep -q "^state copying" /tmp/o && [ ! -e $P5 ] && [ -z "$(ls -A /user/app | grep '^.copy-')" ] && pclean; ck $? "package: a damaged block in its middle: not installed, nothing left"
 ariel_copy --passcode Ariel-test-passcode-0123456789AB install /mnt/usb0/pass.pkg console > /tmp/o 2>&1; rc=$?; run-title $P5 TEST00005 >> /tmp/o 2>&1; r2=$?
 [ $rc = 0 ] && [ "$(cat $P5/app.passcode)" = Ariel-test-passcode-0123456789AB ] && [ $r2 = 2 ] && grep -q "^refused: encrypted-image: " /tmp/o && pclean; ck $? "package with its own passcode: installed; its start still refused, with the reason"
+# pkg-check run as ariel_copy runs it, then made to try system calls (pkg-try.c)
+mkfifo /t/ask; exec 7<>/t/ask; head -c 32 /dev/zero >&7; dd if=/dev/zero of=/t/room bs=1M count=1 2>/dev/null
+/usr/lib/arielos/pkg-check 5.pkg < /t/ask > /t/head 3< /p/5.pkg 4<> /t/room 7>&- & s=$!
+i=0; until [ -s /t/head ] && grep -q "^State:.S" /proc/$s/status || [ $i = 600 ]; do i=$((i + 1)); usleep 50000; done
+grep -q "^Uid:.990.990.990.990" /proc/$s/status && pkg-try calls $s > /tmp/o; ck $? "pkg-check, made to try: no file, process, socket or executable memory"
+kill $s; exec 7>&-
 echo "END image-install"
 poweroff -f
 G
@@ -224,7 +232,7 @@ for c in console:{look,copying,second,syncing,ended} usb0:{look,copying,second,s
     grep -q "^CUT\|^END" "$w/res1" || { tail -30 "$w/log"; echo "FAIL image-install: the guest of $c did not finish"; exit 1; }
     fsck.exfat -y "$w/usb.img" > /dev/null 2>&1 || true       # a drive cut in a write is marked dirty, and Ariel does not write to one (usb-write): repaired elsewhere
 done
-want=29
+want=30
 n="$(grep -c "^PASS" "$w/res" || true)"
 [ "$n" = "$want" ] && ! grep -q "^FAIL" "$w/res" || { echo "image-install-test: $n of $want passed"; exit 1; }
 echo "image-install-test: all $n passed"

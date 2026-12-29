@@ -1,13 +1,14 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * A mounted package used as a title uses it, against the folder it was made from (pkg-mount-test.sh; never in the image).
+ * "calls" is for pkg-check too (image-install-test.sh, shell/copy_test.sh).
  *
  *   pkg-try map <file> <source file>          private maps, readable and executable; one written to: only its own copy changes
  *   pkg-try readers <folder> <source> <n> <reads>    n threads, reads of any place and length in any file
  *   pkg-try bad <file> <source file>          4 KiB at a time: "<right> <EIO> <wrong>", counted in pages
  *   pkg-try speed <file> <n> seq|rand         n readers, a part of the file each: MB/s, or reads a second of 4 KiB
  *   pkg-try calls <pid>                       makes that process try system calls, as if its code had been taken over: which of
- *                                             them the kernel did not refuse with EPERM; getpid must work
+ *                                             them the kernel did not refuse with EPERM; brk must work
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -95,8 +96,8 @@ static int calls(pid_t p)
 	if (ptrace(PTRACE_SEIZE, p, 0, PTRACE_O_TRACESYSGOOD) || ptrace(PTRACE_INTERRUPT, p, 0, 0) || waitpid(p, &how, __WALL) != p ||
 	    ptrace(PTRACE_GETREGS, p, 0, &was) || (ptrace(PTRACE_PEEKTEXT, p, was.rip - 2, 0) & 0xFFFF) != 0x050F)
 		return printf("the process cannot be driven: %s\n", strerror(errno)), 1;
-	if (call(p, &was, SYS_getpid, 0, 0, 0, 0) != p)
-		bad = printf("getpid does not work\n");
+	if (call(p, &was, SYS_brk, 0, 0, 0, 0) <= 0)    /* both programs' filters let it through: the driving works */
+		bad = printf("brk does not work\n");
 	for (unsigned i = 0; i < sizeof t / sizeof *t; i++) {
 		const long got = call(p, &was, t[i].nr, t[i].a, t[i].b, t[i].c, t[i].d);
 		if (got != -EPERM)

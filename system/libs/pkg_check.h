@@ -5,8 +5,8 @@
  *
  *   pkg-check <the file's name>    fd 0: requests, fd 1: answers, fd 3: the package, fd 4: PKGC_ROOM bytes of shared memory
  *
- * It answers once with a struct pkgc_head, and when code is 0 with nmeta struct pkgc_meta. Then one struct pkgc_say for each
- * struct pkgc_ask, in order, until fd 0 ends. The passcode comes first on fd 0, PKG_PASSCODE_LEN bytes, zeros: none given.
+ * It answers once with a struct pkgc_head, and when ready is 1 with nmeta struct pkgc_meta. Then one struct pkgc_say for each
+ * struct pkgc_ask, in order, until fd 0 ends. A failure of its own: a line on stderr and its end. The passcode comes first on fd 0, PKG_PASSCODE_LEN bytes, zeros: none given.
  */
 #ifndef ARIEL_PKG_CHECK_H
 #define ARIEL_PKG_CHECK_H
@@ -17,6 +17,7 @@
 #define PKGC_ROOM     (1u << 20)        /* the shared memory: one piece of the copy */
 #define PKGC_METAS    256u
 #define PKGC_PASSCODE 32u
+#define PKGC_LARGEST  (32u << 20)      /* a file of sce_sys: pkg_entries.h PKG_ENTRY_LARGEST */
 
 struct pkgc_head {
 	uint32_t word;
@@ -25,7 +26,7 @@ struct pkgc_head {
 	uint8_t ready;            /* 1: a base title that opens */
 	uint8_t eboot;            /* its image has an eboot.bin */
 	uint32_t nmeta;
-	uint32_t image_blocks, unchecked;    /* the image's 64 KiB blocks, and those with no digest */
+	uint32_t image_blocks, unchecked;    /* the image's 64 KiB blocks, and those with no digest, which no one can check */
 	uint8_t print[32];        /* the same for two files: the same image and metadata */
 	char verdict[24];         /* the state contract's (sdk/PROPOSAL-pkg-install.md); "ready" */
 	char why[200];            /* one line */

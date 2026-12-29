@@ -2991,7 +2991,12 @@ ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
   A PS4 title is listed with `lib_title.ps4` set and its start is refused with "Ariel cannot run PS4 titles yet", in the launcher's notice.
 - **`--passcode`** (32 ASCII characters, `install` only): tried when the community's own does not open the package, and then
   kept beside it as `app.passcode`, mode 0600 (a FAT or exFAT drive keeps no modes). **`pkg-mount` does not read it yet**,
-  so such a title is installed and its start is refused (`encrypted-image`).
+  so such a title is installed and its start is refused (`encrypted-image`). It is an argument, so any process of the system can
+  read it (`/proc/<pid>/cmdline`) while the copy runs: a community passcode guards nothing of the user's, but do not give it another secret.
+- **`pkg-check` is not trusted** (since 2026-12-29): a package could have taken it over. Refused, with `io 0 pkg-check stopped` and the reason in
+  `why`: a name that is not a plain one or that comes twice (case ignored, as a drive does), more than 256 files, a file of `sce_sys` over 32 MiB. The
+  sums of the sizes stop at 2^63 - 1 and never wrap, for every operation. Its stderr is kept in memory, 64 KiB at most, and printed like a
+  helper's: control characters as `?`, its last line in `why` when it failed.
 - **How it copies:** into `.copy-<titleId>` on the target (the library and the scanner skip names
   starting with `.`), each file's length compared with the source's right after it is written
   (`fstat`), then one `rename` to the final name. On console storage a link of that name (the title
@@ -3133,12 +3138,13 @@ ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
 |---|---|
 | `ariel-copy 1 <op> <titleId or -> <resolved source or ->` | first |
 | `total <bytes> <files>` | the regular files' lengths, before any writing |
+| `blocks <image blocks> <with no digest>` | `install` of a package, after `total` (since 2026-12-29): the 64 KiB blocks of its image, and those it has no digest for, which the copy cannot check (0 for PS5). A kind added to version 1: a reader that does not know it ignores it |
 | `state copying` / `syncing` / `swapping` / `deleting` / `closing` / `sweeping` | at each phase; `closing` (since 2026-12-23): the last file of a delete, or of a move's delete, is gone, and what is left is the drive's sync and close |
 | `removed <files gone> <files>` | since 2026-12-23, after `state deleting`: 0 first, then at most one each 100 ms, the last one where the removal stopped (all of them before `closing`). A sweep prints none |
 | `progress <bytes done> <bytes total> <file, relative to the title folder>` | at most one each 100 ms while copying, and `progress <total> <total> -` at its end |
 | `swept <path>` | a leftover removed |
 | `root <path>`, `nested <titleId or -> <path>` | `nested` only: the folder is a registration root; a game inside |
-| `why <text>` | a helper (`usb-write`, `ext1-write`, `image-mount`, `pkg-check`) refused: its last stderr line, before the end line (since 2026-12-23) |
+| `why <text>` | a helper (`usb-write`, `ext1-write`, `image-mount`, `pkg-check`) refused or failed: its last stderr line, or what was wrong in `pkg-check`'s answer, before the end line (since 2026-12-23) |
 | `end <status> [detail]` | last, always |
 
 | Status | Exit | Meaning |

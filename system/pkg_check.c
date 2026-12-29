@@ -44,6 +44,7 @@
 #define ADDRESSES (768ull << 20)        /* 32 bytes a block, 128 MiB for a package of 256 GiB, and the lists of its files */
 
 _Static_assert(PKGC_PASSCODE == PKG_PASSCODE_LEN, "the passcode's length");
+_Static_assert(PKGC_LARGEST == PKG_ENTRY_LARGEST, "the largest file of sce_sys");
 
 static struct {
 	int package;
