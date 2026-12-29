@@ -78,8 +78,13 @@ mkdir /t/ro; mount -t tmpfs r /t/ro; cp /t/a.exfat "/t/ro/a name.exfat"; mount -
 im "/t/ro/a name.exfat" probe; rc=$?; tree $P/probe-app0 > /t/got 2>/dev/null; im -u probe
 [ "$rc" = 0 ] && cmp -s /t/want /t/got && clean; ck $? "an image on a read only file system, a space in its name"
 [ "$h" = "$(sha256sum < /t/a.exfat)" ]; ck $? "the image file unchanged"
-! grep -q "exfat\"\|/t/" /run/ariel/init.log && grep -q "TEST00000 mounted" /run/ariel/init.log; ck $? "the log says what happened and names no file"
+! grep -q "TEST0000\|probe\|/t/\|a name" /run/ariel/init.log && grep -q "an image mounted read only" /run/ariel/init.log && grep -q "an image unmounted" /run/ariel/init.log; ck $? "the log says what happened, no file and no name"
 
+cp /t/a.exfat /t/-n.exfat; cd /t; im -n.exfat TEST00000; rc=$?; cd /; im -u TEST00000; [ "$rc" = 0 ] && clean; ck $? "a file whose name starts with -"
+printf '#!/bin/sh\necho "mount: mounting /dev/loop0 on x failed: Cannot allocate memory" >&2; exit 1\n' > /t/nomount
+sed 's/(mount -t exfat/(sh \/t\/nomount/' /image-mount > /t/other
+sh /t/other /t/a.exfat TEST00000 2> /tmp/err; rc=$?
+[ "$rc" = 1 ] && grep -q "could not be mounted: Cannot allocate memory" /tmp/err && ! grep -q damaged /tmp/err && clean; ck $? "refused: the kernel's own trouble is not called damage"
 no "an unmount of nothing" "not mounted" -u TEST00000
 no "no such file" "not a file" /t/none TEST00000
 no "a folder" "not a file" /t/src TEST00000
@@ -90,6 +95,7 @@ bad() { cp /t/a.exfat /t/bad; }
 bad; put /t/bad 3 X; no "another file system's name" "not an exFAT" /t/bad TEST00000
 bad; put /t/bad 510 X; no "no signature" "not an exFAT" /t/bad TEST00000
 bad; put /t/bad 108 '\015'; no "a sector size of 2^13" "sector size" /t/bad TEST00000
+bad; dd if=/dev/zero of=/t/bad bs=1 seek=72 count=8 conv=notrunc 2>/dev/null; no "a volume of no length" "length is 0" /t/bad TEST00000
 bad; put /t/bad 79 '\200'; no "a volume length with bit 63" "is cut" /t/bad TEST00000
 : > /t/bad; no "an empty file" "not an exFAT" /t/bad TEST00000
 bad; dd if=/dev/zero of=/t/bad bs=512 seek=1 count=8000 conv=notrunc 2>/dev/null; no "a boot sector and nothing behind it" "damaged" /t/bad TEST00000
@@ -110,7 +116,7 @@ timeout 150 qemu-system-x86_64 "${kvm[@]}" -m 1024 -smp 2 -cpu max -nographic -n
     -kernel "$out/images/bzImage" -initrd "$w/i.cpio" -append "console=ttyS0 quiet panic=-1" < /dev/null > "$w/log" 2>&1 || true
 tr -d '\r' < "$w/log" | grep -aoE "(PASS|FAIL|END) image-mount.*" > "$w/res" || true   # the first line follows the firmware's escape codes
 cat "$w/res"
-want=26
+want=29
 if ! grep -q "^END" "$w/res"; then tail -30 "$w/log"; echo "FAIL image-mount: the guest did not finish"; exit 1; fi
 n="$(grep -c "^PASS" "$w/res" || true)"
 [ "$n" = "$want" ] && ! grep -q "^FAIL" "$w/res" || { echo "image-mount-test: $n of $want passed"; exit 1; }

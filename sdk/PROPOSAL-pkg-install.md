@@ -89,7 +89,7 @@ reading, commits not recorded except amithm3's; ps5upload's FAQ was read again a
 | `ariel_copy` has most of an install's machinery: staging folder and rename, space check, progress lines, cancel by SIGTERM, sweep after a power loss, targets `console`, `usb<N>`, `ext1` | `shell/ariel_copy.c` header |
 | On a live disk `ARIEL-DATA` is at most 4 GiB; titles belong on exFAT `ARIEL-GAMES` | `sdk/PROPOSAL-ssd-install.md`, point 1 |
 | No add-on is ever reported as installed | `docs/PS5-ALIGNMENT.md`, "Known deviations" |
-| `CONFIG_BLK_DEV_LOOP` is not in the image's kernel fragment (the final config was not checked); exFAT is | `os/kernel/arielos.fragment:151` |
+| The image's kernel has the loop device (`CONFIG_BLK_DEV_LOOP=y`, in the final config; stated in the fragment since 2026-12-28) and exFAT | `os/kernel/arielos.fragment:151` |
 
 ## Options
 

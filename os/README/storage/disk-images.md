@@ -17,7 +17,7 @@ the PS5 mounts a title's package image (`research/storage-layout-spec.md`, secti
 - The three disk images the author holds have the title's folder at their root (`eboot.bin`, `sce_sys`), what
   a title folder of the library has (only the names in the root were read).
 
-Test: `os/image/image-mount-test.sh`, 26 checks in QEMU on the build's kernel and busybox, two of them
+Test: `os/image/image-mount-test.sh`, 29 checks in QEMU on the build's kernel and busybox, two of them
 controls; run by `os/build.sh test`.
 
 Open: PID 1's shutdown does not unmount these yet, and an image in `/user` left mounted would keep `/user` busy

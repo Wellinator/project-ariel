@@ -21,8 +21,8 @@
 # which busybox opens read only for "ro" and marks to free itself at the unmount (busybox 1.37.0
 # util-linux/mount.c:2125-2137), so the image is never written and no device is left behind. An image
 # on a drive that is itself read only works the same.
-# Each call leaves one "ARIEL-IMAGE:" line in /run/ariel/init.log. It names no file: a file's name may
-# be a game's.
+# Each call leaves one "ARIEL-IMAGE:" line in /run/ariel/init.log, which goes into an error report. It has
+# neither the file nor <name>: both may say which game it is.
 LOG=/run/ariel/init.log
 LOCK=/run/ariel/image-mount.lock
 TOP=/mnt/sandbox/pfsmnt
@@ -33,6 +33,8 @@ refuse() {
     say "refused: $*"
     exit 1
 }
+# the system's reason at the end of a message of mount or umount ("...: Device or resource busy")
+reason() { r="${1##*: }"; echo "${r:-no reason given}"; }
 # "<source> <type> <options>" of the mount at $1, nothing when there is none
 mounted() {
     while read -r src at type opts rest; do
@@ -61,13 +63,19 @@ exec 9> "$LOCK" || refuse "no lock"
 flock 9
 
 if [ -n "$undo" ]; then
-    [ -n "$(mounted "$mp")" ] || refuse "$name is not mounted"
-    umount "$mp" 2>/dev/null || refuse "$name is in use"
+    [ -n "$(mounted "$mp")" ] || refuse "it is not mounted"
+    if ! e="$(umount "$mp" 2>&1)"; then
+        case "$e" in
+            *busy*) refuse "it is in use" ;;
+            *) refuse "it could not be unmounted: $(reason "$e")" ;;
+        esac
+    fi
     rmdir "$mp" 2>/dev/null
-    say "$name unmounted"
+    say "an image unmounted"
     exit 0
 fi
 
+case "$img" in /*) ;; *) img="./$img" ;; esac      # never an option of od or ls
 [ -f "$img" ] && [ -r "$img" ] || refuse "the image is not a file that can be read"
 [ "$(field 3 8)" = 2020205441465845 ] && [ "$(field 510 2)" = aa55 ] || refuse "not an exFAT image"
 shift_="$(field 108 1)"; shift_=$((0x$shift_))
@@ -77,14 +85,18 @@ sectors=$((0x$(field 72 8)))
 set -- $(ls -lnL -- "$img")
 size="$5"
 # compared in sectors: the length in bytes could pass 63 bits; a length with bit 63 set reads as negative
+[ "$sectors" != 0 ] || refuse "not an exFAT image (its length is 0)"
 [ "$sectors" -gt 0 ] && [ "$sectors" -le $((size >> shift_)) ] ||
     refuse "the image is cut: its file is shorter than its volume"
-[ -z "$(mounted "$mp")" ] || refuse "$name is already mounted"
+[ -z "$(mounted "$mp")" ] || refuse "the name is already mounted"
 
 mkdir -p "$mp" || refuse "the mount point could not be made"
-if ! mount -t exfat -o loop,ro,nosuid,nodev,iocharset=utf8 "$img" "$mp" 2>/dev/null; then
+if ! e="$(mount -t exfat -o loop,ro,nosuid,nodev,iocharset=utf8 "$img" "$mp" 2>&1)"; then
     rmdir "$mp" 2>/dev/null
-    refuse "the kernel could not mount the image: it is damaged"
+    case "$e" in
+        *"nvalid argument"*) refuse "the image is damaged: the exFAT driver refused it" ;;
+        *) refuse "the image could not be mounted: $(reason "$e")" ;;
+    esac
 fi
 set -- $(mounted "$mp")
 case "$2 $3," in
@@ -92,5 +104,5 @@ case "$2 $3," in
     *)  umount "$mp" 2>/dev/null; rmdir "$mp" 2>/dev/null
         refuse "the image was not mounted read only" ;;
 esac
-say "$name mounted read only ($1, $((sectors >> (20 - shift_))) MiB)"
+say "an image mounted read only ($1, $((sectors >> (20 - shift_))) MiB)"
 exit 0
