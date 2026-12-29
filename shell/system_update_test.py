@@ -1224,6 +1224,8 @@ MUTANTS = [
     ("another drive taken for a missing file", "usb_chosen_bad", "a == UM_UPDATE ? S_UPDATE",
      "a == UM_UPDATE && !faccessat(s->dir, s->m.file, F_OK, 0) ? S_UPDATE"),
     ("the drive not named", "usb_versions", 'line("drive %d", best.n);', ";"),
+    ("nothing found not named", "usb_nothing", "if (best.rank == S_NOTHING)", "if (0)"),
+    ("the copy in RAM not given its name", "usb_download", "if (renameat(g_dir, g_part_name, g_dir, m->file))", "if (0)"),
     ("a file with no manifest not named", "usb_one_file", "\t\t\ts->rank = S_NO_MANIFEST;", "\t\t\t;"),
     ("a missing system file taken as a lost drive", "usb_one_file", "if (fd < 0 && (errno == ENOENT || errno == ELOOP))", "if (0)"),
     ("the size not compared by check", "usb_bad_file", "if ((uint64_t)st.st_size != m->size)", "if (0)"),

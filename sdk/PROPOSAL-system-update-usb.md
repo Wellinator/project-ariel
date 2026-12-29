@@ -33,7 +33,7 @@ not a copy. With the USB source libcurl is not started and no socket is opened. 
 | No drive has the folder, or it holds neither file | named: nothing found |
 | Only the system file, or only the manifest | named: which file is missing |
 | A cut or a longer file; a wrong hash; not an EFI program | `size`, `hash`, `not-efi` |
-| Several drives | the highest version this system can take; a tie goes to the lowest slot, so a drive comes before `ARIEL-GAMES`. A bad manifest on one does not hide a good one on another; it is reported when no other is good |
+| Several drives | the highest version this system can take; a tie goes to the lowest slot, so a drive comes before `ARIEL-GAMES`. A bad manifest on one does not hide a good one on another; it is reported when no other holds an update, also beside an old good file, which must not hide that the new drive is damaged |
 | The chosen system file is bad | refused, naming the drive; no silent change to another one |
 | The drive pulled out during the copy | named: drive removed. The boot partition was not touched, nothing is left in RAM |
 | The drive pulled out after the copy | no effect |
@@ -51,6 +51,8 @@ The screen (the UI track's) is given the source, the drive's name, the new refus
 
 ## Limits
 
+- A FAT drive pulled out between its manifest and its system file may be told as "the system file is missing" and not as
+  "removed": Linux's FAT code skips a folder block it cannot read (`fs/fat/dir.c` `fat__get_entry`, v6.18, by the review). Nothing is installed.
 - 0.1.0 and 0.1.1 do not have this: the first version that does is reached over the network or SSH.
 
 ## Steps

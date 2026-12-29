@@ -706,11 +706,17 @@ static bool c_found(uint64_t ctl, char *why, size_t n)
 	if (there && upd_found(&next, folder) && upd_holds(&next) && !upd_going(&next) && next.fail == UPD_F_LOST_INSTALL &&
 	    upd_retry(&next) == UPD_OP_INSTALL && !look(&next, folder) && upd_holds(&next))
 		ok |= 2;
-	if (writer_ends() && look(&next, folder) && !upd_holds(&next) && upd_dismiss(&next) && is(&next, UPD_IDLE, "", 0))
+	/* it may be a drive's: the warning before Try Again; and when its file is gone, no source to fetch it from */
+	char said[320] = "";
+	if (writer_ends() && look(&next, folder) && !upd_holds(&next) && upd_warns(&next) &&
+	    run(&next, UPD_OP_INSTALL, V "end no-file x|#", ctl) && next.fail == UPD_F_NO_FILE && upd_warns(&next) &&
+	    upd_retry(&next) == UPD_OP_NONE && !strcmp(upd_fail_text(&next, next.fail, said, sizeof said), UPD_COPY_GONE))
+		ok |= 8;
+	if (!upd_holds(&next) && upd_dismiss(&next) && is(&next, UPD_IDLE, "", 0) && !upd_warns(&next))
 		ok |= 4;
 	unlink(manifest);
-	SAY("nobody %d; a download, an install, its end: 0x%x of 0x7", nobody, ok);
-	return nobody && ok == 7;
+	SAY("nobody %d; a download, an install, its end, its source: 0x%x of 0xf", nobody, ok);
+	return nobody && ok == 15;
 }
 
 static bool c_writing(uint64_t ctl, char *why, size_t n)
@@ -1244,7 +1250,7 @@ int main(int argc, char **argv)
 		  { UPD_CTL_LET_GO, UPD_CTL_FORGET, UPD_CTL_STUCK, UPD_CTL_ANY_STATE } },
 		{ "26 nothing writes, or it cannot be known: not held for ever", c_hold_ends,
 		  { UPD_CTL_STUCK, UPD_CTL_LOOK_OVER, UPD_CTL_BLIND, UPD_CTL_NOT_OURS } },
-		{ "27 a launcher started again finds the install that writes, and takes no download for one", c_found, { UPD_CTL_ANY_LOCK } },
+		{ "27 a launcher started again finds the install that writes, and takes no download for one", c_found, { UPD_CTL_ANY_LOCK, UPD_CTL_FOUND_NET } },
 		{ "28 ariel-update killed, what it started writes on: held; an ordinary failure is not, from its first turn", c_hold_io,
 		  { UPD_CTL_ONLY_DEAD, UPD_CTL_LATE_LOOK } },
 		{ "29 the program told the source, and no other option", c_argv, { UPD_CTL_NO_SOURCE } },

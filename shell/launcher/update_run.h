@@ -181,6 +181,7 @@ enum {
 #define UPD_CTL_ANY_STATUS (1ull << 39)  /* a status of the other source taken */
 #define UPD_CTL_NET_WORDS  (1ull << 40)  /* the network's sentences for a drive */
 #define UPD_CTL_TAKE_ANY   (1ull << 41)  /* the check at start taken over by a check of the drives */
+#define UPD_CTL_FOUND_NET  (1ull << 42)  /* an install found at the start said to be the network's */
 
 enum upd_op { UPD_OP_NONE, UPD_OP_CHECK, UPD_OP_DOWNLOAD, UPD_OP_INSTALL };
 static const char *const upd_op_word[] = { "", "check", "download", "install" };
@@ -191,7 +192,8 @@ static const char *const upd_at_word[] = { "idle", "checking", "up to date", "av
                                            "installing", "installed", "failed" };
 
 /* Where a check or a download looks, and where what it found came from */
-enum upd_src { UPD_S_NETWORK, UPD_S_USB };
+/* UNKNOWN: only upd_found's, an install that an earlier launcher began */
+enum upd_src { UPD_S_NETWORK, UPD_S_USB, UPD_S_UNKNOWN };
 struct upd_from { enum upd_src src; int drive; char name[USB_NAME_MAX]; };      /* USB: the slot, -1 none; its name, "" not known */
 static const struct upd_from upd_network = { UPD_S_NETWORK, -1, "" };
 
@@ -219,7 +221,7 @@ static const struct upd_fail_def { const char *status, *text; enum upd_again aga
 	[UPD_F_MANIFEST]     = { "manifest", "The information about the update is not valid. Try again later.", UPD_R_FETCH, UPD_ANY,
 	                         "The file arielos-update.txt on @ is not valid. Copy the update's files to the folder ARIEL/UPDATE again." },
 	[UPD_F_SIZE]         = { "size", "The downloaded update is not complete. Download it again.", UPD_R_FETCH, UPD_ANY,
-	                         "The system file on @ is not complete. Copy the update's files to the drive again." },
+	                         "The system file on @ does not have the right size. Copy the update's files to the drive again." },
 	[UPD_F_HASH]         = { "hash", "The downloaded update is damaged. Download it again.", UPD_R_FETCH, UPD_ANY,
 	                         "The system file on @ is damaged. Copy the update's files to the drive again." },
 	[UPD_F_NOT_EFI]      = { "not-efi", "The published file is not an ArielOS system, so it cannot be installed.", UPD_R_NO, UPD_ANY,
@@ -246,6 +248,8 @@ static const struct upd_fail_def { const char *status, *text; enum upd_again aga
 	[UPD_F_RESTART]      = { NULL, "The update is installed. Restart the console to use it.", UPD_R_NO, UPD_ANY, NULL },
 };
 /* an install finds these in the copy in RAM: the drive's files may be good */
+/* the same, and a file that is gone, when its source is not known: nothing to fetch it from again */
+#define UPD_COPY_GONE "The update in the console's memory is damaged or no longer there. Look for the update again."
 #define UPD_COPY_BAD "The copy of the update in the console's memory is damaged. Connect @ and try again."
 
 struct upd_was { enum upd_at at; char version[32]; unsigned long long bytes; struct upd_from from; };
@@ -284,6 +288,8 @@ static inline void upd_init(struct upd_run *r)
 
 static inline bool upd_going(const struct upd_run *r) { return r->op != UPD_OP_NONE; }
 static inline bool upd_holds(const struct upd_run *r) { return r->op == UPD_OP_INSTALL || r->lost; }
+/* the screen must show UPD_USB_WARNING before this install: its file is, or may be, a drive's */
+static inline bool upd_warns(const struct upd_run *r) { return r->from.src != UPD_S_NETWORK; }
 static inline bool upd_can_cancel(const struct upd_run *r)
 {
 	return upd_going(r) && (!r->writing || (r->ctl & UPD_CTL_CUT)) && !r->run.term;
@@ -305,6 +311,8 @@ static inline const char *upd_fail_text(const struct upd_run *r, enum upd_fail f
 	const char *t = usb && d->usb ? d->usb : d->text;
 	if (ram && (f == UPD_F_MANIFEST || f == UPD_F_SIZE || f == UPD_F_HASH || f == UPD_F_NOT_EFI))
 		t = UPD_COPY_BAD;
+	if (r->from.src == UPD_S_UNKNOWN && f == r->fail && (upd_fails[f].again == UPD_R_FETCH || f == UPD_F_NOT_EFI))
+		t = UPD_COPY_GONE;
 	/* usb-mount calls a drive with no label "USB drive <N>" */
 	const char *const name = r->from.name, *const the = !name[0] ? "the USB drive" : strncmp(name, "USB drive ", 10) ? "the drive " : "";
 	const bool file = r->detail[0] && strlen(r->detail) < 40;       /* update_manifest.h file[40] */
@@ -605,6 +613,8 @@ static inline bool upd_found(struct upd_run *r, const char *dir)
 	upd_failed(r, UPD_F_LOST_INSTALL);
 	upd_lose(r);
 	r->op = UPD_OP_NONE;
+	if (!(r->ctl & UPD_CTL_FOUND_NET))
+		r->from.src = r->file_from.src = UPD_S_UNKNOWN;
 	return true;
 }
 
@@ -622,7 +632,7 @@ static inline enum upd_op upd_retry(const struct upd_run *r)
 {
 	/* the published file is no system: no use; on a drive it may be another file, to be copied again */
 	const enum upd_again a = r->fail == UPD_F_NOT_EFI && r->from.src == UPD_S_USB ? UPD_R_FETCH : upd_fails[r->fail].again;
-	if (r->at != UPD_FAILED || a == UPD_R_NO)
+	if (r->at != UPD_FAILED || a == UPD_R_NO || (a == UPD_R_FETCH && r->from.src == UPD_S_UNKNOWN))
 		return UPD_OP_NONE;
 	return a == UPD_R_FETCH && r->fail_op == UPD_OP_INSTALL && !(r->ctl & UPD_CTL_SAME_RETRY) ? UPD_OP_DOWNLOAD : r->fail_op;
 }

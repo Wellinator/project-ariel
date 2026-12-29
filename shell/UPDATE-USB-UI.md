@@ -36,7 +36,7 @@ the network only.
 
 | Field | What it is |
 |---|---|
-| `r->from.src` | `UPD_S_NETWORK` or `UPD_S_USB`: the source of what `r->at` names, as `r->version` and `r->bytes` are |
+| `r->from.src` | `UPD_S_NETWORK`, `UPD_S_USB` or, in one case (the end of this file), `UPD_S_UNKNOWN`: the source of what `r->at` names, as `r->version` and `r->bytes` are |
 | `r->from.drive` | the slot, 0 to 7, of `/mnt/usb<N>`; -1 while not known, and always for the network. 7 is usually the system disk's `ARIEL-GAMES`, which counts as a drive |
 | `r->from.name` | the drive's name in UTF-8, at most 63 bytes; "" when not known. A drive with no label is "USB drive 1". It stays after the drive is removed |
 
@@ -72,7 +72,7 @@ words, for the details line. Try Again is offered when `upd_retry(r)` is not `UP
 | `UPD_F_NO_SYSTEM` | The file arielos-0.1.2.efi is missing in the folder ARIEL/UPDATE of the drive KEY. Copy it there and try again. | the same |
 | `UPD_F_DRIVE_LOST` | The update stopped because the drive KEY was removed or could not be read. Connect it and try again. | the same |
 | `UPD_F_MANIFEST` | The file arielos-update.txt on the drive KEY is not valid. Copy the update's files to the folder ARIEL/UPDATE again. | the same |
-| `UPD_F_SIZE` | The system file on the drive KEY is not complete. Copy the update's files to the drive again. | the same |
+| `UPD_F_SIZE` | The system file on the drive KEY does not have the right size. Copy the update's files to the drive again. | the same |
 | `UPD_F_HASH` | The system file on the drive KEY is damaged. Copy the update's files to the drive again. | the same |
 | `UPD_F_NOT_EFI` | The system file on the drive KEY is not an ArielOS system. Copy the update's files to the drive again. | the same |
 | those four, in an install | The copy of the update in the console's memory is damaged. Connect the drive KEY and try again. | copies again |
@@ -88,7 +88,7 @@ not offered the page's first row today is "Check for Updates", the network's: th
 
 `UPD_USB_WARNING`: "Use only files from the official ArielOS releases page. The console cannot check who made them."
 
-- It **must** be on the screen, readable, before the user confirms an install, each time `r->from.src == UPD_S_USB` where
+- It **must** be on the screen, readable, before the user confirms an install, each time `upd_warns(r)` where
   the install is asked for: the question of Install Update, and that of Try Again after an install that failed.
 - It is not shown for a file from the network, and no setting turns it off.
 - Do not soften it: there is no signature, and the check of the file only proves that it is whole. Never say that a file from
@@ -106,4 +106,6 @@ not offered the page's first row today is "Check for Updates", the network's: th
 - No choice among drives, no list of what they hold, no file browser; no notification.
 - Whether the drives have an update before the user asks: not known, nothing reads them.
 - A pulled out drive and one that cannot be read are the same failure: the program cannot tell them apart.
-- After a restart of the launcher during an install the source is not known: it is shown as the network's.
+- After a restart of the launcher during an install the source is not known (`UPD_S_UNKNOWN`): `upd_warns(r)` is true, as
+  it may be a drive's. If its file is then damaged or gone the sentence is "The update in the console's memory is damaged or no longer
+  there. Look for the update again.", with no Try Again: the user chooses the network or the drives.
