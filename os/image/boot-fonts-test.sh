@@ -98,7 +98,7 @@ if wanted write || wanted new; then
         grep -q "the system is writing its fonts on the boot partition: waiting for it" <<<"$out" && grep -q "15 of the system's 15 font files opened" <<<"$out" && grep -qx "exit 0" <<<"$out"
         ck $? "a check started while the fonts are written waits, then opens all: $(short "$out")"
         said="$(fonts_done)"; echo "$said"
-        grep -q "ARIEL-FONTS: ok written and read back in .*$light $regular $bold\|ARIEL-FONTS: ok written and read back in" <<<"$said" && gssh "test ! -e /run/ariel/fonts"
+        grep -q "ARIEL-FONTS: ok written and read back in .*$light $regular $bold" <<<"$said" && gssh "test ! -e /run/ariel/fonts"
         ck $? "the three written by the system itself, no copy in RAM"
         l="$(serial write | grep -n "ARIEL-INIT: launcher started" | cut -d: -f1)"; f="$(serial write | grep -n "ARIEL-FONTS: ok written" | cut -d: -f1)"
         [ -n "$l" ] && [ -n "$f" ] && [ "$l" -lt "$f" ]; ck $? "the launcher was started before they were done (lines $l, $f of the serial log; at $(uptime_of write "launcher started") s)"

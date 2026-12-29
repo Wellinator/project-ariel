@@ -72,7 +72,10 @@ ss_umount() {
 }
 # Does nobody else have the partition mounted to write? ss_mount rw would join such a mount without a word, and it keeps
 # the partition's files in memory; a mount to read is refused then (EBUSY: fs/super.c, get_tree_bdev_flags).
-ss_alone() { ss_mount ro && ss_umount; }
+ss_alone() {
+    ss_mount ro || return 1
+    ss_umount || { ss_why="the boot partition does not unmount"; return 1; }
+}
 # Unmounted and mounted again: what is read next comes from the drive, not from memory.
 ss_remount() {
     ss_umount || { ss_why="the boot partition does not unmount"; return 1; }
@@ -178,7 +181,8 @@ ss_clear() {
 #      (fs/fat/namei_vfat.c:961-980), then removes the other name. The system's old clusters must not be
 #      freed on the disk before that sector is written, or a cut would leave a name for free space: the
 #      file is held open across the sync, and an inode in use is not freed. A cut before that end leaves
-#      those clusters taken by no file (the size of a system file, space only).
+#      those clusters taken by no file: the size of a system file, which the next update then lacks, until a PC
+#      repairs the partition (os/README/boot-fonts.md, "Room").
 ss_move() {
     ss_old="$(ss_hash "$boot/BOOTX64.EFI")"
     ss_new="$(ss_name "$1" "$ss_old")"

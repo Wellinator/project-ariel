@@ -398,8 +398,13 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part I, Phase 6: the mini syste
             Left: a QEMU case for the launcher's log not saved while an update holds the boot partition (`os/init/init.c`,
             `UPDATE_LOCK`); on the board, a title that opens a CJK set.
       - [ ] The CJK fonts inside the `.efi`, so that every update brings them (`sdk/PROPOSAL-font.md`, Amendment 2; `os/README/boot-fonts.md`).
-            Built 2026-12-28, checked in QEMU, from 0.1.1 too. Left: its review; on the board, before a release: the
+            Built 2026-12-28, checked in QEMU, from 0.1.1 too. Reviewed the same day (PASS). Left: on the board, before a release: the
             firmware starts the bigger file, the start's time beside 0.1.1's, the time to write the fonts, an update from 0.1.1
+      - [ ] Before a CJK font changes: remove from the boot partition the fonts neither installed system lists (another set does not fit)
+      - [ ] A power off asked while the first start writes the fonts waits for them (about 24 s by estimate, system on trial): PID 1
+            should end `boot-fonts` then; the next start writes them again
+      - [ ] `fsck.fat` at the start for the boot partition: a power cut can leave clusters taken by no file, and with 76.8 MB systems
+            one such loss refuses the next update until a PC repairs it
       - [ ] The first launcher run over SSH, the author at the board: the clock state known first, then the
             launcher; `reboot` over SSH returns to Bazzite (seen 2026-11-13, 20 s). **The session's plan ready 2026-11-13** (`os/board-plan.sh`, `os/README/board.md` "The board session"): Bazzite baseline and B1's check, the 4th image boot judged (1-11), A5 with its R / 2 control, the launcher, the watchdog hook (control reboot 0, hook 32), B3's `--probe`; smoke test 16/16 with controls; waiting for the author
     - [x] Audio through the screen: the image has `SND_HDA_INTEL` but not the AMD HDMI/DP codec

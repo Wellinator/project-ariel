@@ -20,7 +20,10 @@ loader read them with the file and drop them, and they take no RAM while the sys
 | one missing, or of another size | unpacked from the running system's own file as `.NEW`, synced, read back from the drive, checked against its SHA-256, renamed |
 | no room, a drive that takes no write, held by a title or by another program | a line `ARIEL-FONTS: FAIL not on the boot partition: <why>`; the fonts go to `/run/ariel/fonts`, 57.7 MB of RAM until the restart, and the next start tries again |
 
-- A title that opens a CJK font meanwhile waits for it, 120 s at most (`/run/ariel/fonts.lock`, `system/libs/font_files.c`).
+- A title that opens a CJK font meanwhile waits for it, 120 s at most (`/run/ariel/fonts.lock`, `system/libs/font_files.c`),
+  and then as long again if the partition is still being written.
+- A restart or a power off asked while the fonts are written waits for them when the system is on trial ("marked good" needs
+  the partition). Pulling the plug then costs one of its three tries, and the next start writes the fonts again.
 - A power cut leaves `.NEW` files at most; the next start removes them and writes the fonts.
 - A font of the right size with wrong bytes is not seen at the start (it would be 57.7 MB read each time). The title that opens it
   stops and the message names the file: delete it on a PC, and the next start writes it again.
@@ -53,10 +56,18 @@ loader read them with the file and drop them, and they take no RAM while the sys
 | the image, `.img.xz` | not measured: about 77 MB | 110,022,424 bytes |
 | the three written and read back, once | - | 38 s and 25 s (two runs); the launcher was already up |
 
-Room on the 256 MiB boot partition: 129,697,792 bytes free with one system and the fonts; a second system and 16 MiB of logs need
-93,560,320. The board, not measured: 0.1.1's `ariel-update` wrote and read back 41.5 MB there in 11 s
+**Room** on the 256 MiB boot partition: 129,697,792 bytes free with one system and the fonts; a second system and 16 MiB of logs
+need 93,560,320. With two systems about 53 MB stay free, so:
+- a power cut in the last moment of the move from 0.1.0's layout can leave a system file's clusters taken by no file. The next
+  update then has no room and says so: repair the partition on a PC (Windows: the drive's Properties, Tools, Check; Linux:
+  `fsck.fat -a`). The system itself starts as before;
+- another version of a CJK font would not fit beside this one: before one changes, the fonts neither system lists must be
+  removed (`TODO/part1-phase6-image.md`).
+
+The board, not measured: 0.1.1's `ariel-update` wrote and read back 41.5 MB there in 11 s
 (`sdk/PROPOSAL-system-update.md`, point 6), at least 3.8 MB/s each way. By that the 33.2 MB more to read add at most 8.8 s to each start, if
-the firmware reads as fast as Linux, which is not known, and the first start's fonts take about 15 s and their unpacking (2.7 s on a PC).
+the firmware reads as fast as Linux, which is not known, and the first start's fonts take about 24 s
+(33.2 MB read, 57.7 MB written and read back) and their unpacking (2.7 s on a PC).
 
 Checked: `os/image/boot-fonts-test.sh` (QEMU: written, cut, no room, a drive that takes no write, the fonts damaged, from 0.1.1) and
 `os/image/update-test.sh` parts 8 and 9 (a folder in place of the partition, a cut at every write). Not seen on the board: its firmware
