@@ -59,5 +59,6 @@ The screen (the UI track's) is given the source, the drive's name, the new refus
 
 1. The program and its tests: a test for each case above, with a control; also no network access, and the drive's files
    unchanged.
-2. The launcher's state (`shell/launcher/update_run.h`) and its contract for the UI track, in a versioned file.
+2. The launcher's state (`shell/launcher/update_run.h`) and its contract for the UI track, in a versioned file. Then the
+   screen, on the track `usb-update-ui`.
 3. The review and the landing; then the author's test on the board, in the next batch.

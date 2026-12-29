@@ -22,6 +22,7 @@ added 2026-11-10.)
 | The GPU clock the PS5's way: clock reading, power model from activity, the kernel's power management (since 2026-11-26, `research/bc250-ps5-power-model.md`) | `D:\BC-250\Project Ariel-power` | `power` | `next_prompt-power.md` |
 | The automatic GPU clock (S9's investigation: run M, the counters' sample, the M-P refit, the policy; then S10), a sub-track of the power track: it branches from `power` and merges back into `power` when done, not into `main` (the author, 2026-12-14) | `D:\BC-250\Project Ariel-power-clock` | `power-clock` | `next_prompt-power-clock.md` |
 | The system update by file from a USB drive, with no network (since 2026-12-28, `sdk/PROPOSAL-system-update.md` point 5): the logic and the state; its screen is the UI track's | `D:\BC-250\Project Ariel-usb-update` | `track/usb-update` | `next_prompt-usb-update.md` |
+| The screen of that update, the UI track's work in a folder of its own on the public history (since 2026-12-29, from `main`; the contract: `shell/UPDATE-USB-UI.md`) | `D:\BC-250\Project Ariel-usb-update-ui` | `track/usb-update-ui` | `next_prompt-usb-update-ui.md` |
 
 ### Rules for every track
 

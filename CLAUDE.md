@@ -57,7 +57,8 @@ unmodified (Ariel's own loader and libraries, no conversion).
     `D:\BC-250\Project Ariel-power-clock` on `power-clock` (hand-off `next_prompt-power-clock.md`
     there) and merges back into `power`, not into `main`.
     The USB update track (the system updated by file, with no network, opened 2026-12-28) works in
-    `D:\BC-250\Project Ariel-usb-update` on `track/usb-update` (hand-off `next_prompt-usb-update.md` there).
+    `D:\BC-250\Project Ariel-usb-update` on `track/usb-update` (hand-off `next_prompt-usb-update.md` there); its screen, the UI track's work (opened 2026-12-29), in
+    `D:\BC-250\Project Ariel-usb-update-ui` on `track/usb-update-ui` (hand-off `next_prompt-usb-update-ui.md` there).
     **Nothing is implemented on `main`** (the author, 2026-12-28): each feature has its own folder and
     branch; `main` receives landings, the release's steps and records of decisions.
     **Every track, present or future**

@@ -1,8 +1,9 @@
 # Contract for the UI track: the system updated from a USB drive (2026-12-29)
 
 The plan and its reasons: `sdk/PROPOSAL-system-update-usb.md`, approved 2026-12-29. The state is
-`shell/launcher/update_run.h`, built; the page (`update_screen.h`, `update_draw.h`) does not offer it yet. The layout, the
-words of rows and heads and the motion are the UI's.
+`shell/launcher/update_run.h`, built; the page (`update_screen.h`, `update_draw.h`; its approved design: `DESIGN/screens.md`,
+"Settings, System Software") does not offer it yet. The layout, the words of rows and heads and the motion are the UI's, shown to
+the author before the commit. The network's states, rows and words stay as approved.
 
 ## What the user does
 

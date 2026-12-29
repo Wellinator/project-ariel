@@ -356,7 +356,7 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part I, Phase 6: the mini syste
             - [x] Online from Settings, the previous version kept as a fallback: decided 2026-12-26, in
               0.1.1 (`sdk/PROPOSAL-system-update.md`).
             - [ ] From a file on a USB drive (`sdk/PROPOSAL-system-update-usb.md`, track `usb-update`): the program and the
-              launcher's state done 2026-12-29, reviewed (PASS), offline only. Left: the screen (the UI track, from
+              launcher's state done 2026-12-29, reviewed (PASS), offline only. Left: the screen (track `usb-update-ui`, from
               `shell/UPDATE-USB-UI.md`), then on the board: an update from a drive with no network, a drive pulled out in the copy.
       - [~] Image releases by GitHub Actions (the author, 2026-12-22; `docs/RELEASE.md`,
             `.github/workflows/release.yml`): written 2026-12-23 and checked on the PC; `os/release-publish.sh` tried
