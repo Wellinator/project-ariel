@@ -74,7 +74,7 @@ make -C system check-pkg-files        # test_pkg_files: PS4 and PS5 packages it 
   image has, or a unit of 256 KiB where 256 records or more begin (Ariel's own bounds; known writers put at most 32 there).
 - **Gaps** of the PS5 table read as zeros. Where they may be: the document, 8.7 step 8.
 - **Refused, each with its name:** a shuffled block, more than one key, a predictor, any bit no source names, a hole the starts do not
-  bound, a one-byte block that is not zeros, a repeat of a block of another size, an inner file marked compressed, bytes after a zlib stream, an inode named twice.
+  bound, a repeat of a block of another size, an inner file marked compressed, bytes after a zlib stream, an inode named twice.
 - **The two public packages,** by hand on 2026-12-29: F4 11 folders and 82 files, 199 stored blocks; F5 5 folders and 7 files, 7 stored, 11 Kraken and 36
   one-byte blocks. Every file reads. The counts include the image's own tables; the game's are 9 and 81, 3 and 4.
 - **Speed, one thread,** i7-7700K under WSL2, 356 MB of libraries packed by the test (2.9 to 1; PS4 2.6 to 1): 371 MB/s of output on PS5, 387 on PS4. PS5: 67% of the

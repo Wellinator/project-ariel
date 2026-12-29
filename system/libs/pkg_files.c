@@ -151,7 +151,7 @@ static bool sizes(const struct pkg_files *f, uint32_t r, struct span *s)
 	} else if (!packed) {
 		s->sort = REPEATED;
 	} else if (plain && s->first == 8 && packed == (two ? 16 : 8)) {
-		s->sort = FILL;                 /* one byte repeated: unpacked() takes zeros alone (S 8.7 step 5) */
+		s->sort = FILL;                 /* one byte repeated, the one its 8 bytes name (S 8.7 step 5) */
 	} else {
 		s->sort = PACKED;
 		return packed < size && (a & 4 || a == 1) && (two ? (b & 4 || b == 1) && s->first < packed : !b && s->first == packed);
@@ -560,10 +560,8 @@ static const uint8_t *unpacked(struct pkg_files_reader *rd, const struct span *s
 			e->kraken = why;
 			return NULL;
 		}
-		if (s->sort == FILL && !CONTROL(PKGF_C_FILL_ANY) && (old->b[0] || memcmp(old->b, old->b + 1, s->size - 1))) {
-			no(e, PKGF_FILL_BYTE, s->start);
-			return NULL;
-		}
+		if (s->sort == FILL && CONTROL(PKGF_C_FILL_ZERO))
+			memset(old->b, 0, s->size);
 	} else if (!inflate_block(rd, s, old->b)) {
 		no(e, PKGF_ZLIB, s->start);
 		return NULL;

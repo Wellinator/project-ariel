@@ -359,10 +359,12 @@ first record, 7 × u8 distances from it); padding to 8; 9 per record.
 4. Stored: the packed size equals the unpacked one, first kind 1, second kind 1 if over 128 KiB (else 0). A full
    256 KiB block gives a packed size of **0** here; advance by 256 KiB. Leaving this out put the walk on wrong
    bytes in the test.
-5. First kind 1, packed size 16 (8 without a second half), first size 8: a block of **zeros**. All 52 seen (36 in F5, 16 in G6) are.
-   The 8 bytes are a Kraken array of one symbol, so by the format they could name another byte; PPT says native readers give
-   zeros for this shape whatever it names, and its writer packs any other byte as matches. The two readings differ only for a
-   byte that is not zero, and nothing here can tell which is right: Ariel decodes the block and **refuses** such a byte (`fill-byte`).
+5. First kind 1, packed size 16 (8 without a second half), first size 8: a block of **one byte repeated**. Its 8 bytes are a Kraken
+   array of one symbol, which names the byte. PPT says native readers give zeros for this shape whatever it names, and its writer packs any
+   other byte as matches. **Ariel gives the byte it names**, since 2026-12-29 (refused before). Seen in a PS5 game of 108 GB, on the board: 18,849
+   such blocks, 18,843 of them zero and 6 naming `0xFF`: six in a row in the middle of one file (1.5 MB), the 16 bytes before the first and the
+   16 after the last all `0xFF`, both from blocks of other kinds. For 300 zero blocks of that game the same look gave zeros at all 391 edges. So the game's data there
+   is `0xFF`; what a console reads was not seen. In F5, G6 and a third game every one is zero.
 6. Packed size 0 that is not stored: the same data as an earlier block at that packed place, the **latest** one `[PPT]`. That block's kinds
    and first size are used; the repeat's own may differ (PPT's test has one that does) and are not looked at. PPT also takes a shorter
    repeat, as the beginning of the block; Ariel refuses another unpacked size (`repeat`). No real file with this form was held.

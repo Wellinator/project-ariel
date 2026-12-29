@@ -543,6 +543,10 @@ static void hurt_items(struct title *t)
 		break;
 	case K_FILL: case K_FILL_HALF:
 		m = item_of(t, 'f', U);
+		for (uint64_t x = m->from + (t->bad == K_FILL ? 0 : U / 2); x < m->from + m->size; x++)      /* what the files there now hold */
+			for (uint32_t i = 3; i < t->nfile; i++)
+				if (!t->file[i].folder && x >= t->file[i].at && x - t->file[i].at < t->file[i].size)
+					t->file[i].right[x - t->file[i].at] = 0xA5;
 		one_byte(t->packed + m->place + 8, U / 2, 0xA5);
 		if (t->bad == K_FILL)
 			one_byte(t->packed + m->place, U / 2, 0xA5);
@@ -1376,8 +1380,8 @@ static void hostile(void)
 		{ L_PAST_PACKED, 5, PKGF_RECORD_PLACE, "a block one byte past the packed image" },
 		{ L_PAST_TOTAL, 5, PKGF_TOTAL, "a block past the unpacked image's end" },
 		{ L_UNIT, 5, PKGF_UNIT_BLOCKS, "256 blocks in one unit" },
-		{ K_FILL, 5, PKGF_FILL_BYTE, "a block of one byte repeated that is not zero" },
-		{ K_FILL_HALF, 5, PKGF_FILL_BYTE, "the same, its second half alone" },
+		{ K_FILL, 5, PKGF_OK, "a block of one byte repeated that is not zero" },
+		{ K_FILL_HALF, 5, PKGF_OK, "the same, its second half alone" },
 		{ L_GAP_PART, 5, PKGF_GAP, "a gap that is not whole units" },
 		{ L_LAST, 5, PKGF_TOTAL, "a last record at another place" },
 		{ L_INODE, 0, PKGF_TOTAL, "another unpacked size in the outer inode" },
@@ -1505,9 +1509,9 @@ static void control(void)
 		unmake(&t);
 	}
 	small(&t, true, K_FILL);
-	pkgf_controls = PKGF_C_FILL_ANY;
+	pkgf_controls = PKGF_C_FILL_ZERO;
 	e = outcome(&t, &files);
-	expect("control", !e.why && files == 1, "a block of one byte that is not zero, taken: %s, %d files wrong", pkgf_why_code(e.why), files);
+	expect("control", !e.why && files == 1, "a block of one byte that is not zero, read as zeros: %s, %d files wrong", pkgf_why_code(e.why), files);
 	pkgf_controls = 0;
 	unmake(&t);
 }
