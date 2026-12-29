@@ -171,7 +171,7 @@ dump, added on 2026-12-23 for the ray tracing question (which game it is: `priva
   - [ ] 4b. what the last start did with each option reaches the launcher, and an updated title told from a new option file (2026-12-27,
     review PASS); on the board 2026-12-28 the answer "applied" arrived; a refusal and an updated title: open
   - [x] 5. the contract for the UI track (`sdk/CONTRACT-title-options-ui.md`, 2026-12-27; its functions are step 4)
-  - [ ] The rows on the title's page and in the Home menu: the UI track (look approved by the author 2026-12-27; connected on `ui`,
+  - [x] The rows on the title's page and in the Home menu, on `main` since 2026-12-28: the UI track (look approved by the author 2026-12-27; connected on `ui`,
     used on the board 2026-12-28: the title page could not keep the last value, fixed in `ui` of the same day, installed the same day)
   - [x] 720p for title I, and the first files of titles D and F, only with the values the author played (2026-12-28, 1500 MHz, 36 CUs);
     title D's play ended after 927 s at the known audio stop (a panner job, title D's track). The feature approved by the author, 2026-12-28
