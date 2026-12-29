@@ -26,6 +26,7 @@ Location setting and the Package Installer's state for both formats; the landing
       next: `ariel_copy install` of a `.pkg`; then the UI contract, the package list, the Installation Location and the queue.
       A hostile 2 MB package can cost 5 s of CPU before it is refused (`pkg_files.c`, WORK): bounded, accepted for now.
 - [x] **P5** (2026-12-28): `sdk/PROPOSAL-pkg-install.md`, every point decided by the author.
+- [~] **The UI contract**: `sdk/CONTRACT-package-installer.md`, a draft; the author reads it, answers its section 10, then it goes to the UI track.
 - [ ] **Add-ons** (before updates, the author, 2026-12-29): a `.pkg` add-on installed and tied to its title by title id, an exFAT
       title included, and reported to it. Six add-ons in hand hold no game file: they only grant access. The libraries that
       answer (libSceAppContent, libSceNpEntitlementAccess) are claimed first (`tools/claims.py`).
