@@ -11,6 +11,8 @@
  *   while it goes     every 64 KiB block of the image against the package's own digest, from the memory it is copied through
  *   after it          run again on the copy: the same digests and metadata, or the copy is refused
  *
+ *   pkg-check --list <name>      for the launcher's list of packages (launcher/pkg_look.h): the first of the three alone, and of
+ *                                a refused package its kind, name and icon when they are in clear
  *   pkg-check --kind <package>   one line for a person or a test, "<PS4|PS5|?> <kind> <verdict>: <why>"; same rights. Exit 0
  */
 #define _GNU_SOURCE
@@ -44,10 +46,12 @@
 #define ADDRESSES (768ull << 20)        /* 32 bytes a block, 128 MiB for a package of 256 GiB, and the lists of its files */
 
 _Static_assert(PKGC_PASSCODE == PKG_PASSCODE_LEN, "the passcode's length");
+_Static_assert(PKGC_BASE == (int)PKG_KIND_BASE && PKGC_UPDATE == (int)PKG_KIND_UPDATE && PKGC_ADDON == (int)PKG_KIND_ADDON, "the kinds");
 _Static_assert(PKGC_LARGEST == PKG_ENTRY_LARGEST, "the largest file of sce_sys");
 
 static struct {
 	int package;
+	bool list;                       /* --list */
 	struct pkg_src src;
 	struct pkg_image *image;
 	struct pkg_files *files;
@@ -162,7 +166,7 @@ static bool metadata(struct pkg_err *e)
 		return false;
 	if (C.json)
 		add("param.json", strlen(C.json), PKG_FILES_NONE, MADE);
-	const uint32_t sys = pkg_files_find(C.files, "sce_sys", NULL);
+	const uint32_t sys = C.files ? pkg_files_find(C.files, "sce_sys", NULL) : PKG_FILES_NONE;
 	if (sys != PKG_FILES_NONE && pkg_files_stat(C.files, sys, &st) && st.folder)
 		for (uint32_t i = 0; i < st.count; i++)
 			if (pkg_files_stat(C.files, st.first + i, &f) && !f.folder)
@@ -219,7 +223,7 @@ static bool look(const char *name, const char *passcode, bool all, enum pkg_kind
 		C.head.passcode = (C.image = pkg_open(&C.src, passcode, &e)) != NULL;
 	if (!C.image)                   /* a store or an encrypted one: before the kind, as pkgread.py */
 		return outer(&e, name);
-	C.head.ps5 = C.image->ps5;
+	C.head.ps5 = C.image->ps5, C.head.known = 1;
 	if (!pkg_kind_read(C.image, kind, &C.json, &e))
 		return e.why == PKG_CONTAINER ? refuse("damaged", "no param.sfo that can be read", "", e.at) : outer(&e, name);
 	if (*kind == PKG_KIND_UPDATE || *kind == PKG_KIND_ADDON)
@@ -237,15 +241,49 @@ static bool look(const char *name, const char *passcode, bool all, enum pkg_kind
 			return refuse("io", "no memory", "", 0);
 		if (!metadata(&e))
 			return e.why == PKG_CONTAINER ? refuse("damaged", "a file of the container is not valid", "", e.at) : outer(&e, name);
-		if (!(C.map = pkg_map_new(C.image, &e)))
+		if (!C.list && !(C.map = pkg_map_new(C.image, &e)))
 			return outer(&e, name);
-		if (!print())
+		if (!C.list && !print())
 			return refuse("damaged", "a file of sce_sys could not be read", "", 0);
-		C.head.image_blocks = C.image->nblocks;
+		C.head.image_blocks = C.list ? 0 : C.image->nblocks;
 	}
 	snprintf(C.head.verdict, sizeof C.head.verdict, "ready");
 	C.head.ready = 1;
 	return true;
+}
+
+/* --list: what a refused package says of itself in clear. One that pkg_open refused was not looked at whole, so each reader checks
+ * its own places, and what fails gives nothing: the verdict stays */
+static void in_clear(enum pkg_kind *kind)
+{
+	static struct pkg_image bare;
+	struct pkg_err e;
+	uint8_t f[0x60], c[8];
+	uint64_t at = 0;
+	if (!C.image) {
+		if (C.src.size < sizeof f || C.src.read(C.src.ctx, 0, f, sizeof f))
+			return;
+		const bool fih = !memcmp(f, "\x7f" "FIH", 4), lih = !memcmp(f, "\x7f" "LIH", 4);
+		C.head.known = C.head.ps5 = fih || lih;
+		if (lih)
+			*kind = PKG_KIND_UPDATE;
+		if (fih)
+			memcpy(&at, f + 0x58, 8);
+		if (lih || at > C.src.size || C.src.size - at < sizeof c || C.src.read(C.src.ctx, at, c, sizeof c) || memcmp(c, "\x7f" "CNT", 4))
+			return;
+		const bool two = !memcmp(c + 4, "\0\2\0\1", 4), one = !memcmp(c + 4, "\0\0\0\1", 4);      /* PS5, PS4 (pkg_image.c container) */
+		C.head.known = fih || two || one, C.head.ps5 = fih || two;
+		if (fih ? !two : !one)
+			return;
+		bare.src = C.src, bare.ps5 = fih;
+		C.image = &bare;
+		if (!pkg_kind_read(C.image, kind, &C.json, &e))
+			*kind = PKG_KIND_UNKNOWN;
+	}
+	C.files = NULL;                 /* the container's files alone */
+	C.head.nmeta = 0;
+	if (!metadata(&e))
+		C.head.nmeta = 0;
 }
 
 /* ---- the copy ---- */
@@ -301,8 +339,9 @@ int main(int argc, char **argv)
 	char passcode[PKGC_PASSCODE + 1] = "";
 	uint8_t *room = MAP_FAILED, d[32];
 	enum pkg_kind kind;
-	if (!line && argc != 2) {
-		fprintf(stderr, "usage: pkg-check --kind <package>   (else ariel_copy runs it)\n");
+	C.list = argc == 3 && !strcmp(argv[1], "--list");
+	if (!line && !C.list && argc != 2) {
+		fprintf(stderr, "usage: pkg-check --kind <package>   (else ariel_copy or the launcher runs it)\n");
 		return 2;
 	}
 	C.package = line ? open(argv[2], O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC) : 3;
@@ -334,11 +373,14 @@ int main(int argc, char **argv)
 	}
 	if (!all_of(0, passcode, PKGC_PASSCODE, false))
 		return 1;
-	look(argv[1], passcode[0] ? passcode : NULL, true, &kind);
+	look(argv[argc - 1], passcode[0] ? passcode : NULL, true, &kind);
+	if (C.list && !C.head.ready)
+		in_clear(&kind);
+	C.head.kind = (uint8_t)kind;
 	if (C.map)
 		for (uint32_t i = 0; i < C.image->nblocks; i++)
 			C.head.unchecked += !pkg_map_has(C.map, i);
-	if (!C.head.ready)
+	if (!C.head.ready && !C.list)
 		C.head.nmeta = 0;
 	if (!all_of(1, &C.head, sizeof C.head, true))
 		return 1;
@@ -346,14 +388,14 @@ int main(int argc, char **argv)
 		if (!all_of(1, &C.meta[i].m, sizeof C.meta[i].m, true))
 			return 1;
 	struct pkgc_ask a;
-	while (C.head.ready && all_of(0, &a, sizeof a, false)) {
+	while ((C.head.ready || C.list) && all_of(0, &a, sizeof a, false)) {
 		struct pkgc_say s = { 0 };
 		const char *why = "not a request";
 		if (a.n > PKGC_ROOM)
 			;
 		else if (a.op == PKGC_META)
 			s.ok = meta_read(a.meta, a.at, room, a.n, &why);
-		else if (a.op == PKGC_DATA)
+		else if (a.op == PKGC_DATA && C.map)
 			s.ok = data(room, a.at, a.n, s.why, sizeof s.why), why = NULL;
 		if (!s.ok && why)
 			snprintf(s.why, sizeof s.why, "%s", why);

@@ -1,0 +1,401 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Project Ariel - the list of the Package Installer: the packages of a source, in order, each with its state
+ * (sdk/CONTRACT-package-installer.md sections 2, 3, 6 and 9; sdk/PROPOSAL-pkg-install.md 4A). The state only: no drawing, no
+ * queue, no install. Header-only, CPU only; shell/pkg_list_test.
+ *
+ *   sources   each mounted USB drive's top folder, then the console's /data/pkg. Not their subfolders. Taken: regular files
+ *             named *.pkg or *.exfat in any case, not hidden ones (".x.pkg") and no links, PKG_ROWS at most
+ *   turn      pkg_list_turn, once a turn of the menu's loop while the page is open, after slow_turn. It touches no file: one
+ *             job at a time (slow_io.h) reads the shown source's folder, every PKG_EVERY_NS, or looks at one file
+ *             (pkg_look.h), the first in the list that was not. A file already looked at is looked at again only when its
+ *             size or its time is another, and then, as a file that comes while the page is open, once they stand still between two reads
+ *             of the folder: one being copied is `reading`
+ *   a drive   gone or another in its place (slow_store.gen): its source and rows are gone in the same turn, and what a job found
+ *             there is not used. One that does not answer keeps its rows (slow_silent says so); nothing is started there
+ *   held      the rows and the icons (side^2 x 4 bytes each), also with the page closed (pkg_list_stop), so that it opens as it was,
+ *             until pkg_list_free: before a title starts
+ */
+#ifndef ARIEL_LAUNCHER_PKG_LIST_H
+#define ARIEL_LAUNCHER_PKG_LIST_H
+
+#include <sys/stat.h>
+#include "pkg_look.h"
+#include "slow_io.h"
+
+#define PKG_ROWS     256u
+#define PKG_EVERY_NS 2000000000ull
+#define PKG_SOURCES  (SLOW_SSD + 1)     /* 0 .. 7: /mnt/usb<k>; PKG_CONSOLE */
+#define PKG_CONSOLE  SLOW_SSD           /* the internal SSD is no source */
+
+_Static_assert(PKG_LOOK_MS * 1000000ull < SLOW_LIMIT_NS, "a package's time ends before its drive's");
+
+enum pkg_state { PKG_ST_READING, PKG_ST_READY, PKG_ST_REFUSED, PKG_ST_INSTALLED, PKG_ST_QUEUED, PKG_ST_INSTALLING };
+
+struct pkg_row {
+	char file[256], name[PARAM_STR], title_id[16], version[16];
+	unsigned long long size;
+	unsigned char platform, kind, state, reason;    /* pkg_look.h's; the queue gives the last two states */
+	bool locked;
+	int icon;                       /* the picture's number (pkg_list_icon), never given twice; -1: none (yet) */
+	unsigned place;                 /* PKG_ST_QUEUED: 1 is the next */
+};
+/* what is drawn; good until the next pkg_list_turn */
+struct pkg_view {
+	unsigned nsource, source;       /* the sources there now, the one shown */
+	unsigned char at[PKG_SOURCES];  /* each source: a USB drive's number (slow_name has its name), or PKG_CONSOLE */
+	unsigned nrow;
+	const struct pkg_row *row;      /* in the list's order */
+	unsigned reading;               /* rows not looked at yet */
+	bool known;                     /* the folder was read: with nrow 0, there is no package */
+	bool more;                      /* it has more than PKG_ROWS packages, the rest is not shown */
+};
+
+struct pkg_stamp { unsigned long long size; long long s, ns; };
+struct pkg_file { char file[256]; struct pkg_stamp st; };
+struct pkg_ent {
+	struct pkg_row r;
+	struct pkg_stamp st;
+	bool looked, still;             /* still: as it was in the folder's read before this one, or there in the first */
+	bool here;                      /* in the folder's last read */
+	char id[64];                    /* r.title_id whole */
+	uint8_t *icon;
+};
+struct pkg_source { unsigned gen; bool there, known, more; unsigned n; struct pkg_ent *e; uint64_t at; };
+
+struct pkg_job {
+	struct slow_job j;
+	int k;
+	unsigned gen;
+	struct pkg_look_cfg cfg;
+	bool look, done;                /* look: one file; else the folder. done: the answer is of use */
+	bool more;
+	unsigned n;
+	struct pkg_file *f;             /* the folder's files; look: the one, as it was listed */
+	struct pkg_looked o;
+};
+struct pkg_list {
+	struct pkg_look_cfg cfg;                                /* the caller's, before the first turn */
+	bool (*installed)(const void *ctx, const char *id);     /* a title of this id is in the library; NULL: none is */
+	const void *ctx;
+	int k;                          /* the shown source */
+	struct pkg_source s[PKG_SOURCES];
+	struct slow_task task;
+	int icons;                      /* the pictures' numbers given */
+	struct pkg_row row[PKG_ROWS];
+	struct pkg_view v;
+};
+
+/* ---- the job ---- */
+
+static inline struct pkg_stamp pkg_stamp_of(const struct stat *st)
+{
+	return (struct pkg_stamp){ (unsigned long long)st->st_size, st->st_mtim.tv_sec, st->st_mtim.tv_nsec };
+}
+static inline bool pkg_same(struct pkg_stamp a, struct pkg_stamp b) { return a.size == b.size && a.s == b.s && a.ns == b.ns; }
+
+static inline bool pkg_named(const char *f)
+{
+	int (*const same)(const char *, const char *) = pkg_ctl & PKG_CTL_CASE ? strcmp : strcasecmp;
+	const char *const dot = strrchr(f, '.');
+	return dot && f[0] != '.' && (!same(dot, ".pkg") || !same(dot, ".exfat"));
+}
+
+static inline void pkg_folder_run(struct pkg_job *o, const char *dir)
+{
+	const bool links = pkg_ctl & PKG_CTL_LINKS;
+	errno = 0;
+	const int fd = slow_at(dir) ? open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC | (links ? 0 : O_NOFOLLOW)) : -1;
+	DIR *const d = fd < 0 ? NULL : fdopendir(fd);
+	if (!d) {
+		if (fd >= 0)
+			close(fd);
+		o->done = slow_absent(errno);   /* no such folder: no package */
+		slow_failed(errno);
+		return;
+	}
+	for (;;) {
+		struct stat st;
+		errno = 0;
+		const struct dirent *const e = slow_over() ? NULL : readdir(d);
+		if (!e)
+			break;
+		slow_beat();
+		if (!pkg_named(e->d_name) || fstatat(fd, e->d_name, &st, links ? 0 : AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode))
+			continue;
+		if ((o->more = o->n == PKG_ROWS))
+			break;
+		snprintf(o->f[o->n].file, sizeof o->f[0].file, "%s", e->d_name);
+		o->f[o->n++].st = pkg_stamp_of(&st);
+	}
+	o->done = !slow_over() && !slow_failed(errno);
+	closedir(d);
+}
+static inline void pkg_look_run(struct pkg_job *o, const char *dir)
+{
+	char p[PATH_MAX];
+	struct stat st;
+	if ((size_t)snprintf(p, sizeof p, "%s/%s", dir, o->f->file) >= sizeof p || !slow_at(p))
+		return;
+	errno = 0;
+	const int fd = open(p, O_RDONLY | (pkg_ctl & PKG_CTL_LINKS ? 0 : O_NOFOLLOW) | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
+	if (fd < 0 || fstat(fd, &st)) {
+		slow_failed(errno);
+	} else if (S_ISREG(st.st_mode) && pkg_same(pkg_stamp_of(&st), o->f->st)) {      /* else the folder's next read tells */
+		pkg_look(&o->o, fd, o->f->file, &o->cfg);
+		o->done = !slow_over();
+	}
+	if (fd >= 0)
+		close(fd);
+}
+static inline void pkg_job_run(struct slow_job *j)
+{
+	struct pkg_job *const o = (struct pkg_job *)j;
+	char dir[sizeof j->set->root + 16];
+	if (o->k == PKG_CONSOLE)
+		snprintf(dir, sizeof dir, "%s/data/pkg", j->set->root);
+	else
+		snprintf(dir, sizeof dir, "%s/mnt/usb%d", j->set->root, o->k);
+	(o->look ? pkg_look_run : pkg_folder_run)(o, dir);
+}
+static inline void pkg_job_drop(struct slow_job *j)
+{
+	struct pkg_job *const o = (struct pkg_job *)j;
+	free(o->o.icon), free(o->f), free(o);
+}
+
+/* ---- the rows ---- */
+
+static inline void pkg_source_clear(struct pkg_source *s)
+{
+	for (unsigned i = 0; i < s->n; i++)
+		free(s->e[i].icon);
+	free(s->e);
+	*s = (struct pkg_source){ .gen = s->gen, .there = s->there };
+}
+static inline struct pkg_ent *pkg_ent_of(const struct pkg_source *s, const char *file)
+{
+	for (unsigned i = 0; i < s->n; i++)
+		if (!strcmp(s->e[i].r.file, file))
+			return &s->e[i];
+	return NULL;
+}
+/* by name, case ignored as in the library (lib_cmp: A to Z alone), then by file */
+static inline int pkg_ent_cmp(const void *a, const void *b)
+{
+	const struct pkg_row *const x = &((const struct pkg_ent *)a)->r, *const y = &((const struct pkg_ent *)b)->r;
+	const int c = pkg_ctl & PKG_CTL_ORDER ? strcmp(x->name, y->name) : strcasecmp(x->name, y->name);
+	return c ? c : strcmp(x->file, y->file);
+}
+static inline void pkg_source_sort(struct pkg_source *s)
+{
+	if (s->n)
+		qsort(s->e, s->n, sizeof *s->e, pkg_ent_cmp);
+}
+static inline void pkg_ent_new(struct pkg_ent *e, const struct pkg_file *f, bool still)
+{
+	free(e->icon);
+	*e = (struct pkg_ent){ .st = f->st, .still = still, .here = true };
+	memcpy(e->r.file, f->file, sizeof e->r.file);
+	pkg_text(e->r.name, sizeof e->r.name, f->file);
+	e->r.size = f->st.size;
+	e->r.icon = -1;
+}
+
+static inline void pkg_folder_take(struct pkg_source *s, const struct pkg_job *o)
+{
+	unsigned n = 0;
+	struct pkg_ent *const e = realloc(s->e, (s->n + o->n + 1) * sizeof *e);
+	if (!e)
+		return;
+	s->e = e;
+	for (unsigned i = 0; i < s->n; i++)
+		e[i].here = false;
+	for (unsigned i = 0; i < o->n; i++) {
+		struct pkg_ent *x = pkg_ent_of(s, o->f[i].file);
+		if (!x) {
+			x = &e[s->n++];
+			memset(x, 0, sizeof *x);
+			pkg_ent_new(x, &o->f[i], !s->known || pkg_ctl & PKG_CTL_GROWING);
+		} else if (!pkg_same(x->st, o->f[i].st) || pkg_ctl & PKG_CTL_AGAIN) {
+			pkg_ent_new(x, &o->f[i], pkg_ctl & (PKG_CTL_GROWING | PKG_CTL_AGAIN));
+		} else {
+			x->here = x->still = true;
+		}
+	}
+	for (unsigned i = 0; i < s->n; i++)
+		if (e[i].here)
+			e[n++] = e[i];
+		else
+			free(e[i].icon);
+	s->n = n;
+	s->known = true;
+	s->more = o->more;
+	pkg_source_sort(s);
+}
+static inline void pkg_look_take(struct pkg_list *l, struct pkg_source *s, struct pkg_job *o)
+{
+	struct pkg_ent *const e = pkg_ent_of(s, o->f->file);
+	if (!e || !pkg_same(e->st, o->f->st))
+		return;
+	const struct pkg_looked *const k = &o->o;
+	e->looked = true;
+	if (k->name[0])
+		memcpy(e->r.name, k->name, sizeof e->r.name);
+	memcpy(e->id, k->id, sizeof e->id);
+	pkg_text(e->r.title_id, sizeof e->r.title_id, k->id);
+	memcpy(e->r.version, k->version, sizeof e->r.version);
+	e->r.platform = k->platform, e->r.kind = k->kind, e->r.reason = k->reason;
+	e->r.locked = k->reason == PKG_R_STORE || k->reason == PKG_R_ENCRYPTED || (pkg_ctl & PKG_CTL_LOCK && k->reason);
+	if ((e->icon = k->icon))
+		e->r.icon = l->icons++;
+	o->o.icon = NULL;
+	pkg_source_sort(s);
+	if (k->reason)
+		printf("[packages] refused: %s: %s\n", pkg_reason_word[k->reason], k->why);
+}
+
+/* ---- the menu's side ---- */
+
+static inline void pkg_view_make(struct pkg_list *l)
+{
+	struct pkg_source *const s = &l->s[l->k];
+	struct pkg_view *const v = &l->v;
+	*v = (struct pkg_view){ .row = l->row, .known = s->known, .more = s->more };
+	for (int k = 0; k < PKG_SOURCES; k++)
+		if (l->s[k].there) {
+			if (k == l->k)
+				v->source = v->nsource;
+			v->at[v->nsource++] = (unsigned char)k;
+		}
+	for (; v->nrow < s->n; v->nrow++) {
+		struct pkg_ent *const e = &s->e[v->nrow];
+		const bool can = !e->r.reason || pkg_ctl & PKG_CTL_INSTALLED;
+		e->r.state = !e->looked ? PKG_ST_READING : can && e->id[0] && l->installed && l->installed(l->ctx, e->id) ? PKG_ST_INSTALLED :
+		             e->r.reason ? PKG_ST_REFUSED : PKG_ST_READY;
+		v->reading += !e->looked;
+		l->row[v->nrow] = e->r;
+	}
+}
+
+/* the source of the view's index i is shown from the next turn */
+static inline void pkg_list_show(struct pkg_list *l, unsigned i)
+{
+	if (i < l->v.nsource)
+		l->k = l->v.at[i];
+}
+/* the page was closed: the job ends as soon as it can, the rows are kept */
+static inline void pkg_list_stop(struct pkg_list *l)
+{
+	if (l->task.j)
+		atomic_store(&l->task.j->stop, true);
+}
+static inline void pkg_list_free(struct pkg_list *l)
+{
+	pkg_list_stop(l);
+	for (int k = 0; k < PKG_SOURCES; k++)
+		pkg_source_clear(&l->s[k]);
+	pkg_view_make(l);
+}
+
+static inline void pkg_job_start(struct pkg_list *l, struct slow_io *io, const struct pkg_ent *e)
+{
+	struct pkg_job *const o = calloc(1, sizeof *o);
+	if (!o || !(o->f = calloc(e ? 1 : PKG_ROWS, sizeof *o->f))) {
+		free(o);
+		return;
+	}
+	o->j.run = pkg_job_run, o->j.drop = pkg_job_drop;
+	o->k = l->k, o->gen = l->s[l->k].gen;
+	o->cfg = l->cfg;
+	if (e) {
+		o->look = true;
+		memcpy(o->f->file, e->r.file, sizeof o->f->file);
+		o->f->st = e->st;
+	}
+	slow_start(io, &l->task, &o->j);
+}
+
+/* Once a turn while the page is open. l->v is what to draw after it. */
+static inline const struct pkg_view *pkg_list_turn(struct pkg_list *l, struct slow_io *io, uint64_t now)
+{
+	const unsigned shut = atomic_load(&io->set.silent) | atomic_load(&io->set.closed);
+	for (int k = 0; k < PKG_SOURCES; k++) {
+		struct pkg_source *const s = &l->s[k];
+		const bool there = k == PKG_CONSOLE || io->s[k].mounted;
+		const unsigned gen = k == PKG_CONSOLE ? 0 : io->s[k].gen;
+		if (s->there == there && s->gen == gen)
+			continue;
+		s->there = there, s->gen = gen;
+		pkg_source_clear(s);
+	}
+	for (int k = 0; !l->s[l->k].there; k++)         /* the console's is always there */
+		if (l->s[k].there)
+			l->k = k;
+	struct pkg_source *const s = &l->s[l->k];
+	struct pkg_job *const o = (struct pkg_job *)slow_take(&l->task);
+	slow_lost(&l->task);                            /* its drive stopped or went: the rows not looked at are still to be */
+	if (o) {
+		slow_ask_all(io, o->j.failed);
+		struct pkg_source *const of = &l->s[o->k];
+		if (o->done && (of->gen == o->gen || pkg_ctl & PKG_CTL_LATE)) {
+			if (o->look)
+				pkg_look_take(l, of, o);
+			else
+				pkg_folder_take(of, o);
+		}
+		pkg_job_drop(&o->j);
+	}
+	pkg_view_make(l);
+	if (l->task.j) {
+		if (((struct pkg_job *)l->task.j)->k != l->k)   /* another source's: not waited for longer than it must */
+			pkg_list_stop(l);
+		return &l->v;
+	}
+	if (l->k != PKG_CONSOLE && shut >> l->k & 1u && !(pkg_ctl & PKG_CTL_SILENT))
+		return &l->v;
+	if (!s->at || now - s->at >= PKG_EVERY_NS) {
+		s->at = now ? now : 1;
+		pkg_job_start(l, io, NULL);
+		return &l->v;
+	}
+	for (unsigned i = 0; i < s->n; i++)
+		if (!s->e[i].looked && s->e[i].still) {
+			pkg_job_start(l, io, &s->e[i]);
+			break;
+		}
+	return &l->v;
+}
+
+/* picture `icon`, cfg.side squared RGBA8; NULL: its row is gone */
+static inline const uint8_t *pkg_list_icon(const struct pkg_list *l, int icon)
+{
+	for (int k = 0; icon >= 0 && k < PKG_SOURCES; k++)
+		for (unsigned i = 0; i < l->s[k].n; i++)
+			if (l->s[k].e[i].r.icon == icon)
+				return l->s[k].e[i].icon;
+	return NULL;
+}
+
+/* The focus: it follows its file when the rows move. */
+struct pkg_focus { char file[256]; int k; unsigned row; };
+static inline void pkg_focus_set(struct pkg_focus *f, const struct pkg_view *v, unsigned row)
+{
+	f->k = v->at[v->source];
+	f->row = v->nrow ? row < v->nrow ? row : v->nrow - 1 : 0;
+	snprintf(f->file, sizeof f->file, "%s", v->nrow ? v->row[f->row].file : "");
+}
+/* after each turn: its row now. Its file gone: the row that took its place, the last one at most; another source: the first */
+static inline unsigned pkg_focus_turn(struct pkg_focus *f, const struct pkg_view *v)
+{
+	const bool same = f->k == v->at[v->source];
+	for (unsigned i = 0; same && i < v->nrow && !(pkg_ctl & PKG_CTL_FOCUS); i++)
+		if (!strcmp(v->row[i].file, f->file)) {
+			f->row = i;
+			return i;
+		}
+	pkg_focus_set(f, v, same ? f->row : 0);
+	return f->row;
+}
+
+#endif /* ARIEL_LAUNCHER_PKG_LIST_H */

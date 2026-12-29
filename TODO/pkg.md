@@ -23,7 +23,7 @@ Location setting and the Package Installer's state for both formats; the landing
       2026-12-28; P4a-2, PID 1's shutdown unmounts it: done, 2026-12-28; P4a-3, `ariel_copy install`, the library and the title's start and end: done, 2026-12-28; next: the Installation Location setting and the Package Installer's state for the UI track; open: a real title on the board); P4b, the PFS file system of a package, read in place:
       the Kraken decoder (`system/libs/kraken.c`, reviewed) and the game's files (`system/libs/pkg_files.c`) done 2026-12-29;
       a real PS5 game package reads whole and mounts on the PC; the mount (`system/pkg_mount.c`, FUSE) done, its review fixed (`1d04158`);
-      P4c, `ariel_copy install` of a `.pkg` (`system/pkg_check.c`): done, reviewed at `1cf8923`, its findings fixed after; next: a test image with FUSE on the board, the package list, the Installation Location and the queue.
+      P4c, `ariel_copy install` of a `.pkg` (`system/pkg_check.c`): done, reviewed at `1cf8923`, its findings fixed after; the package list's logic (`shell/launcher/pkg_list.h`, not wired in the launcher): done, in review; next: a test image with FUSE on the board, the queue, the Installation Location and the queue.
       A hostile 2 MB package can cost 5 s of CPU before it is refused (`pkg_files.c`, WORK): bounded, accepted for now.
 - [x] **P5** (2026-12-28): `sdk/PROPOSAL-pkg-install.md`, every point decided by the author.
 - [ ] **Patches of a title kept as a package:** `launcher/title_tune.h` knows a title by the files of its folder, and a package's are inside it: read from the code (not

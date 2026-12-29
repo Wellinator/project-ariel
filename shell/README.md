@@ -4737,3 +4737,22 @@ from the next start, also for a patch that the Home menu can change at once.
 `make -C shell check-patches-tune`: the screen over the real functions, option file and choices' file, 10 controls. Its
 launcher hooks (the page's look, the pop-ups) are only compiled, not judged by a test. Not run on the board:
 the stick's speed and the drawing's cost over a running title.
+
+### The Package Installer's list (2026-12-29, `sdk/PROPOSAL-pkg-install.md` 4A, `sdk/CONTRACT-package-installer.md`)
+
+`launcher/pkg_list.h`, the state only: no drawing, no queue, no Installation Location, and `launcher.c` does not use it yet.
+
+- **For the page:** once a turn, after `slow_turn`, `pkg_list_turn` gives a `struct pkg_view`: the sources, the shown one, its rows in
+  order. `pkg_list_show` changes the source, `pkg_list_icon` gives a row's picture (RGBA, the side in `cfg.side`), `pkg_focus_set` and
+  `pkg_focus_turn` keep the focus on its file, `pkg_list_stop` is the page's end, `pkg_list_free` gives the memory back before a title starts.
+- **Sources:** each USB drive's top folder, then `/data/pkg`. Regular files named `*.pkg` or `*.exfat`, no links, no hidden ones, 256 at most.
+- **The menu's thread touches no file:** one job at a time (`docs/slow-drives.md`) reads the folder every 2 s or looks at one file. A file is
+  looked at once, and again only when its size or time changes and then stands still for one read of the folder.
+- **`launcher/pkg_look.h`** looks at one: an exFAT image by its first bytes; anything else by `pkg-check --list`, the program that
+  `ariel_copy` runs, without what only a copy needs. It also gives the kind, and what a refused package has in clear: `param.json`, `icon0.png`.
+- **`pkg-check` is not trusted:** 10 s for a package, `param.json` 1 MiB, the icon 4 MiB and 1024 px a side. One that hangs, ends or
+  says what cannot be costs its own row: `refused`, `io`.
+- `not-a-title` is told in the list for a package: `pkg-check` knows it. For an exFAT image only the install does.
+
+`pkg_list_test`: 14 tests, 19 controls, packages of `os/image/pkg-make.c` through the real `pkg-check`, and `pkg_check_fake.c` for the lies.
+Not judged: a drive that stops while a package is looked at (state D), the board.

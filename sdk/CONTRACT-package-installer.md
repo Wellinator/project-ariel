@@ -14,7 +14,8 @@ Names, sizes and titles in the examples are invented.
 | `ariel_copy install <file> <storage>` for an exFAT image | done, reviewed; never run on the board |
 | The same for a `.pkg` | being tested; then its review |
 | The mount when the title starts | done; the review's fix is being tested; needs an image with FUSE |
-| `launcher/pkg_list.h` (the list), `launcher/pkg_queue.h` (the queue), the Installation Location setting | **not written**: the names and fields below are the plan. The UI can start from them with a stand-in; a change is told to the UI track before it is made |
+| The list, `launcher/pkg_list.h` | written and tested on the PC; in review; not wired in the launcher |
+| `launcher/pkg_queue.h` (the queue), the Installation Location setting | **not written**: the names and fields below are the plan. The UI can start from them with a stand-in; a change is told to the UI track before it is made |
 | Add-ons, then updates | after the first version |
 
 ## 1. The screens, as facts
@@ -34,6 +35,7 @@ Names, sizes and titles in the examples are invented.
 
 Subfolders are not searched. Files taken: `*.pkg` and `*.exfat`, in any case. **The extension only finds the file**; what it is comes from its
 contents. The source chosen last is kept while the page is open. A drive pulled takes its source and rows away at once.
+A drive that stops answering keeps its rows, and the source says so (`not-answering`, as Storage does today). 256 files at most are listed; `more` says there are others.
 
 ## 3. A row
 
@@ -55,7 +57,8 @@ contents. The source chosen last is kept while the page is open. A drive pulled 
   the board, from a USB hard disk, one after another, so rows fill in while the list is on screen. A row that moves when its name arrives must not move the focus to
   another package: the focus follows the file.
 - **`refused`** rows stay in the list and can take the focus: choosing one gives the reason. They never start anything.
-- **`installed`**: a base title whose id is already installed, in any version, on any storage.
+- **`installed`**: a base title whose id is already installed, in any version, on any storage. Choosing it gives the text of `already-installed`.
+- **`ready` is not a promise that every byte is good**: the list opens the package and does not read it whole. Damage further in is found while it is copied.
 - An **exFAT image** is not opened for the list (mounting is not done for a list): it is `ready` with its file's name, no icon, and what it is becomes
   known when it is installed (`not-a-title` is possible then).
 
@@ -109,16 +112,17 @@ The texts are proposed here for the author's approval; the UI track may shorten 
 | `damaged` | list, or while copying | This package is damaged or incomplete. Nothing was installed. |
 | `incomplete-split` | list | This is one part of a package split into several files. Ariel cannot install it. |
 | `unknown-format` | list, or `checking` for a disk image | This file is not a package Ariel knows. |
-| `not-a-title` | `checking` | There is no title in this file that Ariel can start. |
+| `not-a-title` | list; `checking` for a disk image | There is no title in this file that Ariel can start. |
 | `update-not-supported` | list | This is an update. Ariel cannot install updates yet. |
 | `add-on-not-supported` | list | This is an add-on. Ariel cannot install add-ons yet. |
-| `already-installed` | list | <name> is already installed. |
+| `already-installed` | list (the state `installed`) | <name> is already installed. |
 | `no-space` | before the job, and while copying | Not enough space on <location>: <needed> needed, <free> free. |
 | `location-missing` | before the job | <location> is not connected. Connect it or change the Installation Location. |
 | `too-large-for-fat32` | before the job | <location> is FAT32: it cannot hold a file of 4 GB or more. |
 | `read-only` | before the job | <location> cannot be written. |
 | `source-gone` | while copying | <source> was removed: the installation stopped. Nothing was installed. |
 | `busy` | before the job | Another copy is running. Try again when it ends. |
+| `io <number>` | list | This package could not be read (io <number>). |
 | `io <number>` | while copying | The installation stopped: a read or write error (io <number>). Nothing was installed. |
 
 - No PlayStation error code (CE-, 0x80A3) is shown: these reasons are Ariel's own.
@@ -176,29 +180,17 @@ Other states of the page to draw:
 
 ## 9. The interface planned for the drawing
 
-Read only for the UI, filled by this track, no drive touched on the menu's thread (as `drive_space.h` does). **Not written yet.**
+The list is in `shell/launcher/pkg_list.h` and `pkg_look.h`, which are the truth for its fields: `struct pkg_view` (the sources, the one shown, the rows
+in order, how many are still `reading`), one `struct pkg_row` per file, the icon's picture on request at the side the drawing asks for, and the focus that
+follows its file. No drive is touched on the menu's thread.
+
+**Not written yet**, for the queue and the setting:
 
 ```c
-enum pkg_state { PKG_ST_READING, PKG_ST_READY, PKG_ST_REFUSED, PKG_ST_INSTALLED, PKG_ST_QUEUED, PKG_ST_INSTALLING };
 enum pkg_job_state { PKG_JOB_NONE, PKG_JOB_QUEUED, PKG_JOB_CHECKING, PKG_JOB_INSTALLING, PKG_JOB_FINISHING, PKG_JOB_PAUSED,
                      PKG_JOB_DONE, PKG_JOB_CANCELLED, PKG_JOB_FAILED };
-
-struct pkg_row {
-	char file[256], name[128], title_id[16], version[16];
-	unsigned long long size;
-	unsigned char platform, kind, state, reason;
-	bool locked;
-	int icon;                       /* the picture's number, -1: none (yet) */
-	unsigned place;                 /* PKG_ST_QUEUED: 1 is the next */
-};
-struct pkg_view {
-	unsigned nsource, source;       /* the sources there now, the one shown */
-	unsigned nrow; const struct pkg_row *row;       /* in the list's order */
-	unsigned reading;               /* rows not opened yet */
-	struct { enum pkg_job_state state; char name[128]; unsigned long long done, total; unsigned char reason; int io; } job;
-	unsigned waiting;               /* jobs in the queue after this one */
-	struct { char name[48], fs[8]; unsigned long long free; bool missing, read_only; } location;
-};
+struct pkg_job { enum pkg_job_state state; char name[384]; unsigned long long done, total; unsigned char reason; int io; };
+struct pkg_place { char name[48], fs[8]; unsigned long long free; bool missing, read_only; };   /* the Installation Location */
 ```
 
 What the person can ask: show a source, install a row, cancel a job (running or queued), delete a package's file, set the location. Each

@@ -117,6 +117,8 @@ static bool kind_ps4(const struct pkg_image *im, enum pkg_kind *k, char **json, 
 	uint8_t h[0x20], r[32];
 	if (!get(&im->src, 0, h, sizeof h, e))
 		return false;
+	if (be32(h + 0x10) > 0xFFFF)            /* pkg_open lets no more pass: the count's second copy is 16 bits */
+		return no(e, PKG_CONTAINER, 0x10);
 	for (uint32_t i = 0; i < be32(h + 0x10); i++) {
 		if (!get(&im->src, be32(h + 0x18) + (uint64_t)i * 32, r, sizeof r, e))
 			return false;

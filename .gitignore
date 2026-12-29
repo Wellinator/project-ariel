@@ -146,6 +146,7 @@ desktop.ini
 /shell/ariel_launcher
 /shell/title_test
 /shell/title_image_test
+/shell/pkg_list_test
 /shell/lease_test
 /shell/hud_test
 /shell/menu_test
