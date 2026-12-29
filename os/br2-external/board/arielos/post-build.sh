@@ -19,7 +19,7 @@ bash "$(dirname "$0")/about-licences.sh" "$target"
 chmod 0755 "$target/usr/lib/arielos/net-pick" "$target/usr/lib/arielos/gpu-clock-set" \
     "$target/usr/lib/arielos/usb-mount" "$target/usr/lib/arielos/find-label" \
     "$target/usr/lib/arielos/ext1-mount" "$target/usr/lib/arielos/ext1-write" \
-    "$target/usr/lib/arielos/usb-write"
+    "$target/usr/lib/arielos/usb-write" "$target/usr/lib/arielos/image-mount"
 chmod 0644 "$target/usr/lib/arielos/gpu-clock" "$target/etc/mdev.conf"
 # The system update, on the PATH of an SSH session (TODO/part1-phase6-image.md "Image 0.4", item 7), and what
 # it shares with the start of a new system (sdk/PROPOSAL-system-update.md, point 3).

@@ -27,6 +27,6 @@ This file is the index (split on 2026-11-23, `docs/DOC-RULES.md`): each part bel
 - [`TODO/part3-title-h-runs.md`](TODO/part3-title-h-runs.md): Part III, title H third part: play-session findings (titles A, B, H on screen), the real network, VideoOut, later libc / libkernel batches (8 open `[ ]`, 0 in progress `[~]`, 14 done `[x]`)
 - [`TODO/part3-queue-history-optional.md`](TODO/part3-queue-history-optional.md): Part III, the remaining queue (batches by library, smoke sessions), the done course history, III.1 to III.5, and the Optional section (38 open `[ ]`, 1 in progress `[~]`, 12 done `[x]`)
 - [`TODO/part3-title-i.md`](TODO/part3-title-i.md): Part III, title I (a platform game, SDK 1.00, hardware ray tracing in its executable; track opened 2026-12-23): coverage and first steps (6 open `[ ]`, 0 in progress `[~]`, 1 done `[x]`)
-- [`TODO/pkg.md`](TODO/pkg.md): the package track (decided 2026-12-15, opened 2026-12-28): installing PKG / FPKG packages into the library; running PS4 titles is a later stage (4 open `[ ]`, 1 in progress `[~]`, 4 done `[x]`)
+- [`TODO/pkg.md`](TODO/pkg.md): the package track (decided 2026-12-15, opened 2026-12-28): installing PKG / FPKG packages into the library; running PS4 titles is a later stage (3 open `[ ]`, 2 in progress `[~]`, 4 done `[x]`)
 - [`TODO/power.md`](TODO/power.md): the power track: the GPU clock the PS5's way, a clock reading and a power model from activity (8 open `[ ]`, 3 in progress `[~]`, 10 done `[x]`)
 

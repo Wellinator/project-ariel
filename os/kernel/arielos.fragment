@@ -151,6 +151,9 @@ CONFIG_DEVTMPFS=y
 CONFIG_EXFAT_FS=y
 CONFIG_NTFS3_FS=y
 CONFIG_NTFS3_LZX_XPRESS=y
+# A title kept as an exFAT disk image (usr/lib/arielos/image-mount). x86_64_defconfig has it already
+# (the final config of 2026-12-28); stated here so check-config.sh fails if it goes.
+CONFIG_BLK_DEV_LOOP=y
 
 # Serial log (the QEMU test reads its markers there, point 10).
 CONFIG_SERIAL_8250=y

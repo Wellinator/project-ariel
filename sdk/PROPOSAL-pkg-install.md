@@ -112,7 +112,7 @@ Corrected 2026-12-28, after the author asked which is closest to the PS5: **2C i
 from the source drive, which is what ShadowMountPlus does, not the PS5's installer.
 
 - **2C (decided 2026-12-28, for images and packages alike): copy the package whole to the Installation Location, mount its image when the
-  title runs.** The PS5's model. An exFAT image needs only a loop device in the kernel. A package needs a
+  title runs.** The PS5's model. An exFAT image needs only a loop device, which the image's kernel has. A package needs a
   reader of its own under `/app0`: Linux has no driver for its file system, and a PS5 image can be packed in Kraken
   blocks (LibProsperoPKG section 3.3), which the CPU would unpack while the title runs: cost not measured.
 - 2A (not taken; it was proposed as a first step for packages): unpack into a title folder, through `ariel_copy`'s machinery. Works with the
@@ -182,7 +182,7 @@ Only Package Installer is in the first version. The other stock entries of the P
 | P1 | Cite the formats, licences included; list the files of one disk image, read only | every field used has a source or is marked observed |
 | P2 | The reader on the PC (`tools/pkg/`): header, kind, name, icon, verdict | the ten files give the table above; controls: wrong magic, cut table, entry past the end, each refused |
 | P3 | Open the image of a community package, PS4 and PS5 | the opened image has a valid file table; controls: a wrong key and a store-marked header, each refused |
-| P4a | An exFAT disk image: copied whole, mounted read only when the title runs (loop device) | an image made for the test: the mounted tree equals its listing and sizes; control: a cut image refused |
+| P4a | (P4a-1, `image-mount`: 2026-12-28, `os/README/storage/disk-images.md`) An exFAT disk image: copied whole, mounted read only when the title runs (loop device) | an image made for the test: the mounted tree equals its listing and sizes; control: a cut image refused |
 | P4b | The package image (clear, or opened by P3): walk and read in place, under `/app0` | a package made for the test; control: a damaged inode refused |
 | P5 | This proposal approved | the author |
 | P6 | The board: install, list, start, cancel, delete, pulled drive | the author, one test at a time |

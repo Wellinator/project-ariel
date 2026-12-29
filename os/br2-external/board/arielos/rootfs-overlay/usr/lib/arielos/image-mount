@@ -1,0 +1,96 @@
+#!/bin/sh
+# ArielOS: a title's exFAT disk image mounted read only, and unmounted (sdk/PROPOSAL-pkg-install.md
+# 2C, step P4a). The PS5 keeps an installed title as one image and mounts it at
+# /mnt/sandbox/pfsmnt/<title id>-app0 (research/storage-layout-spec.md section 2, rank 4); the same
+# place here.
+#
+#   image-mount <image file> <name>     mounts it at /mnt/sandbox/pfsmnt/<name>-app0
+#   image-mount -u <name>               unmounts it
+#
+# <name>: the title id, or any other name of letters, digits, '_' and '-' (32 at most), such as the
+# one an installer reads a source image under. Exit 0: done; 1: refused or failed, the reason in one
+# line on stderr; nothing is left mounted then.
+#
+# Refused before anything is mounted: a file that is not regular, an image whose boot sector is not
+# exFAT's, and a cut one, whose file is shorter than its volume. The kernel does not promise to see
+# the last: its missing end would be read errors while the title runs. The fields (Microsoft, "exFAT
+# file system specification", section 3.1): the name "EXFAT   " at 3, VolumeLength in sectors at 72
+# (8 bytes, little-endian), BytesPerSectorShift at 108 (9 to 12), the signature 55 AA at 510.
+#
+# The mount is usb-mount's for a drive (exfat, ro,nosuid,nodev,iocharset=utf8) through a loop device,
+# which busybox opens read only for "ro" and marks to free itself at the unmount (busybox 1.37.0
+# util-linux/mount.c:2125-2137), so the image is never written and no device is left behind. An image
+# on a drive that is itself read only works the same.
+# Each call leaves one "ARIEL-IMAGE:" line in /run/ariel/init.log. It names no file: a file's name may
+# be a game's.
+LOG=/run/ariel/init.log
+LOCK=/run/ariel/image-mount.lock
+TOP=/mnt/sandbox/pfsmnt
+
+say() { echo "ARIEL-IMAGE: $*" >> "$LOG" 2>/dev/null; }
+refuse() {
+    echo "image-mount: $*" >&2
+    say "refused: $*"
+    exit 1
+}
+# "<source> <type> <options>" of the mount at $1, nothing when there is none
+mounted() {
+    while read -r src at type opts rest; do
+        [ "$at" = "$1" ] && echo "$src $type $opts"
+    done < /proc/mounts
+}
+# $2 bytes at $1 of the boot sector as one hex number, the last byte first (little-endian)
+field() {
+    v=""
+    for b in $(od -A n -v -t x1 -j "$1" -N "$2" "$img"); do v="$b$v"; done
+    echo "$v"
+}
+
+undo=""
+[ "$1" = -u ] && { undo=1; shift; name="$1"; } || { img="$1"; name="$2"; }
+[ "$#" = $((2 - ${undo:-0})) ] || refuse "usage: image-mount <image file> <name> | image-mount -u <name>"
+[ "$(id -u)" = 0 ] || refuse "not root"
+case "$name" in
+    "" | *[!A-Za-z0-9_-]*) refuse "not a name for a mount: letters, digits, '_' and '-'" ;;
+esac
+[ "${#name}" -le 32 ] || refuse "the name is longer than 32"
+mp="$TOP/$name-app0"
+
+mkdir -p "${LOCK%/*}"
+exec 9> "$LOCK" || refuse "no lock"
+flock 9
+
+if [ -n "$undo" ]; then
+    [ -n "$(mounted "$mp")" ] || refuse "$name is not mounted"
+    umount "$mp" 2>/dev/null || refuse "$name is in use"
+    rmdir "$mp" 2>/dev/null
+    say "$name unmounted"
+    exit 0
+fi
+
+[ -f "$img" ] && [ -r "$img" ] || refuse "the image is not a file that can be read"
+[ "$(field 3 8)" = 2020205441465845 ] && [ "$(field 510 2)" = aa55 ] || refuse "not an exFAT image"
+shift_="$(field 108 1)"; shift_=$((0x$shift_))
+[ "$shift_" -ge 9 ] && [ "$shift_" -le 12 ] || refuse "not an exFAT image (its sector size)"
+sectors=$((0x$(field 72 8)))
+# the file's length without reading it: busybox's wc -c reads the whole file, and there is no stat
+set -- $(ls -lnL -- "$img")
+size="$5"
+# compared in sectors: the length in bytes could pass 63 bits; a length with bit 63 set reads as negative
+[ "$sectors" -gt 0 ] && [ "$sectors" -le $((size >> shift_)) ] ||
+    refuse "the image is cut: its file is shorter than its volume"
+[ -z "$(mounted "$mp")" ] || refuse "$name is already mounted"
+
+mkdir -p "$mp" || refuse "the mount point could not be made"
+if ! mount -t exfat -o loop,ro,nosuid,nodev,iocharset=utf8 "$img" "$mp" 2>/dev/null; then
+    rmdir "$mp" 2>/dev/null
+    refuse "the kernel could not mount the image: it is damaged"
+fi
+set -- $(mounted "$mp")
+case "$2 $3," in
+    "exfat ro,"*) ;;
+    *)  umount "$mp" 2>/dev/null; rmdir "$mp" 2>/dev/null
+        refuse "the image was not mounted read only" ;;
+esac
+say "$name mounted read only ($1, $((sectors >> (20 - shift_))) MiB)"
+exit 0
