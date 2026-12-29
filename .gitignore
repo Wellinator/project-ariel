@@ -326,6 +326,8 @@ __pycache__/
 /system/pkg_outer
 /system/test_pkg_image
 /system/test_pkg_image.log
+/system/test_kraken
+/system/test_kraken.log
 /system/test_kmem
 /system/test_kmem.log
 /system/test_trap

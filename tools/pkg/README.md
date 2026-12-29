@@ -48,3 +48,26 @@ make -C system check-pkg-image        # test_pkg_image: packages it builds itsel
   its own digest, and the zero block no inode uses), F5 28 of 28.
 - **Not seen on a real file:** a clear image, new crypt, indirect blocks past the first level, a folder over one block. The test covers
   them on packages written from the same document, so it cannot see a mistake of the document.
+
+# The Kraken decoder (`system/libs/kraken.c`)
+
+Unpacks one block of a PS5 package's `pfs_image.dat` into the caller's buffer, from the sizes and kinds its block table gives. No
+program uses it yet, and it does not read that table. Written from `research/kraken-spec.md` alone (clean room).
+
+```
+make -C system check-kraken                 # test_kraken: blocks it encodes itself, hostile input, the controls
+./system/test_kraken --speed <file>...      # packs the files with the test's encoder, times the decoder on one thread
+```
+
+- **Refused, each with its name:** array types 1, 3 and 5 (`kraken-array-tans`, `-rle`, `-multi`), half kinds 0, 2 and 3, and every
+  bound of the specification's section 8. A half's commands are all checked before any of its matches is copied.
+- **A damaged block can still unpack to wrong bytes of the right size:** the format has no checksum. The outer image's
+  digests are the check (`pkg_image.h`).
+- **Memory:** about 1.3 MiB per thread, the caller's; no other state, no allocation.
+- **Real data, by hand on 2026-12-29:** the 11 Kraken blocks of F5, opened through `pkg_image.c`: exact sizes, the four digests
+  of the specification's section 9.1 and that of the whole unpacked image (`ad1c7795…`), the inner superblock at `0xC00000`.
+  F5 has only the sparse list, three streams, one-byte excess headers and plain offsets; the other forms were run only on blocks of the test's encoder,
+  which shares the document with the decoder.
+- **Speed, one thread,** i7-7700K under WSL2 with other work running, gcc 16 `-O2`, blocks of the test's encoder (greedy matches,
+  raw literals): about 560 MB/s of output on `research/*.md` (2.75 to 1), 330 to 510 MB/s on 24 MB of gcc's `cc1` (2.23 to 1).
+  Not measured on the board, and not a claim about games.
