@@ -549,12 +549,12 @@ static bool t_trouble(void)
 		pkg_list_free(&l);
 		for (int t = 0; t < 100; t++)
 			skip += PKG_EVERY_NS, turn();
-		if (!ok || l.v.known) {
+		if (!ok || l.v.known || !l.v.unread) {
 			snprintf(why + strlen(why), sizeof why - strlen(why), ", known at the first read %d", l.v.known);
 			return false;
 		}
 		atomic_store(how[i].e, 0);
-		if (!again() || l.v.nrow != 1)
+		if (!again() || l.v.nrow != 1 || l.v.unread)
 			return false;
 	}
 	return true;
@@ -576,10 +576,10 @@ static bool t_damaged(void)
 		return false;
 	atomic_store(&bad_stat, EIO);
 	unlink(at("mnt/usb0/c.pkg"));
-	if (!again() || !is("bad.pkg d.pkg ") || row("bad.pkg")->state != PKG_ST_READY || asked)
+	if (!again() || !is("bad.pkg d.pkg ") || row("bad.pkg")->state != PKG_ST_READY || asked || l.v.unread)
 		return false;
 	unlink(at("mnt/usb0/d.pkg"));           /* the damaged one is all there is */
-	const bool ok = again() && is("bad.pkg d.pkg ") && asked;
+	const bool ok = again() && is("bad.pkg d.pkg ") && asked && l.v.unread;
 	snprintf(why + strlen(why), sizeof why - strlen(why), "; the drive tried %d", asked);
 	return ok;
 }
@@ -693,15 +693,20 @@ static bool t_icon_lost(void)
 static bool t_ended(void)
 {
 	bool ok = true;
-	for (int i = 0; ok && i < 3; i++) {     /* 0: it can be read by then; 1: it still cannot; 2: left behind */
+	for (int i = 0; ok && i < 4; i++) {     /* 0: it can be read by then; 1: it still cannot; 2: left behind; 3: as 0, the failed one gave an icon */
 		begin(pkg_ctl);
 		short_limit();
 		give("five.pkg", "mnt/usb0/a.pkg");
 		atomic_store(&bad_open, i < 2 ? EIO : 0);
 		atomic_store(&stuck, i == 2);
 		ok = wait_look("a.pkg");
-		for (int t = 0; i < 2 && t < 2000 && atomic_load(&l.task.j->state) != SLOW_DONE; t++)
+		for (int t = 0; i != 2 && t < 5000 && atomic_load(&l.task.j->state) != SLOW_DONE; t++)
 			usleep(1000);
+		if (i == 3) {
+			struct pkg_looked *const k = &((struct pkg_job *)l.task.j)->o;
+			ok = ok && k->icon;
+			k->reason = PKG_R_IO, k->io = EIO;
+		}
 		for (int t = 0; i == 2 && t < 2000 && !atomic_load(&opens); t++)
 			usleep(1000);           /* stuck, not only started */
 		pkg_list_stop(&l);
@@ -712,7 +717,8 @@ static bool t_ended(void)
 			atomic_store(&bad_open, 0);
 		ok = settle(6000) && again() && ok;
 		snprintf(why, sizeof why, "case %d: opened %d times, state %u io %d", i, atomic_load(&opens), row("a.pkg")->state, row("a.pkg")->io);
-		ok = ok && atomic_load(&opens) == 2 && row("a.pkg")->state == (i == 1 ? PKG_ST_REFUSED : PKG_ST_READY);
+		snprintf(why + strlen(why), sizeof why - strlen(why), ", %u icons held", icons());
+		ok = ok && atomic_load(&opens) == 2 && row("a.pkg")->state == (i == 1 ? PKG_ST_REFUSED : PKG_ST_READY) && icons() == (i != 1);
 	}
 	return ok;
 }

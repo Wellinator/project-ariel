@@ -58,6 +58,7 @@ struct pkg_view {
 	const struct pkg_row *row;      /* in the list's order */
 	unsigned reading;               /* rows not looked at yet */
 	bool known;                     /* the folder was read: with nrow 0, there is no package. false: not yet, up to 15 s after another was shown */
+	bool unread;                    /* its last read failed, or no package's file in it could be read: the rows are those of before; tried again */
 	bool more;                      /* it has more than PKG_ROWS packages, the rest is not shown */
 };
 
@@ -73,7 +74,7 @@ struct pkg_ent {
 	bool again;                     /* its icon was let go: to be looked at for it alone */
 	bool failed;                    /* its last look did: again when the page opens, after the others */
 };
-struct pkg_source { unsigned gen; bool there, known, more; unsigned n; struct pkg_ent *e; uint64_t at; };
+struct pkg_source { unsigned gen; bool there, known, unread, more; unsigned n; struct pkg_ent *e; uint64_t at; };
 
 struct pkg_job {
 	struct slow_job j;
@@ -82,6 +83,7 @@ struct pkg_job {
 	struct pkg_look_cfg cfg;
 	bool look, done;                /* look: one file; else the folder. done: the answer is of use */
 	bool moved;                     /* look: it is not as it was listed */
+	bool failed;                    /* the folder: it, or every file in it, could not be read */
 	bool more;
 	unsigned n;
 	struct pkg_file *f;             /* the folder's files; look: the one, as it was listed */
@@ -127,7 +129,7 @@ static inline void pkg_folder_run(struct pkg_job *o, const char *dir)
 		if (fd >= 0)
 			close(fd);
 		o->done = slow_absent(errno);   /* no such folder: no package */
-		slow_failed(errno);
+		o->failed = slow_failed(errno);
 		return;
 	}
 	int bad = 0;                    /* the errno of a file's fstatat */
@@ -161,7 +163,8 @@ static inline void pkg_folder_run(struct pkg_job *o, const char *dir)
 			f->st = pkg_stamp_of(&st);
 	}
 	const int end = errno;
-	o->done = !slow_over() && !slow_failed(end ? end : good && !(pkg_ctl & PKG_CTL_BAD) ? 0 : bad);
+	o->failed = slow_failed(end ? end : good && !(pkg_ctl & PKG_CTL_BAD) ? 0 : bad);
+	o->done = !slow_over() && !o->failed;
 	closedir(d);
 }
 static inline void pkg_look_run(struct pkg_job *o, const char *dir)
@@ -276,7 +279,7 @@ static inline void pkg_folder_take(struct pkg_source *s, const struct pkg_job *o
 		else
 			free(e[i].icon);
 	s->n = n;
-	s->known = true;
+	s->known = true, s->unread = false;
 	s->more = o->more;
 	pkg_source_sort(s);
 }
@@ -295,6 +298,7 @@ static inline void pkg_look_take(struct pkg_list *l, struct pkg_source *s, struc
 	e->again = k->icon && !shown;
 	e->failed = seen ? !k->icon && !(pkg_ctl & PKG_CTL_ICON) : k->reason == PKG_R_IO;
 	if (k->icon && shown) {
+		free(e->icon);                  /* the page opened again before the last look was taken: its picture is still there */
 		e->icon = k->icon, e->r.icon = l->icons++;
 		o->o.icon = NULL;
 	}
@@ -331,7 +335,7 @@ static inline void pkg_view_make(struct pkg_list *l)
 {
 	struct pkg_source *const s = &l->s[l->k];
 	struct pkg_view *const v = &l->v;
-	*v = (struct pkg_view){ .row = l->row, .known = s->known, .more = s->more };
+	*v = (struct pkg_view){ .row = l->row, .known = s->known, .unread = s->unread, .more = s->more };
 	for (int k = 0; k < PKG_SOURCES; k++)
 		if (l->s[k].there) {
 			if (k == l->k)
@@ -442,6 +446,8 @@ static inline const struct pkg_view *pkg_list_turn(struct pkg_list *l, struct sl
 				pkg_look_take(l, of, o);
 			else if (o->done)
 				pkg_folder_take(of, o);
+			else if (o->failed)
+				of->unread = true;
 		}
 		pkg_job_drop(&o->j);
 	}

@@ -58,8 +58,9 @@ A drive that stops answering keeps its rows, and the source says so (`not-answer
   another package: the focus follows the file.
 - **`refused`** rows stay in the list and can take the focus: choosing one gives the reason. They never start anything.
 - **A row with `io`** was not read because of the drive or of time; it is looked at again when the page is opened again.
-  A file whose entry on the drive is damaged, so that not even its size can be read, has no row.
+  A file whose entry on the drive is damaged, so that not even its size can be read, has no row; one that already had a row keeps it.
 - **Changing the source** while a drive does not answer can leave the new source empty for up to 15 s: the list says `known` is false, which is not "no packages".
+- **`unread`**: the source's folder, or every package in it, could not be read. The rows of before stay, and it is tried again by itself. With no rows: "The packages on this drive could not be read." (the text is new, after the author's approval of the others).
 - **`installed`**: a base title whose id is already installed, in any version, on any storage. Choosing it gives the text of `already-installed`.
 - **`ready` is not a promise that every byte is good**: the list opens the package and does not read it whole. Damage further in is found while it is copied.
 - An **exFAT image** is not opened for the list (mounting is not done for a list): it is `ready` with its file's name, no icon, and what it is becomes
@@ -183,7 +184,7 @@ Other states of the page to draw:
 
 ## 9. The interface planned for the drawing
 
-The list is in `shell/launcher/pkg_list.h` and `pkg_look.h`, which are the truth for its fields: `struct pkg_view` (the sources, the one shown, the rows
+The list is in `shell/launcher/pkg_list.h` and `pkg_look.h`, which are the truth for its fields: `struct pkg_view` (the sources, the one shown, `known`, `unread`, `more`, the rows
 in order, how many are still `reading`), one `struct pkg_row` per file, the icon's picture on request at the side the drawing asks for, and the focus that
 follows its file. No drive is touched on the menu's thread. What a view points at
 is good until the next `pkg_list_turn`, `pkg_list_show` or `pkg_list_stop`. A row's `io` is the number of the `io` text; a file's name can take 765 bytes.
