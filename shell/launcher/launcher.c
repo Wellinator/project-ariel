@@ -684,11 +684,15 @@ static void reg_title_turn(uint64_t now)
 {
 	slow_turn(&g_io, now);
 	title_tune_turn(&g_tune, &g_tune_look, now);
+	const bool copied = g_reg_copied;
 	struct lib_look *l = g_reg_on ? library_turn(now, true) : NULL;
 	if (!l)
 		return;
-	if (l->want)                    /* begun on the launcher's screens: read again there */
-		look_ask(&g_look, false, l->read);
+	if (l->want) {                  /* begun on the launcher's screens: read again there; a copy's end is still owed its whole read */
+		const bool owed = copied && !g_reg_copied;
+		look_ask(&g_look, owed, l->read);
+		g_reg_copied |= owed;
+	}
 	lib_look_drop(&l->j);
 }
 

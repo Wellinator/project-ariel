@@ -605,6 +605,10 @@ static bool t_ssd(void)
 	turns(20);
 	if (w.q.runs || !w.clears || !clears || !ssd_busy(&win, &run, 0))
 		return no("it did not wait for the SSD's readers: runs %d, asked %u times", w.q.runs, clears);
+	win = (struct ssd_win){ .on = false };  /* an answer of Storage that came and was dropped between two turns */
+	turns(3);
+	if (!ssd_busy(&win, &run, 0) || !win.install)
+		return no("the window was not taken again");
 	is.ask = true, win = (struct ssd_win){ .on = true, .clearing = true };  /* Storage's delete there, clearing */
 	turns(3);
 	if (!win.clearing || win.install || w.clears)

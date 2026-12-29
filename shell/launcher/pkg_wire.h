@@ -250,7 +250,7 @@ static inline const struct pkg_queue_job *pkg_wire_turn(struct pkg_wire *w, cons
 	bool hold = pkg_wire_holds(now, w->ctl) || w->stopped;
 	w->now = *now;
 	if (!hold && pkg_wire_to_ssd(w)) {
-		if (!w->clears)
+		if (!w->clears || !w->c.ssd->install)   /* an answer of Storage that came and went took the window */
 			*w->c.ssd = (struct ssd_win){ .on = true, .install = true };
 		w->clears = true;
 		hold = !w->c.clear();

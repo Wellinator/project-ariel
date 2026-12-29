@@ -31,13 +31,15 @@ Location setting and the Package Installer's state for both formats; the landing
 - **Nothing new enters this version** (the author, 2026-12-29): add-ons, updates and the Patches of a packaged title come after it lands. Of a review, what loses data, hangs or misleads is fixed; the rest is recorded.
 - [ ] **Before landing:** `slow_drive_test` fails on a busy PC, on `main` as here (2026-12-29: 4 of 4 on each under the same load, 6 of 6 passed here with it quieter): run the
       full check with the PC free. One failure of `copy_test.sh` section 12 ("the first line, the total and the states of a copy") was seen now and then: the test's own random image, fixed in `fd3f5aa`.
-      **The wiring** (`shell/launcher/pkg_wire.h`): written 2026-12-29, to be reviewed; no page calls it yet (the UI track; its calls: the contract, section 9). Open in it:
+      **The wiring** (`shell/launcher/pkg_wire.h`): written 2026-12-29, review PASS at `4e3f0ad`, its two rare cases fixed after; no page calls it yet (the UI track; its calls: the contract, section 9). Open in it:
       - no text for a cancel
         that cannot be, nor for a setting that could not be written;
       - an install on the internal SSD keeps the launcher off it from its beginning to its end (`ext1-write` takes it off at both): no new title is seen meanwhile, on any storage, and a title kept there does not start. To shorten it, the
         guard would have to be let go in the middle and taken again before the end (not studied);
       - Storage's row of a drive that stops answering under a package's run says "Not answering", without "Busy";
       - a system update can be installed while `ariel_copy` runs (true of a copy before this too): only a new job waits for it;
+      - no test of the repository sees the calls inside `launcher.c` (nine of the review's mutations passed unseen), nor, in `pkg_wire.h`, `mounted` and `silent` in `pkg_wire_to_ssd`, the location's job
+        told to end and `copy_paused` in `pkg_wire_silent`; nor, in `pkg_list.h`, `tried` cleared in `pkg_list_show` and a lost count. The review ran the launcher's real loop by hand, on a PC;
       - not run: the launcher's loop with a screen, the board.
       The queue (`shell/launcher/pkg_queue.h`): written 2026-12-29, reviewed. Copy and move to a drive swapped
       in its slot have no identity check yet (`ariel_copy --to` is for install only; a small change). Open in it: `no-space` of console storage, when another location was chosen, names the wrong storage.
