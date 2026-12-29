@@ -29,7 +29,7 @@ Location setting and the Package Installer's state for both formats; the landing
 - [ ] **Patches of a title kept as a package:** `launcher/title_tune.h` knows a title by the files of its folder, and a package's are inside it: read from the code (not
       run), such a title starts with no Patches rows. To decide: look at them while it is mounted, or when it is installed.
 - [ ] **Before landing:** `slow_drive_test` fails on a busy PC, on `main` as here (2026-12-29: 4 of 4 on each under the same load, 6 of 6 passed here with it quieter): run the
-      full check with the PC free. One failure of `copy_test.sh` section 12 ("the first line, the total and the states of a copy") was seen once and not again in 36 runs.
+      full check with the PC free. One failure of `copy_test.sh` section 12 ("the first line, the total and the states of a copy") was seen now and then: the test's own random image, fixed in `fd3f5aa`.
 - [~] **The UI contract**: `sdk/CONTRACT-package-installer.md`, a draft; the author reads it, answers its section 10, then it goes to the UI track.
 - [ ] **Add-ons** (before updates, the author, 2026-12-29): a `.pkg` add-on installed and tied to its title by title id, an exFAT
       title included, and reported to it. Six add-ons in hand hold no game file: they only grant access. The libraries that
