@@ -114,13 +114,15 @@ g() {
     ssh -i key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes \
         -o ConnectTimeout=${patience:-30} -o LogLevel=ERROR -p "$port" root@127.0.0.1 "$@"
 }
-onesp() { g "mkdir -p /run/t && mount -t vfat \$(cat /run/ariel/esp-dev) /run/t && { cd /run/t; $1; }; r=\$?; cd /; sync -f /run/t; umount /run/t; exit \$r"; }
+# The system looks at its fonts on the boot partition at every start, and writes them at the first on a disk without them
+# (usr/lib/arielos/boot-fonts): meanwhile a second mount of another kind, and an update, are refused.
+fonts_end() { g '[ ! -e /run/ariel/fonts.lock ] || flock /run/ariel/fonts.lock true'; }
+onesp() { fonts_end; g "mkdir -p /run/t && mount -t vfat \$(cat /run/ariel/esp-dev) /run/t && { cd /run/t; $1; }; r=\$?; cd /; sync -f /run/t; umount /run/t; exit \$r"; }
 send() { g "cat > /tmp/$2" < "$1"; }      # a file into the guest's RAM
 restart() { mark; g reboot > /dev/null 2>&1; }
 update() {   # $1 file, $2 its version, $3 "--reboot" or empty: prints ariel-update's lines
     send "$1" "arielos-$2.efi" || return 1
-    # a system's first start on a disk without the CJK fonts writes them (usr/lib/arielos/boot-fonts), and an update is refused meanwhile
-    g '[ ! -e /run/ariel/fonts.lock ] || flock /run/ariel/fonts.lock true'
+    fonts_end
     mark
     g "ariel-update $3 /tmp/arielos-$2.efi $(sum "$1")" 2>&1 | tee update.out | sed 's/^/     guest: /'
     grep -q '^ARIEL-UPDATE: done: ' update.out
