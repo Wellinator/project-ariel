@@ -24,6 +24,7 @@
 #include "power.h"
 #include "rate_cap_text.h"
 #include "settings.h"
+#include "pkg_screen.h"     /* the Package Installer's page and the Installation Location's: their rules (launcher/pkg_draw.h draws them) */
 #include "notif_list.h"     /* the bell's notification list: its rules (launcher/notif_list_draw.h draws it) */
 #include "slide.h"
 #include "ui.h"
@@ -551,6 +552,19 @@ struct state {
 	const struct upd_run *upd;
 	unsigned upd_on, upd_gen, upd_ms;
 	struct upp_ui upp;
+	/* Settings > Debug Settings > Game > Package Installer, and Storage's "Installation Location" (launcher/pkg_screen.h; drawn by
+	 * pkg_draw.h). pkg: the launcher's own list, queue and location, read only (NULL: none, Storage has no such row and the installer's
+	 * opens nothing); pkg_game, "Game"'s page is in the rows' place; pks, the installer's page, over it; sloc, Storage's focus is on
+	 * "Installation Location", over its row 0 (srow is 0 then); pkl, its page. An act of either is NAV_PKG. pkg_now, this turn's time, and
+	 * pkg_opt, Options pressed with this input: input, not drawn, the owner sets them. pkg_pics, the pictures put in the atlas; pkg_sig, what
+	 * is drawn of all this (pkd_sig: state_eq compares it alone); pkg_ms, the time of the segment that moves, while one is seen */
+	const struct pks_in *pkg;
+	bool pkg_game, sloc, pkg_opt;
+	struct pks_ui pks;
+	struct pkl_ui pkl;
+	uint64_t pkg_now, pkg_sig;
+	const struct pkd_pics *pkg_pics;
+	unsigned pkg_ms;
 	/* The bell's notification list (launcher/notif_list.h; sdk/PROPOSAL-notifications.md 6A, step 5): the launcher's
 	 * store (NULL: none, no bell), the list's rules' state (values only, as gcr: nav_panel changes the store through
 	 * nstore, the drawing reads it), nl_gen bumped by the owner on every change of the store (state_eq compares it);
@@ -891,6 +905,14 @@ static inline void prompt_draw(struct layers *L, const struct lib_geom *g, int x
 	prompt_disc(L, g, x, y, th);
 	lib_prompt_xy(g, &tx, &ty);
 	ui_tok_rgba(th->ink, col);
+	if (act == PROMPT_OPTIONS) {    /* its mark, in the svg's place in the circle (launcher/pkg_shapes.h) */
+		unsigned kx, ky;
+		const int at = (int)((long)PROMPT_SHAPE_AT * (long)g->lines / 1080), px = (int)pkx_px(PKX_OPTIONS, g->lines);
+		pkx_xy(PKX_OPTIONS, g->lines, &kx, &ky);
+		lib_pkg_xy(g, &tx, &ty);
+		ui_image_quad(&L->img, x + at, y + at, px, px, tx + kx, ty + ky, col);
+		return;
+	}
 	ui_image_quad(&L->img, x, y, (int)pp, (int)pp, tx + (PROMPT_NLAYERS + prompt_shapes[act]) * (pp + 1), ty, col);
 }
 
@@ -1613,7 +1635,8 @@ static inline void library_scene(struct layers *L, const struct ui_font *f, cons
  * (s->copy_act, s->copy_row; the question closed): the caller starts ariel_copy. NAV_COPY_CANCEL: the copying title's
  * "Cancel copying?" answered Cancel copy: the caller sends the helper SIGTERM (launcher/copy_run.h copy_cancel). */
 enum ui_nav_res { NAV_NONE, NAV_MOVED, NAV_PLAY, NAV_POWER, NAV_COPY, NAV_COPY_CANCEL, NAV_GCLK, NAV_HUD_OPACITY,
-                  NAV_HUD_SIZE, NAV_HUD_POSITION, NAV_RATE_CAP, NAV_NOTIF_SET, NAV_NOTIF_LIST, NAV_UPDATE };     /* NAV_UPDATE: s->upp.act (launcher/update_screen.h) */
+                  NAV_HUD_SIZE, NAV_HUD_POSITION, NAV_RATE_CAP, NAV_NOTIF_SET, NAV_NOTIF_LIST, NAV_UPDATE,      /* NAV_UPDATE: s->upp.act (launcher/update_screen.h) */
+                  NAV_PKG };    /* s->pks.act, or with s->pkl open its pick (launcher/pkg_screen.h) */
 
 /* The focused title's page shows its copy's progress (ariel_copy works on it). */
 static inline unsigned ui_focused(const struct state *s);
@@ -1643,6 +1666,7 @@ static inline void nav_wgp_close(struct state *s)
 	s->about.top = 0;
 	s->upp.open = s->upp.ask = false;       /* and the update's page: what goes, goes on */
 	s->upp.refused = UPD_F_NONE;
+	s->pks.open = s->pkl.open = s->pkg_game = false;        /* the Package Installer's, the location's, Game's: the same */
 }
 
 /* The bell's panel open (s->nlp; launcher/notif_list.h nl_nav): it takes every input; left, right and the shoulders
@@ -1749,6 +1773,20 @@ static inline enum ui_nav_res nav_upp(struct state *s, int dx, int dy, bool back
 		return NAV_NONE;
 	}
 }
+
+/* The Package Installer's page, the Installation Location's opened from Storage, Storage's row for it (over the storages' rows) and its
+ * focus: each where it is shown */
+static inline bool pkg_at(const struct state *s, bool debug)
+{
+	return s->pkg && s->set && s->sec == SEC_SETTINGS && s->zone == ZONE_CONTENT && s->srows &&
+	       s->scat == (debug ? s->set->dbg_cat : s->set->store_cat);
+}
+static inline bool pkg_on(const struct state *s) { return s->pks.open && pkg_at(s, true); }
+static inline bool pkl_on(const struct state *s) { return s->pkl.open && pkg_at(s, false); }
+static inline bool pkg_loc_row(const struct state *s) { return s->pkg && s->set && s->set->loc_row; }
+static inline bool pkg_loc_sel(const struct state *s) { return pkg_loc_row(s) && s->sloc && pkg_at(s, false); }
+
+static inline enum ui_nav_res nav_pkg(enum pks_ev e) { return e == PKS_EV_ACT ? NAV_PKG : e == PKS_EV_MOVED ? NAV_MOVED : NAV_NONE; }
 
 /* Into the section's content from the bar (enterContent): Home's row or the Library's grid, when it has titles;
  * Settings' rail on its category (home.html: the focus comes down to the rail). */
@@ -2005,6 +2043,7 @@ static inline enum ui_nav_res nav_settings(struct state *s, int dx, int dy, bool
 				return NAV_NONE;
 			s->srows = true;
 			s->srow = 0;
+			s->sloc = true;         /* Storage's first row, where it has it (pkg_loc_row) */
 			return NAV_MOVED;
 		}
 		const int n = (int)s->scat + (dy < 0 ? -1 : dy > 0 ? 1 : 0);
@@ -2026,6 +2065,37 @@ static inline enum ui_nav_res nav_settings(struct state *s, int dx, int dy, bool
 		if (r != WGS_NONE)
 			s->wgp_gen++;
 		return r == WGS_NONE ? NAV_NONE : NAV_MOVED;
+	}
+	if (pkg_on(s))                                              /* the Package Installer */
+		return nav_pkg(pks_nav(&s->pks, s->pkg, s->pkg_now, dx, dy, back, ok, s->pkg_opt));
+	if (pkl_on(s))                                              /* the Installation Location, from Storage */
+		return nav_pkg(pkl_nav(&s->pkl, s->pkg->loc, s->pkg_now, dx, dy, back, ok));
+	if (s->scat == st->dbg_cat && s->pkg_game) {                /* Game's page: one row, the installer's */
+		if (back || dx < 0) {
+			s->pkg_game = false;
+			return NAV_MOVED;
+		}
+		if (!ok || !s->pkg)
+			return NAV_NONE;
+		pks_open(&s->pks, s->pkg);
+		return NAV_MOVED;
+	}
+	if (pkg_loc_sel(s) && (ok || (dy && !back && !dx))) {       /* Storage's row over the storages'; left and back as on them */
+		char v[32];
+		struct pks_panel p;
+		if (ok) {
+			if (!pkl_storage(s->pkg->loc, v, sizeof v, &p))
+				return NAV_NONE;
+			pkl_open(&s->pkl, s->pkg->loc);
+			return NAV_MOVED;
+		}
+		if (dy > 0)
+			s->sloc = false;        /* the console's row */
+		else {
+			s->zone = ZONE_BAR;
+			s->srows = false;
+		}
+		return NAV_MOVED;
 	}
 	if (upp_on(s))                                              /* System Software's page */
 		return nav_upp(s, dx, dy, back, ok);
@@ -2146,6 +2216,10 @@ static inline enum ui_nav_res nav_settings(struct state *s, int dx, int dy, bool
 		s->about.top = 0;
 		return NAV_MOVED;
 	}
+	if (ok && s->scat == st->dbg_cat && s->srow == st->dbg_game_row) {
+		s->pkg_game = true;
+		return NAV_MOVED;
+	}
 	if (ok && s->scat == st->store_cat && s->srow < nr) {       /* setConfirm on a storage: its titles */
 		s->slist = true;
 		s->sdel_on = false;
@@ -2157,6 +2231,10 @@ static inline enum ui_nav_res nav_settings(struct state *s, int dx, int dy, bool
 		return NAV_MOVED;
 	}
 	if (dy < 0 && s->srow == 0) {
+		if (pkg_loc_row(s) && s->scat == st->store_cat) {
+			s->sloc = true;
+			return NAV_MOVED;
+		}
 		s->zone = ZONE_BAR;
 		s->srows = false;
 		return NAV_MOVED;
@@ -2335,6 +2413,7 @@ static inline enum ui_nav_res ui_nav(struct state *s, unsigned nt, int dx, int d
 	}
 	if (s->spw.at != POWER_CLOSED ||       /* Settings > Power's question, the same: no section changes under it */
 	    (upp_on(s) && s->upp.ask) ||        /* nor the update's */
+	    (pkg_on(s) && (s->pks.ask || s->pks.menu)) ||       /* nor the Package Installer's, nor its options */
 	    (s->sec == SEC_SETTINGS && s->zone == ZONE_CONTENT && s->srows && s->slist && s->sdel_on)) {  /* nor Delete's */
 		if (sh || (dx && !dy && !back && !ok))
 			return NAV_NONE;
@@ -3321,6 +3400,7 @@ static inline void page_scene(struct layers *L, const struct ui_font *f, const s
 
 static const struct hint set_hints_rail[] = { { PROMPT_BACK, "Back" }, { PROMPT_OK, "Select" } };
 static const struct hint set_hints_rows[] = { { PROMPT_BACK, "Back" } };
+static const struct hint set_hints_open[] = { { PROMPT_BACK, "Back" }, { PROMPT_OK, "Open" } };        /* the packages' rows that open a page */
 
 /* Where Settings' parts sit in the design grid (tops of line boxes; baselines from them). */
 struct set_pos { int cat_h, row_h, text_x, title_top, note_top, src_top, dot_x, dot_y, src_x, note_w; };
@@ -3560,6 +3640,14 @@ static inline int set_row_span(const struct ui_font *f, unsigned h, int rw, cons
 	return d > 0 ? d : 0;
 }
 
+/* The rows' order of drawing: the j-th of n is row j, but the focused one is the last: no row is over its ring, which is wider than the gap
+ * between them. on: its number; n or more: none is focused */
+static unsigned set_row_ctl;                    /* the tests' control: 1, each in its place */
+static inline unsigned set_row_last(unsigned j, unsigned n, unsigned on)
+{
+	return on >= n || set_row_ctl ? j : j + 1 == n ? on : j + (j >= on);
+}
+
 /* One row: the fill, the ring when focused, the label, the value right-aligned at the padding, the chevron. A value
  * wider than its box (launcher/slide.h) starts at the box's left less slide px (0 .. its span), kept to the box and
  * faded over SLIDE_FADE px on each side where text is hidden (ui.h ui_hclip); never cut with "...". */
@@ -3760,6 +3848,8 @@ static inline void page_copy_draw(struct layers *L, const struct ui_font *f, con
 #include "about_draw.h"
 /* Settings > System's System Software page (launcher/update_draw.h) */
 #include "update_draw.h"
+/* Settings > Debug Settings' Package Installer and Storage's Installation Location (launcher/pkg_draw.h) */
+#include "pkg_draw.h"
 /* The bell, its counter and its panel (launcher/notif_list_draw.h: the notification list) */
 #include "notif_list_draw.h"
 
@@ -3912,7 +4002,7 @@ static inline void gcr_limit_vis(struct layers *L, const struct ui_font *f, cons
  * where they can run, System's contributors and open-source software with entries listed. */
 static inline bool set_row_chev(const struct settings *st, unsigned cur, unsigned i, bool pwr_can, bool upd)
 {
-	return (cur == st->sys_cat && i == st->sw_row && upd) || cur == st->store_cat || (cur == st->adv_cat && i != st->glim_row) || (cur == st->power_cat && pwr_can) ||
+	return (cur == st->sys_cat && i == st->sw_row && upd) || cur == st->store_cat || cur == st->dbg_cat || (cur == st->adv_cat && i != st->glim_row) || (cur == st->power_cat && pwr_can) ||
 	       (cur == st->sys_cat && i == st->oss_row && st->about && st->about->nproj) ||
 	       (cur == st->sys_cat && i == st->by_row && about_list_n(st->about, ABOUT_PEOPLE));
 }
@@ -3924,7 +4014,7 @@ static inline int settings_slide_span(const struct ui_font *f, unsigned h, const
 	const struct settings *st = s->set;
 	if (!st || s->sec != SEC_SETTINGS || s->zone != ZONE_CONTENT || !s->srows || s->scat >= st->ncat || s->page ||
 	    s->slist || s->spw.at != POWER_CLOSED || s->pwr.at != POWER_CLOSED || s->gcr.list || s->gcr.adj || s->hudo.adj ||
-	    s->nset.adj || s->about.at != ABOUT_ROWS || s->upp.open || (s->scat == st->adv_cat && s->wgp && s->wgp->open))
+	    s->nset.adj || s->about.at != ABOUT_ROWS || s->upp.open || s->pkg_game || s->pks.open || s->pkl.open || pkg_loc_sel(s) || (s->scat == st->adv_cat && s->wgp && s->wgp->open))
 		return 0;
 	const struct set_cat *c = &st->cat[s->scat];
 	if (s->srow >= c->n)
@@ -3952,6 +4042,12 @@ static inline void settings_scene(struct layers *L, const struct ui_font *f, con
 	const struct set_cat *c = &st->cat[cur];
 	const bool content = s->zone == ZONE_CONTENT, rail = content && !s->srows, rows = content && s->srows;
 	const struct set_pos p = set_pos();
+	static struct pkd_view pv;      /* the Package Installer's pages, or Storage's row "Installation Location" (pv.stor) */
+	const bool pv_on = pkd_view_make(s, &pv), pk = pv_on && !pv.stor;
+	if (pk && pv.own) {             /* the installer has its own left list */
+		pkd_page(L, f, g, h, ox, s, &pv, th);
+		return;
+	}
 #define S(v) ((int)((long)(v) * (long)h / 1080))
 	for (unsigned i = 0; i < st->ncat; i++) {
 		const int y = set_cat_y(i);
@@ -3960,6 +4056,10 @@ static inline void settings_scene(struct layers *L, const struct ui_font *f, con
 			        S(y + p.cat_h) - S(y), rail ? focus : line);
 		ui_text(&L->over, f, UI_BODY, ox + S(SET_RAIL_X + SET_CAT_PAD_X), S(ui_baseline(f, UI_BODY, y + SET_CAT_PAD_Y)),
 		        st->cat[i].name, i != cur ? dim : rail ? ground : ink);
+	}
+	if (pk) {               /* the location's choices from Storage, Game's page: in the rows' place (launcher/pkg_draw.h) */
+		pkd_page(L, f, g, h, ox, s, &pv, th);
+		return;
 	}
 	float rest[4], off[4];          /* off: a row that cannot run or is empty (.srow.off: glass at 55 %) */
 	memcpy(rest, glass, sizeof rest);
@@ -3983,7 +4083,8 @@ static inline void settings_scene(struct layers *L, const struct ui_font *f, con
 		for (unsigned k = 0; k < dl.nq; k++)
 			ui_text(&L->over, f, UI_TITLE, ox + S(SET_ROWS_X + SET_ROW_PAD_X),
 			        S(ui_baseline(f, UI_TITLE, dl.q_top + (int)k * (int)ui_styles[UI_TITLE].line)), dl.ql[k], ink);
-		for (unsigned k = 0; k < SET_DEL_ROWS; k++) {
+		for (unsigned j = 0; j < SET_DEL_ROWS; j++) {
+			const unsigned k = set_row_last(j, SET_DEL_ROWS, dsel);
 			const bool on = k == dsel, no = k == 1 && dl.off;
 			set_row_draw(L, f, g, h, ox, dl.row_y[k], on, on ? focus : no ? off : rest, focus, set_del_label[k],
 			             k == 1 ? dl.value : "", on ? ground : no ? dim : ink, on ? ground : dim, false);
@@ -4011,7 +4112,8 @@ static inline void settings_scene(struct layers *L, const struct ui_font *f, con
 		for (unsigned k = 0; k < pl.nq; k++)
 			ui_text(&L->over, f, UI_TITLE, ox + S(SET_ROWS_X + SET_ROW_PAD_X),
 			        S(ui_baseline(f, UI_TITLE, pl.q_top + (int)k * (int)ui_styles[UI_TITLE].line)), pl.ql[k], ink);
-		for (unsigned k = 0; k < pl.nrow; k++) {
+		for (unsigned j = 0; j < pl.nrow; j++) {
+			const unsigned k = set_row_last(j, pl.nrow, s->spw.sel < POWER_ASK_ROWS ? s->spw.sel : 0);
 			const bool on = k == (s->spw.sel < POWER_ASK_ROWS ? s->spw.sel : 0);
 			set_row_draw(L, f, g, h, ox, pl.row_y[k], on, on ? focus : rest, focus, pl.lab[k], "", on ? ground : ink,
 			             on ? ground : dim, false);
@@ -4046,9 +4148,15 @@ static inline void settings_scene(struct layers *L, const struct ui_font *f, con
 	}
 	if (upage && !asking)
 		upp_rows_draw(L, f, g, h, ox, s->upd, &uu, uw, uu.ask ? 2 : un, rest, focus, ink, dim, ground);
+	/* Storage's first row, over its storages (launcher/pkg_screen.h pkl_storage): no row of theirs has the focus with it */
+	const bool loc = pv_on && pv.stor, locf = loc && rows && s->sloc;
+	const int low = loc ? PKD_LOC_H : 0;
+	if (loc)
+		set_row_draw(L, f, g, h, ox, set_row_y(0), locf, locf ? focus : rest, focus, PKS_LOCATION, pv.value, locf ? ground : ink, locf ? ground : dim, true);
 	if (!list && !asking && !wmap && !alist && !atext && !upage)
-		for (unsigned i = 0; i < c->n; i++) {
-			const bool on = rows && i == fr;
+		for (unsigned j = 0; j < c->n; j++) {
+			const unsigned i = set_row_last(j, c->n, rows && !locf ? fr : c->n);
+			const bool on = rows && i == fr && !locf;
 			if (glist && i > fr && !(s->gcr.ctl & GCR_CTL_ROWS_UNDER))
 				continue;
 			if (gadj && on) {
@@ -4070,7 +4178,7 @@ static inline void settings_scene(struct layers *L, const struct ui_font *f, con
 			float risk[4];
 			const bool lim = adv && i == st->glim_row && !on && gcr_risk_rgba(st->gcr.limit, s->gcr.ctl, risk);
 			/* the focused row's value slides when it does not fit (launcher/slide.h; s->slide from the launcher) */
-			set_row_at(L, f, g, h, ox, SET_ROWS_X, SET_ROW_W, set_row_y(i), on, on ? focus : rest, focus, c->row[i].label,
+			set_row_at(L, f, g, h, ox, SET_ROWS_X, SET_ROW_W, set_row_y(i) + low, on, on ? focus : rest, focus, c->row[i].label,
 			           c->row[i].value, on ? ground : pw_off ? dim : ink, on ? ground : lim ? risk : dim,
 			           set_row_chev(st, cur, i, s->pwr_can, s->upd != NULL), on ? s->slide : 0);
 		}
@@ -4089,8 +4197,8 @@ static inline void settings_scene(struct layers *L, const struct ui_font *f, con
 			set_row_draw(L, f, g, h, ox, set_list_row_y(0, scroll), false, off, focus, "No titles on this storage", "",
 			             dim, dim, false);
 		}
-		for (unsigned i = 0; i < n; i++) {
-			const unsigned k = st->ord[fr][i];
+		for (unsigned j = 0; j < n; j++) {
+			const unsigned i = set_row_last(j, n, lpos), k = st->ord[fr][i];
 			const bool on = i == lpos;
 			/* a damaged title's name is its folder's, of any length: cut to what its value leaves */
 			char fit[200];
@@ -4118,7 +4226,12 @@ static inline void settings_scene(struct layers *L, const struct ui_font *f, con
 		}
 	}
 	/* the preview: the focused row's (on the rail, the category's first); in a storage's titles, the focused title */
-	if (c->n) {
+	const bool locp = loc && (locf || !rows);       /* Installation Location's: the rail's too, it is the first row */
+	if (locp) {
+		struct pkd_ink k;
+		pkd_inks(&k, th, false);
+		pkd_panel_draw(L, f, g, h, ox, NULL, &pv.p, false, 0, &k);
+	} else if (c->n) {
 		const struct set_row *r = &c->row[fr];
 		const int x = ox + S(SET_PREV_X), y = S(SET_PREV_Y), w = S(SET_PREV_X + SET_PREV_W) - S(SET_PREV_X),
 		          hh = S(SET_PREV_Y + SET_PREV_H) - y;
@@ -4249,7 +4362,7 @@ static inline void settings_scene(struct layers *L, const struct ui_font *f, con
 	/* hints: Back and Select on the rail and on a storage's row (ok opens its titles), Back alone on the other rows
 	 * (a storage's titles: below). Power: Select on its rows too (ok asks), Back alone
 	 * where they are off; its question: Back and ok with the focused answer's own word; none once the signal went */
-	const bool sel = (!rows || (store && !list) || power || (adv && !wmap) ||
+	const bool sel = (!rows || (locf ? pv.can : store && !list) || cur == st->dbg_cat || power || (adv && !wmap) ||
 	                  (cur == st->sys_cat && fr == st->sw_row && s->upd) ||
 	                  (cur == st->sys_cat && fr == st->oss_row && !atext && st->about && st->about->nproj) ||
 	                  (cur == st->sys_cat && fr == st->by_row && !alist && about_list_n(st->about, ABOUT_PEOPLE))) &&
@@ -4307,7 +4420,7 @@ static inline void settings_scene(struct layers *L, const struct ui_font *f, con
 		hint_draw(L, f, g, ox, h, hs, verb ? 2 : 1, th);
 		return;
 	}
-	hint_draw(L, f, g, ox, h, sel ? set_hints_rail : set_hints_rows, sel ? 2 : 1, th);
+	hint_draw(L, f, g, ox, h, !sel ? set_hints_rows : locf || (rows && cur == st->dbg_cat) ? set_hints_open : set_hints_rail, sel ? 2 : 1, th);
 }
 
 /* ---- why a title ended (DESIGN.md "Why a title ended"; home.html .tend, teLayout()) ---- */

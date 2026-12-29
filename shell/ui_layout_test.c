@@ -6032,7 +6032,7 @@ int main(int argc, char **argv)
 		const struct sys_facts ef = { 0 };
 		settings_build(&ef, &S0);
 		static const char *const want_cats[SET_CATS] = { "Display", "Sound", "Controllers", "Performance",
-		                                                 "Notifications", "System", "Storage", "Advanced", "Power" };
+		                                                 "Notifications", "System", "Storage", "Advanced", "Debug Settings", "Power" };
 		static const char *const want1[][2] = {
 			{ "Output", "DP-1" }, { "Mode", "2560 \xc3\x97 1080 \xc2\xb7 60 Hz" }, { "Interface area", "16:9, centred" },
 			{ "Output", "ALSA device 0,3" }, { "Format", "48 kHz \xc2\xb7 stereo \xc2\xb7 16-bit" }, { "Navigation sound", "On" },
@@ -6051,6 +6051,7 @@ int main(int argc, char **argv)
 			{ "USB drive 2 \xc2\xb7 FAT", "60.9 GB free" }, { "USB drive 3 \xc2\xb7 NTFS", "Read only" },
 			{ "WGP map", "Not known yet" },         /* no map read (launcher/wgp_screen.h; shell/wgp_screen_test) */
 			{ "GPU clock", "1500 MHz" }, { "Temperature limit", "85 \xc2\xb0" "C" },
+			{ "Game", "" },
 			{ "Restart", "" }, { "Power off", "" },
 		};
 		static const char *const want0[] = { "None", "Not known", "16:9, centred", "The system's default",
@@ -6060,7 +6061,7 @@ int main(int argc, char **argv)
 		                                     "Not known", "Not known", "Not known",
 		                                     "Not opened", "Not known \xc2\xb7 0 threads", "0.0 GB",
 		                                     "Linux \xc2\xb7 kernel not known", "Not known", "Not known", "", "", "",
-		                                     "Not known yet", "Not known", "Not known", POWER_NOT_HERE, POWER_NOT_HERE };
+		                                     "Not known yet", "Not known", "Not known", "", POWER_NOT_HERE, POWER_NOT_HERE };
 		int build_bad = 0, k = 0, fit_bad = 0;
 		CHECK(S1.ncat == SET_CATS && S0.ncat == SET_CATS, "Settings: %u categories", S1.ncat);
 		for (unsigned c = 0; c < S1.ncat && c < SET_CATS; c++) {
@@ -6147,11 +6148,13 @@ int main(int argc, char **argv)
 			{ 0, 1, 0, 0, 0, NAV_MOVED, ZONE_CONTENT, 5, 0, 0 },    /* System */
 			{ 0, 1, 0, 0, 0, NAV_MOVED, ZONE_CONTENT, 6, 0, 0 },    /* Storage */
 			{ 0, 1, 0, 0, 0, NAV_MOVED, ZONE_CONTENT, 7, 0, 0 },    /* Advanced */
-			{ 0, 1, 0, 0, 0, NAV_MOVED, ZONE_CONTENT, 8, 0, 0 },    /* Power */
-			{ 0, 1, 0, 0, 0, NAV_NONE, ZONE_CONTENT, 8, 0, 0 },     /* the last category */
-			{ -1, 0, 0, 0, 0, NAV_NONE, ZONE_CONTENT, 8, 0, 0 },
-			{ 0, 0, 0, 0, 1, NAV_NONE, ZONE_CONTENT, 8, 0, 0 },     /* its rows are off here (pwr_can unset): no focus */
-			{ 1, 0, 0, 0, 0, NAV_NONE, ZONE_CONTENT, 8, 0, 0 },
+			{ 0, 1, 0, 0, 0, NAV_MOVED, ZONE_CONTENT, 8, 0, 0 },    /* Debug Settings */
+			{ 0, 1, 0, 0, 0, NAV_MOVED, ZONE_CONTENT, 9, 0, 0 },    /* Power */
+			{ 0, 1, 0, 0, 0, NAV_NONE, ZONE_CONTENT, 9, 0, 0 },     /* the last category */
+			{ -1, 0, 0, 0, 0, NAV_NONE, ZONE_CONTENT, 9, 0, 0 },
+			{ 0, 0, 0, 0, 1, NAV_NONE, ZONE_CONTENT, 9, 0, 0 },     /* its rows are off here (pwr_can unset): no focus */
+			{ 1, 0, 0, 0, 0, NAV_NONE, ZONE_CONTENT, 9, 0, 0 },
+			{ 0, -1, 0, 0, 0, NAV_MOVED, ZONE_CONTENT, 8, 0, 0 },   /* Debug Settings */
 			{ 0, -1, 0, 0, 0, NAV_MOVED, ZONE_CONTENT, 7, 0, 0 },   /* Advanced */
 			{ 0, -1, 0, 0, 0, NAV_MOVED, ZONE_CONTENT, 6, 0, 0 },   /* Storage again */
 			{ 0, 0, 0, 0, 1, NAV_MOVED, ZONE_CONTENT, 6, 0, 1 },    /* ok on the rail: the rows */

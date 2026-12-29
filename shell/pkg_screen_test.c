@@ -289,14 +289,38 @@ static bool heads(char *why, size_t n)
 	silent(0, true);
 	WANT(!strcmp(note(), "Not answering") && HD.warn, "silent: %s", note());
 	silent(0, false);
-	V.unread = true;
-	WANT(!strcmp(note(), "Not read. Trying again") && HD.warn, "unread: %s", note());
-	V.unread = false;
 	location(-1);
 	WANT(!strcmp(note(), "Location not connected") && HD.warn, "location: %s", note());
 	location(1);
 	V.reading = 1;
 	WANT(!strcmp(note(), "Reading") && !HD.warn, "reading: %s", note());
+	return true;
+}
+static bool heads_unread(char *why, size_t n)
+{
+	drive_list();
+	on("amber.pkg");
+	V.unread = true;
+	WANT(!strcmp(note(), "Not updated. Trying again") && HD.warn, "with rows: %s", note());
+	V.nrow = 0;
+	WANT(!note()[0], "with none: %s", note());
+	return true;
+}
+/* the panel beside a source with no row does not repeat its words, nor say another thing */
+static bool empty_panel(char *why, size_t n)
+{
+	fresh();
+	pks_open(&U, &IN);
+	WANT(says("Files in the drive's root") && panel()->npar == 1, "a drive with none: %s", text0());
+	V.unread = true;
+	WANT(says("Could not be read."), "one not read: %s", text0());
+	silent(0, true);
+	WANT(says("Not read yet."), "one that does not answer: %s", text0());
+	fresh();
+	V.nsource = 1;
+	V.at[0] = PKG_CONSOLE;
+	pks_open(&U, &IN);
+	WANT(says("Files in /data/pkg"), "the console with none: %s", text0());
 	return true;
 }
 static bool empties(char *why, size_t n)
@@ -306,9 +330,9 @@ static bool empties(char *why, size_t n)
 	pks_open(&U, &IN);
 	WANT(pks_empty(&U, &IN, a, b) && !strcmp(a, "No packages found.") &&
 	     !strcmp(b, "Put .pkg or .exfat files in the root of a USB drive or in /data/pkg."), "%s %s", a, b);
-	WANT(cross() == PKS_EV_NONE && hint("") && says("No packages found."), "an empty list entered");
+	WANT(cross() == PKS_EV_NONE && hint(""), "an empty list entered");
 	V.unread = true;
-	WANT(pks_empty(&U, &IN, a, b) && !strcmp(a, "The packages on this drive could not be read.") && says("Not read yet."), "%s", a);
+	WANT(pks_empty(&U, &IN, a, b) && !strcmp(a, "The packages on this drive could not be read."), "%s", a);
 	V.unread = V.known = false;
 	WANT(!pks_empty(&U, &IN, a, b) && !strcmp(note(), "Reading"), "not known yet: \"%s\", %s", a, note());
 	return true;
@@ -428,6 +452,11 @@ static bool top(char *why, size_t n)
 			WANT(t <= sel && sel < t + PKS_VIEW && (rows <= PKS_VIEW ? !t : t + PKS_VIEW <= rows), "row %u of %u: from %u", sel, rows, t);
 		}
 	WANT(pks_top(4, 60) == 0 && pks_top(5, 60) == 1 && pks_top(59, 60) == 54, "the place it moves at");
+	for (unsigned rows = 1; rows <= PKL_ROWS; rows++)
+		for (unsigned sel = 0; sel < rows; sel++) {
+			const unsigned t = pkl_top(sel, rows);
+			WANT(t <= sel && sel < t + PKL_VIEW && (rows <= PKL_VIEW ? !t : t + PKL_VIEW <= rows), "choice %u of %u: from %u", sel, rows, t);
+		}
 	return true;
 }
 
@@ -505,8 +534,10 @@ static bool refuses(char *why, size_t n)
 	drive_list();
 	L.choice[1].free = L.now.free = 28400000000ull;
 	add("amber.pkg");
-	static const char *const f[] = { "echo.pkg", "drift.pkg", "blue.pkg" };
-	for (unsigned i = 0; i < 3; i++) {
+	on("blue.pkg");
+	WANT(cross() != PKS_EV_ACT && !U.ask, "one too large starts something");
+	static const char *const f[] = { "echo.pkg", "drift.pkg" };
+	for (unsigned i = 0; i < 2; i++) {
 		on(f[i]);
 		WANT(hint("") && cross() == PKS_EV_NONE && !U.ask, "%s starts something", f[i]);
 	}
@@ -543,7 +574,7 @@ static bool then_adds(char *why, size_t n)
 	on("harvest.exfat");
 	WANT(hint("Add to Queue") && cross() == PKS_EV_ACT && U.act == PKS_ADD && !strcmp(U.act_row.file, "harvest.exfat"), "a second one asks");
 	pks_answer(&U, &IN, PKG_R_BUSY);
-	WANT(says("Another copy is running. Try again when it ends."), "what the queue answered: %s", text0());
+	WANT(says("Another task is running. Try again when it ends."), "what the queue answered: %s", text0());
 	nav(0, -1, false, false, false);
 	WANT(U.refused == PKG_R_NONE, "it stays on another row");
 	return true;
@@ -556,6 +587,44 @@ static bool changes(char *why, size_t n)
 	WANT(hint("Change Location") && fact("Installs to", "Not connected") && cross() == PKS_EV_MOVED && U.place.open && !U.ask, "no Change Location");
 	WANT(!strcmp(heading(), "Installation Location"), "%s", heading());
 	WANT(nav(0, 0, true, false, false) == PKS_EV_MOVED && !U.place.open && U.rows, "back from it");
+	return true;
+}
+/* no room there, or a file too large for its file system: another location, and never an install */
+static bool changes_room(char *why, size_t n)
+{
+	for (unsigned c = 0; c < 4; c++) {
+		drive_list();
+		if (c & 1)
+			place(&L.now, "usb1", "x", "FAT", 412, PKG_PLACE_YES);
+		else
+			L.choice[1].free = L.now.free = 28400000000ull;
+		if (c & 2)
+			file("amber.pkg")->size = GB, add("amber.pkg");         /* and with a job in the queue, where Cross adds at once */
+		on("blue.pkg");
+		WANT(drawn("blue.pkg")->dim && hint("Change Location"), "case %u: %s, \"%s\"", c, drawn("blue.pkg")->value, pks_hint(&U, &IN));
+		WANT(cross() == PKS_EV_MOVED && U.place.open && !U.ask && U.act == PKS_NONE, "case %u: it does not open the location's page", c);
+	}
+	return true;
+}
+/* the install question's free space: with this package, and with the queue's */
+static bool asks_room(char *why, size_t n)
+{
+	drive_list();
+	on("amber.pkg");
+	cross();
+	WANT(U.ask == PKS_ASK_INSTALL && fact("Free after installing", "174 GB") && fact("Free space", ""), "%s %s", panel()->fact[2][0], panel()->fact[2][1]);
+	add("blue.pkg");
+	on("cinder.pkg");
+	cross();
+	WANT(U.ask == PKS_ASK_INSTALL && fact("Free after installing", "54.8 GB") && fact("Free after the queue", ""), "after the queue: %s %s", panel()->fact[2][0],
+	     panel()->fact[2][1]);
+	nav(0, 0, true, false, false);
+	WANT(fact("Free after the queue", "76.4 GB"), "the row: %s %s", panel()->fact[1][0], panel()->fact[1][1]);
+	drive_list();
+	file("amber.pkg")->size = 0;
+	on("amber.pkg");
+	cross();
+	WANT(U.ask == PKS_ASK_INSTALL && panel()->nfact == 2, "a size that is not known: %s", panel()->fact[2][0]);
 	return true;
 }
 static bool retries(char *why, size_t n)
@@ -732,13 +801,51 @@ static bool deletes(char *why, size_t n)
 	WANT(cross() == PKS_EV_MOVED && U.place.open && !U.menu, "Installation Location");
 	return true;
 }
+static bool busy(char *why, size_t n)
+{
+	const char *const end = "Files can be deleted when nothing is being installed.", *const task = "Files can be deleted when the task that is running ends.";
+	drive_list();
+	add("amber.pkg");
+	runs(PKG_JOB_INSTALLING, 1);
+	on("drift.pkg");
+	WANT(!says(end), "said with the options closed");
+	nav(0, 0, false, false, true);
+	WANT(says("Drift Lines is already installed.") && says(end), "an installation: %s", text0());
+	down();
+	WANT(says(end) && hint(""), "with that item focused");
+	on("amber.pkg");
+	nav(0, 0, false, false, true);
+	WANT(!says(end) && !says(task), "of the job's own file, which says Installing");
+	Q.job[0].remove = true;
+	Q.job[0].state = PKG_JOB_DELETING;
+	on("drift.pkg");
+	nav(0, 0, false, false, true);
+	WANT(says(task) && !says(end), "a deletion");
+	drive_list();
+	RUN.at = COPY_RUNNING;
+	on("drift.pkg");
+	nav(0, 0, false, false, true);
+	WANT(says(task) && !says(end), "a task of Storage's");
+	RUN.at = COPY_IDLE;
+	WANT(!says(end) && !says(task), "with nothing that runs");
+	return true;
+}
+static bool delete_undo(char *why, size_t n)
+{
+	drive_list();
+	on("amber.pkg");
+	nav(0, 0, false, false, true), down(), cross();
+	const struct pks_panel *const p = panel();
+	WANT(p->npar == 2 && !p->par[0].ink && !strcmp(p->par[1].text, "This cannot be undone.") && p->par[1].ink, "%s, ink %d", p->par[1].text, p->par[1].ink);
+	return true;
+}
 static bool delete_names(char *why, size_t n)
 {
 	drive_list();
 	on("drift.pkg");
 	nav(0, 0, false, false, true), down(), cross();
 	WANT(!strcmp(heading(), "Delete drift.pkg?") && !strcmp(panel()->head, "drift.pkg") && !strcmp(pks_ask_row(&U, 0), "Keep") &&
-	     says("Deletes this file from USB drive 1 and frees 48.2 GB. The installed game, Drift Lines, stays. This cannot be undone."), "%s %s", heading(),
+	     says("Deletes this file from USB drive 1 and frees 48.2 GB. The installed game, Drift Lines, stays."), "%s %s", heading(),
 	     text0());
 	return true;
 }
@@ -747,7 +854,7 @@ static bool delete_stays(char *why, size_t n)
 	drive_list();
 	on("amber.pkg");
 	nav(0, 0, false, false, true), down(), cross();
-	WANT(says("Deletes this file from USB drive 1 and frees 6.9 GB. This cannot be undone."), "nothing was installed from it: %s", text0());
+	WANT(says("Deletes this file from USB drive 1 and frees 6.9 GB."), "nothing was installed from it: %s", text0());
 	return true;
 }
 
@@ -768,6 +875,23 @@ static bool loc_rows(char *why, size_t n)
 	WANT(p.open, "it closes on a no");
 	pkl_answer(&p, PKG_R_NONE);
 	WANT(!p.open, "it stays once taken");
+	return true;
+}
+static bool loc_next(char *why, size_t n)
+{
+	struct pks_panel p;
+	struct pkl_ui u;
+	drive_list();
+	on("harvest.exfat");
+	nav(0, 0, false, false, true), cross();
+	WANT(U.place.open && !says(PKS_NEXT), "said with an empty queue");
+	add("amber.pkg");
+	for (unsigned i = 0; i < 3; i++, down())
+		WANT(says(PKS_NEXT), "row %u with a job: %s", U.place.sel, text0());
+	location(-1);
+	pkl_open(&u, &L);
+	pkl_panel(&u, &L, true, &p);
+	WANT(p.npar == 2 && p.par[0].ink && !strcmp(p.par[1].text, PKS_NEXT), "the one that is not there: %u paragraphs", p.npar);
 	return true;
 }
 static bool loc_off(char *why, size_t n)
@@ -1189,6 +1313,8 @@ int main(int argc, char **argv)
 	check(counts_more, "a count that stopped at the list's limit is not said to be exact", 0, PKS_CTL2_MORE, "more");
 	check(drive_gone, "the drive shown goes: the list's own source, the focus on the left", PKS_CTL_ENTRY, 0, "entry");
 	check(heads, "the heading's status", PKS_CTL_HEAD, 0, "head");
+	check(heads_unread, "a list that has rows and was not read again: not updated", 0, PKS_CTL2_UNREAD, "unread");
+	check(empty_panel, "the panel beside a source with no row", 0, PKS_CTL2_SAME, "same");
 	check(empties, "no package, not read, not known: the words, and nothing to enter", PKS_CTL_HEAD, 0, "head");
 	check(names, "a name the font cannot draw, and none: the file's", PKS_CTL_LATIN, 0, "latin");
 	check(utf8, "bytes that are not UTF-8, and a text with no end", PKS_CTL_LOOSE, 0, "loose");
@@ -1204,6 +1330,8 @@ int main(int argc, char **argv)
 	check(ps4_asks, "a PS4 game asks with a job in the queue too", PKS_CTL_PS4, 0, "ps4");
 	check(then_adds, "another is added at once; what the queue answers", PKS_CTL_ASK_ALL, 0, "ask-all");
 	check(changes, "a location that is not there: Change Location", PKS_CTL_CHANGE, 0, "change");
+	check(changes_room, "no room, or too large for FAT32: Change Location, never an install", 0, PKS_CTL2_ROOM, "room");
+	check(asks_room, "the install question's free space is what it leaves", 0, PKS_CTL2_SELF, "self");
 	check(retries, "one that failed: Try Again, a damaged one not", PKS_CTL_RETRY, 0, "retry");
 	check(lasts, "how the last job failed", PKS_CTL_LAST, 0, "last");
 	check(cancels, "a job is cancelled after its question, one that finishes not", PKS_CTL_FINISH, 0, "finish");
@@ -1212,9 +1340,12 @@ int main(int argc, char **argv)
 	check(same_file, "another file of the same name is not the one asked about; the row is handed out as it was", 0, PKS_CTL2_NAME, "name");
 	check(settles, "a confirm right after its row changed does nothing", PKS_CTL_NO_WAIT, 0, "no-wait");
 	check(deletes, "the options; why a file cannot be deleted", PKS_CTL_DELETE, 0, "delete");
+	check(busy, "Options says what Busy waits for", 0, PKS_CTL2_BUSY, "busy");
+	check(delete_undo, "that it cannot be undone stands out", 0, PKS_CTL2_UNDO, "undo");
 	check(delete_names, "the delete question names the file", PKS_CTL_TITLE, 0, "title");
 	check(delete_stays, "it says that a game stays only when one was installed", 0, PKS_CTL2_STAYS, "stays");
 	check(loc_rows, "the locations, the current one marked; one is chosen", PKS_CTL_LOC_NOW, 0, "loc-now");
+	check(loc_next, "with a job in the queue the location's page says what a change counts for", 0, PKS_CTL2_NEXT, "next");
 	check(loc_off, "one that cannot be chosen, and why", PKS_CTL_LOC_OFF, 0, "loc-off");
 	check(loc_gone, "the one that is not there, in this page's own words", PKS_CTL_LOC_NAME, 0, "loc-name");
 	check(loc_early, "nothing is missing while the drives are looked at", PKS_CTL_LOC_EARLY, 0, "loc-early");

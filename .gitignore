@@ -568,6 +568,7 @@ __pycache__/
 /shell/usb_reg_test
 /shell/slow_drive_test
 /shell/update_screen_test
+/shell/pkg_draw_test
 /shell/about_test
 /shell/about_data_test
 /shell/about_data_test_c*

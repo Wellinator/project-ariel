@@ -249,6 +249,16 @@ static inline int ui_gpu_update_img(struct ui_gpu *u, const uint8_t *rgba, unsig
 	return 0;
 }
 
+/* The part (x, y) w x h of the atlas alone (a package's picture, launcher/pkg_draw.h), under the same condition. */
+static inline void ui_gpu_update_img_part(struct ui_gpu *u, const uint8_t *rgba, unsigned aw, unsigned x, unsigned y, unsigned w, unsigned h)
+{
+	if (!u->has_img || aw != u->idesc.width || x + w > aw || y + h > u->idesc.height)
+		return;
+	for (unsigned r = y; r < y + h; r++)
+		memcpy((uint8_t *)u->itex.cpu + (size_t)r * u->idesc.pitch_bytes + (size_t)x * 4, rgba + ((size_t)r * aw + x) * 4, (size_t)w * 4);
+	__atomic_thread_fence(__ATOMIC_SEQ_CST);
+}
+
 /* The backdrop's texture at a screen of w x h, two slots of a frame and its blurred picture each (back_tex_w x
  * back_tex_h: launcher/backdrop.h), after ui_gpu_init_img (its PS); the frames written by ui_gpu_update_back, the
  * blurred pictures by the GPU (ui_gpu_record_blur). ui_gpu_init_back_tex: the texture alone, no image PS (shell/blur_test). */

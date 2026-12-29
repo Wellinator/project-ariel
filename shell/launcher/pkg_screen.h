@@ -28,6 +28,8 @@
 #define PKS_SETTLE_NS   500000000ull    /* update_screen.h UPP_SETTLE_NS: a choice, no measurement */
 #define PKS_VIEW        6u              /* rows in full; the seventh fades */
 #define PKS_ABOVE       4u              /* rows over the focused one before the list moves */
+#define PKL_VIEW        8u              /* the same two for the location's choices, whose rows are lower */
+#define PKL_ABOVE       6u
 
 #define PKS_DEBUG       "Debug Settings"
 #define PKS_GAME        "Game"
@@ -41,6 +43,7 @@
 #define PKS_PS4         "Ariel cannot run PS4 games yet."
 #define PKS_GOES        "It goes on if you leave this page, and pauses while you play."
 #define PKS_LOOKING     "Looking at the drives."
+#define PKS_NEXT        "A change counts for the next installations."
 #define PKS_DOT         " \xc2\xb7 "
 
 /* The tests' controls (shell/pkg_screen_test), 0 in the launcher: each a rule left out */
@@ -82,6 +85,13 @@ enum {
 	PKS_CTL2_MORE      = 1u << 1,   /* a count that stopped at PKG_ROWS said to be exact */
 	PKS_CTL2_WIN       = 1u << 2,   /* an end whose drive was not closed told as a good one */
 	PKS_CTL2_STAYS     = 1u << 3,   /* the delete question says that an installed game stays when none was installed */
+	PKS_CTL2_NEXT      = 1u << 4,   /* the location's page does not say what a change does to the queue */
+	PKS_CTL2_ROOM      = 1u << 5,   /* nothing offered for a package that the location has no room for */
+	PKS_CTL2_SELF      = 1u << 6,   /* the install question's free space without the package it asks about */
+	PKS_CTL2_BUSY      = 1u << 7,   /* what "Busy" waits for not said */
+	PKS_CTL2_UNREAD    = 1u << 8,   /* a list that has rows said to be not read */
+	PKS_CTL2_SAME      = 1u << 9,   /* the panel says "Not read yet" of what could not be read, and repeats that there is no package */
+	PKS_CTL2_UNDO      = 1u << 10,  /* "This cannot be undone." as dim as the rest */
 };
 static unsigned pks_ctl, pks_ctl2;
 
@@ -253,9 +263,10 @@ static inline const char *pks_source(int k, bool first, char *out, size_t n)
 
 #define PKS_BAR_NONE  -1
 #define PKS_BAR_MOVES -2                /* a segment that moves: no figure exists */
-#define PKS_PARAS     3
+#define PKS_PARAS     4
 struct pks_panel {
 	bool pic, locked;               /* a picture: icon's, or the box when it is -1; its padlock */
+	bool file;                      /* head is a file's name: where it is cut, its end stays */
 	int icon;                       /* pkg_list_icon's number */
 	char head[PKG_FILE], facts[160];
 	int bar;                        /* PKS_BAR_*, or 0 to 1000 */
@@ -309,7 +320,8 @@ static inline unsigned long long pks_left(const struct pks_in *in, bool *after)
 	*after = need > 0;
 	return in->loc->now.free > need ? in->loc->now.free - need : 0;
 }
-static inline void pks_loc_facts(const struct pks_in *in, struct pks_panel *p)
+/* asked: the package of the install question, or NULL. What is free is then said as it will be with it, and not at all when it is not known */
+static inline void pks_loc_facts(const struct pks_in *in, const struct pkg_row *asked, struct pks_panel *p)
 {
 	const enum pks_loc_at at = pks_loc_of(in->loc);
 	char v[48];
@@ -318,7 +330,15 @@ static inline void pks_loc_facts(const struct pks_in *in, struct pks_panel *p)
 	         : pks_label(in->loc->now.target, v, sizeof v));
 	if (at != PKS_LOC_FINE && at != PKS_LOC_LOCKED)
 		return;
-	set_gb_short(pks_left(in, &after), v, sizeof v);
+	const unsigned long long left = pks_left(in, &after);
+	if (asked && !(pks_ctl2 & PKS_CTL2_SELF)) {
+		if (!asked->size || asked->size > left)
+			return;
+		set_gb_short(left - asked->size, v, sizeof v);
+		pks_fact(p, "Free after installing", v);
+		return;
+	}
+	set_gb_short(left, v, sizeof v);
 	pks_fact(p, after ? "Free after the queue" : "Free space", v);
 }
 
@@ -392,7 +412,7 @@ static inline bool pkl_storage(const struct pkg_loc_view *l, char *value, size_t
 	pks_loc_trouble(l, s, sizeof s);
 	pks_par(p, true, s);
 	pks_put(s, sizeof s, "Where packages are installed. To install one: " PKS_PATH ". %s",
-	        at == PKS_LOC_PENDING ? PKS_LOOKING : "A change counts for the next installations.");
+	        at == PKS_LOC_PENDING ? PKS_LOOKING : PKS_NEXT);
 	pks_par(p, false, s);
 	if (at == PKS_LOC_FINE || at == PKS_LOC_LOCKED) {
 		set_gb_short(l->now.free, s, sizeof s);
@@ -511,7 +531,8 @@ static inline const char *pkl_hint(const struct pkl_ui *u, const struct pkg_loc_
 	const unsigned n = pkl_rows(l, w);
 	return u->sel < n && pkl_can(&w[u->sel]) ? "Choose" : "";
 }
-static inline void pkl_panel(const struct pkl_ui *u, const struct pkg_loc_view *l, struct pks_panel *p)
+/* jobs: the queue has some, which keep the location they were given */
+static inline void pkl_panel(const struct pkl_ui *u, const struct pkg_loc_view *l, bool jobs, struct pks_panel *p)
 {
 	struct pkl_row w[PKL_ROWS];
 	const unsigned n = pkl_rows(l, w);
@@ -546,6 +567,8 @@ static inline void pkl_panel(const struct pkl_ui *u, const struct pkg_loc_view *
 	}
 	pks_loc_trouble(l, s, sizeof s);
 	pks_par(p, true, s);
+	if (jobs && !(pks_ctl2 & PKS_CTL2_NEXT))
+		pks_par(p, false, PKS_NEXT);
 	if (r->choice < 0 || c->can == PKG_PLACE_NOT_ANSWERING || c->can == PKG_PLACE_MISSING)
 		return;
 	set_gb_short(c->free, s, sizeof s);
@@ -640,11 +663,13 @@ static inline unsigned pks_nrow(const struct pks_ui *u, const struct pks_in *in)
 }
 static inline unsigned pks_sel(const struct pks_ui *u) { return u->key == PKS_QUEUE ? u->jobs.row : u->list.row; }
 /* the first row in view: whole rows from the top */
-static inline unsigned pks_top(unsigned sel, unsigned n)
+static inline unsigned pks_top_of(unsigned sel, unsigned n, unsigned view, unsigned above)
 {
-	const unsigned last = n > PKS_VIEW ? n - PKS_VIEW : 0, at = sel > PKS_ABOVE ? sel - PKS_ABOVE : 0;
+	const unsigned last = n > view ? n - view : 0, at = sel > above ? sel - above : 0;
 	return at < last || pks_ctl & PKS_CTL_TOP ? at : last;
 }
+static inline unsigned pks_top(unsigned sel, unsigned n) { return pks_top_of(sel, n, PKS_VIEW, PKS_ABOVE); }
+static inline unsigned pkl_top(unsigned sel, unsigned n) { return pks_top_of(sel, n, PKL_VIEW, PKL_ABOVE); }
 
 /* what confirm does on a row */
 enum pks_ok { PKS_OK_NONE, PKS_OK_ASK, PKS_OK_ADD, PKS_OK_RETRY, PKS_OK_CANCEL, PKS_OK_CHANGE };
@@ -680,6 +705,8 @@ static inline enum pks_ok pks_ok_of(const struct pks_in *in, const struct pks_se
 		return PKS_OK_NONE;
 	if (s->no == PKG_R_LOCATION || s->no == PKG_R_READ_ONLY)
 		return pks_ctl & PKS_CTL_CHANGE ? PKS_OK_NONE : PKS_OK_CHANGE;
+	if ((s->no == PKG_R_NO_SPACE || s->no == PKG_R_FAT32) && !(pks_ctl & PKS_CTL_FITS))     /* another location may take it */
+		return pks_ctl2 & PKS_CTL2_ROOM ? PKS_OK_NONE : PKS_OK_CHANGE;
 	if (s->no != PKG_R_NONE && !(pks_ctl & PKS_CTL_FITS))
 		return PKS_OK_NONE;
 	if (s->failed)
@@ -856,7 +883,7 @@ static inline void pks_head(const struct pks_ui *u, const struct pks_in *in, str
 	if (pks_silent(in, u->key))
 		note = "Not answering";
 	else if (shown && v->unread)
-		note = v->nrow ? "Not read. Trying again" : "";         /* with no row the text says it */
+		note = !v->nrow ? "" : pks_ctl2 & PKS_CTL2_UNREAD ? "Not read. Trying again" : "Not updated. Trying again";         /* with no row the text says it */
 	else if (shown && v->nrow && at >= PKS_LOC_MISSING)
 		note = at == PKS_LOC_MISSING ? "Location not connected" : at == PKS_LOC_SILENT ? "Location not answering" : "Location read only";
 	else if (!shown || !v->known || v->reading)
@@ -933,7 +960,7 @@ static inline void pks_no_text(const struct pks_in *in, const struct pkg_row *r,
 	case PKG_R_SOURCE:
 		pks_put(out, n, "%s is not answering. Nothing can be installed from it until it does.", pks_source(k, true, w, sizeof w));
 		break;
-	case PKG_R_BUSY:        pks_put(out, n, "Another copy is running. Try again when it ends."); break;
+	case PKG_R_BUSY:        pks_put(out, n, "Another task is running. Try again when it ends."); break;
 	default:                pks_put(out, n, "This package could not be read (io %d).", r->io); break;
 	}
 }
@@ -985,6 +1012,7 @@ static inline void pks_delete_text(enum pkg_job_state state, const char *file, i
 
 /* ---- the options ---- */
 
+#define PKS_BUSY "Busy"
 /* why a row's file cannot be deleted now, in a word; NULL: it can. pkg_queue_delete's rules, with the row's own job said first */
 static inline const char *pks_delete_no(const struct pks_in *in, const struct pks_seen *s)
 {
@@ -1000,7 +1028,17 @@ static inline const char *pks_delete_no(const struct pks_in *in, const struct pk
 		return "Not available";
 	if (usb && strcmp(type, "exfat") && strcmp(type, "vfat"))
 		return "Read only";
-	return in->q->runs || in->run->at == COPY_RUNNING || in->q->n + in->q->ended >= PKG_QUEUE_MAX ? "Busy" : NULL;
+	return in->q->runs || in->run->at == COPY_RUNNING || in->q->n + in->q->ended >= PKG_QUEUE_MAX ? PKS_BUSY : NULL;
+}
+/* what "Busy" waits for; "": it is not that, or nothing runs (a full queue that did not begin) */
+static inline const char *pks_busy_text(const struct pks_in *in, const struct pks_seen *s)
+{
+	const char *const no = pks_delete_no(in, s);
+	if (!no || strcmp(no, PKS_BUSY) || pks_ctl2 & PKS_CTL2_BUSY)
+		return "";
+	if (in->q->runs && !in->q->job[0].remove)
+		return "Files can be deleted when nothing is being installed.";
+	return in->q->runs || in->run->at == COPY_RUNNING ? "Files can be deleted when the task that is running ends." : "";
 }
 struct pks_option { char label[32], value[16]; bool off; };
 #define PKS_OPTIONS 2
@@ -1080,14 +1118,16 @@ static inline void pks_panel_row(const struct pks_ui *u, const struct pks_in *in
 	pks_facts(s, u->ask != PKS_ASK_INSTALL, p->facts, sizeof p->facts);
 	if (u->ask == PKS_ASK_DELETE) {
 		pks_text(r->file, sizeof r->file, p->head, sizeof p->head);
+		p->file = true;
 		pks_name(r->name, r->file, a, sizeof a);
 		pks_size(r->size, z, sizeof z);
 		/* a disk image's game is not known before it is installed, so whether it was is not either */
 		const bool in_library = r->state == PKG_ST_INSTALLED || pks_ctl2 & PKS_CTL2_STAYS;
-		pks_put(t, sizeof t, "Deletes this file from %s and frees %s. %s%s%sThis cannot be undone.", pks_source(s->k, false, w, sizeof w), z,
-		        in_library ? "The installed game, " : r->kind == PKG_K_IMAGE ? "If a game was installed from it, the game stays. " : "",
-		        in_library ? a : "", in_library ? ", stays. " : "");
+		pks_put(t, sizeof t, "Deletes this file from %s and frees %s.%s%s%s", pks_source(s->k, false, w, sizeof w), z,
+		        in_library ? " The installed game, " : r->kind == PKG_K_IMAGE ? " If a game was installed from it, the game stays." : "",
+		        in_library ? a : "", in_library ? ", stays." : "");
 		pks_par(p, false, t);
+		pks_par(p, !(pks_ctl2 & PKS_CTL2_UNDO), "This cannot be undone.");
 		return;
 	}
 	if (u->refused != PKG_R_NONE && (u->act == PKS_ADD || u->act == PKS_DELETE)) {
@@ -1131,7 +1171,7 @@ static inline void pks_panel_row(const struct pks_ui *u, const struct pks_in *in
 		pks_size(r->size, z, sizeof z);
 		pks_fact(p, "Size", z);
 	}
-	pks_loc_facts(in, p);
+	pks_loc_facts(in, u->ask == PKS_ASK_INSTALL ? r : NULL, p);
 }
 /* the left list's focus: the entry */
 static inline void pks_panel_entry(const struct pks_ui *u, const struct pks_in *in, struct pks_panel *p)
@@ -1158,21 +1198,23 @@ static inline void pks_panel_entry(const struct pks_ui *u, const struct pks_in *
 		pks_no_text(in, &v->row[0], u->key, PKG_R_SOURCE, s, sizeof s);
 		pks_par(p, true, s);
 	} else {
-		if (!n)
-			pks_put(s, sizeof s, "%s", !shown || v->unread || !v->known || pks_silent(in, u->key) ? "Not read yet." : "No packages found.");
+		const bool same = pks_ctl2 & PKS_CTL2_SAME, silent = pks_silent(in, u->key);
+		if (!n)         /* the rows' place says the rest (pks_empty) */
+			pks_put(s, sizeof s, "%s", shown && v->unread && !silent && !same ? "Could not be read." : !shown || v->unread || !v->known || silent ? "Not read yet."
+			        : same ? "No packages found." : u->key == PKG_CONSOLE ? "Files in /data/pkg" : "Files in the drive's root");
 		else if (v->reading)
 			pks_put(s, sizeof s, "%s, still being read.", a);
 		else
 			pks_put(s, sizeof s, "%s %s.", a, u->key == PKG_CONSOLE ? "in /data/pkg" : "on this drive");
 		pks_par(p, false, s);
 	}
-	pks_loc_facts(in, p);
+	pks_loc_facts(in, NULL, p);
 }
 static inline void pks_panel(const struct pks_ui *u, const struct pks_in *in, struct pks_panel *p)
 {
 	struct pks_seen s;
 	if (u->place.open) {
-		pkl_panel(&u->place, in->loc, p);
+		pkl_panel(&u->place, in->loc, in->q->n, p);
 		return;
 	}
 	pks_panel_new(p);
@@ -1182,6 +1224,8 @@ static inline void pks_panel(const struct pks_ui *u, const struct pks_in *in, st
 	}
 	pks_see(u, in, pks_sel(u), &s);
 	pks_panel_row(u, in, &s, p);
+	if (u->menu)
+		pks_par(p, true, pks_busy_text(in, &s));
 }
 
 /* ---- the question ---- */

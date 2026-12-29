@@ -243,6 +243,7 @@
 #include "damaged.h"             /* the titles that cannot be played, for Settings > Storage */
 #include "patches_sample.h"      /* made-up patches, for --dump-patches only */
 #include "ssd_guard.h"           /* nothing reads the internal SSD while a delete works there */
+#include "pkg_sample.h"          /* invented packages, for --dump-pkg only */
 #include "pkg_wire.h"            /* the Package Installer's list, queue and location */
 #include "register.h"
 #include "usb_reg.h"
@@ -735,12 +736,8 @@ static bool library_adopt(struct lib_look *l, bool accept_empty, struct title *t
 	if (st->marked >= 0)
 		st->marked = st->marked < old_n ? title_find(titles, *nt, &old[st->marked]) : -1;
 	open_title_follow(titles, *nt);
-	if (*nt <= 0) {                /* empty: no title to focus or show */
-		st->sel = st->lsel = 0;
-		st->marked = -1;
-		st->page = st->info = st->pmenu = st->ptop = false;
-		st->zone = ZONE_BAR;
-	}
+	if (*nt <= 0)
+		library_emptied(st);
 	printf("[library] read again: %d titles from %s (%d before), %d registered now\n", ng, g_look.games, old_n - g_nconf, nreg);
 	g_nb_dirty = true;              /* the banner laid out again: a title's slot in the atlas may have moved */
 	return true;
@@ -778,7 +775,8 @@ static bool state_eq(const struct state *a, const struct state *b)
 	       a->about.sel == b->about.sel && a->about.top == b->about.top && a->nstore == b->nstore &&
 	       a->upd == b->upd && a->upd_gen == b->upd_gen && a->upd_on == b->upd_on && a->upp.open == b->upp.open &&
 	       a->upp.ask == b->upp.ask && a->upp.sel == b->upp.sel && a->upp.refused == b->upp.refused &&
-	       a->open_any == b->open_any && (!a->upp.open || ui_title_open(a) == ui_title_open(b)) && a->upd_ms == b->upd_ms &&
+	       a->pkg == b->pkg && a->sloc == b->sloc && a->pkg_game == b->pkg_game && a->pks.open == b->pks.open && a->pkl.open == b->pkl.open &&
+	       a->pkg_sig == b->pkg_sig && a->pkg_ms == b->pkg_ms && a->open_any == b->open_any && (!a->upp.open || ui_title_open(a) == ui_title_open(b)) && a->upd_ms == b->upd_ms &&
 	       a->nl.at == b->nl.at && a->nl.sel == b->nl.sel && a->nl.sel_id == b->nl.sel_id && a->nl.top == b->nl.top &&
 	       a->nl.open_id == b->nl.open_id && a->nl.asel == b->nl.asel && a->nl_gen == b->nl_gen && a->slide == b->slide && a->launch_a == b->launch_a && a->launch == b->launch && a->launch_ms == b->launch_ms && a->boot_a == b->boot_a && a->shafts == b->shafts &&
 	       !memcmp(a->shaft_beam, b->shaft_beam, sizeof a->shaft_beam) && a->dust == b->dust && a->dust_t == b->dust_t &&
@@ -1466,6 +1464,124 @@ static void update_page_turn(struct state *st, uint64_t now)
 	}
 	/* no reduced-motion setting yet (launcher/dust.h): the bar's segment moves */
 	st->upd_ms = s.at == UPD_INSTALLING && upp_on(st) ? (unsigned)((now - bar_ns) / 1000000ull) : 0;
+}
+
+/* Settings' Package Installer and Installation Location (launcher/pkg_screen.h, pkg_draw.h). Their state's own turns are drives_turn's and
+ * pkg_turn's; before the input, pkg_page_turn: the pages follow what those made; after it, pkg_page_after: the page's opening and closing told
+ * (pkg_wire.h), the source it shows asked for, its pictures put in the atlas and what is drawn compared, for the reference. */
+static struct pkd_pics g_pkg_pics;
+static const uint8_t *pkg_page_icon(const void *list, int icon) { return pkg_list_icon(list, icon); }
+
+static void pkg_page_turn(struct state *st, uint64_t now)
+{
+	static struct pks_in in;
+	if (!g_pkg.on)
+		return;
+	if (!st->pkg) {
+		in = (struct pks_in){ pkg_wire_view(&g_pkg), &g_pkg.q, &g_io, &g_copy, &g_pkg.loc.view };
+		pkd_pics_drop(&g_pkg_pics);
+		st->pkg_pics = &g_pkg_pics;
+		st->pkg = &in;
+	}
+	st->pkg_now = now;
+	pks_turn(&st->pks, st->pkg, now);
+	pkl_turn(&st->pkl, st->pkg->loc, now);
+}
+
+/* icon, ctx, side: the pictures' source. The parts of the atlas written go to the GPU, no frame being in flight here (ui_gpu.h). true: more
+ * pictures are to come, the next turn */
+static bool pkg_page_draw(struct state *st, const struct ui_font *f, const struct lib_geom *g, const struct lib_atlas *a, struct ui_gpu *u,
+                          const uint8_t *(*icon)(const void *, int), const void *ctx, unsigned side, uint64_t now)
+{
+	static struct pkd_view v;
+	static struct copy_sweep sweep;
+	unsigned cell[PKX_ROWS + 1], x, y, cx, cy;
+	bool more;
+	if (!pkd_view_make(st, &v)) {
+		st->pkg_sig = 0;
+		st->pkg_ms = pkd_ms(&sweep, false, now);
+		return false;
+	}
+	const unsigned n = pkd_pics_turn(&g_pkg_pics, &v, f, g, a->rgba, a->w, icon, ctx, side, cell, &more);
+	lib_pkg_xy(g, &x, &y);
+	for (unsigned i = 0; u && i < n; i++) {
+		pkx_xy(cell[i], g->lines, &cx, &cy);
+		ui_gpu_update_img_part(u, a->rgba, a->w, x + cx, y + cy, pkx_px(cell[i], g->lines), pkx_px(cell[i], g->lines));
+	}
+	st->pkg_sig = pkd_sig(&v, &g_pkg_pics);
+	st->pkg_ms = pkd_ms(&sweep, v.moves, now);
+	return more;
+}
+
+static void pkg_page_after(struct state *st, const struct ui_font *f, const struct lib_geom *g, const struct lib_atlas *a, struct ui_gpu *u, uint64_t now)
+{
+	if (!st->pkg)
+		return;
+	if (st->pks.open && !g_pkg.open) {
+		pkg_wire_page_open(&g_pkg);
+		printf("[packages] the page opened\n");
+	} else if (!st->pks.open && g_pkg.open) {
+		pkg_wire_page_close(&g_pkg);
+		pkd_pics_drop(&g_pkg_pics);
+		printf("[packages] the page closed\n");
+	}
+	const int show = pks_show(&st->pks, st->pkg);
+	if (show >= 0)
+		pkg_list_show(&g_pkg.list, (unsigned)show);
+	pkg_page_draw(st, f, g, a, u, pkg_page_icon, &g_pkg.list, PKG_WIRE_ICON, now);
+}
+
+/* NAV_PKG: what a page asked for, and its answer */
+static void pkg_page_act(struct state *st)
+{
+	static const char *const word[] = { "", "install", "cancel", "delete", "location" };
+	struct pks_ui *const u = &st->pks;
+	const bool stor = pkl_on(st);           /* the location's page, opened from Storage */
+	const enum pks_act act = stor ? PKS_SET : u->act;
+	const struct pkg_place p = stor ? st->pkl.pick : u->place.pick;
+	enum pkg_reason r = PKG_R_BUSY;
+	char name[PKG_WIRE_NAME];
+	if (act == PKS_SET)
+		r = pkg_wire_place(&g_pkg, &p);
+	else if (act == PKS_ADD)
+		r = pkg_wire_install(&g_pkg, &u->act_row, u->act_k);
+	else if (act == PKS_DELETE)
+		r = pkg_wire_delete(&g_pkg, &u->act_row, u->act_k);
+	else if (act == PKS_CANCEL)
+		r = pkg_wire_cancel(&g_pkg, u->act_k, u->act_row.file);
+	if (stor)
+		pkl_answer(&st->pkl, r);
+	else
+		pks_answer(u, st->pkg, r);
+	pkg_text(name, sizeof name, act == PKS_SET ? p.target : u->act_row.file);
+	printf("[packages] %s %s: %s\n", word[act], name, r == PKG_R_NONE ? "accepted" : pkg_reason_word[r]);
+	fflush(stdout);
+}
+
+/* --dump-pkg STATE (launcher/pkg_sample.h): a page on sample values, its storages too; every picture put in the atlas first */
+static bool pkg_dump(struct state *st, const char *name, const struct ui_font *f, const struct lib_geom *g, const struct lib_atlas *a)
+{
+	static struct pkg_sample m;
+	g_facts.loc_row = true;
+	g_facts.ndrives = 2;
+	g_facts.drive[0] = (struct set_drive){ .slot = 0, .fs = "exFAT", .free = 612000000000ull, .total = 1000000000000ull };
+	g_facts.drive[1] = (struct set_drive){ .slot = 1, .fs = "ntfs3", .free = 90000000000ull, .total = 500000000000ull };
+	g_facts.ssd = true;
+	g_facts.ssd_at = (struct set_drive){ .fs = "ext4", .free = 180400000000ull, .total = 500000000000ull };
+	g_facts.disk_free = 303000000000ull;
+	g_facts.disk_total = 480000000000ull;
+	snprintf(g_facts.disk_fs, sizeof g_facts.disk_fs, "ext4");
+	static struct settings set;
+	settings_build(&g_facts, &set);
+	g_set = set;
+	if (!pkg_sample_set(&m, name, st))
+		return false;
+	pkd_pics_drop(&g_pkg_pics);
+	st->pkg_pics = &g_pkg_pics;
+	while (pkg_page_draw(st, f, g, a, NULL, psm_icon, &m, PSM_SIDE, 1))
+		;
+	st->pkg_ms = LAUNCH_SWEEP_MS / 2;
+	return true;
 }
 
 /* --dump-update STATE[:ROW]: the page (with ROW, that row focused) or System's row alone, on sample values, no program */
@@ -3497,11 +3613,13 @@ int main(int argc, char **argv)
 		{ "dump-bar-tab", required_argument, 0, 1019 }, { "pad-control", no_argument, 0, 1020 },
 		{ "dump-osel", required_argument, 0, 1021 }, { "dump-cap", required_argument, 0, 1022 },
 		{ "dump-hz", required_argument, 0, 1023 }, { "dump-patches", required_argument, 0, 1025 },
+		{ "dump-pkg", required_argument, 0, 1026 },
 		{ 0, 0, 0, 0 } };
 	int dump_power = -1;            /* --dump-power focus | menu | restart | off | sent-restart | sent-off: the bar's
 	                                 * power button focused (0), its menu (1), a question (2, 3), the signal sent (4, 5);
 	                                 * drawn only: a dump takes no input and sends nothing */
 	unsigned dump_psel = 0;         /* --dump-psel N: the menu's item or the question's row N focused */
+	const char *dump_pkg = NULL;    /* --dump-pkg STATE: a sample of the Package Installer's pages (pkg_dump) */
 	const char *dump_update = NULL; /* --dump-update STATE[:ROW]: a sample of the system update (update_dump) */
 	int dump_pcan = 1;              /* --dump-pcan 0: the menu as on a system that is not ArielOS (the items off) */
 	int dump_bar_tab = -1;          /* --dump-bar-tab home|library|settings: with --dump-zone bar, the focused tab */
@@ -3625,6 +3743,7 @@ int main(int argc, char **argv)
 			break;
 		case 1016: bad |= sscanf(optarg, "%u", &dump_psel) != 1 || dump_psel >= POWER_ASK_ROWS; break;
 		case 1024: dump_update = optarg; break;
+		case 1026: dump_pkg = optarg; dump_tab = SEC_SETTINGS; break;
 		case 1017: bad |= sscanf(optarg, "%d", &dump_pcan) != 1 || dump_pcan < 0 || dump_pcan > 1; break;
 		case 1018:
 			dump_spw = !strcmp(optarg, "restart") ? 2 : !strcmp(optarg, "off") ? 3 : !strcmp(optarg, "sent-restart") ? 4
@@ -3668,6 +3787,7 @@ int main(int argc, char **argv)
 		        "                [--dump-opt menu|move|delete|copy] [--dump-asel N] [--dump-osel N] [--dump-cap 0|1|2] [--dump-hz HZ]\n"
 		        "                [--dump-power focus|menu|restart|off|sent-restart|sent-off] [--dump-psel N] [--dump-pcan 0|1]\n"
 		        "                [--dump-update idle|checking|current|available|downloading|downloaded|ask|installing|installed|failed[:ROW]]\n"
+		        "                [--dump-pkg STATE (launcher/pkg_sample.h: p01 .. p28, z1 .. z12)]\n"
 		        "                [--dump-spw restart|off|sent-restart|sent-off]\n"
 		        "                [--dump-scat N] [--dump-srow N] [--dump-slist N] [--dump-launch K] [--dump-time T] [--dump-move N:MS] [--no-move] [--no-shafts]\n"
 		        "                [--no-dust] [--dump-view MS]\n"
@@ -3808,6 +3928,7 @@ int main(int argc, char **argv)
 		pkg_wire_open(&g_pkg, &(struct pkg_wire_cfg){ .io = &g_io, .run = &g_copy, .prog = prog, .root = g_copy_root, .dir = g_gclk.data_dir,
 		                                              .installed = pkg_installed, .ssd = &g_ssd, .clear = ssd_clear_now }, 0);
 	}
+	g_facts.loc_row = g_pkg.on;     /* Storage's "Installation Location" (launcher/pkg_screen.h) */
 	/* the device's texture is made once at its largest, so the library can be read again */
 	const unsigned min_tiles = dump ? 0 : LIB_TILE_COVER + LIB_MAX_TITLES;
 	g_look = (struct look){ .io = &g_io, .geom = geom, .min_tiles = min_tiles, .games = games ? games : "",
@@ -3981,6 +4102,10 @@ int main(int argc, char **argv)
 			fprintf(stderr, "[error] --dump-update %s: not a state\n", dump_update);
 			return 1;
 		}
+		if (dump_pkg && !pkg_dump(&st, dump_pkg, &font, &geom, &atlas)) {
+			fprintf(stderr, "[error] --dump-pkg %s: not a state\n", dump_pkg);
+			return 1;
+		}
 		if (dump_spw >= 0 && st.pwr_can && dump_tab == SEC_SETTINGS && dump_zone == ZONE_CONTENT) {
 			st.srows = true;                /* Settings > Power's question, or its line once sent */
 			st.spw.act = dump_spw % 2 ? POWER_OFF : POWER_RESTART;
@@ -3988,7 +4113,7 @@ int main(int argc, char **argv)
 			st.spw.at = dump_spw >= 4 ? POWER_SENT : POWER_ASK;
 			st.spw.sel = dump_spw >= 4 ? 1 : dump_psel;
 		}
-		if (st.scat == g_set.store_cat) {      /* Storage: every game's size counted here and now */
+		if (st.scat == g_set.store_cat && !dump_pkg) {      /* Storage: every game's size counted here and now */
 			for (int k = 0; k < nt; k++)
 				if (titles[k].game) {
 					unsigned long long files = 0;
@@ -4448,6 +4573,7 @@ int main(int argc, char **argv)
 		drives_turn(&st, now, &fade);   /* the drives that do not answer, the room on the others (launcher/slow_io.h) */
 		copy_turn(&st, titles, nt);     /* the title copy's lines, never waiting (launcher/copy_run.h) */
 		pkg_turn(&st);                  /* the packages' queue, on the same run: before anything else can start one there */
+		pkg_page_turn(&st, now);        /* its page, on what those two made */
 		report_turn(&st);               /* the error report's helper, never waiting (launcher/report_run.h) */
 		if (reload) {
 			update_turn(&st, shown_said && !st.boot_a, now);        /* the system update (launcher/update_run.h) */
@@ -4502,6 +4628,7 @@ int main(int argc, char **argv)
 			struct lib_look *l = launch_t0 ? NULL : library_turn(now, copy_keeps_library());
 			if (l && l->read && !copy_keeps_library()) {    /* else one that began before: read again at the end */
 				const bool changed = library_adopt(l, accept_empty && g_look.g_full, titles, &nt, &atlas, &st, &u, &uimg);
+				pkd_pics_drop(&g_pkg_pics);     /* a new atlas has none of the packages' pictures */
 				accept_empty &= !g_look.g_full; /* only the read asked for after the copy's end */
 				if (changed) {
 					g_dmg_stale = true;
@@ -4687,7 +4814,7 @@ int main(int argc, char **argv)
 				printf("[notice] focus %s\n", f == 2 ? NOTE_DETAILS : f == 1 ? NOTE_SAVE : NOTE_CLOSE);
 			}
 		} else if (frames && (mv.dx || mv.dy || nav.shoulder || nav.back_edge || nav.cross_edge ||
-		                      (st.nlp && (nav.sq_edge || nav.opt_edge)))) {
+		                      (st.nlp && (nav.sq_edge || nav.opt_edge)) || (pkg_on(&st) && nav.opt_edge))) {
 			/* Square and Options reach the bell's panel only (home.h nav_panel; st.nl_keys is input) */
 			st.nl_keys = st.nlp && !mv.dx && !mv.dy && !nav.shoulder && !nav.back_edge && !nav.cross_edge
 			             ? (nav.sq_edge ? NL_KEY_SQUARE : 0u) | (nav.opt_edge ? NL_KEY_OPTIONS : 0u) : 0u;
@@ -4695,11 +4822,13 @@ int main(int argc, char **argv)
 			const unsigned sel0 = st.sel, lsel0 = st.lsel;
 			const bool row0 = st.sec == SEC_HOME && st.zone == ZONE_CONTENT && !st.page;
 			const bool grid0 = st.sec == SEC_LIBRARY && st.zone == ZONE_CONTENT && !st.page;
+			st.pkg_opt = nav.opt_edge && !mv.dx && !mv.dy && !nav.shoulder && !nav.back_edge && !nav.cross_edge;    /* the packages' alone */
 			st.nav_repeat = mv.repeat;
 			const enum ui_nav_res r = ui_nav(&st, (unsigned)nt, nav.shoulder ? 0 : mv.dx, nav.shoulder ? 0 : mv.dy,
 			                                 nav.shoulder, !nav.shoulder && nav.back_edge,
 			                                 !nav.shoulder && !nav.back_edge && !mv.dx && !mv.dy && nav.cross_edge);
 			st.nl_keys = 0;
+			st.pkg_opt = false;
 			play = r == NAV_PLAY && nt > 0;       /* an empty library (the last title deleted) plays nothing */
 			if (r == NAV_NOTIF_LIST) {            /* the bell's panel changed the store */
 				sound_beep(&snd);
@@ -4760,6 +4889,10 @@ int main(int argc, char **argv)
 				if (rc)
 					notif_show_answer(&st, NOTIF_T_SETTINGS, NOTIF_ERROR, "The notification setting was not saved");
 				settings_refresh(&st);
+			}
+			if (r == NAV_PKG) {                   /* the Package Installer, or the Installation Location (launcher/pkg_screen.h) */
+				sound_beep(&snd);
+				pkg_page_act(&st);
 			}
 			if (r == NAV_UPDATE) {                /* Settings > System > System Software (launcher/update_screen.h) */
 				sound_beep(&snd);
@@ -4829,7 +4962,9 @@ int main(int argc, char **argv)
 			if (r == NAV_MOVED) {
 				moves++;
 				sound_beep(&snd);
-				if (st.sec == SEC_SETTINGS && st.zone == ZONE_CONTENT && st.set)
+				if (st.pks.open || st.pkl.open || st.pkg_game || pkg_loc_sel(&st))
+					printf("[pad] Settings page -> %s\n", st.pks.open ? PKS_LABEL : st.pkl.open || !st.pkg_game ? PKS_LOCATION : PKS_GAME);
+				else if (st.sec == SEC_SETTINGS && st.zone == ZONE_CONTENT && st.set)
 					printf("[pad] Settings %s -> %s%s%s\n", st.srows ? "row" : "category", st.set->cat[st.scat].name,
 					       st.srows ? " / " : "", st.srows ? st.set->cat[st.scat].row[st.srow].label : "");
 				else
@@ -4878,6 +5013,7 @@ int main(int argc, char **argv)
 			       cut ? "; stopped" : dsz.rc ? "; not readable" : "");
 			ref.valid = false;
 		}
+		pkg_page_after(&st, &font, &geom, &atlas, &u, now);     /* the packages' pages, after this turn's input */
 		quest_turn(&st, titles, nt);    /* an open question's title folder (after this turn's input) */
 		/* Settings > Storage on the screen: the damaged titles looked for, on their own thread (launcher/damaged.h) */
 		const bool stor = st.sec == SEC_SETTINGS && st.set && st.scat == st.set->store_cat;
@@ -5385,6 +5521,7 @@ int main(int argc, char **argv)
 			sb.note_dot_a = st.note_dot_a;  /* and the notice's saving dot (the same pulse) */
 			sb.copy_ms = st.copy_ms;        /* and the copy bar's segment */
 			sb.upd_ms = st.upd_ms;          /* and the install bar's segment (launcher/update_screen.h) */
+			sb.pkg_ms = st.pkg_ms;          /* and the packages' (launcher/pkg_draw.h) */
 			sb.slide = st.slide;            /* and a row value's slide (launcher/slide.h) */
 			sb.move_e = st.move_e;          /* and the row's move: one reference a frame while it lasts */
 			sb.row_from = st.row_from;
