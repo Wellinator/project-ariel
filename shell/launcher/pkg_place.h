@@ -186,8 +186,9 @@ static inline int pkg_loc_save(const struct pkg_loc *l, const struct pkg_loc_wan
  * (fs/exfat/exfat_raw.h, struct boot_sector). FAT: fat_length at 22, 0 for FAT32; from byte 64 there, else 36: state at 1, FAT_STATE_DIRTY
  * 1, signature at 2, vol_id at 3 (include/uapi/linux/msdos_fs.h, struct fat_boot_sector). FAT12 and 16 have a vol_id only with signature 0x28 or 0x29
  * (util-linux 2.40.4 libblkid/src/superblocks/vfat.c:340). All of Linux 6.18.62, little endian.
+ * true: marked as being written, or not closed by what wrote it last. s->locked is the device's own read-only flag alone.
  * on: the device the mount is of (stat's st_dev); dev, a name of a moment ago, can be another's by now: then nothing is taken, s->id is 0 */
-static inline void pkg_loc_sector(struct pkg_loc_of *s, const char *dev, dev_t on, bool fat, unsigned ctl)
+static inline bool pkg_loc_sector(struct pkg_loc_of *s, const char *dev, dev_t on, bool fat, unsigned ctl)
 {
 	struct stat st;
 	_Alignas(4096) unsigned char b[4096];
@@ -198,7 +199,7 @@ static inline void pkg_loc_sector(struct pkg_loc_of *s, const char *dev, dev_t o
 		slow_failed(n < 0 ? errno : EIO);
 		if (fd >= 0)
 			close(fd);
-		return;
+		return false;
 	}
 	const bool other = !fstat(fd, &st) && S_ISBLK(st.st_mode) && st.st_rdev != on && !(ctl & PKG_LCTL_DEVICE);
 	if (ioctl(fd, BLKROGET, &ro))           /* not a device (a test's file) */
@@ -206,19 +207,20 @@ static inline void pkg_loc_sector(struct pkg_loc_of *s, const char *dev, dev_t o
 	close(fd);
 	if (other) {
 		s->id = 0;
-		return;
+		return false;
 	}
 	const unsigned at = !fat ? 100 : b[22] | b[23] || ctl & PKG_LCTL_FAT32 ? 36 + 3 : 64 + 3;
 	const bool none = at == 36 + 3 && b[at - 1] != 0x28 && b[at - 1] != 0x29;
 	s->serial = none ? 0 : b[at] | (uint32_t)b[at + 1] << 8 | (uint32_t)b[at + 2] << 16 | (uint32_t)b[at + 3] << 24;
-	s->locked = ro || (fat ? b[at - 2] & 1 : b[106] & 2);
+	s->locked = ro;
 	s->sector = true;
+	return fat ? b[at - 2] & 1 : b[106] & 2;
 }
 /* The drive at p, whose mount was id before v was asked: its first sector when it is to be read. false: another one came meanwhile */
 static inline bool pkg_loc_usb(struct pkg_loc_of *s, const char *p, const char *dev, uint64_t id, struct statfs *v, unsigned ctl)
 {
 	struct stat st;
-	bool rw = !(v->f_flags & ST_RDONLY);
+	bool rw = !(v->f_flags & ST_RDONLY), marked = false;
 	if (id != s->id && !(ctl & PKG_LCTL_SWAP))
 		s->sector = s->locked = s->rw = false;
 	s->id = id;
@@ -227,10 +229,11 @@ static inline bool pkg_loc_usb(struct pkg_loc_of *s, const char *p, const char *
 		if (stat(p, &st))
 			slow_failed(errno);
 		else
-			pkg_loc_sector(s, dev, st.st_dev, !strcmp(s->fs, "FAT"), ctl);
-		/* the mark of a write that began since v: read again after it */
-		if (s->locked && !rw && !(ctl & PKG_LCTL_BEGAN) && !statfs(p, v))
+			marked = pkg_loc_sector(s, dev, st.st_dev, !strcmp(s->fs, "FAT"), ctl);
+		/* while it is written the mark is that write's own, one that began since v included: it says nothing, and is read again after it */
+		if (marked && !rw && !(ctl & PKG_LCTL_BEGAN) && !statfs(p, v))
 			rw = !(v->f_flags & ST_RDONLY);
+		s->locked |= marked && (!rw || ctl & PKG_LCTL_OWN);
 	}
 	s->rw = rw;
 	return s->id && (copy_mount_of(p) == s->id || ctl & PKG_LCTL_MIDDLE);
@@ -467,7 +470,8 @@ static inline bool pkg_loc_turn(struct pkg_loc *l, struct slow_io *io, uint64_t 
 	unsigned mask = 0;
 	bool first = false;
 	for (int k = 0; k < SLOW_N; k++)
-		if (pkg_loc_takes(l, io, k) && !(shut >> k & 1u)) {
+		/* the SSD the launcher works on: once for each time it is mounted, a call there could keep it from being taken off */
+		if (pkg_loc_takes(l, io, k) && !(shut >> k & 1u) && (k != SLOW_SSD || !works || l->s[k].gen != io->s[k].gen)) {
 			mask |= 1u << k;
 			first |= !pkg_loc_read(l, io, k);
 		}

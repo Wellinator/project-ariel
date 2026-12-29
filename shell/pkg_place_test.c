@@ -35,6 +35,7 @@ static atomic_int stuck = -1;           /* calls on /mnt/usb<stuck> do not retur
 static bool mounting;                   /* the kernel's mounts, not the file's */
 static atomic_uint written;             /* bit k: /mnt/usb<k> is mounted read-write */
 static atomic_uint sectors;             /* first sectors read */
+static atomic_uint ssd_reads;           /* the SSD's folder asked about */
 static atomic_bool protected;           /* the devices are read-only ones */
 static void (*as_opened)(void), (*as_begun)(void);      /* done once, before a first sector is opened; as a job begins */
 static void once(void (**f)(void))
@@ -55,6 +56,7 @@ static int t_statfs(const char *p, struct statfs *v)
 {
 	const char *const m = strstr(p, "/mnt/usb");
 	reach(p);
+	ssd_reads += strstr(p, "/mnt/ext1") != NULL;
 	const int r = statfs(p, v);
 	if (m && !mounting)
 		v->f_flags = (v->f_flags & ~(long)ST_RDONLY) | (atomic_load(&written) >> (m[8] - '0') & 1u ? 0 : ST_RDONLY);
@@ -580,11 +582,17 @@ static bool t_locked(void)
 	if (!settle() || !lists("console ext1 usb0 usb1 usb2 usb3"))
 		return false;
 	for (unsigned i = 0; i < l.view.n; i++) {
-		const bool lock = i >= 1 && i <= 4;
+		const bool lock = i == 1 || i == 3 || i == 4;   /* usb0's mark is that write's own */
 		if ((l.view.choice[i].can == PKG_PLACE_READ_ONLY) != lock || (lock && pkg_loc_set(&l, &io, l.view.choice[i]) != PKG_R_READ_ONLY))
 			return no("%s: can %d", l.view.choice[i].target, l.view.choice[i].can);
 	}
-	vol("a", "exfat", 1, 0), atomic_store(&written, 0);     /* closed by that write */
+	atomic_store(&written, 0);              /* over, and it did not close it */
+	if (!settle() || choice("usb0")->can != PKG_PLACE_READ_ONLY)
+		return no("usb0 can %d, not closed", choice("usb0")->can);
+	atomic_store(&written, 1);
+	if (!settle())
+		return false;
+	vol("a", "exfat", 1, 0), atomic_store(&written, 0);     /* closed by the next one */
 	return settle() && choice("usb0")->can == PKG_PLACE_YES;
 }
 /* 12a. Another drive with the mountinfo id and the device's name of the one before: seen by its mount's identity, and what is kept of a drive is
@@ -661,6 +669,8 @@ static bool t_marked(void)
 	plug(1, "b", "exfat", "/dev");
 	if (!settle() || as_opened)
 		return false;
+	if (choice("usb1")->can != PKG_PLACE_YES)
+		return no("usb1 can %d while it is written", choice("usb1")->can);
 	vol("b", "exfat", 0xB2, 0), atomic_store(&written, 0);
 	return settle() && (choice("usb1")->can == PKG_PLACE_YES || no("usb1 can %d after the write", choice("usb1")->can));
 }
@@ -697,6 +707,21 @@ static bool type_is(bool old)
 }
 static bool t_type(void) { return type_is(false); }
 static bool t_type_old(void) { return type_is(true); }
+/* 12f. Another drive with the mount number and the device's name of the one before, seen by its file system: its serial is where that one has it */
+enum { OLD_TYPE = 1u << 30 };           /* slow_io's control, no bit of PKG_LCTL_* */
+static bool t_type_other(void)
+{
+	io.ctl = ctl_now & OLD_TYPE ? SLOW_CTL_TYPE : 0;
+	vol("a", "exfat", 0xA1, 0);
+	plug(0, "a", "exfat", shm);
+	if (!settle() || !set("usb0"))
+		return false;
+	vol("a", "vfat", 0xB2, 0);
+	snprintf(mnt[0].type, sizeof mnt[0].type, "vfat");
+	sh("ln -sfn /dev %s/mnt/usb0", top);
+	mounts();
+	return settle() && now_is("", PKG_PLACE_MISSING) && ((l.s[0].serial == 0xB2 && !strcmp(choice("usb0")->fs, "FAT")) || no("%s, serial %X", choice("usb0")->fs, l.s[0].serial));
+}
 /* 13. Nothing is said missing before it was looked for */
 static bool t_known(void)
 {
@@ -751,6 +776,32 @@ static bool t_run(void)
 		return false;
 	going.at = COPY_RUNNING;                /* another run, on a drive: it is still gone */
 	return settle() && now_is("ext1", PKG_PLACE_MISSING);
+}
+/* 14a'. and not touched meanwhile, a call there could keep it from being taken off: read once for each time it is put back */
+static bool t_run_quiet(void)
+{
+	static struct copy_run going;
+	going.at = COPY_RUNNING;
+	plug(SLOW_SSD, "none", "btrfs", at("d"));
+	if (!settle() || !set("ext1"))
+		return false;
+	l.run = &going;
+	const unsigned was = atomic_load(&ssd_reads);
+	for (int i = 0; i < 5; i++)
+		if (!settle())
+			return false;
+	if (atomic_load(&ssd_reads) != was)
+		return no("asked %u times while it is worked on", atomic_load(&ssd_reads) - was);
+	pull(SLOW_SSD);
+	turn();
+	plug(SLOW_SSD, "none", "btrfs", at("d"));
+	for (int i = 0; i < 5; i++)
+		if (!settle())
+			return false;
+	const unsigned n = atomic_load(&ssd_reads);
+	going.at = COPY_ENDED;                  /* known at once: the next job of the queue starts in this turn */
+	pkg_loc_make(&l, &io);
+	return (l.view.known && now_is("ext1", PKG_PLACE_YES) && n > was) || no("known %d, asked %u times once it was put back", l.view.known, n - was);
 }
 /* 14b. never read before it was taken off: not known, so not said missing */
 static bool t_run_first(void)
@@ -973,9 +1024,11 @@ static const struct { const char *what; bool (*f)(void); unsigned ctl[4]; bool (
 	{ "marked by a write", t_marked, .ctl = { PKG_LCTL_ONCE, PKG_LCTL_OWN, PKG_LCTL_BEGAN } },
 	{ "a setting that cannot be read", t_unread, .ctl = { PKG_LCTL_ERROR } },
 	{ "a long file system name", t_type, .other = t_type_old },
+	{ "another file system with the same mount number", t_type_other, .ctl = { OLD_TYPE } },
 	{ "not known yet", t_known, .ctl = { PKG_LCTL_KNOWN } },
 	{ "the SSD while a delete works there", t_closed, .ctl = { PKG_LCTL_CLOSED } },
 	{ "the SSD while ariel_copy works there", t_run, .ctl = { PKG_LCTL_RUN, PKG_LCTL_EMPTY } },
+	{ "the SSD not touched while ariel_copy works there", t_run_quiet, .ctl = { PKG_LCTL_EMPTY } },
 	{ "the SSD taken off before it was read", t_run_first, .ctl = { PKG_LCTL_RUN } },
 	{ "no drive touched by the menu", t_thread, .other = t_thread_on_it },
 	{ "queue: the next jobs, installed", q_queue, .ctl = { PKG_LCTL_ID }, .other = q_follows },

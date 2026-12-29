@@ -48,7 +48,8 @@
 
 enum { SLOW_CTL_NEVER = 1u << 0,        /* control: no call is ever too long */
        SLOW_CTL_LATE = 1u << 1,         /* control: a job on a storage mounted anew is kept, its result used */
-       SLOW_CTL_FLAP = 1u << 2 };       /* control: one probe that succeeds ends the state, each one is told of */
+       SLOW_CTL_FLAP = 1u << 2,         /* control: one probe that succeeds ends the state, each one is told of */
+       SLOW_CTL_TYPE = 1u << 3 };       /* control: another file system with the same mount ID and device not seen */
 
 /* The menu's hold on one job. */
 struct slow_task {
@@ -341,7 +342,8 @@ static inline void slow_mounts_turn(struct slow_io *io, uint64_t now)
 	slow_mounts_parse(text, io->set.root, m);
 	for (int k = 0; k < SLOW_N; k++) {
 		struct slow_store *s = &io->s[k];
-		if (s->mounted == (m[k].id != 0) && s->id == m[k].id && !strcmp(s->dev, m[k].dev))
+		if (s->mounted == (m[k].id != 0) && s->id == m[k].id && !strcmp(s->dev, m[k].dev) &&
+		    (!strcmp(s->type, m[k].type) || io->ctl & SLOW_CTL_TYPE))
 			continue;
 		s->mounted = m[k].id != 0;
 		s->id = m[k].id;
