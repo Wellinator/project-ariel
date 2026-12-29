@@ -1174,10 +1174,11 @@ static bool c_usb_over(uint64_t ctl, char *why, size_t n)
 	from = UPD_S_USB;
 	const enum upd_fail f = begin(&r, UPD_OP_CHECK, V "drive 2|!end cancelled|#", ctl);
 	from = UPD_S_NETWORK;
-	const bool gone = kill(pid, 0) && errno == ESRCH;
+	bool gone = false;                      /* ended, and reaped by the turns */
 	heard = false;
-	for (int k = 0; gone && k < 2000 && !heard; k++) {
+	for (int k = 0; k < 2000 && !(gone && heard); k++) {
 		poll_it(&r, hear);
+		gone = kill(pid, 0) && errno == ESRCH;
 		usleep(2000);
 	}
 	put(go_path, "");
@@ -1260,7 +1261,7 @@ int main(int argc, char **argv)
 		{ "32 one source takes back only its own offer", c_back, { UPD_CTL_STALE, UPD_CTL_ANY_BACK } },
 		{ "33 every failure of a drive by its name, with its retry and its sentence", c_usb_failures, { UPD_CTL_ANY_STATUS } },
 		{ "34 a drive's sentences never speak of a network", c_usb_words, { UPD_CTL_NET_WORDS } },
-		{ "35 a check of the drives does not wait for the check at start", c_usb_over, { UPD_CTL_TAKE_ANY } },
+		{ "35 a check of the drives does not wait for the check at start", c_usb_over, { UPD_CTL_TAKE_ANY, UPD_CTL_ZOMBIE } },
 	};
 	unsigned seen = 0, controls = 0;
 	char why[1024];

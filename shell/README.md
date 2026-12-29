@@ -4673,7 +4673,7 @@ by its buttons (2026-12-27, `os/image/update-screen-test.sh`), on a card that dr
 (2026-12-28) the page asked the real GitHub twice and said that the server does not have the update (404: 0.1.0 has no manifest), and the
 setting was saved. Not judged: an update through the page on the board, and in `launcher.c` what is held during an install.
 
-Check of the state: `update_run_test`, 37 checks, 52 controls: against a stand-in (also killed, it or the process it started, while a child holds the lock), and every sequence of up to 4 operations with no process. Not judged: `launcher.c`'s loop (it needs the screen).
+Check of the state: `update_run_test`, 37 checks, 53 controls: against a stand-in (also killed, it or the process it started, while a child holds the lock), and every sequence of up to 4 operations with no process. Not judged: `launcher.c`'s loop (it needs the screen).
 
 ### A title's Patches: the title page and the Home menu (2026-12-27, the previews approved by the author)
 

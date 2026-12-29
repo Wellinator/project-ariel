@@ -182,6 +182,7 @@ enum {
 #define UPD_CTL_NET_WORDS  (1ull << 40)  /* the network's sentences for a drive */
 #define UPD_CTL_TAKE_ANY   (1ull << 41)  /* the check at start taken over by a check of the drives */
 #define UPD_CTL_FOUND_NET  (1ull << 42)  /* an install found at the start said to be the network's */
+#define UPD_CTL_ZOMBIE     (1ull << 43)  /* the check at start that was ended, never reaped */
 
 enum upd_op { UPD_OP_NONE, UPD_OP_CHECK, UPD_OP_DOWNLOAD, UPD_OP_INSTALL };
 static const char *const upd_op_word[] = { "", "check", "download", "install" };
@@ -275,6 +276,7 @@ struct upd_run {
 	char end[512];                  /* the end line, without "end " */
 	uint64_t look_ns, blind_ns;     /* lost: the next look; the first of the looks that failed, 0 none */
 	struct report_run run;
+	pid_t ended;                    /* the check at start that a check of the drives ended, not reaped yet; 0 none */
 	uint64_t ctl;
 };
 
@@ -405,11 +407,10 @@ static inline enum upd_fail upd_start(struct upd_run *r, enum upd_op op, enum up
 			r->run = quiet;
 		return UPD_F_START;
 	}
-	if (over) {                             /* the check at start: it has written nothing, and a killed process is gone at once */
+	if (over) {                             /* the check at start: it has written nothing and holds no lock, so its end is not waited for */
 		if (!quiet.reaped) {
 			kill(quiet.pid, SIGKILL);
-			while (waitpid(quiet.pid, NULL, 0) < 0 && errno == EINTR)
-				;
+			r->ended = quiet.pid;
 		}
 		if (quiet.fd >= 0)
 			close(quiet.fd);
@@ -593,9 +594,17 @@ static inline bool upd_look(struct upd_run *r, const char *dir, uint64_t now)
 	return true;
 }
 
+/* the check at start that was ended, once it is gone */
+static inline void upd_reap(struct upd_run *r)
+{
+	if (r->ended && !(r->ctl & UPD_CTL_ZOMBIE) && waitpid(r->ended, NULL, WNOHANG))
+		r->ended = 0;
+}
+
 static inline bool upd_poll(struct upd_run *r, const char *dir, uint64_t now, upd_log log)
 {
 	struct upd_lines a = { r, log };
+	upd_reap(r);
 	if (!upd_going(r) || !report_poll(&r->run, upd_line, &a))
 		return false;
 	upd_ended(r);
