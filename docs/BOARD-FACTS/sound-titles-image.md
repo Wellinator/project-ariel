@@ -281,3 +281,9 @@ unchanged.
   383 MB/s. The disk itself gives 111 MB/s. The largest one (over 100 GB, 272.6 GB of files, read from the disk with the reader of
   `4325669`): 1582 s, 172 MB/s of files, 277 files, none bad. One run each. Not measured: the mount (this image's kernel has no FUSE), several
   threads, small reads, the SSD.
+- **A package installed and mounted on the board** (2026-12-29, over ssh, the package track's test image `v0.1.1-87-g1f78760`, FUSE in the kernel, authorized for this
+  test). A 4.8 MB package of `pkg-make`, on console storage (the system's USB drive): installed, mounted by `image-mount`, its six files equal to the
+  source by SHA-256, read only, unmounted, deleted; no mount, process or file left. A PS5 game of 6.9 GB mounted from the USB hard disk, not installed: 0.92 s to mount, 1108 files
+  seen, read for 62 s through the mount with no error, about 109 MB/s from the disk (6.7 GB since the start, the disk's own rate); the server used 14.7 MB of memory, with no
+  capability and its seccomp filter on. **The internal SSD refused the write**: `ext1-write` found a log to replay in Bazzite's volume (its log_root is not 0), as it did on
+  2026-12-24 and on 2026-12-28 local time for the deletes asked for on the screen; Bazzite must be started and shut down once. Not measured: an install onto the SSD, a title started from its package.
