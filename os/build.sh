@@ -615,13 +615,14 @@ image_checks() {
     elif grep -qF "FAIL BOOTX64.EFI has the MZ and PE headers" <<<"$out" \
          && grep -qF "FAIL BOOTX64.EFI is the built boot loader" <<<"$out" \
          && grep -qF "FAIL the system file has the MZ and PE headers" <<<"$out" \
-         && grep -qF "FAIL the system file is the built bzImage" <<<"$out" \
+         && grep -qF "FAIL the system file is the built one" <<<"$out" \
          && [ "$(grep -c '^FAIL' <<<"$out")" = 4 ]; then
         echo "PASS control: the loader and the system file with their MZ zeroed fail (4 checks, the rest pass)"
     else echo "FAIL control: failed, but not only on the two EFI files"; grep '^FAIL' <<<"$out"; bad=$((bad+1)); fi
 
     # 11b. Control: 0.1.0's layout (BOOTX64.EFI the kernel), an entry with a try counter and a loader.conf
-    #      with a "default" line, together: each fails its own check, and nothing else.
+    #      with a "default" line, together: each fails its own check, and so does the room, a third copy of the
+    #      system file being there (76.8 MB since it carries the CJK fonts); nothing else.
     if out="$(run_in "$esp_ctl
                       mcopy -o -i \$e bzImage ::EFI/BOOT/BOOTX64.EFI
                       mren -i \$e ::loader/entries/\$c \${c%.conf}+3.conf
@@ -632,8 +633,9 @@ image_checks() {
          && grep -qF "FAIL BOOTX64.EFI has the MZ and PE headers of an EFI application, and is no kernel" <<<"$out" \
          && grep -qF "FAIL loader/entries: that system's entry alone, with no try counter" <<<"$out" \
          && grep -qF "FAIL loader.conf: " <<<"$out" \
-         && [ "$(grep -c '^FAIL' <<<"$out")" = 4 ]; then
-        echo "PASS control: the kernel as BOOTX64.EFI, a counted entry and a default line fail (4 checks, the rest pass)"
+         && grep -q "^FAIL ESP room: " <<<"$out" \
+         && [ "$(grep -c '^FAIL' <<<"$out")" = 5 ]; then
+        echo "PASS control: the kernel as BOOTX64.EFI, a counted entry and a default line fail (5 checks, the rest pass)"
     else echo "FAIL control: failed, but not only on the boot files"; grep '^FAIL' <<<"$out"; bad=$((bad+1)); fi
 
     # 12. Control: the initramfs search must miss a cpio the kernel does not carry. The same image
