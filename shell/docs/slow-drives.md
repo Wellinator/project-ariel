@@ -155,9 +155,9 @@ stuck drive they wait for it. `kill -TERM 1` (restart) and `kill -USR2 1` (power
   without a stuck USB drive, keeps a file written with no `fsync`; `ext1-write end` beside a stuck drive.
 - Not run by a test: `launcher.c`'s own loop (it needs the screen), and a real drive in state D.
 
-## Every function with file calls, locks or waits for a process (136)
+## Every function with file calls, locks or waits for a process (139)
 
-`menu_calls.py --list` prints it. 38 run on a job, 41 on console storage or system files, 6 only at
+`menu_calls.py --list` prints it. 40 run on a job, 41 on console storage or system files, 7 only at
 the start, 10 only by the tests. 33 take a lock (`pthread_mutex_lock`): none is held during a call that
 can reach a drive. 8 look whether a process ended: each `waitpid` has `WNOHANG` (one without is listed as
 `waitpid_waits`; there is none).
