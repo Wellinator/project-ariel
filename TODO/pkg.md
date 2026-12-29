@@ -34,6 +34,8 @@ Location setting and the Package Installer's state for both formats; the landing
       in its slot have no identity check yet (`ariel_copy --to` is for install only; a small change). Open in it: `no-space` of console storage, when another location was chosen, names the wrong storage;
       Storage's `busy` toast says "is copying" during an install; deleting a package's file needs a new `ariel_copy` operation (`delete-package`: the lock, a regular file directly in a source's folder,
       compared with the one the question was on by mount, inode, size and time, the drive's write window, never NTFS, never a file in the queue).
+      The queue's second review: PASS at `c354b1a`; two low points left: an install whose last folder `fsync` fails is told `done` where `maybe` would be honest; a move
+      without `--to` relies on `usb-write end` alone to see a swapped drive before its source goes. The test image's boot test: 398 passed, 1 not reached in its 120 s on a busy PC (`twob`), to run again.
       Accepted in the list for now (review of `7d644cf`, all low): an icon that fails at the first look is not tried again; a `param.json` that cannot be read gives `not-a-title`, not `io`;
       a drive failing midway through its folder shows only the files that were read; a look under way when another job finds the drive silent becomes `io 0` until the page opens again.
 - [~] **The UI contract**: `sdk/CONTRACT-package-installer.md`, a draft; the author reads it, answers its section 10, then it goes to the UI track.
