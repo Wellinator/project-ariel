@@ -399,9 +399,10 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part I, Phase 6: the mini syste
             update (`sdk/PROPOSAL-font.md`, Amendment 1; `os/README/packages.md`). Built 2026-12-28, checked in QEMU. Reviewed.
             Left: a QEMU case for the launcher's log not saved while an update holds the boot partition (`os/init/init.c`,
             `UPDATE_LOCK`); on the board, a title that opens a CJK set.
-      - [ ] The CJK fonts inside the `.efi`, so that every update brings them (`sdk/PROPOSAL-font.md`, Amendment 2; `os/README/boot-fonts.md`).
-            Built 2026-12-28, checked in QEMU, from 0.1.1 too. Reviewed the same day (PASS). Left: on the board, before a release: the
-            firmware starts the bigger file, the start's time beside 0.1.1's, the time to write the fonts, an update from 0.1.1
+      - [x] The CJK fonts inside the `.efi`, so that every update brings them (`sdk/PROPOSAL-font.md`, Amendment 2; `os/README/boot-fonts.md`).
+            Built 2026-12-28, checked in QEMU, from 0.1.1 too. Reviewed the same day (PASS). On
+            the board, 2026-12-29, over the published 0.1.1: started, written in 21 s, marked good (`os/README/boot-fonts.md`).
+            Not measured: the firmware's time to read the bigger file
       - [ ] Before a CJK font changes: remove from the boot partition the fonts neither installed system lists (another set does not fit)
       - [ ] A power off asked while the first start writes the fonts waits for them (about 24 s by estimate, system on trial): PID 1
             should end `boot-fonts` then; the next start writes them again

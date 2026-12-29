@@ -994,6 +994,8 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part III, title D (a large open
               `scePadRead` for one record every 25 ms, and got the oldest of a queue of 64. Fixed: the
               newest for a read of one record (`research/clean-room/pad.md` 4.6). Played the same
               day: "much better" (the author)
+        - [x] **Played on the joined tree** (the author, 2026-12-29, image `v0.1.1-15-g4095911`, titles I and D): "everything
+              worked perfectly". Title D: 2623 s until the author closed it, no trap, 86,686 flips
         - [x] **Stopped at a talk with an NPC** (the author's play, 2026-12-28, 490 s into the run): AR-203
               `sceAgcDriverSubmitDcb`: "the pixel shader at 0x22162ec100: no end within 65536 bytes". The
               flat-slot scan (`agc_flat_slot.c`) reads a program to its end; its 64 KiB (`SCAN_MAX`) is

@@ -71,5 +71,10 @@ the firmware reads as fast as Linux, which is not known, and the first start's f
 (33.2 MB read, 57.7 MB written and read back) and their unpacking (2.7 s on a PC).
 
 Checked: `os/image/boot-fonts-test.sh` (QEMU: written, cut, no room, a drive that takes no write, the fonts damaged, from 0.1.1) and
-`os/image/update-test.sh` parts 8 and 9 (a folder in place of the partition, a cut at every write). Not seen on the board: its firmware
-starting a file with data after the EFI program, and the times above.
+`os/image/update-test.sh` parts 8 and 9 (a folder in place of the partition, a cut at every write).
+
+**On the board, 2026-12-29** (`v0.1.1-15-g4095911`, sent by `ariel sync` to the 29 GiB drive with the published 0.1.1 on it):
+the firmware starts the file with the fonts after the EFI program; "ready" at 17.1 s of the kernel's clock (17.2 s on 0.1.1;
+the firmware's own reading of the bigger file is before that clock and was not measured); the three fonts written and read
+back in 21 s, the launcher already up; marked good at 77 s. The author then played title I, whose start opens CJK sets:
+no fault seen.
