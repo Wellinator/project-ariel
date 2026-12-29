@@ -17,12 +17,15 @@
  *                launcher started with stdin or stdout closed would otherwise get them there, and the child's dup2
  *                onto 1 of an fd already 1 keeps its close-on-exec: the helper would start with no stdout)
  *                An install ("install <package file> <target>", the Package Installer's: launcher/pkg_queue.h, which
- *                also tells its end) goes the same way
+ *                also tells its end) goes the same way, with "--to <mount>:<file system>", the very drive it was asked
+ *                for (copy_start_to). Every signal is blocked from before the fork until the child has the defaults
+ *                back: a cancel sent at once would else run the launcher's own handler in the child, and be lost
  *   copy_poll    one turn of the menu loop: what the pipe holds now (at most COPY_READS reads, never a wait),
  *                cut into lines (a partial line kept for the next read; a line longer than the buffer dropped
  *                whole), each line taken; then waitpid(WNOHANG). Returns the events of the turn (COPY_EV_*)
  *   copy_cancel  SIGTERM (then SIGCONT, so a helper stopped by SIGSTOP sees it): the helper removes its staging
- *                folder and ends "end cancelled"
+ *                folder and ends "end cancelled". One that dies of it before it can take it (it had begun nothing) is
+ *                "cancelled" too
  *   copy_pause   the pause while a title plays (sdk/PROPOSAL-title-copy.md 3A; DESIGN.md "Storage"): SIGSTOP when a
  *                title starts, SIGCONT when it ends, as copy_pause_plan decides (below)
  *
@@ -165,6 +168,8 @@ enum {
 	COPY_WCTL_NO_UNCLEAN = 1u << 24,        /* copy_window_of: the SSD's log to replay read as "could not be opened" */
 	COPY_WCTL_NO_BLOCKS = 1u << 25,         /* copy_line: a package's blocks ignored, as before they were a line */
 	COPY_WCTL_INSTALL_TOAST = 1u << 26,     /* copy_end_toast: an install's end told here too, in a copy's words */
+	COPY_WCTL_TERM_LOST = 1u << 27,         /* copy_poll: a helper that a cancel ended before it began is "lost" */
+	COPY_WCTL_PLACED_OK = 1u << 28,         /* copy_placed_of: an install is in its place only with an end that says so */
 };
 
 enum copy_op { COPY_OP_COPY, COPY_OP_MOVE, COPY_OP_DELETE, COPY_OP_SWEEP, COPY_OP_NESTED, COPY_OP_INSTALL, COPY_NOPS };
@@ -447,10 +452,12 @@ static inline int copy_fd_high(int fd)
 	return h;
 }
 
-/* Starts "<prog> --root <root> [--with-nested <with>] [--at <mnt>:<ino>] <op> [folder [target]]" (folder NULL for sweep,
- * target NULL for delete, nested and sweep; with < 0, mnt 0: no option). 0, or -1 with why in err (nothing started). */
-static inline int copy_start_at(struct copy_run *r, const char *prog, const char *root, enum copy_op op, const char *folder,
-                                const char *target, long with, uint64_t mnt, uint64_t ino, unsigned ctl, char *err, size_t errn)
+/* Starts "<prog> --root <root> [--with-nested <with>] [--at <mnt>:<ino>] [--to <to_mnt>:<to_fs>] <op> [folder [target]]"
+ * (folder NULL for sweep, target NULL for delete, nested and sweep; with < 0, mnt 0, to_mnt and to_fs 0: no option). 0, or -1
+ * with why in err (nothing started). */
+static inline int copy_start_to(struct copy_run *r, const char *prog, const char *root, enum copy_op op, const char *folder,
+                                const char *target, long with, uint64_t mnt, uint64_t ino, uint64_t to_mnt, uint64_t to_fs,
+                                unsigned ctl, char *err, size_t errn)
 {
 	copy_init(r);
 	r->ctl = ctl;
@@ -480,8 +487,8 @@ static inline int copy_start_at(struct copy_run *r, const char *prog, const char
 			close(p[1]);
 		return -1;
 	}
-	const char *argv[12];
-	char nw[24], at[48];
+	const char *argv[14];
+	char nw[24], at[48], to[48];
 	unsigned a = 0;
 	argv[a++] = prog;
 	argv[a++] = "--root";
@@ -496,13 +503,23 @@ static inline int copy_start_at(struct copy_run *r, const char *prog, const char
 		argv[a++] = "--at";
 		argv[a++] = at;
 	}
+	if (to_mnt || to_fs) {
+		snprintf(to, sizeof to, "%llu:%llu", (unsigned long long)to_mnt, (unsigned long long)to_fs);
+		argv[a++] = "--to";
+		argv[a++] = to;
+	}
 	argv[a++] = copy_op_word[op];
 	if (op != COPY_OP_SWEEP)
 		argv[a++] = folder;
 	if (copy_op_to(op))
 		argv[a++] = target;
 	argv[a] = NULL;
+	sigset_t all, was;
+	sigfillset(&all);
+	sigprocmask(SIG_SETMASK, &all, &was);
 	const pid_t pid = fork();
+	if (pid)
+		sigprocmask(SIG_SETMASK, &was, NULL);
 	if (pid < 0) {
 		snprintf(err, errn, "fork: %s", strerror(errno));
 		close(p[0]);
@@ -510,13 +527,12 @@ static inline int copy_start_at(struct copy_run *r, const char *prog, const char
 		return -1;
 	}
 	if (!pid) {                     /* the child: async-signal-safe calls only (the launcher has threads) */
-		sigset_t none;
-		sigemptyset(&none);
-		if (!(ctl & COPY_CTL_KEEP_MASK))
-			sigprocmask(SIG_SETMASK, &none, NULL);
 		static const int sigs[] = { SIGTERM, SIGINT, SIGHUP, SIGPIPE };
 		for (unsigned k = 0; k < sizeof sigs / sizeof sigs[0]; k++)
 			signal(sigs[k], SIG_DFL);
+		sigset_t none;
+		sigemptyset(&none);
+		sigprocmask(SIG_SETMASK, ctl & COPY_CTL_KEEP_MASK ? &was : &none, NULL);
 		const int dn = open("/dev/null", O_RDONLY);
 		if (dn < 0 || dup2(dn, 0) < 0 || dup2(p[1], 1) < 0)
 			_exit(127);
@@ -538,6 +554,11 @@ static inline int copy_start_at(struct copy_run *r, const char *prog, const char
 	r->op = op;
 	snprintf(r->target, sizeof r->target, "%s", copy_op_to(op) ? target : "");
 	return 0;
+}
+static inline int copy_start_at(struct copy_run *r, const char *prog, const char *root, enum copy_op op, const char *folder,
+                                const char *target, long with, uint64_t mnt, uint64_t ino, unsigned ctl, char *err, size_t errn)
+{
+	return copy_start_to(r, prog, root, op, folder, target, with, mnt, ino, 0, 0, ctl, err, errn);
 }
 static inline int copy_start_with(struct copy_run *r, const char *prog, const char *root, enum copy_op op,
                                   const char *folder, const char *target, long with, unsigned ctl, char *err, size_t errn)
@@ -653,6 +674,10 @@ static inline unsigned copy_poll(struct copy_run *r)
 		ev |= copy_line(r, r->buf);
 		r->n = 0;
 	}
+	/* ariel_copy takes SIGTERM before it touches anything: one that died of ours had not come to that */
+	if (!r->end_line && r->term && !r->version && WIFSIGNALED(r->wstatus) && WTERMSIG(r->wstatus) == SIGTERM &&
+	    !(r->wctl & COPY_WCTL_TERM_LOST))
+		copy_set_end(r, "cancelled", "");
 	if (!r->end_line && !(r->ctl & COPY_CTL_NO_LOST)) {
 		char d[32];
 		if (WIFSIGNALED(r->wstatus))
@@ -947,6 +972,22 @@ static inline bool copy_win_done(const struct copy_win *w)
 {
 	return (w->at == COPY_WIN_OPEN || w->at == COPY_WIN_MARKED || w->at == COPY_WIN_RESTART) && !w->kept;
 }
+/* Whether an install's title is in its place, whatever its end was. ariel_copy says "state swapping" before the rename and
+ * "state closing" once that is done and on the disk, so: YES with an ok, after "closing", or with a window's end that
+ * copy_win_done takes. MAYBE when it was cut between the two (killed, or its drive pulled): the title may be there. NO before
+ * "swapping", and when ariel_copy itself says that the rename failed. */
+enum copy_placed { COPY_PLACED_NO, COPY_PLACED_MAYBE, COPY_PLACED_YES };
+static inline enum copy_placed copy_placed_of(const struct copy_run *r)
+{
+	const struct copy_win w = copy_window_of(r->status, r->detail, r->why, r->wctl);
+	if (!strcmp(r->status, "ok") || copy_win_done(&w))
+		return COPY_PLACED_YES;
+	if (r->wctl & COPY_WCTL_PLACED_OK)
+		return COPY_PLACED_NO;
+	if (!strcmp(r->state, "closing"))
+		return COPY_PLACED_YES;
+	return !strcmp(r->state, "swapping") && (!strcmp(r->status, "lost") || w.at == COPY_WIN_GONE) ? COPY_PLACED_MAYBE : COPY_PLACED_NO;
+}
 /* The toast of such an end (to, from: copy_toast_text's). An open drive goes read only at the next begin (a dead owner's
  * window is closed first) or when the console is turned off (os/init/init.c unmounts every drive), which is what the
  * line asks for. false: the end is not the window's. */
@@ -1014,14 +1055,16 @@ static inline bool copy_end_toast(const struct copy_run *r, unsigned ev, const c
 /* What an ended run does: an ok end of a copy, a move or a delete (or its work done and its drive not closed) reads the library again (now, whether the homebrew
  * roots are followed or not, --auto too) and accepts it empty (the last title deleted or moved away); a delete's ok
  * closes the page of the title deleted (page_on_it); any other end, and the start's sweep, only leave the progress
- * (the library as it was). The cancel question closes on every end. */
+ * (the library as it was). The cancel question closes on every end. An install reads it again when its title is, or may be,
+ * in its place. */
 struct copy_end_plan { bool reload, accept_empty, close_page, close_question; };
 static inline struct copy_end_plan copy_end_plan_of(const struct copy_run *r, bool page_on_it, unsigned ctl)
 {
 	const struct copy_win w = copy_window_of(r->status, r->detail, r->why, r->wctl);
 	const bool ok = ((!strcmp(r->status, "ok") || copy_win_done(&w)) && r->op != COPY_OP_SWEEP) ||
 	                (ctl & COPY_CTL_RELOAD_ANY);
-	struct copy_end_plan p = { ok, ok, ok && r->op == COPY_OP_DELETE && page_on_it, true };
+	const bool placed = r->op == COPY_OP_INSTALL && copy_placed_of(r) != COPY_PLACED_NO;
+	struct copy_end_plan p = { ok || placed, ok, ok && r->op == COPY_OP_DELETE && page_on_it, true };
 	return p;
 }
 

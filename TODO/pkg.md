@@ -30,7 +30,8 @@ Location setting and the Package Installer's state for both formats; the landing
       run), such a title starts with no Patches rows. To decide: look at them while it is mounted, or when it is installed.
 - [ ] **Before landing:** `slow_drive_test` fails on a busy PC, on `main` as here (2026-12-29: 4 of 4 on each under the same load, 6 of 6 passed here with it quieter): run the
       full check with the PC free. One failure of `copy_test.sh` section 12 ("the first line, the total and the states of a copy") was seen now and then: the test's own random image, fixed in `fd3f5aa`.
-      The queue (`shell/launcher/pkg_queue.h`): written 2026-12-29, in review, not wired. Open in it: `no-space` of console storage, when another location was chosen, names the wrong storage;
+      The queue (`shell/launcher/pkg_queue.h`): written 2026-12-29, in review, not wired. For the wiring: `pkg_queue_turn` right after `copy_poll`, before `copy_wait_go`; the job's drives (`pkg_queue_stores`) among those probed. Copy and move to a drive swapped
+      in its slot have no identity check yet (`ariel_copy --to` is for install only; a small change). Open in it: `no-space` of console storage, when another location was chosen, names the wrong storage;
       Storage's `busy` toast says "is copying" during an install; deleting a package's file needs a new `ariel_copy` operation (`delete-package`: the lock, a regular file directly in a source's folder,
       compared with the one the question was on by mount, inode, size and time, the drive's write window, never NTFS, never a file in the queue).
       Accepted in the list for now (review of `7d644cf`, all low): an icon that fails at the first look is not tried again; a `param.json` that cannot be read gives `not-a-title`, not `io`;

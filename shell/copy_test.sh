@@ -1306,7 +1306,7 @@ I="$R/mnt/usb0/A Game.exfat"; image "$I" PPSA00070
 check "install: 'end ok', the image whole and its sce_sys files, nothing unpacked, the drive never written" \
     "$([ $rc = 0 ] && installed "$I" "$A/PPSA00070" && [ ! -s "$log" ] && nostage && unmounted && echo ok)" "$out"
 check "install: the first line, the total and the states of a copy" \
-    "$(head -1 "$T/out" | grep -qx "ariel-copy 1 install PPSA00070 $I" && grep -qx "total $((3000000 + $(cat "$I.d"/sce_sys/*.* | wc -c))) 3" "$T/out" && [ "$(grep '^state' "$T/out" | tr '\n' ' ')" = "state copying state syncing state swapping " ] && echo ok)" "$out"
+    "$(head -1 "$T/out" | grep -qx "ariel-copy 1 install PPSA00070 $I" && grep -qx "total $((3000000 + $(cat "$I.d"/sce_sys/*.* | wc -c))) 3" "$T/out" && [ "$(grep '^state' "$T/out" | tr '\n' ' ')" = "state copying state syncing state swapping state closing " ] && echo ok)" "$out"
 check "install: the image unmounted before it is copied: mounted once, unmounted once" "$([ "$(wc -l < "$IMLOG")" = 2 ] && tail -1 "$IMLOG" | grep -qx -- "-u install" && echo ok)" "$(cat "$IMLOG")"
 inst "$I" console
 check "install again: 'end exists', the installed one kept" "$([ $rc = 1 ] && [ "$last" = "end exists $A/PPSA00070" ] && installed "$I" "$A/PPSA00070" && unmounted && echo ok)" "$out"
@@ -1408,7 +1408,7 @@ pic" ] && [ ! -s "$IMLOG" ] && [ ! -s "$log" ] && nostage && alone && echo ok)" 
 sz=$(($(wc -c < "$U/five.pkg") + $(cat "$D"/sce_sys/* | wc -c)))
 u5="$(sed -n 's/^blocks [1-9][0-9]* //p' "$T/out")"
 check "package: the lines of a copy" "$(head -1 "$T/out" | grep -qx "ariel-copy 1 install PPSA00080 $U/five.pkg" && grep -qx "total $sz 4" "$T/out" && [ "$last" = "end ok $sz 4" ] && grep -qx "progress $sz $sz -" "$T/out" &&
-    [ "$(grep '^state' "$T/out" | tr '\n' ' ')" = "state copying state syncing state swapping " ] && echo ok)" "$out"
+    [ "$(grep '^state' "$T/out" | tr '\n' ' ')" = "state copying state syncing state swapping state closing " ] && echo ok)" "$out"
 pinst "$U/five.pkg" console
 check "package again: 'end exists', the installed one kept" "$([ $rc = 1 ] && [ "$last" = "end exists $D" ] && cmp -s "$U/five.pkg" "$D/app.pkg" && nostage && echo ok)" "$out"
 pinst "$U/four.pkg" console; F="$A/CUSA00080"
@@ -1545,6 +1545,43 @@ for k in 5:five:0 4:four:1; do
         check "PS$k, block $b of 0 to $((blocks - 1)) damaged: 'damaged' while it is copied" "$([ "$last" = "end damaged" ] && grep -q "^why pkg-check: a block does not match.*(block $b)$" "$T/out" && nostage && alone && [ -z "$(ls "$A" | grep 00080)" ] && echo ok)" "$(cat "$T/out")"
     done
 done
+
+# --to: the drive an install was asked for. Another in its slot is never written, whenever it came there: before the start, while
+# usb-write opens it, in the middle of the copy (then even with a whole copy of that name on it, left by a run before). (A mount of
+# its own as the option gives it: pkg_queue_test, which reads the mount id. Here the file system's: statfs's f_fsid)
+to="$(mktemp -d /dev/shm/copy-test-XXXXXX)"; trap 'rm -rf "$T" "$S" "$to"' EXIT
+other="$to/other"; fsid() { python3 -I -c 'import os,sys; print(os.statvfs(sys.argv[1]).f_fsid)' "$1"; }
+to1="0:$(fsid "$R/mnt/usb1")"; cp "$U/five.pkg" "$X"
+fresh() { rm -rf "$other" "$R/was"; mkdir -p "$other"; [ ! -L "$R/mnt/usb1" ] || rm "$R/mnt/usb1"; rm -rf "$R/mnt/usb1"; mkdir "$R/mnt/usb1"; }
+taken() { mv "$R/mnt/usb1" "$R/was" && ln -s "$other" "$R/mnt/usb1"; }
+tinst() { run --pkg-check "$PC" --to "$1" install "$X" "$2"; }
+clear1() { [ -z "$(ls -A "$other")" ] && [ -z "$(ls -A "$R/was" 2>/dev/null)" ] && nostage && alone; }
+[ "$(fsid "$R/mnt/usb1")" != "$(fsid "$to")" ] || fail "--to: both folders are on one file system: nothing would be judged"
+fresh; : > "$log"; tinst "$to1" usb1
+check "--to, the right one: installed, the drive opened and closed once" "$([ $rc = 0 ] && cmp -s "$X" "$R/mnt/usb1/PPSA00080/app.pkg" && [ "$(tr '\n' ' ' < "$log")" = "1 begin 1 end " ] && echo ok)" "$out"
+gone_before() { fresh; taken; : > "$log"; tinst "$to1" usb1; seen="$([ $rc = 1 ] && [ "$last" = "end target-gone" ] && clear1 && [ ! -s "$log" ] && echo ok)"; }
+gone_before; check "--to, another drive there: 'end target-gone', it is not even opened" "$seen" "$out"
+ARIEL_COPY_CTL=any-to gone_before
+if [ -z "$seen" ] && [ -f "$other/PPSA00080/app.pkg" ]; then pass; else fail "control: with --to not compared the title is on the other drive"; echo "$out"; ctl_bad=1; fi; nctl=$((nctl + 1))
+fresh; rmdir "$R/mnt/usb1"; tinst "$to1" usb1; check "--to, no drive there: 'end target-gone'" "$([ "$last" = "end target-gone" ] && echo ok)" "$out"
+fresh; tinst 1:0 usb1; check "--to another mount: 'end target-gone', nothing written" "$([ "$last" = "end target-gone" ] && [ -z "$(ls -A "$R/mnt/usb1")" ] && echo ok)" "$out"
+printf '#!/bin/sh\necho "$1 $2" >> "%s"\n[ $2 = end ] || { mv "%s/mnt/usb1" "%s/was"; ln -s "%s" "%s/mnt/usb1"; }\n' "$log" "$R" "$R" "$other" "$R" > "$T/usb-swap"; chmod 0755 "$T/usb-swap"
+fresh; : > "$log"; "$bin" --root "$R" --usb-write "$T/usb-swap" --pkg-check "$PC" --to "$to1" install "$X" usb1 > "$T/out" 2>&1; last="$(tail -1 "$T/out")"
+check "--to, the drive changed while it is opened: 'end target-gone', the window closed" "$([ "$last" = "end target-gone" ] && clear1 && [ "$(tr '\n' ' ' < "$log")" = "1 begin 1 end " ] && echo ok)" "$(cat "$T/out")"
+for c in "" ",fail-sync,sync-every=2048"; do      # the drive that was held still takes the writes, and one that does not
+    fresh; mkdir -p "$other/.copy-PPSA00080/sce_sys"; cp "$X" "$other/.copy-PPSA00080/app.pkg"; before="$(files "$other")"
+    ARIEL_COPY_CTL="hold=1048576$c" setsid "$bin" --root "$R" --usb-write "$T/usb-write" --pkg-check "$PC" --to "$to1" install "$X" usb1 > "$T/out" 2>&1 & p=$!
+    for i in $(seq 1 6000); do case "$(sed 's/.*) //' /proc/$p/stat 2>/dev/null)" in T* | Z* | "") break ;; esac; sleep 0.01; done
+    there="$(ls -A "$R/mnt/usb1" | grep -cx .copy-PPSA00080)"; taken; ended
+    check "--to, the drive changed in the middle${c:+, its writes failing}: 'end target-gone', the other as it was, nothing left on the first" \
+        "$([ "$there" = 1 ] && [ "$last" = "end target-gone" ] && [ "$(files "$other")" = "$before" ] && [ ! -e "$other/PPSA00080" ] && [ -z "$(ls -A "$R/was")" ] && echo ok)" "$(cat "$T/out")"
+done
+fresh; tinst "0:$(fsid "$R/mnt/ext1")" usb2; check "--to and NTFS: read-only as ever" "$([ "$last" = "end read-only ntfs3" ] && echo ok)" "$out"
+for o in 5 0:0 1:2x; do tinst $o usb1; check "--to $o is no drive: usage" "$([ $rc = 2 ] && echo ok)" "$out"; done
+run --to "$to1" copy "$R/mnt/usb0/none" usb1; check "--to is install's alone: usage" "$([ $rc = 2 ] && echo ok)" "$out"
+ARIEL_COPY_CTL=fail-dirsync tinst "$to1" usb1
+check "the title's entry not known to be on the disk: no 'state closing'" "$([ $rc = 0 ] && ! grep -q "^state closing" "$T/out" && echo ok)" "$out"
+fresh; rm -rf "$to"
 
 # its rights, while it works
 cp "$U/five.pkg" "$X"; hold 1048576; s="$(cat "/proc/$(checkers | head -1)/status")"; kill $p; ended

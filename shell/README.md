@@ -2977,7 +2977,7 @@ ariel_copy [--root R] [--usb-write P] [--ext1-write E] copy   <title folder> con
 ariel_copy [--root R] [--usb-write P] [--ext1-write E] move   <title folder> console|usb<N>|ext1
 ariel_copy [--root R] [--usb-write P] [--ext1-write E] delete <title folder>
 ariel_copy [--root R] nested <title folder>
-ariel_copy [--root R] [--usb-write P] [--ext1-write E] [--image-mount M] [--pkg-check C] [--passcode W] install <image or package file> console|usb<N>|ext1
+ariel_copy [--root R] [--usb-write P] [--ext1-write E] [--image-mount M] [--pkg-check C] [--passcode W] [--to <mount>:<file system>] install <image or package file> console|usb<N>|ext1
 ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
 ```
 
@@ -3007,6 +3007,11 @@ ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
   `why`: a name that is not a plain one or that comes twice (case ignored, as a drive does), more than 256 files, a file of `sce_sys` over 32 MiB. The
   sums of the sizes stop at 2^63 - 1 and never wrap, for every operation. Its stderr is kept in memory, 64 KiB at most, and printed like a
   helper's: control characters as `?`, its last line in `why` when it failed.
+- **`--to`** (`install` only, since 2026-12-29): the very drive it was asked for, by its mount (`usb-write`'s remount keeps it) or, for `ext1`, which
+  its helper mounts anew, by its file system (`statfs` `f_fsid`; both as `launcher/place.h` reads them; 0: not compared). Compared once the target's folder is open,
+  once its drive is, and right before the swap. Another drive there, or none, ends `target-gone`: nothing is written on it.
+- **The target's folder is opened once** (since 2026-12-29, every operation that writes one) and all that is made, renamed or removed there goes by that
+  descriptor, so a drive changed in its slot while a copy is paused gets none of it. It is closed before the drive's `end`.
 - **How it copies:** into `.copy-<titleId>` on the target (the library and the scanner skip names
   starting with `.`), each file's length compared with the source's right after it is written
   (`fstat`), then one `rename` to the final name. On console storage a link of that name (the title
@@ -3149,7 +3154,7 @@ ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
 | `ariel-copy 1 <op> <titleId or -> <resolved source or ->` | first |
 | `total <bytes> <files>` | the regular files' lengths, before any writing |
 | `blocks <image blocks> <with no digest>` | `install` of a package, after `total` (since 2026-12-29): the 64 KiB blocks of its image, and those it has no digest for, which the copy cannot check (0 for PS5). A kind added to version 1: a reader that does not know it ignores it |
-| `state copying` / `syncing` / `swapping` / `deleting` / `closing` / `sweeping` | at each phase; `closing` (since 2026-12-23): the last file of a delete, or of a move's delete, is gone, and what is left is the drive's sync and close |
+| `state copying` / `syncing` / `swapping` / `deleting` / `closing` / `sweeping` | at each phase; `closing` (since 2026-12-23): the last file of a delete, or of a move's delete, is gone, and what is left is the drive's sync and close. An `install`'s (since 2026-12-29): the title is in its place and on the disk, whatever comes after |
 | `removed <files gone> <files>` | since 2026-12-23, after `state deleting`: 0 first, then at most one each 100 ms, the last one where the removal stopped (all of them before `closing`). A sweep prints none |
 | `progress <bytes done> <bytes total> <file, relative to the title folder>` | at most one each 100 ms while copying, and `progress <total> <total> -` at its end |
 | `swept <path>` | a leftover removed |
@@ -3177,6 +3182,7 @@ ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
 | `unknown-format` | 1 | `install`: neither an exFAT image nor a package Ariel knows |
 | `damaged` | 1 | `install`: the image or package is cut, the kernel refuses its file system, or a block of the package is not what its digest says, before the copy or in its middle (the reason in `why`) |
 | `encrypted-store`, `encrypted-image`, `incomplete-split`, `update-not-supported`, `add-on-not-supported` | 1 | `install`: a package Ariel does not install, before anything is written (`sdk/PROPOSAL-pkg-install.md`, "The state contract") |
+| `target-gone` | 1 | `install` with `--to`: that storage is not there any more, or another is in its place |
 | `source-gone` | 1 | `install`: no such file; a read failed and the title's `eboot.bin` is no longer there (a drive pulled) |
 | `cancelled` | 1 | a signal |
 | `io <errno> <what>` | 1 | anything else |
@@ -4776,15 +4782,20 @@ A drive that stops while a file is opened is imitated (an `open` that does not r
   looks at no file. A location or a source that does not answer is `location-missing` or `source-gone`. The room compared is the location's now, without what
   the jobs before it will take: `ariel_copy` looks again at the job's turn.
 - **Asked for twice:** a file or a title id that is in the queue is `busy`, and the job there stays as it was. So is a full queue (64), and a row still `reading`.
-- **Turn:** `pkg_queue_turn`, after `slow_turn` and after the `copy_poll` of the launcher's one `struct copy_run`. It starts the next job when nothing
-  runs there and the caller does not `hold` it (a title open, the report being saved, the start's sweep, an answer of Storage that waits, the launcher's stop, the
-  library being read again), one turn after the last run ended, so that the mounts are read in between. It returns each job that ended, once.
+- **Turn:** `pkg_queue_turn`, after `slow_turn` and right after the `copy_poll` of the launcher's one `struct copy_run`, before Storage can start one there. It starts the next job when nothing
+  runs there and the caller does not `hold` it (a title open, the report being saved, the start's sweep, an answer of Storage that waits, a delete's end held
+  on the screen for a second, the launcher's stop, the library being read again), one turn after the last run ended, so that the mounts are read in between. It returns each job that ended, once.
+  Two things do not depend on the caller: a run that is not the job's is never read or signalled, and nothing starts for a second after a delete that ended ok.
 - **What is drawn:** `job[0 .. n - 1]`, the running one first; `pkg_queue_mark` gives a row its `queued` (with its place) or `installing`.
-- **Cancel:** `pkg_queue_cancel`, by source and file. No for a job that is `finishing`. The end comes from a turn.
+- **Cancel:** `pkg_queue_cancel`, by source and file. No for a job that is `finishing`, unless it is paused. The end comes from a turn. A cancel that comes before
+  `ariel_copy` takes signals is `cancelled` too (`copy_run.h`, for a copy as well).
 - **A drive changed in its slot** is not the one the job was given: `location-missing` at its turn, `source-gone` at once. The internal SSD is only looked for,
-  because each write there mounts it anew.
+  because each write there mounts it anew. While the job runs or is paused that is `ariel_copy`'s to see: it is given `pkg_place.id` as `--to`. A location with no `id` is refused.
 - **A disk image's title id** is known only once it is mounted. When the library has it, on any storage, the install is stopped before its copy: `already-installed`.
-- **The title in place, its drive not closed** (`io 0 usb-write end: exit 1`) is `done`: the title is there.
+- **The title in its place** is `done`, whatever came after `state closing`: `ariel_copy` killed, its drive not closed, or pulled. Cut between `state swapping` and
+  that line, or its end not seen, the job is `failed`, `io 0`, with `maybe`: the title may be there, and the text may not say that nothing was installed.
+- **A drive that stops answering under the running job:** `pkg_queue_stores` gives the job's drives, for the launcher's probes (`slow_ask_all`). The queue times nothing.
 
-`pkg_queue_test`: 21 tests and 33 controls, no child or descriptor left after each. 18 use a stand-in of `ariel_copy` (the test itself); three the real one with the
-real `pkg-check`: a package installed, one cancelled in the middle, one with a damaged block. Not judged: an exFAT image through the real `ariel_copy`, the board.
+`pkg_queue_test`: 29 tests and 41 controls, no child or descriptor left after each. 21 use a stand-in of `ariel_copy` (the test itself); eight the real one with the
+real `pkg-check`: a package installed, one cancelled in the middle and as it starts, one with a damaged block, the target changed before it is opened and in the middle
+(another folder on another mount: no drive is mounted), the SSD by its file system, and one cut after its swap. Not judged: an exFAT image through the real `ariel_copy`, the board.

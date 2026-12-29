@@ -6,8 +6,9 @@
  * A scratch root with two drives, the internal SSD and /data/pkg, their mounts said by a file (slow_io.h), and the menu's turns in the
  * launcher's order. ariel_copy's stand-in is this program itself, started by copy_run.h: the "package" it is given is a text, "<title
  * id>|<phase>|<end line>|<why>", and it waits at that phase (0 before its first line, 1 looked at, 2 a third copied, 3 all copied, 4 syncing)
- * until the root has a file "go", or it is told to end. The last three tests run the real ariel_copy with the real system/pkg-check on a
- * package of os/image/pkg-make.c.
+ * until the root has a file "go", or it is told to end. An end line "!..." comes with no "state closing" before it, "kill" and "!kill" are
+ * its own SIGKILL there. The tests named "real" run the real ariel_copy with the real system/pkg-check on a package of os/image/pkg-make.c.
+ * A drive is another one when its folder is on another mount: /dev/shm against /tmp, so no test mounts anything.
  *
  * Each test runs as it is, then with one rule left out (PKG_QCTL_*, or an ariel_copy control), and must fail then. After each no child and
  * no descriptor may be left. From shell/, after make ariel_copy pkg-make ../system/pkg-check. As root, as make check is (pkg-check
@@ -17,6 +18,7 @@
 #include <stdarg.h>
 #include <sys/prctl.h>
 #include "launcher/pkg_queue.h"
+#include "launcher/place.h"
 
 #define GIB (1ull << 30)
 
@@ -36,8 +38,10 @@ static void wait_at(const char *root, int phase, int now)
 		exit(1);
 	}
 }
-static int fake(char **argv)            /* --root R install FILE TARGET */
+static int fake(char **argv)            /* --root R [--to M:F] install FILE TARGET, or delete FILE */
 {
+	if (!strcmp(argv[3], "--to"))
+		argv[4] = argv[6];
 	char b[512] = "", *f[4] = { b, "", "", "" };
 	struct sigaction sa = { .sa_handler = on_term };
 	sigaction(SIGTERM, &sa, NULL);
@@ -63,6 +67,13 @@ static int fake(char **argv)            /* --root R install FILE TARGET */
 	wait_at(argv[2], phase, 4);
 	deaf = true;
 	printf("state swapping\n");
+	const bool said = f[2][0] != '!';
+	if (said)
+		printf("state closing\n");
+	else
+		f[2]++;
+	if (!strcmp(f[2], "kill"))
+		raise(SIGKILL);
 	if (f[3] && f[3][0])
 		printf("why %s\n", f[3]);
 	printf("end %s\n", f[2]);
@@ -71,7 +82,7 @@ static int fake(char **argv)            /* --root R install FILE TARGET */
 
 /* ---- the scratch root ---- */
 
-static char top[64], here[PATH_MAX], self[PATH_MAX], real_copy[128], why[1200];
+static char top[64], shm[64], here[PATH_MAX], self[PATH_MAX], real_copy[128], why[1200];
 static struct slow_io io;
 static struct copy_run run;
 static struct pkg_queue q;
@@ -167,8 +178,9 @@ static void begin(unsigned ctl)
 	memset(&q, 0, sizeof q);
 	q.prog = self, q.root = top, q.installed = in_library, q.ctl = ctl;
 	hold = false, library = NULL, nends = 0;
-	unsetenv("ARIEL_COPY_CTL");
-	sh("cd %s && rm -rf mnt data user system_data go && mkdir -p mnt/usb0 mnt/usb1 mnt/ext1 data/pkg user/app", top);
+	unsetenv("ARIEL_COPY_CTL"), unsetenv("USBW");
+	sh("rm -rf %s && mkdir %s", shm, shm);
+	sh("cd %s && rm -rf mnt data user system_data run was go && mkdir -p mnt/usb0 mnt/usb1 mnt/ext1 data/pkg user/app", top);
 	for (int k = 0; k < SLOW_N; k++) {
 		for (int i = 0; io.s[k].probe.j && atomic_load(&io.s[k].probe.j->state) != SLOW_DONE && i < 5000; i++)
 			usleep(1000);
@@ -200,6 +212,11 @@ static struct pkg_place place(const char *target)
 	struct pkg_place p = { .fs = "exFAT", .free = GIB };
 	snprintf(p.name, sizeof p.name, "place %s", target);
 	snprintf(p.target, sizeof p.target, "%s", target);
+	struct statfs fs;
+	if (!strncmp(target, "usb", 3))
+		p.id = copy_mount_of(target[3] == '1' ? at("mnt/usb1") : at("mnt/usb0"));
+	else if (!strcmp(target, "ext1") && !statfs(at("mnt/ext1"), &fs))
+		p.id = copy_fs_id(&fs);
 	return p;
 }
 static const char *dir_of(int source) { return source == PKG_CONSOLE ? "data/pkg" : source ? "mnt/usb1" : "mnt/usb0"; }
@@ -214,13 +231,14 @@ static enum pkg_reason ask(const char *file, const char *id, int source, const c
 	put(rel, text);
 	return pkg_queue_add(&q, &io, &r, source, &p);
 }
-/* the ends so far, "file:state/reason/io " */
+/* the ends so far, "file:state/reason/io ", a "?" before the space for one that may be in its place */
 static const char *told_ends(void)
 {
 	static char b[800];
 	b[0] = 0;
 	for (unsigned i = 0; i < nends && i < 12; i++)
-		snprintf(b + strlen(b), sizeof b - strlen(b), "%.40s:%d/%s/%d ", ends[i].file, ends[i].state, pkg_reason_word[ends[i].reason], ends[i].io);
+		snprintf(b + strlen(b), sizeof b - strlen(b), "%.40s:%d/%s/%d%s ", ends[i].file, ends[i].state, pkg_reason_word[ends[i].reason], ends[i].io,
+		         ends[i].maybe ? "?" : "");
 	return b;
 }
 static bool is(const char *want)
@@ -238,7 +256,7 @@ static bool t_order(void)
 	          !ask("c.exfat", "", 1, "ext1", "2|ok 300 3");
 	struct pkg_row a = row("a.pkg", ""), b = row("b.pkg", ""), c = row("c.exfat", "");
 	pkg_queue_mark(&q, &a, 0);
-	ok = ok && a.state == PKG_ST_QUEUED && a.place == 1 && until(PKG_JOB_INSTALLING);
+	ok = ok && a.state == PKG_ST_QUEUED && a.place == 1 && !pkg_queue_stores(&q) && until(PKG_JOB_INSTALLING) && pkg_queue_stores(&q) == 1;
 	pkg_queue_mark(&q, &a, 0), pkg_queue_mark(&q, &b, PKG_CONSOLE), pkg_queue_mark(&q, &c, 1);
 	ok = ok && a.state == PKG_ST_INSTALLING && b.state == PKG_ST_QUEUED && b.place == 1 && c.state == PKG_ST_QUEUED && c.place == 2 &&
 	     q.n == 3 && q.job[1].state == PKG_JOB_QUEUED && !strcmp(q.job[1].file, "b.pkg") && !strcmp(q.job[1].location, "place usb1") &&
@@ -334,14 +352,18 @@ static bool t_reasons(void)
 	nends = 0;
 	return !pkg_queue_add(&q, &io, &r, 0, &p) && until_ends(1) && is("z.pkg:8/io/0 ");
 }
-/* 6. The title in its place and its drive not closed: installed. Not opened, or pulled: not */
+/* 6. The title in its place: installed, whatever came after it: its drive not closed, pulled, ariel_copy killed. Not opened: not. Cut
+ * before it said so: not known */
 static bool t_window(void)
 {
 	return !ask("a.pkg", "PPSA00001", 0, "usb1", "9|io 0 usb-write end: exit 1|usb-write: the remount failed") &&
 	       !ask("b.pkg", "PPSA00002", 0, "ext1", "9|io 0 ext1-write end: exit 1|ext1-write: not returned") &&
-	       !ask("c.pkg", "PPSA00003", 0, "usb1", "9|io 0 usb-write 1 begin: exit 1|usb-write: is marked dirty") &&
-	       !ask("d.pkg", "PPSA00004", 0, "usb1", "9|io 0 usb-write end: exit 1|usb-write: the drive is gone") && until_ends(4) &&
-	       is("a.pkg:6//0 b.pkg:6//0 c.pkg:8/io/0 d.pkg:8/io/0 ");
+	       !ask("c.pkg", "PPSA00003", 0, "usb1", "-1|io 0 usb-write 1 begin: exit 1|usb-write: is marked dirty") &&
+	       !ask("d.pkg", "PPSA00004", 0, "usb1", "9|io 0 usb-write end: exit 1|usb-write: the drive is gone") &&
+	       !ask("e.pkg", "PPSA00005", 0, "usb1", "9|kill") && !ask("f.pkg", "PPSA00006", 0, "usb1", "9|!kill") &&
+	       !ask("g.pkg", "PPSA00007", 0, "usb1", "9|!io 0 usb-write end: exit 1|usb-write: the drive is gone") &&
+	       !ask("h.pkg", "PPSA00008", 0, "usb1", "9|!io 28 rename a to b") && until_ends(8) &&
+	       is("a.pkg:6//0 b.pkg:6//0 c.pkg:8/io/0 d.pkg:6//0 e.pkg:6//0 f.pkg:8/io/0? g.pkg:8/io/0? h.pkg:8/io/28 ");
 }
 /* 7. What is refused before a job, one thing wrong at a time; nothing enters the queue */
 static bool t_refusals(void)
@@ -377,6 +399,12 @@ static bool t_refusals(void)
 	}
 	io.s[0].mounted = true;
 	atomic_store(&io.set.silent, 0);
+	const struct pkg_row r = row("a.pkg", "PPSA00001");
+	struct pkg_place p = place("usb1");
+	p.id = 0;
+	const enum pkg_reason got = pkg_queue_add(&q, &io, &r, 0, &p);
+	if (got != PKG_R_LOCATION)
+		ok = false, snprintf(why + strlen(why), sizeof why - strlen(why), "a drive not known: \"%s\"; ", pkg_reason_word[got]);
 	return ok;
 }
 /* 8. Asked for twice: the file, the title; the same name elsewhere is another file */
@@ -527,27 +555,80 @@ static bool t_mark(void)
 	return ok && here_.state == PKG_ST_QUEUED && here_.place == 1 && there.state == PKG_ST_REFUSED && other.state == PKG_ST_READY;
 }
 
+/* 19. Storage starts a copy between the job's end and the queue's turn: that run is not the job's, to read or to cancel */
+static bool t_taken(void)
+{
+	char err[256];
+	put("mnt/usb0/copy", "PPSA00077|2|ok 300 3");
+	bool ok = !ask("a.pkg", "PPSA00001", 0, "console", "2|ok 300 3") && until(PKG_JOB_INSTALLING);
+	go(true);
+	for (int i = 0; i < 5000 && run.at == COPY_RUNNING; i++, usleep(1000))
+		copy_poll(&run);
+	go(false);
+	if (!ok || copy_start(&run, self, top, COPY_OP_COPY, at("mnt/usb0/copy"), "console", 0, err, sizeof err))
+		return false;
+	const bool sent = pkg_queue_cancel(&q, &run, 0, "a.pkg");
+	const bool term = run.term;
+	ok = turns(100) && is("a.pkg:8/io/0? ") && run.at == COPY_RUNNING && run.op == COPY_OP_COPY;
+	snprintf(why + strlen(why), sizeof why - strlen(why), "; the copy: cancel %d, SIGTERM %d, at %d", sent, term, run.at);
+	go(true);
+	for (int i = 0; i < 5000 && run.at == COPY_RUNNING; i++)
+		turn();
+	return ok && !sent && !term && !strcmp(run.status, "ok") && nends == 1;
+}
+/* 20. A delete that ended ok is told a second later, from its run (launcher.c g_hold): nothing starts over it, `hold` forgotten or not */
+static bool t_told(void)
+{
+	char err[256];
+	put("mnt/usb0/gone", "PPSA00077|9|ok 300 3");
+	if (copy_start(&run, self, top, COPY_OP_DELETE, at("mnt/usb0/gone"), NULL, 0, err, sizeof err) ||
+	    ask("a.pkg", "PPSA00001", 1, "ext1", "2|ok 300 3"))
+		return false;
+	while (run.at == COPY_RUNNING)
+		turn();
+	const uint64_t end = slow_now();
+	const bool ok = until(PKG_JOB_INSTALLING) && pkg_queue_stores(&q) == (2u | 1u << SLOW_SSD);
+	const unsigned ms = (unsigned)((slow_now() - end) / 1000000);
+	snprintf(why, sizeof why, "started %u ms after the delete's end", ms);
+	return ok && ms >= COPY_HOLD_MS - 50 && ms < COPY_HOLD_MS + 1000;
+}
+/* 21. Paused as it syncs: shown `paused`, so it can be cancelled, and ariel_copy still takes it there */
+static bool t_paused_late(void)
+{
+	bool ok = !ask("a.pkg", "PPSA00001", 0, "console", "4|ok 300 3");
+	for (int i = 0; i < 5000 && strcmp(run.state, "syncing"); i++)
+		turn();
+	ok = ok && q.job[0].state == PKG_JOB_FINISHING && !pkg_queue_cancel(&q, &run, 0, "a.pkg");
+	copy_pause(&run, COPY_PEV_SPAWN, true);
+	turns(3);
+	const enum pkg_job_state s = q.job[0].state;
+	const bool sent = pkg_queue_cancel(&q, &run, 0, "a.pkg");
+	snprintf(why, sizeof why, "state %d, cancel %d", s, sent);
+	return ok && s == PKG_JOB_PAUSED && sent && until_ends(1) && is("a.pkg:7//0 ");
+}
+
 /* ---- the real ariel_copy ---- */
 
-static bool ask_real(const char *made, const char *file)
+static bool ask_to(const char *made, const char *file, const char *target)
 {
 	q.prog = real_copy;
 	sh("cp %s/made/%s %s/mnt/usb0/%s", top, made, top, file);
 	struct stat st;
 	struct pkg_row r = row(file, "PPSA00080");
-	struct pkg_place p = place("console");
+	struct pkg_place p = place(target);
 	if (stat(at("mnt/usb0/five.pkg"), &st) && stat(at("mnt/usb0/bad.pkg"), &st))
 		return false;
 	r.size = (unsigned long long)st.st_size;
 	return !pkg_queue_add(&q, &io, &r, 0, &p);
 }
+static bool ask_real(const char *made, const char *file) { return ask_to(made, file, "console"); }
 /* nothing in /user/app but the lock, and that is the title when `title` */
 static bool left(bool title)
 {
 	return !system(title ? "cd $T/user/app && [ \"$(ls -A | tr '\\n' ' ')\" = '.copy.lock PPSA00080 ' ] && cmp -s PPSA00080/app.pkg $T/made/five.pkg && [ -f PPSA00080/sce_sys/param.json ]"
 	                     : "cd $T/user/app && [ \"$(ls -A | tr '\\n' ' ')\" = '.copy.lock ' ]");
 }
-/* 19. A package installed whole, and its file stays; asked again, it is there */
+/* 22. A package installed whole, and its file stays; asked again, it is there */
 static bool r_install(void)
 {
 	bool ok = ask_real("five.pkg", "five.pkg") && until_ends(1) && is("five.pkg:6//0 ") && ends[0].done == ends[0].total && ends[0].total > 5000000 && run.blocks && !run.unchecked && left(true) && !access(at("mnt/usb0/five.pkg"), F_OK);
@@ -558,12 +639,9 @@ static bool r_install_short(void)
 	setenv("ARIEL_COPY_CTL", "short=app.pkg", 1);
 	return r_install();
 }
-/* 20. Cancelled in the middle, held there by ariel_copy's own "hold=" */
-static bool r_cancel(void)
+/* 23. Cancelled in the middle, held there by ariel_copy's own "hold=" */
+static bool until_stopped(void)
 {
-	setenv("ARIEL_COPY_CTL", "slow,hold=3145728", 1);
-	if (!ask_real("five.pkg", "five.pkg"))
-		return false;
 	char p[64], b[256] = "";
 	for (int i = 0; i < 20000 && !strstr(b, ") T"); i++) {
 		turn();
@@ -573,6 +651,14 @@ static bool r_cancel(void)
 		if (fd >= 0)
 			close(fd);
 	}
+	return strstr(b, ") T") != NULL;
+}
+static bool r_cancel(void)
+{
+	setenv("ARIEL_COPY_CTL", "slow,hold=3145728", 1);
+	if (!ask_real("five.pkg", "five.pkg"))
+		return false;
+	until_stopped();
 	turns(3);
 	const enum pkg_job_state s = q.job[0].state;
 	const unsigned long long done = q.job[0].done, total = q.job[0].total;
@@ -582,7 +668,7 @@ static bool r_cancel(void)
 	snprintf(why + strlen(why), sizeof why - strlen(why), "; at the cancel: state %d, %llu of %llu, staged %d", s, done, total, staged);
 	return ok && sent && s == PKG_JOB_INSTALLING && done && done < total && staged && left(false);
 }
-/* 21. A damaged block in the middle: known as it is copied, nothing left, and the next job goes */
+/* 24. A damaged block in the middle: known as it is copied, nothing left, and the next job goes */
 static bool r_damaged(void)
 {
 	bool ok = ask_real("bad.pkg", "bad.pkg") && until_ends(1) && is("bad.pkg:8/damaged/0 ") && !strcmp(run.state, "copying") && left(false);
@@ -593,6 +679,92 @@ static bool r_damaged_unchecked(void)
 	setenv("ARIEL_COPY_CTL", "no-check,no-look", 1);
 	return r_damaged();
 }
+
+/* the drive in a slot taken out ($T/was) and another put there ($S); false: the two are one mount, so the test would judge nothing */
+static bool swap(const char *slot)
+{
+	const uint64_t was = copy_mount_of(at(slot));
+	return sh("cd $T && mv %s was && ln -s $S %s", slot, slot) && was != copy_mount_of(at(slot));
+}
+static bool names(const char *dir, const char *want)
+{
+	char c[400];
+	snprintf(c, sizeof c, "[ \"$(ls -A %s | tr '\\n' ' ')\" = '%s' ]", dir, want);
+	return !system(c);
+}
+/* 25. The target's drive changed under a pause, before ariel_copy opened it: the job's drive is not there, the other is not touched */
+static bool r_swap(void)
+{
+	bool ok = ask_to("five.pkg", "five.pkg", "usb1");
+	while (ok && !q.runs)
+		turn();
+	copy_pause(&run, COPY_PEV_SPAWN, true);
+	ok = ok && turns(3) && q.job[0].state == PKG_JOB_PAUSED && !run.state[0] && swap("mnt/usb1");
+	copy_pause(&run, COPY_PEV_END, false);
+	const bool end = until_ends(1), there = !system("[ -e $S/PPSA00080 ]");
+	ok = ok && end && is("five.pkg:8/location-missing/0 ");
+	snprintf(why + strlen(why), sizeof why - strlen(why), "; the title on the other drive: %d", there);
+	return ok && !there && names("$S", "") && names("$T/was", "");
+}
+/* 26. The same in the middle of the copy, the other drive with a whole copy of that name that a run of before left */
+static bool r_swap_middle(void)
+{
+	setenv("ARIEL_COPY_CTL", "hold=3145728", 1);
+	sh("mkdir -p $S/.copy-PPSA00080/sce_sys && cp $T/made/five.pkg $S/.copy-PPSA00080/app.pkg");
+	bool ok = ask_to("five.pkg", "five.pkg", "usb1") && until_stopped() && names("$T/mnt/usb1 | grep -cx .copy-PPSA00080", "1 ") && swap("mnt/usb1");
+	kill(run.pid, SIGCONT);
+	const bool end = until_ends(1), there = !system("[ -e $S/PPSA00080 ]");
+	ok = ok && end && is("five.pkg:8/location-missing/0 ");
+	snprintf(why + strlen(why), sizeof why - strlen(why), "; the title on the other drive: %d", there);
+	return ok && !there && names("$S", ".copy-PPSA00080 ") && names("$T/was", "");
+}
+/* 27. The internal SSD, mounted anew by its helper: the same file system is it, another is not */
+static bool r_ssd(void)
+{
+	bool ok = ask_to("five.pkg", "five.pkg", "ext1") && until_ends(1) && is("five.pkg:6//0 ") && sh("cmp -s $T/made/five.pkg $T/mnt/ext1/PPSA00080/app.pkg && rm -rf $T/mnt/ext1/*");
+	hold = true;
+	ok = ok && ask_to("five.pkg", "five.pkg", "ext1") && swap("mnt/ext1");
+	hold = false;
+	return ok && until_ends(2) && is("five.pkg:6//0 five.pkg:8/location-missing/0 ") && names("$S", "") && names("$T/was", "");
+}
+/* 28. The title in its place, and then: ariel_copy killed as its drive closes; the drive gone. Killed right after the swap: not known */
+static bool r_placed(void)
+{
+	static const struct { const char *usbw, *ctl, *end; } t[] = {
+		{ "kill -9 $PPID", "", "five.pkg:6//0 " }, { "echo 'usb-write: /mnt/usb1: the drive is gone (sdb1)' >&2; exit 1", "", "five.pkg:6//0 " },
+		{ "exit 0", "kill-swapped", "five.pkg:8/io/0? " },
+	};
+	for (unsigned i = 0; i < sizeof t / sizeof *t; i++) {
+		char s[200];
+		snprintf(s, sizeof s, "#!/bin/sh\n[ $2 = begin ] || { %s; }\n", t[i].usbw);
+		put("usbw", s), chmod(at("usbw"), 0755), setenv("USBW", at("usbw"), 1), setenv("ARIEL_COPY_CTL", t[i].ctl, 1);
+		nends = 0;
+		if (!ask_to("five.pkg", "five.pkg", "usb1") || !until_ends(1) || !is(t[i].end) || !sh("cmp -s $T/made/five.pkg $T/mnt/usb1/PPSA00080/app.pkg"))
+			return false;
+		sh("rm -rf $T/mnt/usb1/PPSA00080 $T/mnt/usb1/.copy-* $T/user/app/.copy.rec-*");
+	}
+	return true;
+}
+/* 29. Cancelled right after its start, 0 to 5 ms: before ariel_copy takes the signal, and as it begins */
+static bool early(unsigned wctl)
+{
+	for (unsigned i = 0; i < 24; i++) {
+		nends = 0;
+		if (!ask_real("five.pkg", "five.pkg"))
+			return false;
+		while (!q.runs)
+			turn();
+		run.wctl |= wctl;
+		usleep(i * 200);
+		if (!pkg_queue_cancel(&q, &run, 0, "five.pkg") || !until_ends(1) || !is("five.pkg:7//0 "))
+			return false;
+		if (system("[ -z \"$(ls -A $T/user/app | grep -v '^.copy.lock$')\" ]"))
+			return false;
+	}
+	return true;
+}
+static bool r_early(void) { return early(0); }
+static bool r_early_lost(void) { return early(COPY_WCTL_TERM_LOST); }
 
 static const struct { const char *what; bool (*f)(void); unsigned ctl[8]; bool (*other)(void); } tests[] = {
 	{ "one at a time, in order, one end each", t_order, .ctl = { PKG_QCTL_ORDER } },
@@ -613,9 +785,17 @@ static const struct { const char *what; bool (*f)(void); unsigned ctl[8]; bool (
 	{ "ariel_copy cannot start", t_start, .ctl = { PKG_QCTL_START } },
 	{ "the launcher's end", t_exit, .ctl = { PKG_QCTL_HOLD } },
 	{ "a row and its job", t_mark, .ctl = { PKG_QCTL_MARK } },
+	{ "Storage's run in the job's place", t_taken, .ctl = { PKG_QCTL_RUN } },
+	{ "a delete's end not told yet", t_told, .ctl = { PKG_QCTL_TOLD } },
+	{ "paused as it syncs, cancelled", t_paused_late, .ctl = { PKG_QCTL_PAUSED } },
 	{ "real: a package installed, and again", r_install, .ctl = { PKG_QCTL_WORDS }, .other = r_install_short },
 	{ "real: cancelled in the middle", r_cancel, .ctl = { PKG_QCTL_DEAF } },
 	{ "real: a damaged block in the middle", r_damaged, .ctl = { 0 }, .other = r_damaged_unchecked },
+	{ "real: the drive changed before it is opened", r_swap, .ctl = { PKG_QCTL_TARGET } },
+	{ "real: the drive changed in the middle", r_swap_middle, .ctl = { PKG_QCTL_TARGET } },
+	{ "real: the internal SSD, and another in its place", r_ssd, .ctl = { PKG_QCTL_TARGET } },
+	{ "real: cut after the title is in its place", r_placed, .ctl = { PKG_QCTL_WINDOW } },
+	{ "real: cancelled as it starts", r_early, .other = r_early_lost },
 };
 
 static unsigned descriptors(void)
@@ -643,18 +823,20 @@ static bool clean(const char *what, unsigned fds)
 
 int main(int argc, char **argv)
 {
-	if (argc == 6 && !strcmp(argv[1], "--root"))
+	if (argc >= 5 && !strcmp(argv[1], "--root"))
 		return fake(argv);
 	unsigned fails = 0, controls = 0;
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	snprintf(top, sizeof top, "/tmp/pkg-queue-XXXXXX");
 	const ssize_t l = readlink("/proc/self/exe", self, sizeof self - 1);
-	if (l <= 0 || !getcwd(here, sizeof here) || !mkdtemp(top))
+	snprintf(shm, sizeof shm, "/dev/shm/pkg-queue-XXXXXX");
+	if (l <= 0 || !getcwd(here, sizeof here) || !mkdtemp(top) || !mkdtemp(shm))
 		return 2;
 	self[l] = 0;
-	setenv("T", top, 1);
+	setenv("T", top, 1), setenv("S", shm, 1);
 	snprintf(real_copy, sizeof real_copy, "%s/real", top);
-	if (!sh("printf '#!/bin/sh\\nexec \"%s/ariel_copy\" --usb-write none --ext1-write none --pkg-check \"%s/../system/pkg-check\" \"$@\"\\n' > %s && chmod 0755 %s", here, here, real_copy, real_copy) ||
+	if (!sh("printf '#!/bin/sh\\nexec \"%s/ariel_copy\" --usb-write \"${USBW:-none}\" --ext1-write $T/ext1w --pkg-check \"%s/../system/pkg-check\" \"$@\"\\n' > %s && chmod 0755 %s", here, here, real_copy, real_copy) ||
+	    !sh("printf '#!/bin/sh\\nmkdir -p $T/run/ariel\\n[ $1 = begin ] && ln -sfn ../../mnt/ext1 $T/run/ariel/ext1-rw || rm -f $T/run/ariel/ext1-rw\\n' > $T/ext1w && chmod 0755 $T/ext1w") ||
 	    !sh("cd $T && mkdir -p made g/sce_sys g/data e && head -c 300000 /dev/urandom > g/eboot.bin && head -c 5000000 /dev/urandom > g/data/blob && "
 	        "printf '{\"titleId\":\"PPSA00080\",\"localizedParameters\":{\"defaultLanguage\":\"en-US\",\"en-US\":{\"titleName\":\"A package\"}}}' > e/param.json && "
 	        "'%s/pkg-make' 5 g made/five.pkg entries=e block=data/blob > made/at && cp made/five.pkg made/bad.pkg", here))
@@ -689,7 +871,7 @@ int main(int argc, char **argv)
 		}
 	}
 	begin(0);
-	sh("rm -rf %s", top);
+	sh("rm -rf %s %s", top, shm);
 	printf("pkg_queue_test: %zu tests, %u controls, %u failure(s)\n", sizeof tests / sizeof *tests, controls, fails);
 	return fails != 0;
 }

@@ -11,6 +11,7 @@
  *   ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
  *   delete and move also take --with-nested N (below, "Other games inside")
  *   copy, move, delete and nested also take --at <mount>:<inode> (below, "The folder that was asked about")
+ *   install also takes --to <mount>:<file system> (below, "The drive that was asked for")
  *
  * R: the console's tree (default $ARIEL_ROOT, else "/"). Console storage is R/user/app, drive N
  * is R/mnt/usb<N> (os/README/storage/usb.md, "Games on a USB drive"). P: the program that makes a drive
@@ -110,6 +111,13 @@
  * folder is held open, before anything is looked at: another one at the same path, a drive changed in its slot or a
  * folder put in its place, ends "changed", nothing touched.
  *
+ * The drive that was asked for: --to M:F says which storage an install goes to, by its mount (as --at's; usb-write's remount
+ * keeps it) or by its file system (statfs(2) f_fsid, for ext1, which its helper mounts anew: launcher/place.h). 0: that one is
+ * not compared. The storage's folder is opened once, before its room is read (ext1's: once its helper opened it), compared, and
+ * held: all that is written, renamed or removed there goes by that descriptor, never by its path again, for a copy and a move
+ * too. With --to the path must also still lead to it once the drive is open and right before the swap. Else, and when an "io"
+ * failure finds it so, "target-gone": nothing is left on the drive that was held, and nothing was written on another.
+ *
  * "sweep" finishes what an interrupted run left, and takes only what is known to be ours: what a record
  * names (a delete's folder and its links; a staging folder with its mark beside it; a move's source, once its
  * copy is seen whole and, onto ext1, the library's link to it is made, else it is put back under its name and
@@ -134,7 +142,9 @@
  *   state <copying|syncing|swapping|deleting|closing|sweeping>
  *                                            "closing" (added to version 1): a delete's, or a move's delete's, last
  *                                            file is gone; what is left is the links, the sync and the drive's
- *                                            window, which may take seconds. None after a removal that failed
+ *                                            window, which may take seconds. None after a removal that failed.
+ *                                            An install's: the title is in its place and that is on the disk, so
+ *                                            whatever comes after it, or nothing, the title is installed
  *   progress <bytes done> <bytes total> <file being written, relative to the title folder>
  *                                            at most one each 100 ms, and one at the end
  *   removed <files gone> <files>             after "state deleting" (a kind added to version 1, as "why": "progress"
@@ -162,6 +172,7 @@
  *                       in a title's place under R/data); a delete's or a move's detail "holds <path>": a
  *                       registration root or a title of the library; "system <path>": one the console keeps
  *   changed             the folder is not the one --at names
+ *   target-gone         install: the storage --to names is not there any more, or another is in its place
  *   nested <path>       a delete or a move: a game inside that --with-nested did not count
  *   scan-root <path>    a delete or a move without --with-nested: the folder is a registration root
  *   same-storage        source and target are the same storage
@@ -207,7 +218,8 @@
  * "flip=<offset>" changes one byte of the written package, which its second look must see; "no-look" leaves that out, and "no-check" the
  * blocks' check as they are copied.
  * "no-why" prints no "why" line. "one-group" runs the helpers in this program's process group (the tests' control). A delete's lines: "rm-quiet" (none after "state deleting", as before they were added),
- * "rm-each" (one a file, no limit), "rm-linger" (20 ms a file: time to see them). "kill-aside" kills the program (SIGKILL) right after a delete's rename (an interrupted delete, or move).
+ * "rm-each" (one a file, no limit), "rm-linger" (20 ms a file: time to see them). "kill-aside" kills the program (SIGKILL) right after a delete's rename (an interrupted delete, or move),
+ * "kill-swapped" right after a copy's swap, before anything is said of it.
  * The delete's and the sweep's controls: "no-data-roots" (no place under R/data known), "deep-data"
  * (any depth below its roots taken), "copy-data" (copy and move take them too), "aside-beside" (a
  * drive's title renamed beside itself), "top-sweep" (only each storage's top folder swept),
@@ -221,7 +233,7 @@
  * place, a save's too), "no-link-place" (a link in R/user/app makes no place), "follow" (links followed and inodes not compared in a removal),
  * "all-open" (a removal holds every level open), "aside-name" (the folder set aside under its own name),
  * "links-first" (the links dropped before the rename), "no-relink" (the sweep leaves a delete's links),
- * "any-at" (--at not compared), "loose-sweep" (any ".copy-*" taken), "no-mark" (a staging record's name taken with no mark), "stop-on-fail"
+ * "any-at" (--at not compared), "any-to" (--to neither), "loose-sweep" (any ".copy-*" taken), "no-mark" (a staging record's name taken with no mark), "stop-on-fail"
  * (the sweep ends at its first failure), "raw-lines" (names printed as they are). Its events:
  * "stop-aside" and "stop-in=<name>" stop the program (SIGSTOP) before a delete opens its folders and before
  * a removal opens a folder of that name, "other-mount=<name>" makes that folder another mount's,
@@ -250,6 +262,7 @@
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/vfs.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -288,6 +301,7 @@ static unsigned long long g_flush = FLUSH_BYTES; /* the budget; ctl "sync-every=
 static unsigned g_syncs, g_fsyncs;         /* syncfs / a drive's fsync calls that succeeded (ctl "count-sync") */
 static long g_with_nested = -1;             /* --with-nested: the games inside the user was told of; -1: not given */
 static unsigned long long g_at_mnt, g_at_ino;  /* --at: the folder's mount (0: not given) and inode (0: not compared) */
+static unsigned long long g_to_mnt, g_to_fs;   /* --to: the target's mount and file system (0: not compared) */
 static char g_link_id[64];                  /* step 2b: the id to point R/user/app at ext1 for */
 
 static void on_signal(int s) { (void)s; g_cancel = 1; }
@@ -727,22 +741,26 @@ static bool mount_id(int fd, uint64_t *id)
 	return true;
 }
 
-/* --at: the folder held open is the one named (the launcher's place.h copy_place_of reads the same two) */
-static bool at_same(int fd)
+/* the inode a descriptor is of and its mount's identity, as the launcher's place.h copy_mount_of reads it */
+static bool place_id(int fd, struct statx *x)
 {
-	struct statx x;
 #ifdef STATX_MNT_ID_UNIQUE
 	const unsigned unique = STATX_MNT_ID_UNIQUE;
 #else
 	const unsigned unique = 0x4000u;    /* include/uapi/linux/stat.h, Linux 6.8 */
 #endif
+	if (statx(fd, "", AT_EMPTY_PATH, STATX_INO | unique, x))
+		return false;
+	return (x->stx_mask & unique) || (!statx(fd, "", AT_EMPTY_PATH, STATX_INO | STATX_MNT_ID, x) && (x->stx_mask & STATX_MNT_ID));
+}
+
+/* --at: the folder held open is the one named (the launcher's place.h copy_place_of reads the same two) */
+static bool at_same(int fd)
+{
+	struct statx x;
 	if (!g_at_mnt || ctl("any-at"))
 		return true;
-	if (statx(fd, "", AT_EMPTY_PATH, STATX_INO | unique, &x))
-		return false;
-	if (!(x.stx_mask & unique) && (statx(fd, "", AT_EMPTY_PATH, STATX_INO | STATX_MNT_ID, &x) || !(x.stx_mask & STATX_MNT_ID)))
-		return false;
-	return x.stx_mnt_id == g_at_mnt && (!g_at_ino || x.stx_ino == g_at_ino);
+	return place_id(fd, &x) && x.stx_mnt_id == g_at_mnt && (!g_at_ino || x.stx_ino == g_at_ino);
 }
 
 /* ---- the same place: by device and inode, never by a path's text ----
@@ -757,6 +775,69 @@ enum { NOT_BELOW = -1, UNKNOWN = -2 };
 static bool same_inode(const struct stat *a, const struct stat *b)
 {
 	return a->st_dev == b->st_dev && a->st_ino == b->st_ino;
+}
+
+/* ---- the target's folder, opened once and held: what is made there goes by it ---- */
+static int g_to = -1;                       /* closed before its drive's "end" */
+static char g_to_path[P];
+
+static void target_close(void)
+{
+	if (g_to >= 0)
+		close(g_to);
+	g_to = -1;
+}
+
+/* --to was given, and the target's path does not lead to the folder held any more. (Held, its mount keeps its number.) */
+static bool target_gone(void)
+{
+	struct stat a, b;
+	uint64_t ma, mb;
+	if ((!g_to_mnt && !g_to_fs) || g_to < 0 || ctl("any-to"))
+		return false;
+	const int fd = open(g_to_path, LOOK_FLAGS);
+	const bool same = fd >= 0 && !fstat(fd, &a) && !fstat(g_to, &b) && same_inode(&a, &b) && mount_id(fd, &ma) &&
+	                  mount_id(g_to, &mb) && ma == mb;
+	if (fd >= 0)
+		close(fd);
+	return !same;
+}
+
+/* the folder held is the storage --to names */
+static bool to_same(void)
+{
+	struct statx x;
+	struct statfs fs;
+	uint64_t id;
+	if (ctl("any-to"))
+		return true;
+	if (g_to_mnt && (!place_id(g_to, &x) || x.stx_mnt_id != g_to_mnt))
+		return false;
+	_Static_assert(sizeof(id) == sizeof(fs.f_fsid), "f_fsid is 64 bits");
+	if (!g_to_fs)
+		return true;
+	if (fstatfs(g_to, &fs))
+		return false;
+	memcpy(&id, &fs.f_fsid, sizeof(id));
+	return id == g_to_fs;
+}
+
+static int finish(const char *fmt, ...);
+
+/* 0, or 1 and the end said */
+static int target_open(const char *dir)
+{
+	snprintf(g_to_path, sizeof(g_to_path), "%s", dir);
+	g_to = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	if (g_to < 0 && !((g_to_mnt || g_to_fs) && (errno == ENOENT || errno == ENOTDIR)))
+		return finish("io %d %s", errno, dir);
+	return g_to < 0 || !to_same() ? finish("target-gone") : 0;
+}
+
+/* a storage's top folder, to work in: the target's is the one held */
+static int top_open(const char *dir)
+{
+	return g_to >= 0 ? openat(g_to, ".", DIR_FLAGS) : open_real(dir);
 }
 
 /* how many folders p is below base: 0 the same one, NOT_BELOW, or UNKNOWN with errno set */
@@ -1871,7 +1952,7 @@ static int sweep_set_aside(int at, const char *dir, int st, const struct rec *r)
 /* a storage's top folder (dir), as sweep_names; a record's folders are known by its token */
 static int sweep_top(int st, const char *dir, const char *only, bool look)
 {
-	const int at = open_real(dir);
+	const int at = top_open(dir);
 	if (at < 0)
 		return 0;
 	int n = 0;
@@ -2005,7 +2086,7 @@ static int stage_make(int st, const char *dir, const char *id)
 {
 	struct stat s;
 	char mark[64];
-	if ((g_top = open_real(dir)) < 0)
+	if ((g_top = top_open(dir)) < 0)
 		return -1;
 	snprintf(g_stage_name, sizeof(g_stage_name), STAGE "%s", id);
 	if (!fstatat(g_top, g_stage_name, &s, AT_SYMLINK_NOFOLLOW) && !new_token(g_stage_name + strlen(STAGE)))
@@ -2094,7 +2175,7 @@ static int point_app_link(const char *id, char *why, size_t wn)
 /* ---- the end: clean up, close the drive, print the last line ---- */
 static int finish(const char *fmt, ...)
 {
-	const bool ok = !strncmp(fmt, "ok", 2);
+	const bool ok = !strncmp(fmt, "ok", 2), gone = !strncmp(fmt, "io ", 3) && target_gone();
 	/* the staging folder's descriptor closed first, on every way out: held open it keeps the
 	 * drive's read-only remount busy (a removed folder still open) and ext1's writable bind mount
 	 * in use, so the helper's "end" would fail */
@@ -2108,6 +2189,7 @@ static int finish(const char *fmt, ...)
 	if (g_top >= 0)
 		stage_done(!ok && g_stage[0] && !rm_at(g_top, g_stage_name, 0));
 	let_go();
+	target_close();
 	if (g_open_drive != ST_NONE) {
 		drive_sync(g_open_drive);
 		const bool ext1 = g_open_drive == ST_EXT1;
@@ -2125,6 +2207,10 @@ static int finish(const char *fmt, ...)
 		fprintf(stderr, "ariel_copy: the link user/app/%s not pointed at ext1: %s\n", g_link_id, why);
 	if (ctl("count-sync"))
 		fprintf(stderr, "ariel_copy: syncfs calls %u fsync calls %u\n", g_syncs, g_fsyncs);
+	if (gone) {
+		say("end target-gone");
+		return 1;
+	}
 	va_list ap;
 	va_start(ap, fmt);
 	line("end ", fmt, ap);
@@ -2150,7 +2236,9 @@ static int try_drive(int st, char *why, size_t n)
 static int open_drive(int st)
 {
 	char why[64];
-	return try_drive(st, why, sizeof(why)) ? finish("%s", why) : 0;
+	if (!try_drive(st, why, sizeof(why)))
+		return 0;
+	return target_gone() ? finish("target-gone") : finish("%s", why);
 }
 
 /* a path on ext1's read-only view as the same path in its writable folder (the helper open) */
@@ -2864,6 +2952,9 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[a], "--at") && sscanf(argv[a + 1], "%llu:%llu%n", &g_at_mnt, &g_at_ino, &used) == 2 &&
 		         g_at_mnt && !argv[a + 1][used])
 			continue;
+		else if (!strcmp(argv[a], "--to") && sscanf(argv[a + 1], "%llu:%llu%n", &g_to_mnt, &g_to_fs, &used) == 2 &&
+		         (g_to_mnt || g_to_fs) && !argv[a + 1][used])
+			continue;
 		else
 			return usage("unknown option");
 	}
@@ -2905,6 +2996,8 @@ int main(int argc, char **argv)
 	snprintf(lock, sizeof(lock), "%s/.copy.lock", g_app);
 	if (inst && g_at_mnt)
 		return usage("--at names a title's folder, not an image");
+	if (!inst && (g_to_mnt || g_to_fs))
+		return usage("--to is install's");
 	bool form = !g_pass || (inst && strlen(g_pass) == PKGC_PASSCODE);
 	for (const char *c = g_pass; form && c && *c; c++)
 		form = (unsigned char)*c < 0x80;
@@ -3094,13 +3187,15 @@ int main(int argc, char **argv)
 	if (copy || move || inst) {
 		write_dir(to, tdir);
 		fs_type(to, type, sizeof(type));
+		if (to != ST_EXT1 && target_open(tdir))
+			return 1;
 		if (to >= 0 && is_ntfs(type))
 			return finish("read-only %s", type);
 		/* ext1's folder to write exists only once its helper opened it: opened here, before
 		 * its free space is read; every refusal below closes it again (finish) */
-		if (to == ST_EXT1 && open_drive(to))
+		if (to == ST_EXT1 && (open_drive(to) || target_open(tdir)))
 			return 1;
-		if (statvfs(tdir, &vfs))
+		if (fstatvfs(g_to, &vfs))
 			return finish("io %d %s", errno, tdir);
 	}
 	W.block = vfs.f_frsize ? vfs.f_frsize : 4096;
@@ -3127,13 +3222,15 @@ int main(int argc, char **argv)
 	snprintf(final, sizeof(final), "%s/%s", tdir, id);
 	snprintf(stage_name, sizeof(stage_name), STAGE "%s", id);
 	struct stat fst;
-	const bool taken = !lstat(final, &fst);
+	const bool taken = !fstatat(g_to, id, &fst, AT_SYMLINK_NOFOLLOW);
 	const bool link = taken && S_ISLNK(fst.st_mode) && to == ST_CONSOLE;
 	if (taken && !link)
 		return finish("exists %s", final);
 
 	if (open_drive(to))
 		return 1;
+	if (target_gone())
+		return finish("target-gone");
 	if (sweep_top(to, tdir, stage_name, false) < 0)
 		return finish("%s", g_fail);
 	if (stage_make(to, tdir, id)) {
@@ -3146,10 +3243,10 @@ int main(int argc, char **argv)
 	}
 	snprintf(stage_name, sizeof(stage_name), "%s", g_stage_name);
 	snprintf(g_stage, sizeof(g_stage), "%s/%s", tdir, stage_name);
-	snprintf(W.dst, sizeof(W.dst), "%s", g_stage);
-	g_sfd = open(g_stage, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	g_sfd = openat(g_top, g_stage_name, DIR_FLAGS);
 	if (g_sfd < 0)
 		return finish("io %d open %s", errno, stage_name);
+	snprintf(W.dst, sizeof(W.dst), "/proc/self/fd/%d", g_sfd);     /* open until the swap */
 	_Static_assert(CHUNK == PKGC_ROOM, "a piece of the copy: the memory shared with pkg-check");
 	W.buf = g_pkg.pid ? g_room : malloc(CHUNK);
 	if (!W.buf)
@@ -3179,11 +3276,15 @@ int main(int argc, char **argv)
 	if (g_cancel)
 		return finish("cancelled");
 
+	if (target_gone())
+		return finish("target-gone");
 	say("state swapping");
-	if (link && !ctl("keep-link") && unlink(final))
+	if (link && !ctl("keep-link") && unlinkat(g_to, id, 0))
 		return finish("io %d unlink the link %s", errno, id);
-	if (rename(g_stage, final))
+	if (renameat(g_top, g_stage_name, g_to, id))
 		return finish("io %d rename %s to %s", errno, stage_name, id);
+	if (ctl("kill-swapped"))
+		raise(SIGKILL);
 	g_stage[0] = 0;                     /* from here the copy stands */
 	close(g_sfd);
 	g_sfd = -1;
@@ -3192,7 +3293,9 @@ int main(int argc, char **argv)
 	 * power loss could leave only the staging folder, which the sweep removes). A plain copy keeps
 	 * its source whatever happens, so at worst the copy is lost, never the title: its result is
 	 * not judged */
-	const int dsync = ctl("fail-dirsync") ? (errno = EIO, -1) : fsync_dir(tdir), derr = errno;
+	const int dsync = ctl("fail-dirsync") ? (errno = EIO, -1) : fsync(g_to), derr = errno;
+	if (inst && !dsync)
+		say("state closing");
 	stage_done(true);
 	if (dsync && move)
 		return finish("io %d fsync %s (the source kept)", derr, tdir);
@@ -3206,6 +3309,7 @@ int main(int argc, char **argv)
 	if (!move)
 		return finish("ok %llu %llu", W.total, W.files);
 	/* the target's drive closed (read only again) before the source goes */
+	target_close();
 	if (g_open_drive != ST_NONE) {
 		drive_sync(g_open_drive);
 		const bool ext1 = g_open_drive == ST_EXT1;

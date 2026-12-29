@@ -76,6 +76,7 @@ A drive that stops answering keeps its rows, and the source says so (`not-answer
   Ariel never installs somewhere else by itself.
 - The drive is remembered by its volume, not by its USB number, which changes when it is plugged in again.
 - The source and the location may be the same drive.
+- The drive in a slot changed while its job runs: the title never goes to another drive; the job ends `location-missing`.
 - Changing the setting affects the next jobs. A queued or running job keeps the location it was given.
 
 ## 5. Installing
@@ -131,8 +132,10 @@ The texts are approved by the author (2026-12-29); the UI track may shorten them
 | `busy` | before the job | Another copy is running. Try again when it ends. |
 | `io <number>` | list | This package could not be read (io <number>). |
 | `io <number>` | while copying | The installation stopped: a read or write error (io <number>). Nothing was installed. |
+| `io <number>` with `maybe` | while finishing | The installation was cut at its end. Look in the library: <name> may be there. |
 
 - No PlayStation error code (CE-, 0x80A3) is shown: these reasons are Ariel's own.
+- The text of `maybe` is new, after the author's approval of the others: when the program is cut in the instant the title is put in its place, "nothing was installed" could be false.
 - `ariel_copy` says `exists` for `already-installed`; the queue translates it. Any status of `ariel_copy` not in this table is shown as `io 0`.
 - The end that went well: "<name> installed on <location>". Cancelled: "Installation cancelled: nothing was kept".
 
@@ -193,11 +196,11 @@ follows its file. No drive is touched on the menu's thread. What a view points a
 is good until the next `pkg_list_turn`, `pkg_list_show` or `pkg_list_stop`. A row's `io` is the number of the `io` text; a file's name can take 765 bytes.
 
 The queue is in `shell/launcher/pkg_queue.h`, which is the truth for its fields: `struct pkg_queue_job` (its row's source and file, its name, the name of the
-location it was given, its state, bytes done and total, needed and free with `no-space`, the reason, `io`), `pkg_queue_add`, `pkg_queue_cancel` (no: it is
+location it was given, its state, bytes done and total, needed and free with `no-space`, the reason, `io`, `maybe`), `pkg_queue_add`, `pkg_queue_cancel` (no: it is
 finishing), `pkg_queue_mark` (gives a row of the list its job's state and place), and one end per job from `pkg_queue_turn`, for the notification.
 
 **Not written yet**: the setting. A location is `struct pkg_place` (`pkg_queue.h`): its name, its file system, its free bytes, and `can`: yes, read-only,
-not-answering, missing.
+not-answering, missing; and `id`, which the queue needs and the screen does not show.
 
 The jobs are handed over as an array in the queue's order: the running one first, then the `queued` ones; a job's index among the `queued` is its place.
 Two rows can have the same name: a job is matched to its row by `source` and `file`. (These fields: the UI track's reading of 2026-12-29.)
