@@ -285,7 +285,7 @@ static inline void upp_panel(const struct upd_run *r, const struct upp_ui *u, en
 	case UPD_DOWNLOADED:
 		snprintf(p->head, sizeof p->head, "%s is ready to install", name);
 		if (title_open)                         /* first: what the user has to do */
-			upp_par(p, true, upd_fail_text(UPD_F_TITLE_OPEN));
+			upp_par(p, true, upd_fail_text(r, UPD_F_TITLE_OPEN, line, sizeof line));
 		else
 			upp_par(p, false, "The download is complete and was checked.");
 		upp_par(p, false, "It is kept until the console restarts or is turned off. After that, it must be downloaded again.");
@@ -305,7 +305,7 @@ static inline void upp_panel(const struct upd_run *r, const struct upp_ui *u, en
 		break;
 	case UPD_FAILED:
 		snprintf(p->head, sizeof p->head, "%s", upp_fail_head(r));
-		upp_par(p, false, upd_fail_text(r->fail));
+		upp_par(p, false, upd_fail_text(r, r->fail, line, sizeof line));
 		if (still)
 			upp_par(p, true, r->fail == UPD_F_LOST_INSTALL ? UPP_STILL : UPP_STILL_ELSE);
 		if (r->detail[0]) {
@@ -317,9 +317,9 @@ static inline void upp_panel(const struct upd_run *r, const struct upp_ui *u, en
 	if (still && at != UPD_FAILED && at != UPD_INSTALLING)          /* the failure was closed, or a check was made */
 		upp_par(p, true, UPP_STILL_ELSE);
 	if (title_open && at == UPD_FAILED && upp_installs(r))
-		upp_par(p, true, upd_fail_text(UPD_F_TITLE_OPEN));
+		upp_par(p, true, upd_fail_text(r, UPD_F_TITLE_OPEN, line, sizeof line));
 	else if (u->refused != UPD_F_NONE && u->refused != UPD_F_TITLE_OPEN)
-		upp_par(p, true, upd_fail_text(u->refused));
+		upp_par(p, true, upd_fail_text(r, u->refused, line, sizeof line));
 	if (upp_ctl & UPP_CTL_NO_BAR)
 		p->bar = UPP_BAR_NONE;
 }

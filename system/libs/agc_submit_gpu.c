@@ -12,7 +12,8 @@
  *             GFX10 preamble, the title's tessellation rings when it set them, then the context,
  *             SH and uconfig registers of the internal register defaults of the title's sceAgcInit
  *             version (agc_submit.c ariel_agc_internal_regs; sdk/PROPOSAL-htile-surface.md 2B and
- *             amendment 1). Made again only when the rings or the version change.
+ *             amendment 1), then the occlusion counts' set-up (ariel_agc_pixel_pipe_stat). Made
+ *             again only when the rings or the version change.
  *   mark k    ariel_cmd_signal() (cmdbuf.h): RELEASE_MEM CACHE_FLUSH_AND_INV_TS with the kernel's
  *             fence write-back (L2 and GLM), writing a 32-bit value to label k once all earlier
  *             work is done and its writes are in memory: the point a flip may be shown at.
@@ -87,9 +88,10 @@ static amdgpu_bo_handle g_gds;
 static amdgpu_bo_list_handle g_list;
 static struct ariel_heap g_ibs, g_labels;
 static struct ariel_gfx_device g_gfx;
-static struct ariel_alloc g_pre, g_marks[AGC_MAX_MARKS], g_gates[AGC_MAX_MARKS], g_label, g_traces[AGC_MAX_IBS];
+static struct ariel_alloc g_pre, g_trace_word, g_traces[AGC_MAX_IBS];
 /* GPU time per frame (sdk/PROPOSAL-gpu-frame-time.md, agc_private.h AGC_STAMP_*): the stamps of the
- * submission in flight, 64-bit GPU counter values, and the IBs of its start and end stamps */
+ * submission in flight, 64-bit GPU counter values, and the IBs of its start and end stamps (g_stamps:
+ * those two; a mark's and a gate's lie in the words of its slot) */
 static struct ariel_alloc g_stamps, g_stamp_ibs[2];
 /* the GL2 write-back job's IB on the graphics ring (wb above) */
 static struct ariel_alloc g_wb;
@@ -110,21 +112,139 @@ int ariel_agc_wb_build(const struct ariel_alloc *a, unsigned pad_dw, unsigned *d
 	*dw = (unsigned)n;
 	return 0;
 }
-/* the labels: the marks' (k * 64), then the trace's (AGC_MAX_MARKS * 64) */
-#define LABEL_BYTES ((AGC_MAX_MARKS + 1u) * 64u)
-/* the gates' labels (k * 64) in a BO of their own, uncached for the GPU */
-static amdgpu_bo_handle g_gate_bo;
-static amdgpu_va_handle g_gate_vah;
-static uint64_t g_gate_va;
-static uint8_t *g_gate_cpu;
+/* the system's GPU memory is set up and carved by the graphics worker and by each compute queue's
+ * worker, whichever comes first: one lock over up(), decompress_up(), cq_up() and more() */
+static pthread_mutex_t g_mem_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/*
+ * The slots of a submission's cuts (agc_private.h AGC_SMALL_CUTS): slot k has a mark IB, on the
+ * graphics ring a gate IB, a 64-byte word block (the mark's label at 0; the stamps of the mark, before
+ * the gate and after it at 8, 16, 24) and a 64-byte gate label. They come in banks: bank 0 slots
+ * 0-15, bank b the slots from 16 << (b - 1), as many again, so every bank doubles the slots and none
+ * already given moves. A bank is made by the queue's worker at the first cut that needs it and kept.
+ * The gates' labels are a BO of their own, uncached for the GPU (above).
+ */
+#define SLOT_BANKS 16u
+_Static_assert(AGC_SMALL_CUTS << (SLOT_BANKS - 1u) == AGC_MAX_SLOTS, "the banks hold AGC_MAX_SLOTS slots");
+struct bank {
+	bool up;
+	struct ariel_alloc ibs, words;  /* the marks' IBs (256 bytes each), then the gates'; the word blocks */
+	unsigned n;
+	amdgpu_bo_handle gate_bo;
+	amdgpu_va_handle gate_vah;
+	uint64_t gate_va;
+	uint8_t *gate_cpu;
+};
+static struct bank g_bank[SLOT_BANKS];
+
+/* a compute queue of the title's ("The title's compute queues" below) */
+struct cq {
+	bool up;
+	amdgpu_context_handle ctx;
+	struct ariel_alloc pre, wb;
+	struct bank bank[SLOT_BANKS];
+	unsigned pre_dw, pad_dw, wb_dw;
+};
+static struct cq g_cq[AGC_CQ_END - AGC_CQ_FIRST];
+static struct cq *cq_up(uint32_t queue, int *err);
+
+static unsigned bank_of(unsigned k, unsigned *i)
+{
+	unsigned b = k < AGC_SMALL_CUTS ? 0u : 32u - (unsigned)__builtin_clz(k / AGC_SMALL_CUTS);
+	*i = b ? k - (AGC_SMALL_CUTS << (b - 1u)) : k;
+	return b;
+}
+
+/* slot k's bank when it is made (no lock: a stop's open_gate and the worker's polls), else NULL */
+static struct bank *bank_at(struct bank *banks, unsigned k, unsigned *i)
+{
+	if (k >= AGC_MAX_SLOTS)
+		return NULL;
+	struct bank *b = &banks[bank_of(k, i)];
+	return __atomic_load_n(&b->up, __ATOMIC_ACQUIRE) ? b : NULL;
+}
+
+/* 256 bytes of a bank's or another alloc's IB memory as an alloc of its own */
+static struct ariel_alloc ib_mem(const struct ariel_alloc *a, unsigned i)
+{
+	return (struct ariel_alloc){ a->va + i * 256u, (uint8_t *)a->cpu + i * 256u, a->offset + i * 256u, 256 };
+}
+
+/*
+ * Memory that grows with what the title submits (the banks past the first, cmd_ib's IBs): pieces of
+ * heaps of 2 MiB or more of the same two kinds as g_ibs and g_labels, a further heap when the last one
+ * is full. Under g_mem_lock. The heaps live as long as the process.
+ */
+static struct ariel_heap *g_more[2];
+static bool more(bool words, uint64_t bytes, struct ariel_alloc *a)
+{
+	struct ariel_heap **h = &g_more[words];
+	if (*h && ariel_heap_alloc(*h, bytes, 256, a))
+		return true;
+	struct ariel_heap *to = calloc(1, sizeof *to);
+	if (!to)
+		return false;
+	if (ariel_heap_create_va32(g_ariel.dev, to, words ? "agc-labels-more" : "agc-system-ibs-more",
+				   words ? ARIEL_HEAP_GTT_READBACK : ARIEL_HEAP_GTT_UPLOAD, bytes, true)) {
+		free(to);
+		return false;
+	}
+	ariel_gpu_alloc_log(to->va, to->size, "GTT", words ? "more of the system's labels (cuts past 16 in one "
+			    "submission, a compute buffer's saved runs), carved, not logged per piece" :
+			    "more of the system's IBs (marks and gates past 16 in one submission, the calls of a long "
+			    "buffer's runs, a compute buffer's registers), carved, not logged per piece");
+	*h = to;
+	return ariel_heap_alloc(to, bytes, 256, a);
+}
+
+/* slot k's bank, made at its first use; g_mem_lock not held. NULL and *err on failure */
+static struct bank *bank_up(struct bank *banks, bool gates, unsigned k, unsigned *i, int *err)
+{
+	*err = -7;
+	if (k >= AGC_MAX_SLOTS)
+		return NULL;
+	const unsigned at = bank_of(k, i);
+	struct bank *b = &banks[at];
+	if (__atomic_load_n(&b->up, __ATOMIC_ACQUIRE))
+		return b;
+	struct ariel_device *d = g_ariel.dev;
+	*err = -5;
+	b->n = at ? AGC_SMALL_CUTS << (at - 1u) : AGC_SMALL_CUTS;
+	const uint64_t ib = b->n * (gates ? 512ull : 256ull), words = b->n * 64ull;
+	pthread_mutex_lock(&g_mem_lock);
+	bool ok = at ? more(false, ib, &b->ibs) && more(true, words, &b->words) :
+		       ariel_heap_alloc(&g_ibs, ib, 256, &b->ibs) && ariel_heap_alloc(&g_labels, words, 256, &b->words);
+	pthread_mutex_unlock(&g_mem_lock);
+	if (!ok)
+		return NULL;
+	memset(b->words.cpu, 0, words);
+	if (gates) {
+		/* the gates' labels: GTT, always valid, mapped MTYPE_UC (above) */
+		const uint64_t bytes = (words + 4095u) & ~4095ull;
+		struct amdgpu_bo_alloc_request req = { .alloc_size = bytes, .phys_alignment = 4096,
+						       .preferred_heap = AMDGPU_GEM_DOMAIN_GTT,
+						       .flags = AMDGPU_GEM_CREATE_VM_ALWAYS_VALID };
+		void *cpu = NULL;
+		*err = -6;
+		if (amdgpu_bo_alloc(d->dev, &req, &b->gate_bo) ||
+		    amdgpu_va_range_alloc(d->dev, amdgpu_gpu_va_range_general, bytes, 4096, 0, &b->gate_va, &b->gate_vah,
+					  AMDGPU_VA_RANGE_HIGH) ||
+		    amdgpu_bo_va_op_raw(d->dev, b->gate_bo, 0, bytes, b->gate_va,
+					AMDGPU_VM_PAGE_READABLE | AMDGPU_VM_PAGE_WRITEABLE | AMDGPU_VM_MTYPE_UC,
+					AMDGPU_VA_OP_MAP) ||
+		    amdgpu_bo_cpu_map(b->gate_bo, &cpu))
+			return NULL;
+		ariel_gpu_alloc_log(b->gate_va, bytes, "GTT", "the gates' labels (rendering waits), mapped MTYPE_UC");
+		memset(cpu, 0, bytes);
+		b->gate_cpu = cpu;
+	}
+	__atomic_store_n(&b->up, true, __ATOMIC_RELEASE);
+	return b;
+}
 static unsigned g_pre_dw;
 static bool g_pre_made;
 static struct ariel_tess_rings g_pre_tf;        /* the rings the preamble holds (tf_base 0: none) */
 static int g_pre_version = -2;                  /* the sceAgcInit version its internal defaults are of */
-
-/* the system's GPU memory is set up and carved by the graphics worker and by each compute queue's
- * worker, whichever comes first: one lock over up(), decompress_up() and cq_up() */
-static pthread_mutex_t g_mem_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static int up_locked(void)
 {
@@ -150,38 +270,19 @@ static int up_locked(void)
 	/* 256-byte IB starts, as mesa gives the CP */
 	if (!ariel_heap_alloc(&g_ibs, 4096, 256, &g_pre))
 		return -5;
-	for (unsigned k = 0; k < AGC_MAX_MARKS; k++)
-		if (!ariel_heap_alloc(&g_ibs, 256, 256, &g_marks[k]) || !ariel_heap_alloc(&g_ibs, 256, 256, &g_gates[k]))
-			return -5;
 	for (unsigned k = 0; k < AGC_MAX_IBS; k++)
 		if (!ariel_heap_alloc(&g_ibs, 256, 256, &g_traces[k]))
 			return -5;
-	/* the marks' labels, then the trace label */
-	if (!ariel_heap_alloc(&g_labels, LABEL_BYTES, 256, &g_label))
+	if (!ariel_heap_alloc(&g_labels, 64, 256, &g_trace_word))
 		return -5;
 	/* the GPU time's stamps and the two IBs of the start and end stamps */
-	if (!ariel_heap_alloc(&g_labels, AGC_STAMPS * 8u, 256, &g_stamps) ||
+	if (!ariel_heap_alloc(&g_labels, 16, 256, &g_stamps) ||
 	    !ariel_heap_alloc(&g_ibs, 256, 256, &g_stamp_ibs[0]) || !ariel_heap_alloc(&g_ibs, 256, 256, &g_stamp_ibs[1]))
 		return -5;
-	memset(g_stamps.cpu, 0, AGC_STAMPS * 8u);
-	memset(g_label.cpu, 0, LABEL_BYTES);
+	memset(g_stamps.cpu, 0, 16);
+	memset(g_trace_word.cpu, 0, 64);
 	if (!ariel_heap_alloc(&g_ibs, 256, 256, &g_wb) || ariel_agc_wb_build(&g_wb, d->ib_pad_dw, &g_wb_dw))
 		return -5;
-	/* the gates' labels: GTT, always valid, mapped MTYPE_UC (above) */
-	struct amdgpu_bo_alloc_request greq = { .alloc_size = 4096, .phys_alignment = 4096,
-						.preferred_heap = AMDGPU_GEM_DOMAIN_GTT,
-						.flags = AMDGPU_GEM_CREATE_VM_ALWAYS_VALID };
-	void *gcpu = NULL;
-	if (amdgpu_bo_alloc(d->dev, &greq, &g_gate_bo) ||
-	    amdgpu_va_range_alloc(d->dev, amdgpu_gpu_va_range_general, 4096, 4096, 0, &g_gate_va, &g_gate_vah,
-				  AMDGPU_VA_RANGE_HIGH) ||
-	    amdgpu_bo_va_op_raw(d->dev, g_gate_bo, 0, 4096, g_gate_va,
-				AMDGPU_VM_PAGE_READABLE | AMDGPU_VM_PAGE_WRITEABLE | AMDGPU_VM_MTYPE_UC, AMDGPU_VA_OP_MAP) ||
-	    amdgpu_bo_cpu_map(g_gate_bo, &gcpu))
-		return -6;
-	ariel_gpu_alloc_log(g_gate_va, 4096, "GTT", "the gates' labels (rendering waits), mapped MTYPE_UC");
-	g_gate_cpu = gcpu;
-	memset(g_gate_cpu, 0, 4096);
 	struct amdgpu_gds_resource_info gi;
 	memset(&gi, 0, sizeof gi);
 	int r = amdgpu_query_gds_info(d->dev, &gi);
@@ -215,6 +316,8 @@ static int up(void)
 	return r;
 }
 
+static unsigned g_dec_n;                 /* the DCC decompress passes of the job being made (below) */
+
 static int preamble(struct agc_ib *ib)
 {
 	int r = up();
@@ -244,7 +347,7 @@ static int preamble(struct agc_ib *ib)
 		 * sdk/PROPOSAL-htile-surface.md 2B and amendment 1): after the preamble's own writes */
 		unsigned kn[3];
 		int k = ariel_agc_internal_regs(&cb, version, false, kn);
-		if (k < 0)
+		if (k < 0 || !ariel_agc_pixel_pipe_stat(&cb, g_ariel.dev->info.enabled_rb_pipes_mask))
 			return -6;
 		int dw = ariel_cmd_end(&cb, g_ariel.dev->ib_pad_dw);
 		if (dw < 0)
@@ -265,28 +368,24 @@ static int preamble(struct agc_ib *ib)
 			       "registers after the preamble\n", version, kn[0], kn[1], kn[2]);
 	}
 	*ib = (struct agc_ib){ g_pre.va, g_pre_dw };
+	g_dec_n = 0;                    /* each graphics job starts with it: no pass yet */
 	return 0;
 }
 
-static uint64_t stamp_va(unsigned slot)
-{
-	return g_stamps.va + (uint64_t)slot * 8u;
-}
-
 /* the start stamp's IB (bottom of pipe: written once the earlier work on the ring is done, the Mesa
- * overlay's gpu_timing form, so another process's work still in the pipe is not counted), which
- * zeroes every stamp first (the previous submission's fence was reached: none is still to come);
- * or the end stamp's IB */
+ * overlay's gpu_timing form, so another process's work still in the pipe is not counted), or the end
+ * stamp's. The start's zeroes both; a mark's and a gate's stamps are zeroed as their IB is made (the
+ * previous submission's fence was reached: none is still to come) */
 static int stamp_ib(bool end, struct agc_ib *ib)
 {
 	int r = up();
 	if (r)
 		return r;
 	if (!end)
-		memset(g_stamps.cpu, 0, AGC_STAMPS * 8u);
+		memset(g_stamps.cpu, 0, 16);
 	struct ariel_cmdbuf cb;
 	ariel_cmd_begin(&cb, &g_stamp_ibs[end]);
-	if (!ariel_cmd_write_timestamp(&cb, stamp_va(end ? AGC_STAMP_END : AGC_STAMP_START), ARIEL_TS_BOTTOM_OF_PIPE))
+	if (!ariel_cmd_write_timestamp(&cb, g_stamps.va + (end ? AGC_STAMP_END : AGC_STAMP_START) * 8u, ARIEL_TS_BOTTOM_OF_PIPE))
 		return -8;
 	int dw = ariel_cmd_end(&cb, g_ariel.dev->ib_pad_dw);
 	if (dw < 0)
@@ -297,36 +396,146 @@ static int stamp_ib(bool end, struct agc_ib *ib)
 
 static uint64_t stamp(unsigned slot)
 {
-	if (!__atomic_load_n(&g_up, __ATOMIC_ACQUIRE) || slot >= AGC_STAMPS)
+	if (!__atomic_load_n(&g_up, __ATOMIC_ACQUIRE))
 		return 0;
-	uint64_t t = *(const volatile uint64_t *)((const uint8_t *)g_stamps.cpu + slot * 8u);
+	const uint8_t *at = (const uint8_t *)g_stamps.cpu + slot * 8u;
+	if (slot > AGC_STAMP_END) {     /* AGC_STAMP_MARK(k), _GATE_BEFORE(k), _GATE_AFTER(k) in this order */
+		unsigned i;
+		const struct bank *b = bank_at(g_bank, (slot - 2u) / 3u, &i);
+		if (!b)
+			return 0;
+		at = (const uint8_t *)b->words.cpu + i * 64u + 8u + (slot - 2u) % 3u * 8u;
+	}
+	uint64_t t = *(const volatile uint64_t *)(const void *)at;
 	return t ? ariel_gpu_ticks_to_ns(g_ariel.dev, t) : 0;
 }
 
 static int mark(unsigned k, uint32_t value, struct agc_ib *ib)
 {
+	unsigned i;
 	int r = up();
-	if (r)
+	struct bank *b = r ? NULL : bank_up(g_bank, true, k, &i, &r);
+	if (!b)
 		return r;
-	if (k >= AGC_MAX_MARKS)
-		return -7;
+	const struct ariel_alloc mem = ib_mem(&b->ibs, i);
+	const uint64_t word = b->words.va + i * 64u;
+	*(volatile uint64_t *)(void *)((uint8_t *)b->words.cpu + i * 64u + 8u) = 0;
 	struct ariel_cmdbuf cb;
-	ariel_cmd_begin(&cb, &g_marks[k]);
+	ariel_cmd_begin(&cb, &mem);
 	/* the GPU time's stamp first (sdk/PROPOSAL-gpu-frame-time.md): both are end-of-pipe releases,
 	 * which retire in order, so the stamp is in memory before the label is */
-	if (!ariel_cmd_write_timestamp(&cb, stamp_va(AGC_STAMP_MARK(k)), ARIEL_TS_BOTTOM_OF_PIPE) ||
-	    !ariel_cmd_signal(&cb, g_label.va + k * 64u, value))
+	if (!ariel_cmd_write_timestamp(&cb, word + 8u, ARIEL_TS_BOTTOM_OF_PIPE) || !ariel_cmd_signal(&cb, word, value))
 		return -8;
 	int dw = ariel_cmd_end(&cb, g_ariel.dev->ib_pad_dw);
 	if (dw < 0)
 		return -8;
-	*ib = (struct agc_ib){ g_marks[k].va, (uint32_t)dw };
+	*ib = (struct agc_ib){ mem.va, (uint32_t)dw };
 	return 0;
 }
 
 static uint32_t label(unsigned k)
 {
-	return *(const volatile uint32_t *)((const uint8_t *)g_label.cpu + k * 64u);
+	unsigned i;
+	const struct bank *b = bank_at(g_bank, k, &i);
+	return b ? *(const volatile uint32_t *)(const void *)((const uint8_t *)b->words.cpu + i * 64u) : 0;
+}
+
+/* an IB of the system's holding agc_submit.c's words (agc_private.h cmd_ib): one per queue, its memory
+ * doubled when they do not fit (the smaller one stays carved) */
+static int cmd_ib(uint32_t queue, const uint32_t *words, unsigned dw, struct agc_ib *ib)
+{
+	static struct ariel_alloc mem[1u + AGC_CQ_END - AGC_CQ_FIRST];
+	unsigned pad = g_ariel.dev->ib_pad_dw;
+	int r = up();
+	if (r)
+		return r;
+	if (queue) {
+		struct cq *q = cq_up(queue, &r);
+		if (!q)
+			return r;
+		pad = q->pad_dw;
+	}
+	struct ariel_alloc *m = &mem[queue ? 1u + queue - AGC_CQ_FIRST : 0u];
+	const uint64_t bytes = (dw + (uint64_t)pad) * 4u;
+	if (m->size < bytes) {
+		uint64_t to = m->size ? m->size : 4096u;
+		while (to < bytes)
+			to *= 2u;
+		pthread_mutex_lock(&g_mem_lock);
+		bool ok = more(false, to, m);
+		pthread_mutex_unlock(&g_mem_lock);
+		if (!ok)
+			return -5;
+	}
+	struct ariel_cmdbuf cb;
+	ariel_cmd_begin(&cb, m);
+	uint32_t *p = ariel_cmd_reserve(&cb, dw);
+	if (!p)
+		return -8;
+	memcpy(p, words, dw * 4ull);
+	int n = ariel_cmd_end(&cb, pad);
+	if (n < 0)
+		return -8;
+	*ib = (struct agc_ib){ m->va, (uint32_t)n };
+	return 0;
+}
+
+/* agc_private.h cq_save: the queue's IBs (256 bytes each) and the copies' memory, read by the CPU. A copy
+ * that does not fit takes a new piece twice as large (the job's earlier copies stay in the old one,
+ * which stays carved). The copy is widened to the DMA's 32 bytes (pm4.h DMA_DATA_COPY_ALIGN) at both
+ * ends: never past the title's page. Without CP_SYNC: the compute engine always waits for the DMA
+ * (mesa radv_cp_dma.c:67, "Only present for PFP/ME. MEC always sync") */
+static int cq_save(uint32_t queue, bool first, const uint64_t va[2], const uint32_t bytes[2], struct agc_ib *ib,
+		   uint32_t *cpu[2])
+{
+	static struct store {
+		struct ariel_alloc ibs, mem;
+		unsigned n;
+		uint64_t at;
+	} stores[AGC_CQ_END - AGC_CQ_FIRST];
+	int r = 0;
+	struct cq *q = cq_up(queue, &r);
+	if (!q)
+		return r;
+	struct store *s = &stores[queue - AGC_CQ_FIRST];
+	uint64_t from[2], span[2];
+	for (unsigned k = 0; k < 2; k++) {
+		from[k] = va[k] & ~(uint64_t)(DMA_DATA_COPY_ALIGN - 1u);
+		const uint64_t end = (va[k] + bytes[k] + DMA_DATA_COPY_ALIGN - 1u) & ~(uint64_t)(DMA_DATA_COPY_ALIGN - 1u);
+		span[k] = bytes[k] ? end - from[k] : 0;
+	}
+	const uint64_t need = span[0] + span[1];
+	if (first)
+		s->n = 0, s->at = 0;
+	if (s->n == AGC_MAX_CQ_IBS)
+		return -7;
+	if (!s->ibs.size || s->mem.size - s->at < need) {
+		uint64_t to = s->mem.size ? s->mem.size * 2u : 65536u;
+		while (to < need)
+			to *= 2u;
+		pthread_mutex_lock(&g_mem_lock);
+		bool ok = (s->ibs.size || more(false, AGC_MAX_CQ_IBS * 256u, &s->ibs)) && more(true, to, &s->mem);
+		pthread_mutex_unlock(&g_mem_lock);
+		if (!ok)
+			return -5;
+		s->at = 0;
+	}
+	const struct ariel_alloc mem = ib_mem(&s->ibs, s->n++);
+	struct ariel_cmdbuf cb;
+	ariel_cmd_begin(&cb, &mem);
+	for (unsigned k = 0; k < 2; k++) {
+		if (!bytes[k])
+			continue;
+		if (!ariel_cmd_copy(&cb, s->mem.va + s->at, from[k], span[k], false))
+			return -8;
+		cpu[k] = (uint32_t *)(void *)((uint8_t *)s->mem.cpu + s->at + (va[k] - from[k]));
+		s->at += span[k];
+	}
+	int n = ariel_cmd_end(&cb, q->pad_dw);
+	if (n < 0)
+		return -8;
+	*ib = (struct agc_ib){ mem.va, (uint32_t)n };
+	return 0;
 }
 
 static int trace(unsigned i, uint32_t value, bool cs_flush, struct agc_ib *ib)
@@ -343,7 +552,7 @@ static int trace(unsigned i, uint32_t value, bool cs_flush, struct agc_ib *ib)
 	uint32_t *p = ariel_cmd_reserve(&cb, 5);
 	if (!p)
 		return -8;
-	uint64_t va = g_label.va + AGC_MAX_MARKS * 64u;
+	uint64_t va = g_trace_word.va;
 	p[0] = PM4_PKT3(PM4_OP_WRITE_DATA, 3);
 	p[1] = WRITE_DATA_DST_SEL_MEM | WRITE_DATA_WR_CONFIRM;
 	p[2] = (uint32_t)va;
@@ -358,13 +567,13 @@ static int trace(unsigned i, uint32_t value, bool cs_flush, struct agc_ib *ib)
 
 static uint32_t trace_label(void)
 {
-	return label(AGC_MAX_MARKS);
+	return *(const volatile uint32_t *)g_trace_word.cpu;
 }
 
 static void trace_reset(void)
 {
 	if (!up())
-		*(volatile uint32_t *)((uint8_t *)g_label.cpu + AGC_MAX_MARKS * 64u) = 0;
+		*(volatile uint32_t *)g_trace_word.cpu = 0;
 }
 
 static int submit(const struct agc_ib *ibs, unsigned n, uint64_t *seq)
@@ -390,21 +599,24 @@ static int wait(uint64_t seq, uint64_t timeout_ns)
 
 static int gate(unsigned k, uint32_t value, struct agc_ib *ib)
 {
+	unsigned i;
 	int r = up();
-	if (r)
+	struct bank *b = r ? NULL : bank_up(g_bank, true, k, &i, &r);
+	if (!b)
 		return r;
-	if (k >= AGC_MAX_MARKS)
-		return -7;
+	const struct ariel_alloc mem = ib_mem(&b->ibs, b->n + i);
+	const uint64_t word = b->words.va + i * 64u;
+	memset((uint8_t *)b->words.cpu + i * 64u + 16u, 0, 16);
 	struct ariel_cmdbuf cb;
-	ariel_cmd_begin(&cb, &g_gates[k]);
+	ariel_cmd_begin(&cb, &mem);
 	/* the GPU time's stamps (sdk/PROPOSAL-gpu-frame-time.md): bottom of pipe before the wait (the
 	 * work before the gate done), top of pipe after PFP_SYNC_ME (the CP past the gate) */
-	if (!ariel_cmd_write_timestamp(&cb, stamp_va(AGC_STAMP_GATE_BEFORE(k)), ARIEL_TS_BOTTOM_OF_PIPE))
+	if (!ariel_cmd_write_timestamp(&cb, word + 16u, ARIEL_TS_BOTTOM_OF_PIPE))
 		return -8;
 	uint32_t *p = ariel_cmd_reserve(&cb, 9);
 	if (!p)
 		return -8;
-	uint64_t va = g_gate_va + k * 64u;
+	uint64_t va = b->gate_va + i * 64u;
 	p[0] = PM4_PKT3(PM4_OP_WAIT_REG_MEM, 5);
 	p[1] = WAIT_REG_MEM_FUNC_EQUAL | WAIT_REG_MEM_SPACE_MEM;
 	p[2] = (uint32_t)va;
@@ -414,12 +626,12 @@ static int gate(unsigned k, uint32_t value, struct agc_ib *ib)
 	p[6] = 4;
 	p[7] = PM4_PKT3(PM4_OP_PFP_SYNC_ME, 0);
 	p[8] = 0;
-	if (!ariel_cmd_write_timestamp(&cb, stamp_va(AGC_STAMP_GATE_AFTER(k)), ARIEL_TS_TOP_OF_PIPE))
+	if (!ariel_cmd_write_timestamp(&cb, word + 24u, ARIEL_TS_TOP_OF_PIPE))
 		return -8;
 	int dw = ariel_cmd_end(&cb, g_ariel.dev->ib_pad_dw);
 	if (dw < 0)
 		return -8;
-	*ib = (struct agc_ib){ g_gates[k].va, (uint32_t)dw };
+	*ib = (struct agc_ib){ mem.va, (uint32_t)dw };
 	return 0;
 }
 
@@ -452,7 +664,12 @@ extern const size_t ariel_sys_tri_vs_size, ariel_sys_tri_fs_size;
 static struct ariel_heap g_code;
 static struct ariel_vs g_dvs;
 static struct ariel_ps g_dps;
-static struct ariel_alloc g_dec[AGC_MAX_MARKS], g_dec_words;
+/* a job's passes, in their order: pass i for the flip in slot g_dec_slot[i]. DEC_PASSES in one job: no
+ * draw or dispatch may follow a pass in its buffer (agc_submit.c), so they are flips one after the
+ * other of buffers drawn before; past it the run stops by name ("could not be made", -7) */
+#define DEC_PASSES 16u
+static struct ariel_alloc g_dec[DEC_PASSES], g_dec_words;
+static unsigned g_dec_slot[DEC_PASSES];
 static bool g_dec_up;
 
 static int decompress_up_locked(void)
@@ -470,10 +687,10 @@ static int decompress_up_locked(void)
 		printf("[agcdriver] the DCC decompress pass's shaders: %s\n", err);
 		return -11;
 	}
-	for (unsigned k = 0; k < AGC_MAX_MARKS; k++)
+	for (unsigned k = 0; k < DEC_PASSES; k++)
 		if (!ariel_heap_alloc(&g_ibs, 8192, 256, &g_dec[k]))
 			return -12;
-	if (!ariel_heap_alloc(&g_labels, AGC_MAX_MARKS * 64u, 256, &g_dec_words))
+	if (!ariel_heap_alloc(&g_labels, DEC_PASSES * 64u, 256, &g_dec_words))
 		return -12;
 	g_dec_up = true;
 	printf("[agcdriver] the DCC decompress pass: shaders at %#" PRIx64 " (VS %u bytes, PS %u bytes)\n", g_code.va,
@@ -489,15 +706,17 @@ static int decompress_up(void)
 	return r;
 }
 
-static int decompress(unsigned k, const struct agc_target *t, struct agc_ib *ib)
+static int decompress(unsigned slot, const struct agc_target *t, struct agc_ib *ib)
 {
 	int r = up();
 	if (!r)
 		r = decompress_up();
 	if (r)
 		return r;
-	if (k >= AGC_MAX_MARKS || !t->width || !t->height || t->width > 16384 || t->height > 16384)
+	if (g_dec_n == DEC_PASSES || !t->width || !t->height || t->width > 16384 || t->height > 16384)
 		return -7;
+	const unsigned k = g_dec_n++;
+	g_dec_slot[k] = slot;
 	struct ariel_color_target rt;
 	memset(&rt, 0, sizeof rt);
 	rt.width = t->width;
@@ -549,13 +768,16 @@ static int decompress(unsigned k, const struct agc_target *t, struct agc_ib *ib)
 	return 0;
 }
 
-/* where pass k's GPU time went, from its three GPU counter values: ns[0] from the CP reaching the
+/* where the GPU time of the pass before the flip in `slot` went, from its three GPU counter values: ns[0] from the CP reaching the
  * pass to the end of the flush before it (the title's work still in the pipe, then the flush),
  * ns[1] from there to the end of the pass (the draw, its flush, the key fill). 0 with both values
  * once all three were written (each was zeroed when the IB was made), -1 if one is missing. */
-static int decompress_time(unsigned k, uint64_t ns[2])
+static int decompress_time(unsigned slot, uint64_t ns[2])
 {
-	if (!g_dec_up || k >= AGC_MAX_MARKS)
+	unsigned k = 0;
+	while (k < g_dec_n && g_dec_slot[k] != slot)
+		k++;
+	if (!g_dec_up || k == g_dec_n)
 		return -1;
 	const volatile uint64_t *ts = (const volatile uint64_t *)((const uint8_t *)g_dec_words.cpu + k * 64u + 16u);
 	uint64_t a = ts[0], b = ts[1], c = ts[2];
@@ -570,9 +792,11 @@ static int decompress_time(unsigned k, uint64_t ns[2])
  * once the memory is up */
 static void open_gate(unsigned k, uint32_t value)
 {
-	if (!__atomic_load_n(&g_up, __ATOMIC_ACQUIRE) || k >= AGC_MAX_MARKS)
+	unsigned i;
+	struct bank *b = bank_at(g_bank, k, &i);
+	if (!b)
 		return;
-	__atomic_store_n((uint32_t *)(void *)(g_gate_cpu + k * 64u), value, __ATOMIC_SEQ_CST);
+	__atomic_store_n((uint32_t *)(void *)(b->gate_cpu + i * 64u), value, __ATOMIC_SEQ_CST);
 	__sync_synchronize();
 }
 
@@ -610,13 +834,6 @@ static void open_gate(unsigned k, uint32_t value)
  * No gate (rendering wait) is written for a compute queue: the compute walk lets none through
  * (agc_submit.c); when one is, its WAIT_REG_MEM goes without PFP_SYNC_ME (the MEC has no PFP).
  */
-struct cq {
-	bool up;
-	amdgpu_context_handle ctx;
-	struct ariel_alloc pre, marks[AGC_MAX_MARKS], labels, wb;
-	unsigned pre_dw, pad_dw, wb_dw;
-};
-static struct cq g_cq[AGC_CQ_END - AGC_CQ_FIRST];
 
 static struct cq *cq_up(uint32_t queue, int *err)
 {
@@ -647,16 +864,11 @@ static struct cq *cq_up(uint32_t queue, int *err)
 	q->pad_dw = d->ib_pad_dw;
 	if (ip.ib_size_alignment / 4 > q->pad_dw)
 		q->pad_dw = ip.ib_size_alignment / 4;
-	bool ok = ariel_heap_alloc(&g_ibs, 1024, 256, &q->pre) &&
-		  ariel_heap_alloc(&g_labels, AGC_MAX_MARKS * 64u, 256, &q->labels);
-	for (unsigned k = 0; ok && k < AGC_MAX_MARKS; k++)
-		ok = ariel_heap_alloc(&g_ibs, 256, 256, &q->marks[k]);
-	ok = ok && ariel_heap_alloc(&g_ibs, 256, 256, &q->wb) && !ariel_agc_wb_build(&q->wb, q->pad_dw, &q->wb_dw);
+	bool ok = ariel_heap_alloc(&g_ibs, 1024, 256, &q->pre) && ariel_heap_alloc(&g_ibs, 256, 256, &q->wb) && !ariel_agc_wb_build(&q->wb, q->pad_dw, &q->wb_dw);
 	if (!ok) {
 		printf("[agcdriver] queue %#x: the system's submission memory is full\n", queue);
 		goto fail;
 	}
-	memset(q->labels.cpu, 0, AGC_MAX_MARKS * 64u);
 	struct ariel_cmdbuf cb;
 	ariel_cmd_begin(&cb, &q->pre);
 	ok = ariel_cmd_acquire_mem_all(&cb, ARIEL_GCR_ACQUIRE_ALL) && ariel_cmd_compute_system_preamble(&cb, &g_gfx);
@@ -674,8 +886,7 @@ static struct cq *cq_up(uint32_t queue, int *err)
 	__atomic_store_n(&q->up, true, __ATOMIC_RELEASE);
 	pthread_mutex_unlock(&g_mem_lock);
 	printf("[agcdriver] queue %#x: an amdgpu context of its own on compute ring 0 (rings mask %#x, IB padding %u "
-	       "dwords); compute preamble %u dwords, labels at %#" PRIx64 "\n", queue, ip.available_rings, q->pad_dw,
-	       q->pre_dw, q->labels.va);
+	       "dwords); compute preamble %u dwords\n", queue, ip.available_rings, q->pad_dw, q->pre_dw);
 	if (k > 0)
 		printf("[agcdriver] queue %#x: the internal defaults of version %d: %u COMPUTE_* SH registers after "
 		       "the compute preamble\n", queue, version, kn[1]);
@@ -702,19 +913,20 @@ static int cq_preamble(uint32_t queue, struct agc_ib *ib)
 static int cq_mark(uint32_t queue, unsigned k, uint32_t value, struct agc_ib *ib)
 {
 	int r;
+	unsigned i;
 	struct cq *q = cq_up(queue, &r);
-	if (!q)
+	struct bank *b = q ? bank_up(q->bank, false, k, &i, &r) : NULL;
+	if (!b)
 		return r;
-	if (k >= AGC_MAX_MARKS)
-		return -7;
+	const struct ariel_alloc mem = ib_mem(&b->ibs, i);
 	struct ariel_cmdbuf cb;
-	ariel_cmd_begin(&cb, &q->marks[k]);
-	if (!ariel_cmd_signal(&cb, q->labels.va + k * 64u, value))
+	ariel_cmd_begin(&cb, &mem);
+	if (!ariel_cmd_signal(&cb, b->words.va + i * 64u, value))
 		return -8;
 	int dw = ariel_cmd_end(&cb, q->pad_dw);
 	if (dw < 0)
 		return -8;
-	*ib = (struct agc_ib){ q->marks[k].va, (uint32_t)dw };
+	*ib = (struct agc_ib){ mem.va, (uint32_t)dw };
 	return 0;
 }
 
@@ -722,9 +934,9 @@ static uint32_t cq_label(uint32_t queue, unsigned k)
 {
 	int r;
 	struct cq *q = cq_up(queue, &r);
-	if (!q || k >= AGC_MAX_MARKS)
-		return 0;
-	return *(const volatile uint32_t *)((const uint8_t *)q->labels.cpu + k * 64u);
+	unsigned i;
+	const struct bank *b = q ? bank_at(q->bank, k, &i) : NULL;
+	return b ? *(const volatile uint32_t *)(const void *)((const uint8_t *)b->words.cpu + i * 64u) : 0;
 }
 
 static int cq_submit(uint32_t queue, const struct agc_ib *ibs, unsigned n, uint64_t *seq)
@@ -992,7 +1204,7 @@ static int lib_mem(uint32_t bytes, bool gpu_writes, uint64_t *va, void **cpu)
 static const struct agc_gpu_ops g_ops = { preamble, mark, label, submit, wait, trace, trace_label, trace_reset,
 					  gate, open_gate, decompress, decompress_time,
 					  cq_preamble, cq_mark, cq_label, cq_submit, cq_wait, stamp_ib, stamp, lib_mem,
-					  wb, wb_done, wb_vm };
+					  wb, wb_done, wb_vm, cmd_ib, cq_save };
 
 const struct agc_gpu_ops *ariel_agc_gpu(void)
 {

@@ -308,6 +308,7 @@ mapping column is the proposal for Ariel on Linux under `sdk/PROPOSAL-title-load
   `core/libs/prx/libkernel_sys/AdditionalExports.cpp:1700-1716`). Kyty returns 0 if there is no
   executable.
 - Errors: none.
+- The second instance of `libc.prx` gets a record of its own: `libc-heap-params.md`.
 - Ariel on Linux: the loader records base + p_vaddr when it maps the executable and returns it;
   the pointers inside are fixed by the executable's own relocations (inference; the step-3
   relocation self-check can confirm the +0x38 slot is a RELATIVE target).

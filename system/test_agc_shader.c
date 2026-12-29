@@ -7,7 +7,7 @@
  * The interpolant mapping, sceAgcLinkShaders and the fusion pair are checked against
  * research/clean-room/av-agc.md, the primitive state, the payload and the oversubscription against
  * research/clean-room/agc-shader-facts.md; their controls are agc_shader.c built with
- * AGC_SHADER_MUTATION 1..31 (test_agc_shader_r<n>), each with the check it must fail named in
+ * AGC_SHADER_MUTATION 1..33 (test_agc_shader_r<n>), each with the check it must fail named in
  * check-agc-shader.
  */
 #include <dirent.h>
@@ -173,7 +173,7 @@ static const uint8_t g_type_output[] = {
 	1, 1, 2, 2,             /* 10-13 the adjacency forms of 2, 3, 4 and 6 */
 	TYPE_STOPS, TYPE_STOPS, /* 14, 15 unused */
 	2,                      /* 16 triangles with W flags */
-	TYPE_STOPS,             /* 17 rectangle list: not settled on this chip */
+	2,                      /* 17 rectangle list without PRIMGEN_EN (these stages); with it: rect_list_tests() */
 	1,                      /* 18 line loop */
 	2, 2, 2,                /* 19-21 quad list, quad strip, polygon: filled */
 	TYPE_STOPS, TYPE_STOPS, /* 22, 23: no such type */
@@ -206,6 +206,35 @@ static void type_test(const void *gs, uint32_t type)
 	waitpid(p, &st, 0);
 	snprintf(what, sizeof what, "%s: primitive type %u stops", call, type);
 	expect(what, WIFEXITED(st) ? WEXITSTATUS(st) : -1, 7);
+}
+
+/*
+ * The rectangle list with PRIMGEN_EN (NGG): output 3 (mesa radv_pipeline_graphics.h:216-217, gfx10.json
+ * VGT_GS_OUTPRIM_TYPE). The registers are title I's own rectangle shader's (eboot.bin+0x26ce140): stages
+ * PRIMGEN_EN and PRIMGEN_PASSTHRU_EN, its GS output pair 0 (not used without GS_EN), GE_CNTL 0x7640 with
+ * ES_VERTS_PER_SUBGRP 59, so VERT_GRP_SIZE 59 becomes 54 (54 << 9 | 0x40 = 0x6c40).
+ */
+static void rect_list_tests(void)
+{
+	static uint8_t g[0x60] __attribute__((aligned(8)));
+	static uint32_t sp[12] = { 0x25b, 0x7640, 0x2d5, 0x02002000, 0, 0, 0x40000000, 0, 0x29b, 0, 0x262, 0 };
+	static uint32_t cxr[2] = { 0x291, 0x1002003b };
+	const void *ps = sp, *pc = cxr;
+	memcpy(g + 0x18, &pc, 8);
+	memcpy(g + 0x28, &ps, 8);
+	g[0x5a] = 2, g[0x5b] = 1;
+	uint32_t r[10];
+	memset(r, 0xee, sizeof r);
+	expect("rect list: result", sceAgcCreatePrimState(r, r + 4, NULL, g, 17), 0);
+	expect("rect list: create with PRIMGEN_EN: the output is rectangles", r[2] == 0x29b ? r[3] : ~0u, 3);
+	expect("rect list: the stages and GE_USER_VGPR_EN as the header has them", r[0] == 0x2d5 && r[1] == 0x02002000u &&
+	       r[6] == 0x262 && r[7] == 0, 1);
+	expect("rect list: GE_CNTL by the GFX10 rule", r[4] == 0x25b ? r[5] : ~0u, 0x6c40);
+	expect("rect list: VGT_PRIMITIVE_TYPE 17", r[8] == 0x242 ? r[9] : ~0u, 17);
+	sceAgcCreatePrimState(r, r + 4, NULL, g, 4);
+	expect("rect list: a triangle list with the same shader: triangles", r[3], 2);
+	sceAgcUpdatePrimState(r, r + 4, 17);
+	expect("rect list: update with PRIMGEN_EN: the output is rectangles", r[3], 3);
 }
 
 /*
@@ -269,7 +298,7 @@ static void hull_prim_tests(const void *gs)
 	expect("hull, uc only: the three pairs, nothing before", r[3] == 0xeeeeeeeeu && r[5] == 0x111 && r[7] == 9 && r[9] == 9, 1);
 
 	/* one specials block for both shaders, then a hull shader with its own: stages without GS_EN, so
-	 * cx[1] is the hull's pair and not the type's (2 for primType 4; 17 would stop) */
+	 * cx[1] is the hull's pair and not the type's (2 for primType 4, 3 for 17) */
 	{
 		static uint8_t v[0x60] __attribute__((aligned(8))), h[0x60] __attribute__((aligned(8)));
 		static uint32_t vs[12], hs2[12];
@@ -793,6 +822,7 @@ static void lot12d1_tests(void)
  * are worked out by hand from av-agc/shader-functions.md 3.5 (gfx10.json fields), not from agc_shader.c.
  */
 int sceAgcFuseShaderHalves_0200(void *result, const void *front, const void *back, void *room);
+int sceAgcFuseShaderHalves(void *result, const void *front, const void *back, void *room);
 int sceAgcGetFusedShaderSize_0080(void *dst, const void *front, const void *back);
 
 static uint8_t g_fh[0x60], g_bh[0x60], g_res[0x60];
@@ -865,7 +895,7 @@ static int regs_differ(const uint32_t *got, const uint32_t *want, unsigned pairs
 }
 
 /* stop cases in a child: 1 fuse into g_res with room, 2 fuse with no room, 3 fuse with no result,
- * 4 size with no destination */
+ * 4 size with no destination; the form before _0200: 6 fuse with room, 7 with no room, 8 with no result */
 static int d2_stops(int which)
 {
 	fflush(stdout);
@@ -878,6 +908,12 @@ static int d2_stops(int which)
 			sceAgcFuseShaderHalves_0200(g_res, g_fh, g_bh, NULL);
 		else if (which == 3)
 			sceAgcFuseShaderHalves_0200(NULL, g_fh, g_bh, g_room);
+		else if (which == 6)
+			sceAgcFuseShaderHalves(g_res, g_fh, g_bh, g_room);
+		else if (which == 7)
+			sceAgcFuseShaderHalves(g_res, g_fh, g_bh, NULL);
+		else if (which == 8)
+			sceAgcFuseShaderHalves(NULL, g_fh, g_bh, g_room);
 		else
 			sceAgcGetFusedShaderSize_0080(which == 4 ? NULL : sa, g_fh, g_bh);
 		_exit(0);
@@ -930,6 +966,61 @@ static void scratch_tests(const char *stage, void (*halves)(uint32_t, uint32_t),
 		snprintf(what, sizeof what, "fuse %s: scratch %u and %u, the larger", stage, fs, bs);
 		expect(what, g_res[0x54], 12);
 	}
+}
+
+/* sceAgcFuseShaderHalves (title I; fusion-and-pixel-pipe-stat.md): the merge of _0200, whose words
+ * lot12d2_tests works out by hand; the result's user_data the front half's */
+static void fuse_first_form_tests(void)
+{
+	static uint32_t front_ud[12];
+	static void (*const k_halves[2])(uint32_t, uint32_t) = { gs_halves, hs_halves };
+	static const char *const k_name[2] = { "geometry", "hull" };
+	static const uint8_t k_back[2] = { 6, 7 };
+	uint8_t want[0x60];
+	uint32_t want_room[32];
+	char what[160];
+
+	for (unsigned k = 0; k < 2; k++) {
+		const uint32_t w32 = k ? 1u << 21 : 1u << 22;
+		k_halves[k](0, 0);
+		hput64(g_fh, 0x08, (uintptr_t)front_ud);
+		memset(g_res, 0xee, sizeof g_res);
+		memset(g_room, 0xee, sizeof g_room);
+		sceAgcFuseShaderHalves_0200(g_res, g_fh, g_bh, g_room);
+		memcpy(want, g_res, sizeof want);
+		memcpy(want_room, g_room, sizeof want_room);
+		memset(g_res, 0xee, sizeof g_res);
+		memset(g_room, 0xee, sizeof g_room);
+		snprintf(what, sizeof what, "first form, %s: answers 0", k_name[k]);
+		expect(what, sceAgcFuseShaderHalves(g_res, g_fh, g_bh, g_room), 0);
+		snprintf(what, sizeof what, "first form, %s: the registers of _0200", k_name[k]);
+		expect(what, memcmp(g_room, want_room, sizeof g_room), 0);
+		snprintf(what, sizeof what, "first form, %s: user data the front half's", k_name[k]);
+		expect(what, hget64(g_res, 0x08), (long long)(uintptr_t)front_ud);
+		snprintf(what, sizeof what, "first form control, %s: the header is not _0200's as it is", k_name[k]);
+		expect(what, memcmp(g_res, want, sizeof want) != 0, 1);
+		hput64(g_res, 0x08, 0);         /* what title I does after the call */
+		snprintf(what, sizeof what, "first form, %s: the user data cleared, the header of _0200", k_name[k]);
+		expect(what, memcmp(g_res, want, sizeof want), 0);
+
+		/* the refusal title I compares with; nothing written */
+		memset(g_res, 0xee, sizeof g_res);
+		memset(g_room, 0xee, sizeof g_room);
+		k_halves[k](w32, 0);
+		snprintf(what, sizeof what, "first form, %s: wave sizes differ -> 0x8a6c0008, nothing written", k_name[k]);
+		expect(what, sceAgcFuseShaderHalves(g_res, g_fh, g_bh, g_room) == (int)0x8a6c0008u && fusion_untouched(), 1);
+		k_halves[k](w32, w32);
+		snprintf(what, sizeof what, "first form control, %s: one wave size answers 0", k_name[k]);
+		expect(what, sceAgcFuseShaderHalves(g_res, g_fh, g_bh, g_room), 0);
+		k_halves[k](0, 0);
+		g_bh[0x5a] = k_back[!k];
+		snprintf(what, sizeof what, "first form, %s: the other stage's back half -> 0x8a6c0008", k_name[k]);
+		expect(what, sceAgcFuseShaderHalves(g_res, g_fh, g_bh, g_room), (int)0x8a6c0008u);
+	}
+	gs_halves(0, 0);
+	expect("first form control: a whole pair does not stop", d2_stops(6), 0);
+	expect("first form: geometry halves with no room stop", d2_stops(7), 7);
+	expect("first form: no result stops", d2_stops(8), 7);
 }
 
 static void lot12d2_tests(void)
@@ -1296,6 +1387,7 @@ int main(void)
 	expect("cx[1] with GS_EN: the shader's own pair", r[2] == 0x29b && r[3] == 3, 1);
 	expect("neither array: success", sceAgcCreatePrimState(NULL, NULL, NULL, NULL, 4), 0);
 	expect("no geometry shader stops", prim_stops(NULL, NULL), 7);
+	rect_list_tests();
 	hull_prim_tests(gs);
 	vert_grp_tests();
 
@@ -1338,6 +1430,7 @@ int main(void)
 
 	/* 7. lot 12d-2 */
 	lot12d2_tests();
+	fuse_first_form_tests();
 
 	/* 8. ariel-run --dump-shaders */
 	dump_tests();

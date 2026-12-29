@@ -32,6 +32,16 @@
 #   6  the writes are synced before the step that depends on them (the commands' order)
 #   7  a copy that reads back wrong, in the update and in the move (each of its four files); another update
 #      at work; one killed at work, which refuses nobody; a move with no room. Each rule taken out is seen
+#   8  the fonts (sdk/PROPOSAL-font.md, Amendment 2; usr/lib/arielos/boot-fonts), from the running system's own file: the
+#      missing one and the one of another size are written, another version's left alone; in 0.1.0's layout too; nothing
+#      written when they are there; it waits for an update at work; a power cut at every write, and the next start puts it
+#      right; no room: they go to RAM. Controls: one damaged in the system's file goes nowhere; a boot-fonts that
+#      does not judge its copy, and one that writes under the final name, are seen
+#   9  on copies whose mount and umount are a link made and removed: the output closed, or a signal in each copy or
+#      between an unmount and the read-back: refused, no mount and no half copy left; from the entry on, and in the
+#      move, it ends. A title that holds the partition read only: an update is refused, a new system still marked good,
+#      the fonts in RAM. What one program killed at work left mounted: the others clear it. Another program's
+#      mount to write: an update is refused, as its read-back would come from memory
 # Controls, each must exit 1 with A the system that starts and nothing left beside it: a wrong hash; a
 # file cut to half (its hash the whole file's); no hash at all; a hash that is not hexadecimal; a file that
 # does not start with MZ (its own hash given); an EFI program that is no system; a missing file; a
@@ -65,6 +75,20 @@ loader_sha="$(sha "$root/usr/lib/arielos/boot-loader.efi")"
 echo 0.1.1 > "$root/etc/arielos-version"
 
 for s in a:A o:O b:B c:C; do mk "$work/${s#*:}.efi" "${s%:*}"; done
+# A, the running system, carries two fonts as board/arielos/post-image.sh puts them: its header says a kernel of 262656
+# bytes ((1 + 1) * 512 + 16352 * 16), then each on a multiple of 4096.
+f1=A-Light-11111111.ttc; f2=A-Bold-22222222.ttc; f3=A-Bold-33333333.ttc
+mkdir -p "$work/fonts"
+seq 1 50000 > "$work/fonts/$f1"; seq 50001 100000 > "$work/fonts/$f2"
+(cd "$work/fonts" && sha256sum "$f1" "$f2") > "$work/fonts.good"
+printf '\001' | dd of="$work/A.efi" bs=1 seek=497 conv=notrunc status=none
+printf '\340\077\000\000' | dd of="$work/A.efi" bs=1 seek=500 conv=notrunc status=none
+truncate -s 262656 "$work/A.efi"
+while read -r h n; do
+    xz -6 --check=crc32 -c "$work/fonts/$n" > "$work/packed"
+    truncate -s %4096 "$work/A.efi"; cat "$work/packed" >> "$work/A.efi"
+    echo "$h  $n  $(stat -c %s "$work/fonts/$n")  $(stat -c %s "$work/packed")"
+done < "$work/fonts.good" > "$root/usr/lib/arielos/boot-fonts.list"
 declare -A S N
 for s in A O B C; do S[$s]="$(sha "$work/$s.efi")"; done
 N[A]="0.1.1-${S[A]:0:12}"; N[O]="0.1.0-${S[O]:0:12}"
@@ -199,13 +223,14 @@ slots; cp "$work/B.efi" "$work/arielos-0.1.1.efi"; up "$work/arielos-0.1.1.efi" 
 # middle (cp: half the bytes; mv to a new name: FAT's worst, neither name) or after it. FAULT_ON (a regular expression) and FAULT_FILE: after that command
 # the file's first 4 bytes are others, as a drive that keeps something else than it was given.
 shim="$(mktemp -d)"   # not in $work: /dev/shm is noexec in a container
-for c in cp mv rm mkdir sync; do
+for c in cp mv rm mkdir sync xz; do
     real="$(command -v "$c")"
     cat > "$shim/$c" <<T
 #!/bin/bash
 echo "$c \$*" >> "\$CUT_DIR/trace"
 n=\$(wc -l < "\$CUT_DIR/trace")
 if [ "\$n" = "\$CUT_AT" ] && [ "\$CUT_HOW" != after ]; then
+    [ "\$CUT_HOW" = inside ] && [ $c = xz ] && $real "\$@" | head -c 100000
     [ "\$CUT_HOW" = inside ] && [ $c = cp ] && head -c \$(( \$(stat -c %s "\$1") / 2 )) "\$1" > "\$2"
     # a rename to a new name on FAT: the old name can be gone and the new one not there yet
     [ "\$CUT_HOW" = inside ] && [ $c = mv ] && a=("\$@") && [ ! -e "\${a[-1]}" ] && command -p rm -f "\${a[-2]}"
@@ -546,6 +571,191 @@ for x in "${moves[@]}"; do IFS='|' read -r x_l x_on x_f <<<"$x"; mutant "a move 
 mutant "an update without the lock" "$root/usr/bin/ariel-update" 's,^ss_lock 0 .*,,' held
 mutant "a lock its owner's death leaves" "$lib/system-slots" 's,until flock -n 8;,until mkdir "$SS_LOCK.d" 2>/dev/null;,' killed
 mutant "a move that does not ask for room" "$lib/system-slots" '/a copy of the system needs/d' no_room
+
+# --- 8. The fonts on the boot partition --------------------------------------------------------------------
+ram="$root/run/ariel/fonts"
+font_slots() {   # the two systems, no light, a bold of another size, another version's bold
+    "${1:-slots}"; mkdir -p "$e/ARIEL/fonts"; echo damaged > "$e/ARIEL/fonts/$f2"; echo other > "$e/ARIEL/fonts/$f3"
+    echo /dev/fake > "$root/run/ariel/esp-dev"
+}
+good_in() { (cd "$1" 2>/dev/null && sha256sum -c --quiet "$work/fonts.good") > /dev/null 2>&1; }
+fonts_in() { good_in "$e/ARIEL/fonts" && [ "$(cat "$e/ARIEL/fonts/$f3")" = other ] && [ "$(ls "$e/ARIEL/fonts" | wc -l)" = 3 ]; }
+bf() { out="$(ARIEL_SYSTEM_ROOT="$root" ARIEL_UPDATE_ESP="$e" $shell "$lib/boot-fonts" 2>&1)"; rc=$?; }
+font_slots; bf
+[ "$rc" = 0 ] && fonts_in && [ ! -e "$ram" ] && keeps_a && only A O && clean && grep -q "^ARIEL-FONTS: ok written and read back" <<<"$out" &&
+    pass "the fonts from the system's own file: the missing one and the one of another size, another version's kept" || fail "the fonts: rc $rc, '$out', $(ls "$e/ARIEL/fonts")"
+t="$(tree)"; bf
+[ "$rc" = 0 ] && grep -q "ok all 2 are on the boot partition" <<<"$out" && [ "$t" = "$(tree)" ] && pass "the next start: nothing written" || fail "the next start: rc $rc, '$out'"
+font_slots old_layout; bf
+[ "$rc" = 0 ] && fonts_in && [ "$(sha "$e/EFI/BOOT/BOOTX64.EFI")" = "${S[A]}" ] && pass "in 0.1.0's layout: from BOOTX64.EFI" || fail "0.1.0's layout: rc $rc, '$out'"
+font_slots; exec 7> "$root/run/ariel/update.lock"; flock 7; t="$(tree)"
+ARIEL_SYSTEM_ROOT="$root" ARIEL_UPDATE_ESP="$e" $shell "$lib/boot-fonts" > /dev/null 2>&1 7>&- & p=$!
+sleep 2; waits=0; [ "$t" = "$(tree)" ] && kill -0 $p 2>/dev/null && waits=1; exec 7>&-; wait $p
+[ "$?$waits" = 01 ] && fonts_in && pass "an update at work: waited for, then written" || fail "an update at work: waited $waits, $(ls "$e/ARIEL/fonts")"
+
+font_cuts() {   # a cut before, inside and after every write: what starts, and every font under its name whole; the next start
+    local n k how c why=""
+    font_slots; cut_run 0 "" "$lib/boot-fonts"; n="$(wc -l < "$work/trace")"; cuts=0
+    for k in $(seq "$n"); do for how in before inside after; do
+        font_slots; cut_run "$k" "$how" "$lib/boot-fonts"; cuts=$((cuts + 1))
+        for c in "$f1" "$f2"; do
+            [ ! -e "$e/ARIEL/fonts/$c" ] || [ "$(cat "$e/ARIEL/fonts/$c")" = damaged ] || cmp -s "$e/ARIEL/fonts/$c" "$work/fonts/$c" || why+="$how $k: $c not whole; "
+        done
+        [ "$(choose)" = "A good" ] && keeps_a && only A O || why+="$how $k: the systems changed; "
+        bf; [ "$rc" = 0 ] && fonts_in || why+="$how $k: the next start: $out; "
+    done; done
+    [ -z "$why" ] || { echo "$why"; return 1; }
+}
+no_ram_dir() { [ -z "$(ls "$ram" 2>/dev/null)" ]; }
+no_place() {   # the boot partition with 2000 KiB free
+    mkdir "$shim/df"; printf '#!/bin/sh\necho "x 9 9 2000 9%% /"\n' > "$shim/df/df"; chmod 0755 "$shim/df/df"
+    font_slots; t="$(tree)"; out="$(PATH="$shim/df:$PATH" ARIEL_SYSTEM_ROOT="$root" ARIEL_UPDATE_ESP="$e" $shell "$lib/boot-fonts" 2>&1)"; rc=$?
+    rm -r "$shim/df"
+}
+font_bad() {   # the bold damaged inside the system's file: it goes nowhere under its name
+    font_slots; printf 'XXXX' | dd of="$e/ARIEL/SYSTEM/${N[A]}.efi" bs=1 seek=$(( $(stat -c %s "$work/A.efi") - 300 )) conv=notrunc status=none
+    bf; [ "$rc" = 1 ] && [ "$(cat "$e/ARIEL/fonts/$f2")" = damaged ] && [ ! -e "$ram/$f2" ] && [ -z "$(find "$e" "$ram" -name '*.NEW' 2>/dev/null)" ] &&
+        grep -q "ARIEL-FONTS: FAIL .*$f2.*A title that opens one stops" <<<"$out"
+}
+font_reread() {   # the drive keeps something else than it was given: the read-back sees it
+    font_slots; FAULT_ON="sync .*ARIEL/fonts|sync -f" FAULT_FILE="$e/ARIEL/fonts/$f1.NEW" cut_run 0 "" "$lib/boot-fonts"
+    [ ! -e "$e/ARIEL/fonts/$f1" ] && good_in "$ram"
+}
+why="$(font_cuts)" && pass "a power cut at every write of the fonts: the systems untouched, no font half made under its name, the next start puts them right" || fail "cuts: $why"
+no_place
+[ "$rc" = 0 ] && good_in "$ram" && [ "$t" = "$(tree)" ] && grep -q "FAIL not on the boot partition: .*2000 KiB free.*In RAM until the restart" <<<"$out" &&
+    pass "no room: said, the partition as it was, the fonts in RAM" || fail "no room: rc $rc, '$out'"
+judge "a font damaged in the system's file goes nowhere, and is named" font_bad
+judge "a copy that reads back wrong: the fonts in RAM" font_reread
+mutant "a boot-fonts that does not judge its copy" "$lib/boot-fonts" 's,\[ "$(ss_hash "$1/$name.NEW")" = "$sha" \] ||,true ||,' font_reread
+font_cuts_quiet() { font_cuts > /dev/null; }
+mutant "a boot-fonts that writes under the final name" "$lib/boot-fonts" 's,> "$1/$name.NEW" 2>/dev/null,> "$1/$name" 2>/dev/null; cp "$1/$name" "$1/$name.NEW",' font_cuts_quiet
+
+# --- 9. A dropped session, and a title that holds the partition: with a mount that is a link made and removed ------------
+s9="$work/s9"; rb="$s9/run"; b="$shim/s9"   # the programs of $b not in /dev/shm (noexec)
+mkdir -p "$rb" "$b"
+variant() {   # $1 name, $2 sed expression over the three programs: a root whose mounts are in $rb, /run and /proc $root's
+    mkdir -p "$s9/$1"; cp -r "$root/usr" "$root/etc" "$s9/$1/"; ln -s "$root/run" "$root/proc" "$s9/$1/"
+    sed -i "s|^SS_MNT=/run/ariel|SS_MNT=$rb|; s,/proc/mounts,$s9/mounts,; s,\[ -b ,[ -n ,; $2" \
+        "$s9/$1/usr/bin/ariel-update" "$s9/$1/usr/lib/arielos/boot-fonts" "$s9/$1/usr/lib/arielos/system-slots" "$s9/$1/usr/lib/arielos/system-boot"
+}
+variant good ""
+variant notrap '/^ *trap /d'
+variant noend '/^# 7[.] Its entry/,/^bl_add/{/^trap /d}'
+variant nojoin 's,^ss_join() {,&\n    ss_mount rw; return,'
+variant noclear 's,^    while grep -q .* do$,    while false; do,'
+variant noalone 's,^ss_alone() {,&\n    return 0,'
+wrap() { { echo '#!/bin/bash'; cat; } > "$b/$1"; chmod 0755 "$b/$1"; }
+# $HIT: "<program> <pattern> <signal>", sent once to the shell that started the program, when its arguments hold the pattern
+hit='read -r p m s < "$HIT"; if [ "$p" = "${0##*/}" ] && [[ "$*" == *$m* ]]; then : > "$HIT"; kill -"$s" $PPID; sleep 0.1; fi'
+wrap mount <<'T'
+echo "mount $*" >> "$HIT.log"
+d="${@: -1}"
+[ -e "$HIT.stays" ] && [[ "$*" == *remount,ro* ]] && exit 1
+[[ "$*" == *remount,* ]] && { [ -L "$d" ]; exit; }
+[ -e "$HIT.held" ] && [[ "$*" != *"-o ro "* ]] && exit 1    # a title has it read only: EBUSY
+[ -e "$HIT.other" ] && [[ "$*" == *"-o ro "* ]] && exit 1   # another program has it to write: EBUSY for a mount to read
+[ -L "$d" ] && exit 1
+rmdir "$d" && ln -s "$ESP" "$d" && echo "/dev/fake $d vfat" >> "${HIT%/*}/mounts"
+T
+wrap umount <<<"echo \"umount \$*\" >> \"\$HIT.log\"; [ -L \"\$1\" ] || exit 1; : > \"\${HIT%/*}/mounts\"; rm \"\$1\"; mkdir \"\$1\"; $hit; exit 0"
+wrap cp <<<"head -c 1000 \"\$1\" > \"\$2\"; $hit; exec $(command -v cp) \"\$@\""
+wrap mv <<<"$(command -v mv) \"\$@\"; $hit; exit 0"
+[ "$shell" = sh ] || wrap sh <<<"exec $shell \"\$@\""
+export HIT="$s9/hit" ESP="$e"
+: > "$s9/mounts"
+go() {   # $1 the variant, $2 the hit, $3 the output: closed, broken or nothing; sets rc, out
+    local a=(env PATH="$b:$PATH" ARIEL_SYSTEM_ROOT="$s9/$1" $shell "$s9/$1/usr/bin/ariel-update" "$B" "${S[B]}")
+    echo "$2" > "$HIT"
+    case "${3:-}" in
+        closed) "${a[@]}" >&- 2>/dev/null; rc=$?; out= ;;
+        broken) { sleep 0.2; "${a[@]}" 2>/dev/null; echo $? > "$s9/rc"; } | true; rc="$(cat "$s9/rc")"; out= ;;
+        *) out="$("${a[@]}" 2>&1)"; rc=$? ;;
+    esac
+}
+left() {   # what a run left behind, "" when nothing
+    local x n
+    flock -n "$root/run/ariel/update.lock" true || echo lock
+    for x in "$rb"/*-esp; do [ -L "$x" ] && echo "mount ${x##*/}"; done
+    (cd "$e" && find . -iname '*.NEW' -o -name '*.OLD')
+    for x in "$e"/ARIEL/SYSTEM/*.efi; do n="${x##*/}"; compgen -G "$e/loader/entries/arielos-${n%.efi}[+.]*" > /dev/null || echo "a file with no entry"; done
+    for x in "$e"/loader/entries/arielos-*.conf; do n="$(sed -n 's/^efi //p' "$x")"; [ -f "$e$n" ] || echo "an entry with no file"; done
+}
+forget() { rm -rf "$rb"/*-esp; : > "$s9/mounts"; }
+dropped() {   # $1 name, $2 the hit, $3 the output, $4 "ends" or "refused", $5 the disk
+    font_slots "${5:-slots}"; go good "$2" "${3:-}"
+    local l first="$rc $out" now; now="$(choose)"; l="$(left | tr '\n' ' ')"
+    [ -s "$HIT" ] && [ "$2" != none ] && l="$l(the signal was not sent)"
+    if [ -n "$l" ] || { [ "$4" = ends ] && ! { [ "${first%% *}" = 0 ] && [ "$now" = "B 3" ]; }; } ||
+       { [ "$4" = refused ] && ! { [ "${first%% *}" = 1 ] && [ "$now" = "A good" ] && keeps_a; }; }; then
+        fail "$1: rc $first, starts '$now', left: $l"; forget; return
+    fi
+    go good none
+    if [ "$rc" = 0 ] && [ "$(choose)" = "B 3" ] && only A B && [ -z "$(left)" ]; then pass "$1: $4, nothing left; the next run goes through"
+    else fail "$1, the next run: rc $rc, '$out', left: $(left)"; forget; fi
+}
+dropped "the output closed" none closed ends
+dropped "the output a broken pipe" none broken ends
+dropped "TERM in the middle of the system's copy" "cp ARIEL/SYSTEM TERM" "" refused
+dropped "TERM between the system's unmount and its read-back" "umount update-esp TERM" "" refused
+dropped "TERM as the new system's entry is written" "mv +3.conf TERM" "" ends
+dropped "a broken pipe's signal as the entry is written" "mv +3.conf PIPE" "" ends
+dropped "TERM as the loader takes BOOTX64.EFI's place, in the move from 0.1.0's layout" "mv BOOTX64.NEW TERM" "" ends old_layout
+font_slots; go notrap "cp ARIEL/SYSTEM TERM"; l="$(left | tr '\n' ' ')"
+[[ "$l" == *"mount update-esp"*"no entry"* ]] && pass "control: TERM in the system's copy without the traps leaves: $l" || fail "control: without the traps: rc $rc, left '$l'"
+forget
+font_slots; go noend "mv +3.conf TERM"; l="$(left | tr '\n' ' ')"
+[[ "$l" == *"an entry with no file"* ]] && pass "control: TERM as the entry is written, the line that ignores signals removed, leaves: $l" || fail "control: TERM at the entry: rc $rc, left '$l'"
+forget
+
+# A title with a system font open: an update is refused; a new system is still marked good, or its tries would run out.
+: > "$HIT.held"
+font_slots; cp "$work/fonts/$f1" "$work/fonts/$f2" "$e/ARIEL/fonts/"; t="$(tree)"; go good none
+[ "$rc" = 1 ] && grep -q "refused: .*does not mount (a title that is running may hold it" <<<"$out" && [ "$t" = "$(tree)" ] && [ -z "$(left)" ] &&
+    pass "an update while a title holds a font: refused, said why, nothing changed" || fail "an update, the partition held: rc $rc, '$out', left: $(left)"
+settle() {   # $1 the variant, the rest: system-boot's arguments
+    echo none > "$HIT"; : > "$HIT.log"
+    out="$(env PATH="$b:$PATH" ARIEL_SYSTEM_ROOT="$s9/$1" $shell "$s9/$1/usr/lib/arielos/system-boot" "${@:2}" 2>&1)"; rc=$?
+}
+trial() { counted 2-1; echo trial > "$R/system-pending"; echo /dev/fake > "$R/esp-dev"; t="$(tree)"; }
+joined() { [ "$(grep -o 'remount,r[ow]\|^umount' "$HIT.log" | tr '\n' ' ')" = "remount,rw remount,ro umount " ] && [ -z "$(left)" ]; }
+trial; settle good good
+[ "$rc" = 0 ] && keeps_a && [ "$(choose)" = "A good" ] && joined && pass "a new system marked good while a title holds a font: the partition made writable for it, and read only again" || fail "good, the partition held: rc $rc, '$out', $(cat "$HIT.log")"
+trial; settle good failed launcher-ended
+[ "$rc" = 0 ] && [ "$(cat "$e/ARIEL/SYSTEM/${N[A]}.why")" = "1 launcher-ended" ] && joined && pass "a failed start written down the same way" || fail "failed, the partition held: rc $rc, '$out', $(cat "$HIT.log")"
+trial; : > "$HIT.stays"; settle good good; rm -f "$HIT.stays"
+[ "$rc" = 0 ] && grep -q "^ARIEL-SYSTEM: the boot partition /dev/fake could not be made read only again" "$R/init.log" && pass "the partition not made read only again: said" ||
+    fail "a refused remount,ro: rc $rc, '$out', $(cat "$R/init.log")"
+forget
+font_run() { echo none > "$HIT"; out="$(env PATH="$b:$PATH" ARIEL_SYSTEM_ROOT="$s9/$1" $shell "$s9/$1/usr/lib/arielos/boot-fonts" 2>&1)"; rc=$?; }
+font_slots; font_run good
+[ "$rc" = 0 ] && good_in "$ram" && [ -z "$(left)" ] && grep -q "FAIL not on the boot partition: .*a title that is running may hold it.*In RAM" <<<"$out" &&
+    pass "the fonts while a title holds the partition: in RAM for this start" || fail "the fonts, the partition held: rc $rc, '$out', left: $(left)"
+trial; settle nojoin good
+[ "$rc" = 1 ] && [ "$t" = "$(tree)" ] && pass "control: without joining the title's mount the system stays on trial: ${out#ARIEL-SYSTEM: }" || fail "control: no join: rc $rc, '$out'"
+forget
+font_slots old_layout; echo move > "$R/system-pending"; t="$(tree)"; settle good good
+[ "$rc" = 1 ] && [ "$t" = "$(tree)" ] && pass "the move from 0.1.0's layout reads back from the drive: left for the next start" || fail "the move, the partition held: rc $rc, '$out'"
+rm -f "$HIT.held"
+
+# What a program killed at work left mounted is cleared by each of the others: they use one folder.
+killed_mount() { forget; font_slots; ln -s "$e" "$rb/update-esp"; echo "/dev/fake $rb/update-esp vfat" > "$s9/mounts"; }
+killed_mount; font_run good; r1="$rc"; f=0; fonts_in && [ -z "$(left)" ] && f=1
+killed_mount; go good none
+[ "$r1$f$rc" = 010 ] && [ "$(choose)" = "B 3" ] && [ -z "$(left)" ] && pass "a mount that a killed program left: boot-fonts and ariel-update clear it and do their work" || fail "a mount left: $r1 $f, rc $rc, '$out', left: $(left)"
+forget; killed_mount; font_run noclear; r1="$rc"; fonts_in && r1=0; go noclear none
+[ "$r1$rc" = 11 ] && pass "control: without the clearing both are refused: $(cut -c1-90 <<<"$out")" || fail "control: a mount left, not cleared: $r1 $rc, '$out'"
+forget
+# Another program's mount to write keeps the partition's files in memory: nothing could be read back from the drive.
+: > "$HIT.other"
+font_slots; t="$(tree)"; go good none
+[ "$rc" = 1 ] && grep -q "refused: the boot partition /dev/fake does not mount to be read (another program" <<<"$out" && [ "$t" = "$(tree)" ] && [ -z "$(left)" ] &&
+    pass "an update beside another program's mount to write: refused, nothing changed" || fail "another's mount: rc $rc, '$out', left: $(left)"
+font_run good
+[ "$rc" = 0 ] && good_in "$ram" && ! fonts_in && [ -z "$(left)" ] && pass "the fonts beside it: in RAM for this start" || fail "the fonts beside another's mount: rc $rc, '$out', left: $(left)"
+font_slots; go noalone none
+[ "$rc" = 0 ] && grep -q "^ARIEL-UPDATE: done" <<<"$out" && pass "control: without asking who else has it, the update says done on a read-back from memory" || fail "control: noalone: rc $rc, '$out'"
+rm -f "$HIT.other"
 
 # Usage.
 slots; up

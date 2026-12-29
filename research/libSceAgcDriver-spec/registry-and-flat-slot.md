@@ -61,7 +61,20 @@ agree, but they are not a PS5 run.
   `v_fmaak`, `s_setreg_imm32_b32`), the SDWA / DPP / DPP8 word, MIMG's NSA dwords. It ends at the
   first `s_endpgm` (or `_saved`, `_ordered_ps_done`) no forward branch before it jumps past, as
   the dumper. It stops with a name on an encoding it does not know, a program running past
-  GPU-visible memory, no end within 64 KiB, an attribute past 31.
+  GPU-visible memory, an attribute past 31, and memory with no program in it.
+- **The scan's end** (2026-12-28). The program's length has no bound of Ariel's own. The first one, 64 KiB,
+  was the dumper's, with no source in the hardware, and stopped title D's play at a talk with an NPC.
+  64 zero dwords in a row that no forward branch passes over are memory with no program: on gfx10 a zero
+  dword is no instruction (`llvm-mc -mcpu=gfx1013 -disassemble`: `v_illegal`; gfx9's `v_cndmask_b32`),
+  where the scan read it as any VOP2. The number is Ariel's choice (256 bytes, a program's alignment);
+  fewer pass as before. Such a stop looks for up to 1 s whether the code arrives and says it: if it does,
+  the walk reads too early (code that a packet of the same buffer writes cannot arrive, the buffer is not
+  on the GPU yet). The cost of no bound: other data left at the address that decodes to an `s_endpgm`
+  past 64 KiB is now taken for the program, where the old bound stopped, and a word in it that looks
+  like a read of a flat input is rewritten in the title's memory. Every
+  failed scan leaves the program's bytes, as the title wrote them, in
+  `/tmp/ariel-flat-slot-<pid>-<va>.bin` (4 KiB past the failure, 1 MiB at most). Title D
+  met the first: with the bound gone the same talk passed (the author's play, 2026-12-28). Tests: `test_agc_submit` "flat scan"; controls m67 to m69.
 - **Kept.** A table by address with the first 8 dwords (after the rewrite) and the words
   rewritten. Other first dwords, or a rewritten word back on P10 / P20 (the title uploaded the
   code again), make it a new program, scanned again. A program first drawn with no flat input is
@@ -120,7 +133,7 @@ agree, but they are not a PS5 run.
     0x20, 0x21, LLVM `SOPInstructions.td`; llvm-mc `-mcpu=gfx1013`: `s_getpc_b64 s[4:5]`
     0xbe841f00): whether a copy of the program elsewhere would have to relocate them;
   - `the program as the title wrote it (<bytes> bytes, <n> rewritten read(s) put back):
-    /tmp/ariel-flat-slot-<pid>-<va>.bin` (mode 0600, at most the scan's 64 KiB, written only at
+    /tmp/ariel-flat-slot-<pid>-<va>.bin` (mode 0600, the whole program, written only at
     this stop), or why it was not written.
   `test_agc_submit` (523 -> 538 checks): a smooth input (SET_SH_REG) and a default one
   (`0x220` since amendment 1, `0x120` before; LOAD_SH_REG_INDEX, a program with `s_getpc_b64` and an `s_setpc_b64` behind a branch),

@@ -103,7 +103,7 @@ void sceKernelWrite(void), ariel_write(void), sceKernelOpen(void), ariel_open(vo
 	sceKernelUnlink(void), ariel_unlink(void), sceKernelRmdir(void), ariel_rmdir(void), sceKernelRename(void), ariel_rename(void), sceKernelTruncate(void), sceKernelFtruncate(void), ariel_ftruncate(void), sceKernelFsync(void), sceKernelFdatasync(void), ariel_fsync(void), sceKernelChmod(void), ariel_chmod(void), sceKernelFchmod(void), ariel_fchmod(void), sceKernelUtimes(void), ariel_utimes(void), ariel_futimes(void), sceKernelPwrite(void),
 	sceVideoOutDeleteFlipEvent(void), sceVideoOutVrrPegToFixedRate(void), sceVideoOutVrrUnpegFromFixedRate(void), sceRandomGetRandomNumber(void), sceRemoteplayInitialize(void), sceRemoteplayGetConnectionStatus(void), sceNetCtlGetInfo(void),
 	sceAudioInOpen(void), sceAudioInInput(void), sceAudioInGetSilentState(void), sceAudioInClose(void),
-	sceAudioInAsyncOpen(void),
+	sceAudioInAsyncOpen(void), sceAudioInHqOpen(void), sceAudioInIsPadEmbeddedMic(void),
 	sceAgcDriverAgrSubmitDcb(void), sceAgcDriverGetDefaultOwner(void), sceAgcDriverGetResourceRegistrationMaxNameLength(void), sceAgcDriverInitResourceRegistration(void), sceAgcDriverQueryResourceRegistrationUserMemoryRequirements(void), sceAgcDriverRegisterDefaultOwner(void), sceAgcDriverRegisterOwner(void), sceAgcDriverRegisterResource(void), sceAgcDriverUnregisterResource(void),
 	sceAgcDriverRegisterGdsResource(void), sceAgcDriverUnregisterOwnerAndResources(void), sceAgcDriverUnregisterAllResourcesForOwner(void), sceAgcDriverGetOwnerName(void),
 	sceAgcDriverGetResourceName(void), sceAgcDriverGetResourceType(void), sceAgcDriverGetResourceUserData(void), sceAgcDriverSetResourceUserData(void),
@@ -129,6 +129,7 @@ void ariel_pthread_cond_broadcast(void), ariel_pthread_cond_destroy(void),
 	ariel_pthread_rwlock_rdlock(void), ariel_pthread_rwlock_unlock(void),
 	ariel_pthread_rwlock_wrlock(void), ariel_pthread_setspecific(void), scePthreadCondBroadcast(void),
 	scePthreadCondDestroy(void), scePthreadCondInit(void), scePthreadCondSignal(void),
+	scePthreadCondSignalto(void),
 	scePthreadCondattrDestroy(void), scePthreadCondattrInit(void),
 	scePthreadCondTimedwait(void), scePthreadCondWait(void), scePthreadGetspecific(void),
 	scePthreadKeyCreate(void), scePthreadKeyDelete(void), scePthreadMutexDestroy(void),
@@ -139,6 +140,7 @@ void ariel_pthread_cond_broadcast(void), ariel_pthread_cond_destroy(void),
 	scePthreadRwlockInit(void), scePthreadRwlockRdlock(void), scePthreadRwlockTimedrdlock(void),
 	scePthreadRwlockTimedwrlock(void), scePthreadRwlockTryrdlock(void),
 	scePthreadRwlockTrywrlock(void), scePthreadRwlockUnlock(void), scePthreadRwlockWrlock(void),
+	scePthreadRwlockattrDestroy(void), scePthreadRwlockattrInit(void),
 	scePthreadSetspecific(void);
 
 /* kernel_time.c, kernel_direct.c (flexible memory) */
@@ -190,7 +192,8 @@ void _sceKernelRtldThreadAtexitDecrement(void),
 	scePthreadAttrGetguardsize(void), scePthreadGetthreadid(void),
 	scePthreadAttrSetaffinity(void), scePthreadAttrSetdetachstate(void),
 	scePthreadAttrSetinheritsched(void), scePthreadAttrSetschedparam(void),
-	scePthreadAttrSetschedpolicy(void), scePthreadAttrSetstacksize(void), scePthreadCreate(void),
+	scePthreadAttrSetschedpolicy(void), scePthreadAttrSetstack(void), scePthreadAttrSetstacksize(void),
+	scePthreadCreate(void),
 	scePthreadCancel(void), scePthreadDetach(void), scePthreadEqual(void), scePthreadExit(void),
 	scePthreadGetname(void),
 	scePthreadGetschedparam(void), scePthreadJoin(void), scePthreadRename(void), scePthreadSelf(void),
@@ -198,7 +201,7 @@ void _sceKernelRtldThreadAtexitDecrement(void),
 	scePthreadYield(void);
 
 /* kernel_apr.c */
-void sceKernelAprResolveFilepathsToIds(void), sceKernelAprResolveFilepathsToIdsAndFileSizes(void), sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizes(void), sceKernelAprResolveFilepathsWithPrefixToIds(void), sceKernelAprResolveFilepathsToIdsForEach(void), sceKernelAprResolveFilepathsToIdsAndFileSizesForEach(void), sceKernelAprResolveFilepathsWithPrefixToIdsForEach(void), sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizesForEach(void), sceKernelAprGetFileSize(void);
+void sceKernelAprResolveFilepathsToIds(void), sceKernelAprResolveFilepathsToIdsAndFileSizes(void), sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizes(void), sceKernelAprResolveFilepathsWithPrefixToIds(void), sceKernelAprResolveFilepathsToIdsForEach(void), sceKernelAprResolveFilepathsToIdsAndFileSizesForEach(void), sceKernelAprResolveFilepathsWithPrefixToIdsForEach(void), sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizesForEach(void), sceKernelAprGetFileSize(void), sceKernelAprGetFileStat(void);
 void sceKernelAprSubmitCommandBuffer(void), sceKernelAprSubmitCommandBufferAndGetId(void), sceKernelAprSubmitCommandBufferAndGetResult(void), sceKernelAprWaitCommandBuffer(void), sceAmprCommandBufferConstructor(void), sceAmprCommandBufferSetBuffer(void), sceAmprCommandBufferReset(void), sceAmprAprCommandBufferConstructor(void), sceAmprAprCommandBufferReadFile(void);
 void sceAmprAmmCommandBufferConstructor(void), sceAmprAmmCommandBufferDestructor(void), sceAmprAprCommandBufferDestructor(void), sceAmprCommandBufferClearBuffer(void), sceAmprCommandBufferDestructor(void), sceAmprCommandBufferGetCurrentOffset(void), sceAmprCommandBufferGetSize(void), sceAmprCommandBufferWriteKernelEventQueue_04_00(void), sceAmprMeasureCommandSizeReadFile(void), sceAmprMeasureCommandSizeWriteKernelEventQueue_04_00(void);
 /* ampr.c, lot 7 (title D) */
@@ -232,6 +235,9 @@ void sceKernelCreateEventFlag(void), sceKernelDeleteEventFlag(void), sceKernelSe
 
 /* sysmodule.c */
 void sceSysmoduleIsLoaded(void), sceSysmoduleLoadModule(void), sceSysmoduleUnloadModule(void);
+/* fiber.c */
+void _sceFiberInitializeImpl(void), sceFiberFinalize(void), sceFiberRun(void), sceFiberSwitch(void),
+	sceFiberReturnToThread(void);
 /* kernel_equeue.c */
 void sceKernelCreateEqueue(void), sceKernelDeleteEqueue(void), sceKernelWaitEqueue(void), sceKernelAddUserEventEdge(void), sceKernelTriggerUserEvent(void), sceKernelDeleteUserEvent(void), sceKernelGetEventFilter(void), sceKernelGetEventId(void);
 /* system_service.c */
@@ -263,6 +269,7 @@ void sceSaveDataInitialize3(void), sceSaveDataSetupSaveDataMemory2(void), sceSav
 	sceSaveDataBackup(void), sceSaveDataConvert(void), sceSaveDataGetConvertProgress(void), sceSaveDataTransferringMountPs4(void),
 	sceSaveDataTransferringMount(void), sceSaveDataPrepareForTransferring(void);
 /* avplayer.c */
+void sceAvPlayerInit(void), sceAvPlayerSetTrickSpeed(void);
 void sceAvPlayerSetLogCallback(void), sceAvPlayerInitEx(void), sceAvPlayerPostInit(void), sceAvPlayerAddSource(void),
 	sceAvPlayerAddSourceEx(void),
 	sceAvPlayerStreamCount(void), sceAvPlayerGetStreamInfoEx(void), sceAvPlayerGetStreamInfo(void),
@@ -352,6 +359,43 @@ void scePlayGoInitialize(void), scePlayGoTerminate(void), scePlayGoOpen(void), s
 	scePlayGoGetInstallChunkId(void), scePlayGoGetLocus(void), scePlayGoGetProgress(void), scePlayGoGetEta(void), scePlayGoPrefetch(void),
 	scePlayGoGetInstallSpeed(void), scePlayGoSetInstallSpeed(void), scePlayGoGetOptionalChunk(void), scePlayGoGetSupportedOptionalChunk(void), scePlayGoPrefetchOptionalChunk(void),
 	scePlayGoGetToDoList(void), scePlayGoSetToDoList(void);
+/* json2.c, title I's rows */
+void _ZN3sce4Json5Value3setEd(void),
+	_ZN3sce4Json11Initializer10initializeEPKNS0_13InitParameterE(void),
+	_ZN3sce4Json11Initializer27setGlobalNullAccessCallBackEPFRKNS0_5ValueENS0_9ValueTypeEPS3_PvES7_(void),
+	_ZN3sce4Json5ValueC1ERKS1_(void),
+	_ZN3sce4Json5Value10referValueERKNS0_6StringE(void),
+	_ZNK3sce4Json5Value8toStringERNS0_6StringE(void),
+	_ZNK3sce4Json5Array5beginEv(void),
+	_ZNK3sce4Json5Array3endEv(void),
+	_ZN3sce4Json5Array8iteratorD1Ev(void),
+	_ZN3sce4Json5Array8iteratorppEv(void),
+	_ZNK3sce4Json5Array8iteratordeEv(void),
+	_ZNK3sce4Json5Array8iteratorneERKS2_(void);
+/* job_manager.c */
+void _ZN3sce3Job10JobManagerC1Ev(void),
+	_ZN3sce3Job10JobManagerD1Ev(void),
+	_ZN3sce3Job10JobManager27calculateRequiredMemorySizeEPKNS1_21MemorySizeQueryParamsE(void),
+	_ZN3sce3Job10JobManager10initializeEPvmjjjmPKNS1_12ConfigParamsE(void),
+	_ZN3sce3Job10JobManager8shutdownEv(void),
+	_ZN3sce3Job10JobManager24setPersistentThreadCountEj(void),
+	_ZN3sce3Job10JobManager27getSequenceFactoryInterfaceENS1_8PriorityE(void);
+/* rudp.c */
+void sceRudpInit(void), sceRudpSetEventHandler(void), sceRudpEnableInternalIOThread(void);
+/* font.c */
+void sceFontMemoryInit(void), sceFontCreateLibraryWithEdition(void), sceFontSupportSystemFonts(void),
+	sceFontSupportExternalFonts(void), sceFontAttachDeviceCacheBuffer(void), sceFontSelectLibraryFt(void);
+/* font_open.c */
+void sceFontSelectRendererFt(void), sceFontCreateRendererWithEdition(void), sceFontDestroyRenderer(void),
+	sceFontBindRenderer(void), sceFontUnbindRenderer(void), sceFontOpenFontSet(void), sceFontOpenFontMemory(void),
+	sceFontOpenFontInstance(void), sceFontCloseFont(void);
+/* font_metrics.c */
+void sceFontSetScalePixel(void), sceFontSetEffectSlant(void), sceFontSetEffectWeight(void), sceFontSetupRenderScalePixel(void),
+	sceFontSetupRenderEffectSlant(void), sceFontSetupRenderEffectWeight(void), sceFontGetHorizontalLayout(void),
+	sceFontGetVerticalLayout(void), sceFontGetRenderCharGlyphMetrics(void);
+/* font_draw.c: drawing glyphs */
+void sceFontRenderSurfaceInit(void), sceFontRenderCharGlyphImageHorizontal(void), sceFontGenerateCharGlyph(void),
+	sceFontGlyphDefineAttribute(void), sceFontDeleteGlyph(void);
 /* voice_qos.c */
 void sceVoiceQoSInit(void), sceVoiceQoSEnd(void), sceVoiceQoSCreateLocalEndpoint(void), sceVoiceQoSDeleteLocalEndpoint(void), sceVoiceQoSCreateRemoteEndpoint(void), sceVoiceQoSDeleteRemoteEndpoint(void),
 	sceVoiceQoSConnect(void), sceVoiceQoSDisconnect(void), sceVoiceQoSSetLocalEndpointAttribute(void), sceVoiceQoSGetLocalEndpointAttribute(void), sceVoiceQoSReadPacket(void), sceVoiceQoSWritePacket(void);
@@ -366,7 +410,7 @@ void sceSharePlayInitialize(void), sceSharePlayTerminate(void), sceSharePlayGetC
 void sceSystemGestureOpen(void), sceSystemGestureClose(void), sceSystemGestureInitializePrimitiveTouchRecognizer(void), sceSystemGestureFinalizePrimitiveTouchRecognizer(void), sceSystemGestureUpdatePrimitiveTouchRecognizer(void), sceSystemGestureGetPrimitiveTouchEvents(void), sceSystemGestureCreateTouchRecognizer(void), sceSystemGestureUpdateTouchRecognizer(void), sceSystemGestureGetTouchEvents(void);
 /* content_export.c */
 void sceContentExportInit2(void), sceContentExportTerm(void);
-void sceNetCtlRegisterCallback(void), sceNetCtlUnregisterCallback(void), sceNetCtlCheckCallback(void), sceNetCtlGetState(void), sceNetCtlGetNatInfo(void), sceNetCtlTerm(void), sceNetCtlGetResult(void);
+void sceNetCtlRegisterCallback(void), sceNetCtlUnregisterCallback(void), sceNetCtlCheckCallback(void), sceNetCtlGetState(void), sceNetCtlGetNatInfo(void), sceNetCtlInit(void), sceNetCtlTerm(void), sceNetCtlGetResult(void);
 /* np_entitlement_access.c */
 void sceNpEntitlementAccessInitialize(void), sceNpEntitlementAccessGetSkuFlag(void), sceNpEntitlementAccessGetAddcontEntitlementInfo(void), sceNpEntitlementAccessGetAddcontEntitlementInfoList(void), sceNpEntitlementAccessGetEntitlementKey(void), sceNpEntitlementAccessGenerateTransactionId(void), sceNpEntitlementAccessAbortRequest(void), sceNpEntitlementAccessDeleteRequest(void), sceNpEntitlementAccessRequestServiceEntitlementInfo(void), sceNpEntitlementAccessPollServiceEntitlementInfo(void), sceNpEntitlementAccessRequestServiceEntitlementInfoList(void), sceNpEntitlementAccessPollServiceEntitlementInfoList(void), sceNpEntitlementAccessRequestUnifiedEntitlementInfo(void), sceNpEntitlementAccessPollUnifiedEntitlementInfo(void), sceNpEntitlementAccessRequestUnifiedEntitlementInfoList(void), sceNpEntitlementAccessPollUnifiedEntitlementInfoList(void), sceNpEntitlementAccessRequestConsumeUnifiedEntitlement(void), sceNpEntitlementAccessRequestConsumeServiceEntitlement(void), sceNpEntitlementAccessPollConsumeEntitlement(void);
 /* np_session_signaling.c */
@@ -483,7 +527,7 @@ void sceAgcCreateShader(void), sceAgcCreatePrimState(void), sceAgcCreateInterpol
 void sceAgcUpdatePrimState(void), sceAgcGetGsPrimPayload(void), sceAgcGetGsOversubscription(void),
 	sceAgcSetShaderInstrumentation(void), sceAgcGetShaderInstrumentation(void),
 	sceAgcUpdateInterpolantMapping_10000(void);
-void sceAgcFuseShaderHalves_0200(void), sceAgcGetFusedShaderSize_0080(void);
+void sceAgcFuseShaderHalves_0200(void), sceAgcFuseShaderHalves(void), sceAgcGetFusedShaderSize_0080(void);
 /* lot 12d-3: agc_cb.c (patches, SetNop, predication), agc.c (semaphore memory) */
 void sceAgcBranchPatchSetThenTarget_0300(void), sceAgcJumpPatchSetTarget_0300(void),
 	sceAgcSetCxRegIndirectPatchSetNumRegisters(void), sceAgcSetNop(void), sceAgcSetPacketPredication(void), sceAgcSetRangePredication(void),
@@ -738,6 +782,7 @@ static const struct ariel_export g_exports[] = {
 	{ "libkernel", "g+PZd2hiacg", "scePthreadCondDestroy", (void *)scePthreadCondDestroy },
 	{ "libkernel", "2Tb92quprl0", "scePthreadCondInit", (void *)scePthreadCondInit },
 	{ "libkernel", "kDh-NfxgMtE", "scePthreadCondSignal", (void *)scePthreadCondSignal },
+	{ "libkernel", "o69RpYO-Mu0", "scePthreadCondSignalto", (void *)scePthreadCondSignalto },
 	{ "libkernel", "BmMjYxmew1w", "scePthreadCondTimedwait", (void *)scePthreadCondTimedwait },
 	{ "libkernel", "WKAXJ4XBPQ4", "scePthreadCondWait", (void *)scePthreadCondWait },
 	{ "libkernel", "waPcxYiR3WA", "scePthreadCondattrDestroy", (void *)scePthreadCondattrDestroy },
@@ -765,6 +810,8 @@ static const struct ariel_export g_exports[] = {
 	{ "libkernel", "bIHoZCTomsI", "scePthreadRwlockTrywrlock", (void *)scePthreadRwlockTrywrlock },
 	{ "libkernel", "+L98PIbGttk", "scePthreadRwlockUnlock", (void *)scePthreadRwlockUnlock },
 	{ "libkernel", "mqdNorrB+gI", "scePthreadRwlockWrlock", (void *)scePthreadRwlockWrlock },
+	{ "libkernel", "i2ifZ3fS2fo", "scePthreadRwlockattrDestroy", (void *)scePthreadRwlockattrDestroy },
+	{ "libkernel", "yOfGg-I1ZII", "scePthreadRwlockattrInit", (void *)scePthreadRwlockattrInit },
 	{ "libkernel", "+BzXYkqYeLE", "scePthreadSetspecific", (void *)scePthreadSetspecific },
 	/* APR file ids (kernel_apr.c) */
 	{ "libkernel", "WT-5NKy42fw", "sceKernelAprResolveFilepathsToIds", (void *)sceKernelAprResolveFilepathsToIds },
@@ -776,6 +823,7 @@ static const struct ariel_export g_exports[] = {
 	{ "libkernel", "VB-BtuIW8Xc", "sceKernelAprResolveFilepathsWithPrefixToIdsForEach", (void *)sceKernelAprResolveFilepathsWithPrefixToIdsForEach },
 	{ "libkernel", "C+Khtbbx2g8", "sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizesForEach", (void *)sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizesForEach },
 	{ "libkernel", "WvEu7yl3Ivg", "sceKernelAprGetFileSize", (void *)sceKernelAprGetFileSize },
+	{ "libkernel", "ApkYaHb8Sek", "sceKernelAprGetFileStat", (void *)sceKernelAprGetFileStat },
 	{ "libkernel", "eE4Szl8sil8", "sceKernelAprSubmitCommandBuffer", (void *)sceKernelAprSubmitCommandBuffer },
 	{ "libkernel", "qvMUCyyaCSI", "sceKernelAprSubmitCommandBufferAndGetId", (void *)sceKernelAprSubmitCommandBufferAndGetId },
 	{ "libkernel", "ASoW5WE-UPo", "sceKernelAprSubmitCommandBufferAndGetResult", (void *)sceKernelAprSubmitCommandBufferAndGetResult },
@@ -919,6 +967,7 @@ static const struct ariel_export g_exports[] = {
 	{ "libkernel", "eXbUSpEaTsA", "scePthreadAttrSetinheritsched", (void *)scePthreadAttrSetinheritsched },
 	{ "libkernel", "DzES9hQF4f4", "scePthreadAttrSetschedparam", (void *)scePthreadAttrSetschedparam },
 	{ "libkernel", "4+h9EzwKF4I", "scePthreadAttrSetschedpolicy", (void *)scePthreadAttrSetschedpolicy },
+	{ "libkernel", "Bvn74vj6oLo", "scePthreadAttrSetstack", (void *)scePthreadAttrSetstack },
 	{ "libkernel", "UTXzJbWhhTE", "scePthreadAttrSetstacksize", (void *)scePthreadAttrSetstacksize },
 	{ "libkernel", "6UgtwV+0zb4", "scePthreadCreate", (void *)scePthreadCreate },
 	{ "libkernel", "qBDmpCyGssE", "scePthreadCancel", (void *)scePthreadCancel },
@@ -970,6 +1019,12 @@ static const struct ariel_export g_exports[] = {
 	{ "libSceSysmodule", "g8cM39EUZ6o", "sceSysmoduleLoadModule", (void *)sceSysmoduleLoadModule },
 	{ "libSceSysmodule", "eR2bZFAAU0Q", "sceSysmoduleUnloadModule", (void *)sceSysmoduleUnloadModule },
 	{ "libSceSysmodule", "4fU5yvOkVG4", "sceSysmoduleGetModuleInfoForUnwind", (void *)sceSysmoduleGetModuleInfoForUnwind },
+	/* fibers (fiber.c, research/clean-room/title-i-fiber.md) */
+	{ "libSceFiber", "hVYD7Ou2pCQ", "_sceFiberInitializeImpl", (void *)_sceFiberInitializeImpl },
+	{ "libSceFiber", "JeNX5F-NzQU", "sceFiberFinalize", (void *)sceFiberFinalize },
+	{ "libSceFiber", "a0LLrZWac0M", "sceFiberRun", (void *)sceFiberRun },
+	{ "libSceFiber", "PFT2S-tJ7Uk", "sceFiberSwitch", (void *)sceFiberSwitch },
+	{ "libSceFiber", "B0ZX2hx9DMw", "sceFiberReturnToThread", (void *)sceFiberReturnToThread },
 	/* the gamepad (pad.c, research/libScePad-spec.md) */
 	{ "libScePad", "hv1luiJrqQM", "scePadInit", (void *)scePadInit },
 	{ "libScePad", "xk0AcarP3V4", "scePadOpen", (void *)scePadOpen },
@@ -1043,6 +1098,7 @@ static const struct ariel_export g_exports[] = {
 	{ "libSceAgc", "SwI6QxqwAC0", "sceAgcGetShaderInstrumentation", (void *)sceAgcGetShaderInstrumentation },
 	{ "libSceAgc", "vieBRwlh1Lw", "sceAgcUpdateInterpolantMapping_10000", (void *)sceAgcUpdateInterpolantMapping_10000 },
 	{ "libSceAgc", "fd5Bp5tGTgo", "sceAgcFuseShaderHalves_0200", (void *)sceAgcFuseShaderHalves_0200 },
+	{ "libSceAgc", "nApJjpKNBl4", "sceAgcFuseShaderHalves", (void *)sceAgcFuseShaderHalves },
 	{ "libSceAgc", "dolOmWH+huQ", "sceAgcGetFusedShaderSize_0080", (void *)sceAgcGetFusedShaderSize_0080 },
 	{ "libSceAgc", "7Wa3aeJgeVU", "sceAgcBranchPatchSetThenTarget_0300", (void *)sceAgcBranchPatchSetThenTarget_0300 },
 	{ "libSceAgc", "Ikfdt-rIqCE", "sceAgcJumpPatchSetTarget_0300", (void *)sceAgcJumpPatchSetTarget_0300 },
@@ -1426,6 +1482,61 @@ static const struct ariel_export g_exports[] = {
 	{ "libScePlayGo", "g4AZyxpSAlA", "scePlayGoGetOptionalChunk", (void *)scePlayGoGetOptionalChunk },
 	{ "libScePlayGo", "IfiN+-oeVWI", "scePlayGoGetSupportedOptionalChunk", (void *)scePlayGoGetSupportedOptionalChunk },
 	{ "libScePlayGo", "HVAa744ecdw", "scePlayGoPrefetchOptionalChunk", (void *)scePlayGoPrefetchOptionalChunk },
+	/* title I's rows (json2.c, research/clean-room/json2-title-i.md) */
+	{ "libSceJson2", "BSmWDIkV4w4", "_ZN3sce4Json5Value3setEd", (void *)_ZN3sce4Json5Value3setEd },
+	{ "libSceJson2", "Cxwy7wHq4J0", "_ZN3sce4Json11Initializer10initializeEPKNS0_13InitParameterE", (void *)_ZN3sce4Json11Initializer10initializeEPKNS0_13InitParameterE },
+	{ "libSceJson2", "00oCq0RwSAY", "_ZN3sce4Json11Initializer27setGlobalNullAccessCallBackEPFRKNS0_5ValueENS0_9ValueTypeEPS3_PvES7_", (void *)_ZN3sce4Json11Initializer27setGlobalNullAccessCallBackEPFRKNS0_5ValueENS0_9ValueTypeEPS3_PvES7_ },
+	{ "libSceJson2", "fSb2oQTNrgA", "_ZN3sce4Json5ValueC1ERKS1_", (void *)_ZN3sce4Json5ValueC1ERKS1_ },
+	{ "libSceJson2", "wLsJlmgEIaI", "_ZN3sce4Json5Value10referValueERKNS0_6StringE", (void *)_ZN3sce4Json5Value10referValueERKNS0_6StringE },
+	{ "libSceJson2", "Ncel8t2Rrpc", "_ZNK3sce4Json5Value8toStringERNS0_6StringE", (void *)_ZNK3sce4Json5Value8toStringERNS0_6StringE },
+	{ "libSceJson2", "bcH5EnFE2xY", "_ZNK3sce4Json5Array5beginEv", (void *)_ZNK3sce4Json5Array5beginEv },
+	{ "libSceJson2", "WXF2ihRF+B8", "_ZNK3sce4Json5Array3endEv", (void *)_ZNK3sce4Json5Array3endEv },
+	{ "libSceJson2", "9yLjn46Ypfs", "_ZN3sce4Json5Array8iteratorD1Ev", (void *)_ZN3sce4Json5Array8iteratorD1Ev },
+	{ "libSceJson2", "w5+VCznos5E", "_ZN3sce4Json5Array8iteratorppEv", (void *)_ZN3sce4Json5Array8iteratorppEv },
+	{ "libSceJson2", "wcgr5mte7T8", "_ZNK3sce4Json5Array8iteratordeEv", (void *)_ZNK3sce4Json5Array8iteratordeEv },
+	{ "libSceJson2", "5AZPp99ogrc", "_ZNK3sce4Json5Array8iteratorneERKS2_", (void *)_ZNK3sce4Json5Array8iteratorneERKS2_ },
+	/* jobs on worker threads, sce::Job::JobManager (job_manager.c, research/libSceJobManager-spec.md) */
+	{ "libSceJobManager", "cwMzzdesLlY", "_ZN3sce3Job10JobManagerC1Ev", (void *)_ZN3sce3Job10JobManagerC1Ev },
+	{ "libSceJobManager", "4g1ee34TMH8", "_ZN3sce3Job10JobManagerD1Ev", (void *)_ZN3sce3Job10JobManagerD1Ev },
+	{ "libSceJobManager", "Nm2BhAwYNFk", "_ZN3sce3Job10JobManager27calculateRequiredMemorySizeEPKNS1_21MemorySizeQueryParamsE", (void *)_ZN3sce3Job10JobManager27calculateRequiredMemorySizeEPKNS1_21MemorySizeQueryParamsE },
+	{ "libSceJobManager", "GS9DSbzC+MY", "_ZN3sce3Job10JobManager10initializeEPvmjjjmPKNS1_12ConfigParamsE", (void *)_ZN3sce3Job10JobManager10initializeEPvmjjjmPKNS1_12ConfigParamsE },
+	{ "libSceJobManager", "chxnvsxxfBY", "_ZN3sce3Job10JobManager8shutdownEv", (void *)_ZN3sce3Job10JobManager8shutdownEv },
+	{ "libSceJobManager", "VTKezfYu-v4", "_ZN3sce3Job10JobManager24setPersistentThreadCountEj", (void *)_ZN3sce3Job10JobManager24setPersistentThreadCountEj },
+	{ "libSceJobManager", "W-yXgQmaozU", "_ZN3sce3Job10JobManager27getSequenceFactoryInterfaceENS1_8PriorityE", (void *)_ZN3sce3Job10JobManager27getSequenceFactoryInterfaceENS1_8PriorityE },
+	/* reliable UDP between players: the start only, no peer offline (rudp.c, research/libSceRudp-spec.md) */
+	{ "libSceRudp", "amuBfI-AQc4", "sceRudpInit", (void *)sceRudpInit },
+	{ "libSceRudp", "SUEVes8gvmw", "sceRudpSetEventHandler", (void *)sceRudpSetEventHandler },
+	{ "libSceRudp", "6PBNpsgyaxw", "sceRudpEnableInternalIOThread", (void *)sceRudpEnableInternalIOThread },
+	/* the system fonts: the start-up (font.c), opening fonts (font_open.c), measures (font_metrics.c) and drawing (font_draw.c), research/libSceFont-spec.md */
+	{ "libSceFontFt", "oM+XCzVG3oM", "sceFontSelectLibraryFt", (void *)sceFontSelectLibraryFt },
+	{ "libSceFont", "whrS4oksXc4", "sceFontMemoryInit", (void *)sceFontMemoryInit },
+	{ "libSceFont", "n590hj5Oe-k", "sceFontCreateLibraryWithEdition", (void *)sceFontCreateLibraryWithEdition },
+	{ "libSceFont", "SsRbbCiWoGw", "sceFontSupportSystemFonts", (void *)sceFontSupportSystemFonts },
+	{ "libSceFont", "mz2iTY0MK4A", "sceFontSupportExternalFonts", (void *)sceFontSupportExternalFonts },
+	{ "libSceFont", "CUKn5pX-NVY", "sceFontAttachDeviceCacheBuffer", (void *)sceFontAttachDeviceCacheBuffer },
+	{ "libSceFontFt", "Xx974EW-QFY", "sceFontSelectRendererFt", (void *)sceFontSelectRendererFt },
+	{ "libSceFont", "WaSFJoRWXaI", "sceFontCreateRendererWithEdition", (void *)sceFontCreateRendererWithEdition },
+	{ "libSceFont", "exAxkyVLt0s", "sceFontDestroyRenderer", (void *)sceFontDestroyRenderer },
+	{ "libSceFont", "3OdRkSjOcog", "sceFontBindRenderer", (void *)sceFontBindRenderer },
+	{ "libSceFont", "1QjhKxrsOB8", "sceFontUnbindRenderer", (void *)sceFontUnbindRenderer },
+	{ "libSceFont", "cKYtVmeSTcw", "sceFontOpenFontSet", (void *)sceFontOpenFontSet },
+	{ "libSceFont", "KXUpebrFk1U", "sceFontOpenFontMemory", (void *)sceFontOpenFontMemory },
+	{ "libSceFont", "JzCH3SCFnAU", "sceFontOpenFontInstance", (void *)sceFontOpenFontInstance },
+	{ "libSceFont", "vzHs3C8lWJk", "sceFontCloseFont", (void *)sceFontCloseFont },
+	{ "libSceFont", "N1EBMeGhf7E", "sceFontSetScalePixel", (void *)sceFontSetScalePixel },
+	{ "libSceFont", "TMtqoFQjjbA", "sceFontSetEffectSlant", (void *)sceFontSetEffectSlant },
+	{ "libSceFont", "v0phZwa4R5o", "sceFontSetEffectWeight", (void *)sceFontSetEffectWeight },
+	{ "libSceFont", "6vGCkkQJOcI", "sceFontSetupRenderScalePixel", (void *)sceFontSetupRenderScalePixel },
+	{ "libSceFont", "lz9y9UFO2UU", "sceFontSetupRenderEffectSlant", (void *)sceFontSetupRenderEffectSlant },
+	{ "libSceFont", "XIGorvLusDQ", "sceFontSetupRenderEffectWeight", (void *)sceFontSetupRenderEffectWeight },
+	{ "libSceFont", "imxVx8lm+KM", "sceFontGetHorizontalLayout", (void *)sceFontGetHorizontalLayout },
+	{ "libSceFont", "3BrWWFU+4ts", "sceFontGetVerticalLayout", (void *)sceFontGetVerticalLayout },
+	{ "libSceFont", "IQtleGLL5pQ", "sceFontGetRenderCharGlyphMetrics", (void *)sceFontGetRenderCharGlyphMetrics },
+	{ "libSceFont", "gdUCnU0gHdI", "sceFontRenderSurfaceInit", (void *)sceFontRenderSurfaceInit },
+	{ "libSceFont", "kAenWy1Zw5o", "sceFontRenderCharGlyphImageHorizontal", (void *)sceFontRenderCharGlyphImageHorizontal },
+	{ "libSceFont", "C-4Qw5Srlyw", "sceFontGenerateCharGlyph", (void *)sceFontGenerateCharGlyph },
+	{ "libSceFont", "8-zmgsxkBek", "sceFontGlyphDefineAttribute", (void *)sceFontGlyphDefineAttribute },
+	{ "libSceFont", "LHDoRWVFGqk", "sceFontDeleteGlyph", (void *)sceFontDeleteGlyph },
 	/* voice chat, no peer offline (voice_qos.c, research/libSceVoiceQoS-spec.md) */
 	{ "libSceVoiceQoS", "U8IfNl6-Css", "sceVoiceQoSInit", (void *)sceVoiceQoSInit },
 	{ "libSceVoiceQoS", "ATRGkmbolVM", "sceVoiceQoSEnd", (void *)sceVoiceQoSEnd },
@@ -1660,6 +1771,9 @@ static const struct ariel_export g_exports[] = {
 	{ "libSceAudioIn", "Jh6WbHhnI68", "sceAudioInClose", (void *)sceAudioInClose },
 	/* title E's libfmod.prx (audio_in.c, research/libSceAudioIn-spec.md) */
 	{ "libSceAudioIn", "3YQ1qY5ePUk", "sceAudioInAsyncOpen", (void *)sceAudioInAsyncOpen },
+	/* title I's microphone thread */
+	{ "libSceAudioIn", "nya-R5gDYhM", "sceAudioInHqOpen", (void *)sceAudioInHqOpen },
+	{ "libSceAudioIn", "X+4jdIS75P0", "sceAudioInIsPadEmbeddedMic", (void *)sceAudioInIsPadEmbeddedMic },
 	{ "libSceAudioOut2", "g2tViFIohHE", "sceAudioOut2Initialize", (void *)sceAudioOut2Initialize },
 	{ "libSceAudioOut2", "xywYcRB7nbQ", "sceAudioOut2UserCreate", (void *)sceAudioOut2UserCreate },
 	{ "libSceAudioOut2", "IaZXJ9M79uo", "sceAudioOut2UserDestroy", (void *)sceAudioOut2UserDestroy },
@@ -1748,6 +1862,7 @@ static const struct ariel_export g_exports[] = {
 	{ "libSceNetCtl", "iQw3iQPhvUQ", "sceNetCtlCheckCallback", (void *)sceNetCtlCheckCallback },
 	{ "libSceNetCtl", "uBPlr0lbuiI", "sceNetCtlGetState", (void *)sceNetCtlGetState },
 	{ "libSceNetCtl", "JO4yuTuMoKI", "sceNetCtlGetNatInfo", (void *)sceNetCtlGetNatInfo },
+	{ "libSceNetCtl", "gky0+oaNM4k", "sceNetCtlInit", (void *)sceNetCtlInit },
 	{ "libSceNetCtl", "Z4wwCFiBELQ", "sceNetCtlTerm", (void *)sceNetCtlTerm },
 	{ "libSceNetCtl", "0cBgduPRR+M", "sceNetCtlGetResult", (void *)sceNetCtlGetResult },
 	{ "libSceVideoOut", "Nv8c-Kb+DUM", "sceVideoOutIsOutputSupported", (void *)sceVideoOutIsOutputSupported },
@@ -1823,6 +1938,7 @@ static const struct ariel_export g_exports[] = {
 	{ "libSceSaveData_native", "RvID8BVeg+g", "sceSaveDataPrepareForTransferring", (void *)sceSaveDataPrepareForTransferring },
 	/* the video player (avplayer.c, research/libSceAvPlayer-spec.md) */
 	{ "libSceAvPlayer", "eBTreZ84JFY", "sceAvPlayerSetLogCallback", (void *)sceAvPlayerSetLogCallback },
+	{ "libSceAvPlayer", "aS66RI0gGgo", "sceAvPlayerInit", (void *)sceAvPlayerInit },
 	{ "libSceAvPlayer", "o9eWRkSL+M4", "sceAvPlayerInitEx", (void *)sceAvPlayerInitEx },
 	{ "libSceAvPlayer", "HD1YKVU26-M", "sceAvPlayerPostInit", (void *)sceAvPlayerPostInit },
 	{ "libSceAvPlayer", "KMcEa+rHsIo", "sceAvPlayerAddSource", (void *)sceAvPlayerAddSource },
@@ -1839,6 +1955,7 @@ static const struct ariel_export g_exports[] = {
 	{ "libSceAvPlayer", "w5moABNwnRY", "sceAvPlayerResume", (void *)sceAvPlayerResume },
 	{ "libSceAvPlayer", "XC9wM+xULz8", "sceAvPlayerJumpToTime", (void *)sceAvPlayerJumpToTime },
 	{ "libSceAvPlayer", "OVths0xGfho", "sceAvPlayerSetLooping", (void *)sceAvPlayerSetLooping },
+	{ "libSceAvPlayer", "av8Z++94rs0", "sceAvPlayerSetTrickSpeed", (void *)sceAvPlayerSetTrickSpeed },
 	{ "libSceAvPlayer", "k-q+xOxdc3E", "sceAvPlayerSetAvSyncMode", (void *)sceAvPlayerSetAvSyncMode },
 	{ "libSceAvPlayer", "N6Oy-EjduiY", "sceAvPlayerSetAvailableBandwidth", (void *)sceAvPlayerSetAvailableBandwidth },
 	{ "libSceAvPlayer", "UbQoYawOsfY", "sceAvPlayerIsActive", (void *)sceAvPlayerIsActive },

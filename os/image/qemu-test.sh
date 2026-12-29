@@ -155,6 +155,9 @@
 # 27) a USB drive that does not answer (shell/docs/slow-drives.md): os/image/stuck-drive-test.sh, four
 # boots of its own: a restart with /user busy keeps what was written there, with and without a stuck
 # drive; ext1-write's end does not wait for one; disk images left mounted do not keep a file system busy.
+# 28) the system's fonts and the titles' option files (sdk/PROPOSAL-font.md, Amendment 2): os/image/boot-fonts-test.sh,
+# seven boots of its own: the CJK fonts written from the system's own file at the start, cut, with no room, on a drive
+# that takes no write; every font opened as libSceFont does; the partition held by a title or another program.
 # Controls, each must fail to boot: no disk; BOOTX64.EFI with its MZ zeroed; SSH with a key not
 # in authorized_keys; and two of the boot-log checker (the board's GPU judgements, a missing
 # amdgpu firmware).
@@ -367,7 +370,8 @@ if wait_for boot1 "ARIEL-INIT: ready" "$timeout"; then
        ! serial boot1 | grep -q "(start 4"; then
         pass "boot1: the real launcher (no GPU) exited 1 three times, then: $(serial boot1 | grep -o "^$gave_up.*" | cut -c13- | sed 's/ \[t=.*//')"
     else fail "boot1: the launcher's supervision: $(serial boot1 | grep '^ARIEL-INIT: launcher' | tr '\n' ' ')"; fi
-    # the copy (the ESP mounted, written, synced, unmounted) follows the give-up marker: seen 0.2 s later
+    # the copy (the ESP mounted, written, synced, unmounted) follows the give-up marker: seen 0.2 s later, or after
+    # "launcher log waits" when boot-fonts has the partition at that moment (seen 2026-12-28)
     t0=$(date +%s); wait_for boot1 "^ARIEL-INIT: launcher log (ok|FAIL)" 60
     if serial boot1 | grep -q "^ARIEL-INIT: launcher log ok ARIEL/launcher.log (give-up)"; then
         pass "boot1: the launcher's log copied to the ESP at the give-up"
@@ -2762,6 +2766,10 @@ rm -f no-launcher twob.img twoc.img twod.img
 # Judgement 27: a USB drive that does not answer, on copies of the image.
 out="$(bash "$(dirname "$0")/stuck-drive-test.sh" "$img" 2>&1)" || bad=$((bad+1))
 grep '^PASS\|^FAIL' <<<"$out" || fail "stuck-drive-test: $(tail -3 <<<"$out" | tr '\n' ' ')"
+
+# Judgement 28: the fonts and the option files in the running system, and an update that brings the fonts.
+out="$(bash "$(dirname "$0")/boot-fonts-test.sh" "$img" 2>&1)" || bad=$((bad+1))
+grep '^PASS\|^FAIL' <<<"$out" || fail "boot-fonts-test: $(tail -3 <<<"$out" | tr '\n' ' ')"
 
 # The controls. Each boot ends when OVMF reaches its network boot (observed: it tries the disk,
 # then "Start PXE over IPv4"), or at the timeout; the init must never have started.

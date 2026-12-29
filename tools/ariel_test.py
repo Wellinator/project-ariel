@@ -233,6 +233,9 @@ def test_hot():
         (libs / "nid_names.tsv").write_bytes(b"image names")
         new = [("ariel-run", b"new run", hashlib.sha256(b"new run").hexdigest()),
                ("nid_names.tsv", b"new names", hashlib.sha256(b"new names").hexdigest())]
+        optd = sysd / "title-options"
+        opt = lambda name, data: (f"title-options/{name}.json", data, hashlib.sha256(data).hexdigest())
+        options = lambda: {f.name: f.read_bytes() for f in optd.iterdir()} if optd.is_dir() else None
 
         def run(script, stdin=b"", running=False, broken=()):
             """the script on the fake tree; 'broken': commands replaced by one that fails"""
@@ -291,6 +294,72 @@ def test_hot():
         rc, out = run(ariel.hot_remote_script(None))
         check(rc == 0 and "nothing to restore" in out and ariel.hot_verdict(rc, out.splitlines())[0],
               "hot: --restore with nothing swapped says so")
+
+        # the titles' option files: a set swapped and restored with the program, whatever the image had
+        def swap_opts(files, **kw):
+            names, hashes = [n for n, _, _ in files[2:]], [s for _, _, s in files]
+            rc, out = run(ariel.hot_remote_script(hashes, "abc1234", names), ariel.hot_tar(files), **kw)
+            return rc, out, ariel.hot_verdict(rc, out.splitlines(), hashes, names)[0]
+        one, two = new + [opt("PPSA00001", b"{1}"), opt("PPSA00002", b"{2}")], new2 + [opt("PPSA00003", b"{3}")]
+        rc, out, ok = swap_opts(one)
+        check(rc == 0 and ok and options() == {"PPSA00001.json": b"{1}", "PPSA00002.json": b"{2}"},
+              "hot: an image with no option files gets the build's, their hashes in place said")
+        rc, out = run(ariel.hot_remote_script(None))
+        check(rc == 0 and ariel.hot_verdict(rc, out.splitlines())[0] and options() is None
+              and (sysd / "ariel-run").read_bytes() == b"image run",
+              "hot: --restore takes the option files away again when the image had none")
+        optd.mkdir()
+        (optd / "PPSA00009.json").write_bytes(b"{image}")
+        rc, out, ok = swap_opts(one)
+        rc2, out2, ok2 = swap_opts(two)
+        check(ok and ok2 and options() == {"PPSA00003.json": b"{3}"} and (sysd / "ariel-run").read_bytes() == b"newer",
+              "hot: a second swap leaves only its own option files")
+        (optd / "PPSA00001.json").write_bytes(b"{1}")
+        left = out2.splitlines() + [f"ARIEL-HOT: in place: title-options/PPSA00001.json {one[2][2]}"]
+        check(not ariel.hot_verdict(0, left, [s for _, _, s in two], [two[2][0]])[0],
+              "hot: an option file of another build left in place: not ok (control)")
+        rc, out = run(ariel.hot_remote_script(None))
+        check(rc == 0 and options() == {"PPSA00009.json": b"{image}"} and not (tmp / "ariel-hot-orig").exists()
+              and not [p for p in sysd.iterdir() if p.name.startswith("title-options.")],
+              "hot: --restore puts the image's own option files back, nothing left beside them")
+        # a copy of the image's files made by an older tool: no option folder in it, and what the image had is not known
+        for name, had in (("the image's", b"{image}"), ("a build's", b"{3}")):
+            for p in optd.iterdir():
+                p.unlink()
+            (optd / "PPSA00009.json").write_bytes(had)
+            orig = tmp / "ariel-hot-orig"
+            shutil.rmtree(orig, ignore_errors=True)
+            orig.mkdir()
+            (orig / "ariel-run").write_bytes(b"image run")
+            (orig / "nid_names.tsv").write_bytes(b"image names")
+            (sysd / "ariel-run").write_bytes(b"new run")
+            rc, out = run(ariel.hot_remote_script(None))
+            ok, what = ariel.hot_verdict(rc, out.splitlines())
+            check(rc == 0 and ok and "NOT the option files" in what and options() == {"PPSA00009.json": had}
+                  and (sysd / "ariel-run").read_bytes() == b"image run" and ariel.HOT_RESTORED not in out.splitlines(),
+                  f"hot: --restore from an older tool's copy leaves {name} option files alone and says so")
+        rc, out, ok = swap_opts(one)
+        rc2, out2 = run(ariel.hot_remote_script(None))
+        check(ok and "NOT the option files" in ariel.hot_verdict(rc2, out2.splitlines())[1] and options() is not None,
+              "hot: after it a new swap does not take that folder for the image's")
+        s, orig = ariel.hot_remote_script(None), f"{ariel.HOT_ORIG}/{ariel.HOT_OPTIONS}"
+        there = f"{ariel.HOT_BOARD_DIR}/{ariel.HOT_OPTIONS}.hot"
+        cut = s.replace(f"if [ -d {orig} ]", "if true").replace(f"cp -rp {orig} {there}", f"mkdir {there}")
+        rc, out = run(cut)
+        check(s.count(f"if [ -d {orig} ]") == 2 and f"cp -rp {orig}" not in cut and rc == 0 and options() is None,
+              "hot: without that question the restore loses the folder (control)")
+        shutil.rmtree(optd, ignore_errors=True)
+        optd.mkdir()
+        (optd / "PPSA00009.json").write_bytes(b"{image}")
+        (sysd / "ariel-run").write_bytes(b"image run")
+        shutil.rmtree(tmp / "ariel-hot-orig", ignore_errors=True)
+        bad = one[:3] + [(one[3][0], b"{2}", "f" * 64)]
+        rc, out, ok = swap_opts(bad)
+        check(rc == 1 and not ok and options() == {"PPSA00009.json": b"{image}"} and (sysd / "ariel-run").read_bytes() == b"image run",
+              "hot: one option file with a wrong hash: nothing swapped, the program neither (control)")
+        check(fails(ariel.hot_remote_script, shas + [sha], "abc1234", ["title-options/../x.json"]) is not None,
+              "hot: an option file's name that leaves the folder: refused (control)")
+        shutil.rmtree(tmp / "ariel-hot-orig", ignore_errors=True)
         (sysd / "ariel-run").unlink()
         rc, out = run(swap(new), tar)
         check(rc == ariel.HOT_NOT_ARIELOS and not ariel.hot_verdict(rc, out.splitlines(), shas)[0],
@@ -306,7 +375,19 @@ def test_hot():
         for name, data, _ in new:
             (hd / name).write_bytes(data)
         (hd / "SHA256SUMS").write_text("".join(f"{s}  {n}\n" for n, _, s in new), encoding="utf-8")
-        check([f[2] for f in ariel.hot_files(hd)] == [s for _, _, s in new], "hot: the build's files read with their hashes")
+        check("no option file" in str(fails(ariel.hot_files, hd)), "hot: a build with no option file: refused (control)")
+        (hd / "title-options").mkdir()
+        (hd / "title-options" / "PPSA00001.json").write_bytes(b"{1}")
+        with open(hd / "SHA256SUMS", "a", encoding="utf-8") as f:
+            f.write(f"{one[2][2]}  {one[2][0]}\n")
+        check([(f[0], f[2]) for f in ariel.hot_files(hd)] == [(n, s) for n, _, s in one[:3]],
+              "hot: the build's files and every option file it listed read with their hashes")
+        listed = (hd / "SHA256SUMS").read_text(encoding="utf-8")
+        for odd in ("PPSA00002.v2.json", "PPSA 00002.json"):
+            (hd / "title-options" / odd).write_bytes(b"{2}")
+            (hd / "SHA256SUMS").write_text(listed + f"{one[3][2]}  title-options/{odd}\n", encoding="utf-8")
+            check(odd in str(fails(ariel.hot_files, hd)), f"hot: an option file named '{odd}' is refused by name, not left out (control)")
+        (hd / "SHA256SUMS").write_text(listed, encoding="utf-8")
         (hd / "ariel-run").write_bytes(b"changed")
         check(fails(ariel.hot_files, hd) is not None, "hot: a file changed after its build: refused (control)")
 

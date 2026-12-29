@@ -83,6 +83,9 @@ unsigned ariel_agc_nop_draws(uint32_t *p, uint32_t dw, unsigned nth);
  * version), -1 when cb is full or an offset lies outside its bank. */
 struct ariel_cmdbuf;
 int ariel_agc_internal_regs(struct ariel_cmdbuf *cb, int version, bool compute, unsigned n[3]);
+/* agc_submit.c: the occlusion counts' set-up, PIXEL_PIPE_STAT_CONTROL, recorded into cb after the
+ * registers above, graphics ring only; rb_mask: the enabled render backends. False when cb is full. */
+bool ariel_agc_pixel_pipe_stat(struct ariel_cmdbuf *cb, uint32_t rb_mask);
 /* agc.c: the version sceAgcInit / sceAgcInit_0090 recorded, or -1 */
 int ariel_agc_init_version(void);
 /* agc_submit_gpu.c: amendment 3's GL2 write-back IB (agc_gpu_ops wb below) into `a`, padded to
@@ -136,16 +139,16 @@ struct agc_ib {
 	uint32_t dw;
 };
 /*
- * AGC_MAX_MARKS: the system's mark, gate, label, stamp and DCC-pass slots of ONE submission (a part of
- * a buffer between two waits carried on the CPU, agc_submit.c next_part); each part numbers its cuts
- * from slot 0 again. AGC_MAX_CUTS: the cuts of one whole buffer (the walk's and the queued job's host
- * tables; the console has no such bound: Ariel's own). 256: title F's compute buffer on queue 0x20
- * reached its 17th cut by dword 260 (2026-12-18, opening waits about every 15 dwords) and stopped at
- * the old bound of 16 per buffer; 256 is 16 parts of 16, a choice, not a measured need. Beyond it the
- * walk stops by name.
+ * A cut is a point of the buffer the system acts at (a flip, a rendering wait, an interrupt release);
+ * each has a slot of its own (mark or gate IB, label, stamps) in its submission, numbered from 0 in
+ * each one. A buffer holds as many cuts as the title writes: the slots (agc_submit_gpu.c, "The
+ * slots") and the host tables grow. AGC_SMALL_CUTS: those kept without an allocation (the census on
+ * the title's stack, the queued job, the first bank of slots); not a limit. AGC_MAX_SLOTS: the slots
+ * of one submission the tables can number; a buffer of the packet's 0xfffff dwords cannot reach it
+ * (an interrupt release is 8 dwords, 131071 of them).
  */
-#define AGC_MAX_MARKS 16
-#define AGC_MAX_CUTS  256
+#define AGC_SMALL_CUTS 16
+#define AGC_MAX_SLOTS  (AGC_SMALL_CUTS << 15)
 
 /*
  * The color target a title rendered a display buffer into, as its buffer left the CB registers
@@ -163,9 +166,12 @@ struct agc_target {
 	uint32_t width, height;
 	uint64_t dcc_va, dcc_bytes;
 };
-/* the kernel's limit for one GFX job (linux amdgpu_cs.c:127, amdgpu_ring.c:58 amdgpu_ring_max_ibs) */
+/* the kernel's limit for one GFX job (linux amdgpu_cs.c:127, amdgpu_ring.c:58 amdgpu_ring_max_ibs);
+ * past it the job's IBs are called from one IB of the system's (agc_submit.c, "A job past the
+ * kernel's IB limit") */
 #define AGC_MAX_IBS 192
-/* the kernel's limit for one compute job (linux v6.18 amdgpu_ring.c:63-64 amdgpu_ring_max_ibs) */
+/* the kernel's limit for one compute job (linux v6.18 amdgpu_ring.c:63-64 amdgpu_ring_max_ibs); past
+ * it the buffer goes on in a further job (agc_submit.c, the same comment) */
 #define AGC_MAX_CQ_IBS 125
 struct agc_gpu_ops {
 	/* the preamble IB for the title's current tessellation rings (0, or the run stops) */
@@ -216,9 +222,10 @@ struct agc_gpu_ops {
 	/*
 	 * GPU time per frame (sdk/PROPOSAL-gpu-frame-time.md 1A, as amended): the stamps of the
 	 * graphics submission in flight (one at a time: the worker waits for each fence). stamp_ib
-	 * makes the IB of the start stamp (end false; it also zeroes every stamp) or of the end stamp
+	 * makes the IB of the start stamp (end false) or of the end stamp
 	 * (end true), both bottom of pipe; mark k's IB stamps bottom of pipe before its signal, gate
-	 * k's bottom of pipe before its wait and top of pipe after its PFP_SYNC_ME. stamp reads one
+	 * k's bottom of pipe before its wait and top of pipe after its PFP_SYNC_ME (each zeroed when its
+	 * IB is made). stamp reads one
 	 * (AGC_STAMP_*) in ns of the GPU counter, 0 while it is not written. NULL: no GPU time.
 	 */
 	int (*stamp_ib)(bool end, struct agc_ib *ib);
@@ -250,6 +257,20 @@ struct agc_gpu_ops {
 	int (*wb)(uint32_t queue, uint64_t *seq);
 	int (*wb_done)(uint32_t queue, uint64_t seq);
 	int (*wb_vm)(void);
+	/*
+	 * An IB of the system's holding these dwords, padded, on queue `queue` (0 graphics): one per
+	 * queue at a time, its memory reused by the next call (the worker waits for each job's fence).
+	 * agc_submit.c "A job past the kernel's IB limit" writes the words. 0, or < 0 with no memory.
+	 */
+	int (*cmd_ib)(uint32_t queue, const uint32_t *words, unsigned dw, struct agc_ib *ib);
+	/*
+	 * An IB of the system's on compute queue `queue` that copies the bytes[k] bytes at va[k] (4-byte
+	 * aligned; 0 bytes: none) into the system's memory when the CP reaches it; cpu[k]: the copy, to be
+	 * read once the job's fence signaled. `first`: the job's first one (the memory of the job before
+	 * is used again). At most one per run of a job. 0, or < 0 with no memory.
+	 */
+	int (*cq_save)(uint32_t queue, bool first, const uint64_t va[2], const uint32_t bytes[2], struct agc_ib *ib,
+		       uint32_t *cpu[2]);
 };
 /* agc_gpu_ops wb / wb_done: the system's own VM (amendment 4), not a queue of the title's (the
  * graphics queue is 0, the title's compute queues AGC_CQ_FIRST..AGC_CQ_END - 1) */
@@ -257,10 +278,9 @@ struct agc_gpu_ops {
 
 #define AGC_STAMP_START            0u
 #define AGC_STAMP_END              1u
-#define AGC_STAMP_MARK(k)          (2u + (k))
-#define AGC_STAMP_GATE_BEFORE(k)   (2u + AGC_MAX_MARKS + (k))
-#define AGC_STAMP_GATE_AFTER(k)    (2u + 2u * AGC_MAX_MARKS + (k))
-#define AGC_STAMPS                 (2u + 3u * AGC_MAX_MARKS)
+#define AGC_STAMP_MARK(k)          (2u + 3u * (k))
+#define AGC_STAMP_GATE_BEFORE(k)   (3u + 3u * (k))
+#define AGC_STAMP_GATE_AFTER(k)    (4u + 3u * (k))
 
 /*
  * The split of the GPU's busy time at the flips (agc_submit.c; sdk/PROPOSAL-gpu-frame-time.md 1A,
@@ -400,13 +420,14 @@ void ariel_agc_write_path(const struct agc_write *w, char *buf, size_t n);
  * the stop dump of agc_dump.c): its queue (0 graphics), serial, address and size, its state, its
  * waits (those of its opening carried on the CPU first, `opening` set; then those left on the GPU,
  * `gpu_waits` of them in all, the first AGC_MAX_WAITS kept) and the locations it writes. */
+#define AGC_PENDING_HOLDS 16    /* the waits carried on the CPU the report keeps, the first ones */
 struct agc_pending_buf {
 	uint32_t queue, serial, dw;
 	uint64_t va;
 	const char *state;
 	unsigned nwaits, gpu_waits;
-	struct agc_memwait wait[AGC_MAX_MARKS + AGC_MAX_WAITS];
-	bool opening[AGC_MAX_MARKS + AGC_MAX_WAITS];
+	struct agc_memwait wait[AGC_PENDING_HOLDS + AGC_MAX_WAITS];
+	bool opening[AGC_PENDING_HOLDS + AGC_MAX_WAITS];
 	unsigned writes, writes_lost;
 	struct agc_write write[AGC_MAX_WRITES];
 };

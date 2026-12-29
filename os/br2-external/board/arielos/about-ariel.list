@@ -27,6 +27,9 @@ entry | libopus-mappings | libopus surround mappings | BSD-3-Clause | system/lib
 entry | freebsd-errlst | FreeBSD error texts | BSD-3-Clause | system/libs/libc_stdio.c | Copyright (c) 1982, 1985, 1993
 entry | freebsd-makecontext | FreeBSD makecontext | BSD-2-Clause | system/libs/kernel_context.c | Copyright (c) 2003 Marcel Moolenaar
 entry | mesa-guardband | Mesa viewport guardband | MIT | system/libs/LICENSE.mesa-guardband
+entry | freetype | FreeType | FTL | system/libs/LICENSE.freetype
+entry | freetype-hash | FreeType's hash functions (from xmbdfed) | MIT | system/libs/LICENSE.freetype-hash
+entry | noto-system-fonts | Noto Sans, Arabic, Thai and CJK (the system's fonts) | OFL-1.1 | system/libs/LICENSE.noto-fonts
 entry | sdl-gamecontroller | SDL game controller mappings | Zlib | system/libs/LICENSE.sdl
 
 # ariel-run (system/Makefile LOADER, built by the package ariel-run)
@@ -37,6 +40,10 @@ row | system/libs/vgm_atrac9/ | vgm-atrac9
 row | system/libs/ajm.c | libopus-mappings
 row | system/libs/libc_stdio.c | freebsd-errlst
 row | system/libs/kernel_context.c | freebsd-makecontext
+row | system/fonts.mk | freetype
+row | src/base/fthash.c | freetype-hash
+# /system/ariel/fonts, and the CJK files on the boot partition (ariel-run.mk)
+row | system/libs/font_files.h | noto-system-fonts
 # libariel.a (package ariel-sdk, sdk/Makefile SRCS), linked into the launcher and ariel-run
 row | sdk/src/draw.c | mesa-guardband
 row | sdk/src/pad.c | sdl-gamecontroller

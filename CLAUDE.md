@@ -43,15 +43,14 @@ unmodified (Ariel's own loader and libraries, no conversion).
     `next_prompt-site.md`); the title E track (opened 2026-11-22 in
     `D:\BC-250\Project Ariel-title-e` on `title-e`) landed and closed on 2026-12-07: its open
     items went to `main`, the UI track and the author
-    (`TODO/part3-storage-coverage-title-e.md`); the title D track (opened 2026-11-24) works in `D:\BC-250\Project Ariel-title-d` on
-    `title-d` (hand-off `next_prompt-title-d.md` there); the title F track (opened 2026-11-24)
+    (`TODO/part3-storage-coverage-title-e.md`); the title D track (opened 2026-11-24) landed and was closed by the author on 2026-12-29
+    (`TODO/part3-title-d.md`), its folder deleted; the title F track (opened 2026-11-24)
     works in `D:\BC-250\Project Ariel-title-f` on `title-f` (hand-off `next_prompt-title-f.md`
     there; paused 2026-12-16, resumed 2026-12-18, libSceAgcDriver claimed again);
-    the title G track (opened 2026-12-16 in `D:\BC-250\Project Ariel-title-g` on `title-g`,
-    paused the same day) was closed by the author on 2026-12-28 with nothing landed: the branch
-    is kept as a record only (`TODO/part3-title-g-closed.md`);
-    the title I track (hardware ray tracing, opened 2026-12-23) works in
-    `D:\BC-250\Project Ariel-title-i` on `title-i` (hand-off `next_prompt-title-i.md` there);
+    the title G track (opened 2026-12-16, paused the same day) was closed by the author on 2026-12-28, none of
+    its library code landed: the branch is kept as a record only (`TODO/part3-title-g-closed.md`);
+    the title I track (hardware ray tracing, opened 2026-12-23) landed and was closed on 2026-12-29
+    (`TODO/part3-title-i.md`), its folder deleted; what is open in either gets a new folder from `main`;
     the power track (the GPU clock the PS5's way, opened 2026-11-26) works in
     `D:\BC-250\Project Ariel-power` on `power` (hand-off `next_prompt-power.md` there); its sub-track for the automatic
     clock (S9, opened 2026-12-14) works in
@@ -59,6 +58,13 @@ unmodified (Ariel's own loader and libraries, no conversion).
     there) and merges back into `power`, not into `main`;
     the package track (installing packages, opened 2026-12-28) works in `D:\BC-250\Project Ariel-pkg` on
     `track/pkg` (hand-off `next_prompt-pkg.md` there).
+    The USB update track (the system updated by file, with no network, opened 2026-12-28) works in
+    `D:\BC-250\Project Ariel-usb-update` on `track/usb-update` (hand-off `next_prompt-usb-update.md` there); its screen, the UI track's work (opened 2026-12-29), in
+    `D:\BC-250\Project Ariel-usb-update-ui` on `track/usb-update-ui` (hand-off `next_prompt-usb-update-ui.md` there).
+    The release build track (GitHub's build faster and smaller, opened 2026-12-29) works in
+    `D:\BC-250\Project Ariel-release-build` on `track/release-build` (hand-off `next_prompt-release-build.md` there).
+    **Nothing is implemented on `main`** (the author, 2026-12-28): each feature has its own folder and
+    branch; `main` receives landings, the release's steps and records of decisions.
     **Every track, present or future**
     (another title, any other task) follows `docs/WORKFLOW/parallel-tracks.md` "Rules for every track": `main`
     is the stable release line and a track lands there the steps that passed their review at the
@@ -69,8 +75,9 @@ unmodified (Ariel's own loader and libraries, no conversion).
     title track). **Before implementing a missing import, on any track, claim its library**
     (`python -I tools/claims.py check|claim|release`, `docs/WORKFLOW/parallel-tracks.md` "Parallel tracks",
     "Claims"): a library another track holds is not touched until it lands. The system image track (`os`) landed and closed on 2026-11-19: image
-    work (`os/`) is done on `main`. The system UI track works in `D:\BC-250\Project Ariel-ui` on
-    `ui` (hand-off `next_prompt-ui.md` there): it landed on `main` on 2026-11-22 and was reopened
+    work (`os/`) is done on `main`. The system UI track works in `D:\BC-250\Project Ariel-track-ui` on
+    `track/ui` (hand-off `next_prompt-ui.md` there; opened 2026-12-29 on the public history, its folder before,
+    `Project Ariel-ui`, is a record): it landed on `main` on 2026-11-22 and was reopened
     the same day, so a UI session and a system session can run at once; the design (`DESIGN.md`,
     `PRODUCT.md`, the look of the launcher's drawing) follows the UI's rules. It is only the visual
     implementation's track: its work reaches users through `main` alone, it never pushes or
@@ -95,6 +102,7 @@ unmodified (Ariel's own loader and libraries, no conversion).
 | The mini system (Phase 6, ArielOS): origin, layers, memory plan, cost against the PS5 | `docs/MINI-SYSTEM.md` |
 | Sources, RADV reference tools, commands, machine traps, parallel tracks | `docs/WORKFLOW.md` (the index of its parts: `docs/WORKFLOW/`); development aids (dumps, `--pad-control`, diagnosis switches): `docs/WORKFLOW/development-aids.md` |
 | Finished work in full detail | `docs/HISTORY.md`, each area's `README.md` (the layout: `README.md`) |
+| A title's Patches (speed options): the parts, the file format, how to add one | `docs/TITLE-PATCHES.md` |
 | The graphics pipeline so far | `tests/graphics/README.md`, `sdk/PROPOSAL-*.md`, `sdk/include/ariel/draw.h` |
 | The system UI: users, screens, what the renderer can draw, brand | `PRODUCT.md` |
 | The system UI's design system: tokens, components, rules | `DESIGN.md` |

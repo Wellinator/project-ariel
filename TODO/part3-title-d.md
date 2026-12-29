@@ -110,11 +110,11 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part III, title D (a large open
               above a size threshold of its sound engine and reads the result back as the
               bus's sound; smaller mixes are mixed on the CPU. Accepted by the author 2026-12-28 as a
               recorded deviation (`docs/DECISIONS.md`)
-        - [ ] The panner's jobs computed on a system thread (2026-12-28): in play the title
+        - [x] The panner's jobs computed on a system thread (2026-12-28): in play the title
               stopped after 927 s at its first mix over the threshold (168 sources to 8
               channels). The arithmetic is the title's own CPU mix's
-              (`research/libSceAcm-spec.md`, "What the panner computes"). Reviewed; full system check 88 of 88. Open: the author's
-              play past that point, and a PS5 measurement by a collaborator
+              (`research/libSceAcm-spec.md`, "What the panner computes"). Reviewed; full system check 88 of 88. The
+              author played 2623 s with no trap (2026-12-29). Still welcome: a PS5 measurement by a collaborator
               (`research/libSceAcm-console-check.md`)
         - [x] With that (2026-11-22, headless, 240 s, no `refused` line, no kernel message): its
               sound engine's threads start and the first import nothing provides is
@@ -877,7 +877,7 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part III, title D (a large open
               where AnyPS5 and FreeBSD differ or Ariel has no source; unchanged)
         - [ ] Open in libSceAjm, each a named stop: an ATRAC9 instance (the author decides
               the decoder), codec 14, `BatchJobGetStatistics`. Open in libSceAcm: the panner's other
-              modes and the reverb. Open: one APR queue; the image build,
+              modes and the reverb. Open: the image build,
               selftest and QEMU test not rerun with nghttp2; the board's system is still
               the 2026-11-22 commit (the runs carry `libnghttp2.so.14` in `/tmp`)
         - [ ] The other seven modules of `fakelib/`
@@ -964,8 +964,71 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part III, title D (a large open
               two programs in that stop's buffer hard-code the same apertures as title F's. That the
               apertures were the cause is strongly suggested by this run, not proven apart: the image
               changed in other ways since then
-        - [ ] **The frame rate in game**: under 30 fps with the GPU a little over 50 % busy, as the
-              author saw it on the screen (2026-12-24). Not measured (the run has no summary), no
-              cause looked for; optimization is for later (`docs/OPTIMIZATION-BACKLOG.md`)
+        - [x] **The frame rate in game** (2026-12-28): the main thread spent 90 % of its samples in
+              `sceKernelGetPageTableStats`, which walked every mapping record (about 50,000) under the
+              memory lock. The table keeps the count now (`kd_maps.h` `kmr_blocks_own`; same answers;
+              `test_kd_maps`, controls 9 and 10; review PASS). Board, headless, 1500 MHz, render-scale
+              59 %, the title's Performance preset (1920x1080): 60.2 fps in the menu. **Corrected the
+              same day:** the figures first written here as "in the world" were the loading screens (the
+              frames show it), so no frame rate in the world is known with this change. At the title's default 3840x2160 / 30
+              preset, the loading with and without the walk: main thread 84 % -> 10 % of a core,
+              allocation's lock wait 938 -> 31 us, 24.1 / 29.1 / 22.0 -> 19.0 / 29.5 / 25.4 fps (one
+              run each; the GPU, 32-34 ms a frame, is the limit there). Not measured: moving, sound.
+              The author found the sound normal in the plays of 2026-12-28 (heard, not measured)
+        - [ ] **The loading takes about 400 s from a USB hard disk** (2026-12-28, headless, 1500 MHz, cold
+              cache, X to the world, seen in the frames; one run): 6 GB read by the title, 9.2 GB from the
+              drive. The pauses first noted here as "in the world" were in this loading too. Found: its
+              worker threads waited for urgent reads behind up to 480 background ones in APR's one
+              queue. A queue per priority, bounded (`research/libkernel-spec/apr.md`). Without the bound
+              the loading stopped (2 runs of 2). With it the title
+              reached the world in 2 runs of 2 that passed the menu (349-364 and 354-369 s after X; the
+              one queue 385-400 and 365-380 s, so a small gain at most, not proven), 762 of 1024 places
+              free at the lowest sample. Those runs used a build from before the last fix of the waits;
+              the final code has run only in the tests. The author stopped the measuring here
+              (2026-12-28) and tests by play. The final code played by the author the same day (one
+              session of 792 s at 1500 MHz, the three presets, ray tracing and sharpness varied): no stop, no
+              kernel error, "a huge gain", 30 fps steady; only the performance preset goes past 30 (the
+              title's own flip rate). Which of the fixes gave the gain was not measured apart. The drive
+              delivers 1.5 to 1.8 times what the title reads (its read-ahead is 64 MiB; not tried smaller)
+        - [x] **The controller about 1 s late in game** (the author's play, 2026-12-28): the title asks
+              `scePadRead` for one record every 25 ms, and got the oldest of a queue of 64. Fixed: the
+              newest for a read of one record (`research/clean-room/pad.md` 4.6). Played the same
+              day: "much better" (the author)
+        - [x] **Played on the joined tree** (the author, 2026-12-29, image `v0.1.1-15-g4095911`, titles I and D): "everything
+              worked perfectly". Title D: 2623 s until the author closed it, no trap, 86,686 flips
+        - [x] **Stopped at a talk with an NPC** (the author's play, 2026-12-28, 490 s into the run): AR-203
+              `sceAgcDriverSubmitDcb`: "the pixel shader at 0x22162ec100: no end within 65536 bytes". The
+              flat-slot scan (`agc_flat_slot.c`) reads a program to its end; its 64 KiB (`SCAN_MAX`) is
+              Ariel's own bound, not the chip's. This title has needed no rewrite in the logs of three
+              sessions. Two causes were possible (the stop kept none of the program): a program
+              larger than 64 KiB, or memory still empty when the walk read it (zeros read as valid
+              instructions). Done the same day, with the author's ok (title F's claim): no fixed bound,
+              and empty memory has its own stop, which says whether the code came later and keeps the
+              program in `/tmp`. Played the same day for 1566 s with no stop and no kernel error; the
+              same talk, many others, cutscenes and quick-time events passed (the author), so the program
+              was longer than 64 KiB, not missing. If it ever stops as empty, the
+              bound was not the cause: a walk too early, a read not finished, code the GPU writes, or a
+              wrong address are left
+        - [x] **A raised handler with an equeue's or a sync object's lock held** (noted 2026-12-28 on the
+              track's older base; not true of this tree): both waits sleep through `ariel_wait_sleep`
+              (`process.h`), which frees the object's lock before it opens the deferred-exception bracket.
+              The old order is left only under `ARIEL_VCLOCK`, a test build
+        - [ ] **An APR wait that a handler ends the thread in** leaks a little (the review of 2026-12-28, by
+              reading): `kernel_apr.c` never takes that waiter off its count (a needless wake at each later
+              change), and a submitter's copied buffer stays. No deadlock, no wrong answer. Fix: register
+              the wait with an abandon callback, as the equeue does
+        - [ ] **A crash in the menu, seen twice** (2026-12-28; once in the first five headless runs, once in
+              the nine kept of the later ones): SIGSEGV at `eboot.bin+0x23e896b`,
+              address 0x18, thread "AvPlayer", inside the title's own code right after
+              `sceAvPlayerEnableStream` in the player's ready event (`titleview_04.mp4`): an object it
+              looks up has no component. A race with its main thread is suspected, not proven; the
+              run had the new count (no run without it crashed so, two seen)
+              The second one: `eboot.bin+0x6ea417a`, address 0x7c, at the same step (`titleview_03.mp4`).
+              Both addresses are in one lookup of the title (0x23e88b0 region: a component of an entity
+              by its type; the second is the helper it calls): the first time the component was null,
+              the second the whole component array. So the listener meets an entity not complete yet, or
+              being changed. Ariel gives the ready event as soon as `sceAvPlayerAddSource` returns
+              (`avplayer.c`); when a console gives it is not known. Next: which thread builds the entity,
+              and how long after AddSource
         - [ ] **It does not end within 2 s of SIGTERM** (2026-12-24, Close title from the Home menu):
               the launcher killed it (SIGKILL), so its end-of-run summary is lost. Cause not known

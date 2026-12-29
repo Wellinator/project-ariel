@@ -40,10 +40,14 @@ struct mod_counts {
 
 #define MOD_MAX_SEGS 8
 
+/* how far a module is: its bytes copied, relocated, its pages protected */
+enum mod_stage { MOD_COPIED, MOD_LINKED, MOD_PROTECTED };
+
 struct module {
 	char name[128];
 	struct ps5_image im;
 	bool exec;              /* ET_DYNEXEC */
+	enum mod_stage stage;
 	uint8_t *base;          /* where vaddr 0 is */
 	uint64_t span;          /* bytes from base covered by PT_LOAD, rounded to 16 KiB */
 	uint64_t load_shift;    /* the --control wrong-base offset applied to RELATIVE */
@@ -70,6 +74,10 @@ struct module {
 	 * 2026-11-07, libSceLibcInternal): it answers imports of that library only, by NID, whatever
 	 * library names its own export table uses; NULL for an ordinary module */
 	const char *serves;
+	/* the one import this instance gets its own answer for (libkernel, by NID): own_addr, before
+	 * any module or Ariel's table; NULL for an ordinary module (module_load_internal) */
+	const char *own_nid;
+	uint64_t own_addr;
 	/* a stub library (sdk/PROPOSAL-libc-internal.md, title H's libc.prx): its function exports
 	 * are not offered to any import (Ariel's libraries answer them, else a trap); its data
 	 * exports still are. Set before the first lookup. */
@@ -89,6 +97,11 @@ struct mod_export {
 
 /* Opens and maps a module (segments copied, bss zeroed, everything RW until protect). */
 int  module_load(struct module *m, const char *path, unsigned tls_index);
+/* The title's libc.prx a second time, as libSceLibcInternal (docs/DECISIONS.md 2026-11-07): loaded,
+ * named "libSceLibcInternal=<file>", serving that library only, its sceKernelGetProcParam bound to
+ * ariel_libc_internal_proc_param (kernel_rtld.c), so that it makes a heap of its own instead of
+ * running the title's malloc initialiser again. */
+int  module_load_internal(struct module *m, const char *path, unsigned tls_index);
 /* Relocates and binds against every module in 'all' (their exports) and the trap tables. */
 int  module_link(struct module *m, struct module *all, unsigned nall);
 /* Self-checks: every RELATIVE slot holds base + addend inside the image; every bound slot points

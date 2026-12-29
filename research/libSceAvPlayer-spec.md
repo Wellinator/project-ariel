@@ -1,7 +1,7 @@
 # libSceAvPlayer: the title's video player
 
 Status: implemented 2026-11-08 (`system/libs/avplayer.c`, `sdk/PROPOSAL-avplayer.md` option A),
-CPU test `system/test_avplayer` (167 checks since the clean-room rewrite's review, 2026-12-08; 124 before it; 76 from 2026-11-25; 54 before). Evidence level 3: AnyPS5 6c1efc7's player, which plays
+CPU test `system/test_avplayer` (195 checks since 2026-12-26; 167 from the clean-room rewrite's review, 2026-12-08; 124 before it; 76 from 2026-11-25; 54 before). Evidence level 3: AnyPS5 6c1efc7's player, which plays
 titles' videos; nothing here is read from the PS5's own module. Rank 6 (one emulator alone,
 `docs/PS5-ALIGNMENT.md`; level and rank corrected 2026-11-13, C5) for every answer here; open:
 a console's answers to the same calls (title A's intro video is the run that reaches them).
@@ -95,8 +95,14 @@ the data pointer); the callback is `(object, event id, 0, data)`.
 - The decode runs on the CPU (the board's FFmpeg 8.1.3); the PS5 decodes in hardware. What the
   title sees is the same frames and events.
 - The controller polls for the end of the file every millisecond (AnyPS5 every 5 us).
-- Left out until a title reaches them: HTTP / HLS sources, trick speeds, `ChangeStream` while
+- Left out until a title reaches them: HTTP / HLS sources, trick speeds other than 100 (a named stop), `ChangeStream` while
   playing (it stops the run), the allocator fallback.
+
+## Where title I meets it
+
+Title I makes its player with `sceAvPlayerInit` and imports `sceAvPlayerSetTrickSpeed`: both, their
+sources and what the title does with the player are in
+[`libSceAvPlayer-spec/init-trickspeed.md`](libSceAvPlayer-spec/init-trickspeed.md) (2026-12-26).
 
 ## Where title F meets it
 

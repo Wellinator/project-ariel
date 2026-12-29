@@ -37,7 +37,8 @@
  * Controls (KMR_MUTATION, make check): 1 the VA tree not re-augmented at a cut: "[bad] aug"; 2 the
  * view tree not given a cut's upper part: "[bad] view"; 3 the serial ring not split at a cut:
  * "[bad] serial"; 4 the lookup without its end check: "[bad] diff"; 5 the lookup as an in-order
- * walk: "[bad] cost" only.
+ * walk: "[bad] cost" only; 9 a new record's blocks counted without its neighbours' and 10 a removed
+ * record's blocks kept: "[bad] diff", the running block count against the array's and the walk's.
  * Exit 0 = no [bad] line.
  */
 #include <inttypes.h>
@@ -369,11 +370,11 @@ static void t_mtype(uint64_t lo, uint64_t hi, int type)
 			m->type = type;
 }
 
-/* the 2 MiB blocks the records touch, each once: kernel_direct.c's own count (kd_maps.h, its
+/* the 2 MiB blocks the records touch, each once: kernel_direct.c's own count (kd_maps.h's running one, its
  * sceKernelGetPageTableStats; research/clean-room/kernel_direct.md decision 1) */
 static uint64_t t_pt_used(void)
 {
-	return kmr_blocks_touched(&T, 2ull << 20);
+	return T.blocks;
 }
 
 /* ---- the full check ---- */
@@ -481,6 +482,15 @@ static void canon(const unsigned *ser, unsigned n, unsigned *out)
 	}
 }
 
+/* every augment field of both trees, recomputed */
+static void aug_check(unsigned op)
+{
+	if (T.va.node)
+		va_aug_check(T.va.node, op);
+	if (T.dv.node)
+		dv_aug_check(T.dv.node, op);
+}
+
 static unsigned g_ser_t[CAP], g_ser_l[CAP];
 
 static int full_check(unsigned op)
@@ -583,10 +593,7 @@ static int full_check(unsigned op)
 			return -1;
 		}
 	}
-	if (T.va.node)
-		va_aug_check(T.va.node, op);
-	if (T.dv.node)
-		dv_aug_check(T.dv.node, op);
+	aug_check(op);
 	return 0;
 }
 
@@ -594,6 +601,8 @@ static int full_check(unsigned op)
 
 static uint64_t rnd_pages(void)
 {
+	if (!rnd_below(1000))
+		return 1 + rnd_below(1024);     /* up to 16 MiB: whole 2 MiB blocks inside one record */
 	uint64_t r = rnd_below(100);
 	if (r < 70)
 		return 1 + rnd_below(4);
@@ -874,6 +883,12 @@ static void op_lookups(unsigned op, struct counts *c)
 		diff_stop();
 		return;
 	}
+	if (!(op & 63) && t_pt_used() != kmr_blocks_touched(&T, KMR_BLOCK)) {
+		bad(K_DIFF, "op %u: page-table blocks: the running count %" PRIu64 ", the tree's walk %" PRIu64, op, t_pt_used(),
+		    kmr_blocks_touched(&T, KMR_BLOCK));
+		diff_stop();
+		return;
+	}
 	c->lookups++;
 }
 
@@ -902,6 +917,7 @@ static void random_run(const char *name, unsigned ops, unsigned cap, const unsig
 			maxn = L.n;
 		if (g_diff_stop) {
 			printf("[kd_maps] %s: stopped at op %u (the two sides differ from here)\n", name, op);
+			aug_check(op);  /* a stale augment can be made and met in one op, before its full check */
 			return;
 		}
 		if (op < 2000 || op % 1000 == 999) {

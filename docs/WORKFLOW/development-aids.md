@@ -95,10 +95,46 @@ with: [tests-and-commands.md](tests-and-commands.md), "Commands").
   stops): the system writes the internal register defaults after its preamble
   (`sdk/PROPOSAL-htile-surface.md`), and the log says how many (`[agcdriver] the internal
   defaults of version N: K context registers after the preamble`).
+- `ARIEL_AGC_NOP_WORK=1` (a diagnosis, not the console's way; `system/libs/agc_submit.c`; any other
+  value stops): every draw and dispatch of every buffer the title hands over, graphics and compute
+  queues, jump targets included, becomes a NOP of the same length, so the title runs with none of its
+  GPU programs; labels, waits, flips, events and register writes stay. One `[agc]` line at the start and
+  a count per changed buffer (the first 8, then each 1000th). It stops by name, before the kernel gets
+  the work, on:
+  - a draw or dispatch that cannot become a NOP, a NOP of count 0x3fff other than the pad, and what the
+    walk never follows (a predicated or conditional jump, an unknown opcode);
+  - any packet that is no longer the one the walk accepted, compared just before each part's submission
+    (the stop names the dword, its old and new value); only a NOP's body may change (labels). A title that
+    legitimately changes a packet between the hand-over and its execution, or rewrites a held buffer,
+    stops here too: accepted in a diagnosis;
+  - a COND_EXEC range that ends inside a packet or past its run (a range over a release with an interrupt
+    stops falsely: Ariel's cut ends the run there); a write (SET_*, LOAD_*, DMA_DATA) of
+    VGT_DRAW_INITIATOR, COMPUTE_DISPATCH_INITIATOR, COMPUTE_RELAUNCH or COMPUTE_RELAUNCH2; a GPU write
+    into the commands of a queued buffer (a label in a NOP's body passes);
+  - what would make the GPU wait for missing work: a predicated wait on memory, a wait with mem_space 2 or
+    3, a wait on a register unless its function is 0 (always), a SET_PREDICATION on ZPASS or PRIMCOUNT
+    with HINT 0 or of an operation past 4.
+
+  Every other wait of a command buffer is on memory and is carried on the CPU, wherever it is: its queue is
+  held for ever with nothing on the GPU if only a shader writes the value (`[waits]` lines name it after
+  2 s, then every 10 s). A wait of the title's CPU for such a value lasts for ever. Without the switch a
+  wait after the buffer's opening is the GPU's: 2 s, then the stop and the kernel's ring reset.
+  Ariel's own GPU work stays: preambles, marks, and the DCC decompress draw before a flip, which has a
+  target only if a draw recorded one (none should here).
+  The NOPs stay in the title's memory, so `ARIEL_SUBMIT_DUMP` shows them, not the draws.
+  Still open (not seen): a CPU or GPU write that lands after the comparison, including one by a job already
+  on the GPU when the buffer was handed over; one that lands between the walk's reading of a packet and
+  its copy at the walk's end (a draw or dispatch among them still stops); a change of a LOAD_*'s register array after its check just before the
+  submission (a change before it passes unless it names one of the four registers above).
+  To bisect draws instead: `ARIEL_AGC_NOP_DRAWS="LO:HI[:MIN_DWORDS]"`, the draws
+  (no dispatch, no jump target) at those dwords of each graphics buffer of at least MIN_DWORDS (30000).
 - `ARIEL_AUDIO_TRACE=<seconds>` (a diagnosis; `system/libs/audio_trace.h`): per window on the run
   clock, one `[audiotrace]` line for every AudioOut port and every Ngs2 render buffer: blocks,
   blocks not silent (peak of at least one 16-bit step) and the peak (plans `run-b-audio`,
   screen with the pad; `run-b-audio-dry`, headless).
+- `ARIEL_FONTS=<folder>` (`system/libs/font_files.c`): where libSceFont's font files are, in place of
+  `/system/ariel/fonts`; `make -C system fonts` puts them in `system/build/fonts`.
+  `make -C system font-picture` draws a line of text with them into `system/build/font-first-text.pgm`.
 - `ARIEL_MEMORY_LOG=all` (a diagnosis; `system/libs/kernel_direct.c`): one `[memory]` line for
   every direct allocation, map, release, reservation and munmap. By default the first 256 of
   each kind are printed, then one `[memory] N s: ...` line a second sums them, and the run's

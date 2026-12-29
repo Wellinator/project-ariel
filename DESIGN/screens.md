@@ -170,6 +170,9 @@ titles and `dirsize`).
   saved is said in a toast ("The frame rate cap was not saved"; it holds until the launcher
   restarts); a test library (`--games`), kept in memory on purpose, says nothing. A change in the
   Home menu shows in Options at once.
+  Last, for a title that has some, "Patches": a chevron and no value, since it opens a screen of its
+  own (hint "Open"; the author, 2026-12-27); its note in the foot: "Optional changes tested for this
+  title: more speed, or another picture." See "Patches" below.
 - **The question:** in the action row's place (the facts, the row and the art note hidden; the
   logo stays), at y 548, in the grammar of "Close title?" and "Delete <user>?": the question in
   Body semibold, under it one Label `tide-dim` line with the sizes, up to the message dialog's
@@ -263,6 +266,50 @@ titles and `dirsize`).
     question. A delete that runs cannot be cancelled, and there is no trash bin.
 - **Not drawn (deferred by the author, 2026-11-19):** the same title on two drives. One copy is
   used, the first registered; the other is not listed anywhere (the proposal, "Not handled yet").
+
+### Patches
+- **What:** a title's own optional changes, from its option file (`sdk/CONTRACT-title-options-ui.md`).
+  The name is the author's (2026-12-27). No title and no patch is known to the code by name, and
+  **no number is a limit**: the lists grow with what the community adds (the author, 2026-12-27).
+- **Where:** one screen in two places, the title page's Options and the Home menu over the title,
+  the same rows, words and rules (`shell/launcher/patches.h`). A title with no patches, or whose
+  rows are not known yet, has no entry in either and no message about it.
+- **Layout:** Settings' three columns. On the page the crumb is the title's name, the logo, facts
+  and actions are not drawn, and the picture behind is blurred as in the sections. With two
+  categories or more they take the rail, each with its count; with one, the rail's place shows the
+  title's cover (the Home menu keeps "This title") and the rows are focused at once.
+- **Categories:** the file's own word for each patch ("Shadows"); without one, Speed or Picture by
+  its kind. They stand in the order they first appear in the file, their patches in its order.
+- **Keys:** the categories are focused on opening; right or confirm enters the rows; Back returns to
+  the categories, then to the menu, on its item. In the rows left / right move one value and stop at
+  the ends, confirm goes to the next and wraps. A held direction repeats, over a title too.
+- **Rows:** the name, cut with "..." (whole in the panel), and the value, at most 380 px. A mark
+  follows the value only when there is something to know: "1080p · next start" (stored, the open title
+  runs another), "On · not applied". Both lists scroll in their box (y 166, 788 tall), the next row
+  showing, faded past their ends as a storage's titles.
+- **Panel:** the whole name (three lines at most), the note; at its foot under a `line` rule, "Choice 2 of
+  3" or "Range 50 to 100", "Default", "Running now" (the title open), then one sentence in ink: "A
+  change counts from the title's next start.", "A change counts at once." (in the Home menu
+  only: from the page it is always the next start), "Not applied at the last
+  start: it does not fit this title's files. The title ran without it." (or "another patch changes
+  the same thing"), "The last changes could not be saved. They are kept
+  until the console restarts." (the save is every patch's; a pop-up says it too:
+  "The titles' options were not saved"), "The change could not be made: there is no room for it.". When the launcher does not
+  know whether it was applied, nothing is said. A category: "12 patches, 2 changed."
+- **The list may change while it is open** (an update of the title, its file): the focus stays on its row, or its
+  category. When that is gone it goes to the start, and nothing pressed counts until the new focus has
+  been drawn.
+- **A long note** is read with the right stick, up / down (the author, 2026-12-27; the shoulders do
+  nothing here): one line as the stick leaves its still zone, then up to 14 lines a second, by the
+  tilt; whole lines, stopping at the ends, back at the top when the focus moves. The hint "More
+  text", only when there is more, left of the hint row: an "R" between two small arrows in the
+  48 px prompt circle. A 4 px bar at the note's right shows the place.
+- **Notification (approved and built 2026-12-27):** "Patches are off: this version was not tested", with the
+  title's name and icon; once per version, only to a user who had changed one, on the launcher's screens
+  (found over a title, it waits for Home).
+- **In C (2026-12-27):** `patches.h` (state, rules, strings), `patches_draw.h` (the page, GPU quads),
+  `home_menu_draw.h` (over a title, CPU), `patches_tune.h` (the title track's rows), `patches_test`,
+  `patches_tune_test`.
 
 ### Settings, Notifications
 The console's Settings > Notifications, the rows the author agreed on 2026-12-22

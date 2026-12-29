@@ -47,8 +47,19 @@ def v10_apart(rows):
     """Version 10's DB_COUNT_CONTROL (offset 1) made unlike version 11's: in the real data the two flat
     states are equal, so only such data shows which one a version takes."""
     r = next(r for r in rows if r["bank"] == 0 and r["offset"] == 1 and "v10p" in r["tables"])
-    r["tables"] = ["v11p"]
+    r["tables"] = [t for t in r["tables"] if t != "v10p"]
     rows.append({**r, "tables": ["v10p"], "value": 0x5A5A5A5A})
+
+
+def v7_value(rows):
+    """Version 7's CB_COLOR_CONTROL alone changed: the other versions' tables stay right."""
+    r = named(rows, "CxCbControl")[0]
+    r["tables"].remove("v7p")
+    rows.append({**r, "tables": ["v7p"], "value": r["value"] ^ 0x10})
+
+
+def v7_pair(rows):
+    named(rows, "CxRenderTarget")[1]["tables"].remove("v7p")
 
 
 def name(rows):
@@ -80,7 +91,7 @@ def write_mutant(which, out):
         text = head + "const struct agc_def_group agc_defaults_v11_primary[] = {\n" + "\n".join(lines)
     else:
         {"value": value, "dual-blend": dual_blend, "control-points": control_points, "htile-last": htile_last,
-         "v10-apart": v10_apart}[which](rows)
+         "v10-apart": v10_apart, "v7-value": v7_value}[which](rows)
         text = gen.tables_c(rows)
     if text == gen.tables_c(gen.load(gen.TSV)):
         sys.exit(f"[bad] the mutation {which} changed nothing")
@@ -97,7 +108,8 @@ def main():
     good = gen.load(gen.TSV)
     gen.check(good)
     for defect, says in ((name, "key: CxCbContral"), (pair_gap, "the pairs of"), (dual_blend, "two values for offset 0x1e0"),
-                         (slots, "more than 256 groups"), (ctx_twice, "a register twice")):
+                         (slots, "more than 256 groups"), (ctx_twice, "a register twice"),
+                         (v7_pair, "v7p: the pairs of 0x38e92c91")):
         rows = copy.deepcopy(good)
         defect(rows)
         try:

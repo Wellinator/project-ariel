@@ -44,7 +44,17 @@
  * The scan walks the program instruction by instruction (a literal or a second dword that looks
  * like a VINTRP is never rewritten) to its end, the first s_endpgm (or _saved, _ordered_ps_done)
  * no forward branch before it jumps past, as agc_dump.c finds it. An encoding it does not know
- * stops with the program's address and the word.
+ * stops with the program's address and the word. The program's length has no bound of Ariel's own
+ * (64 KiB until 2026-12-28, the dumper's; title D's play stopped on it): the scan ends at the
+ * program's end or where GPU-visible memory ends. EMPTY_RUN zero dwords in a row that no forward
+ * branch passes over are memory with no program in it (on gfx10 a zero dword is no instruction:
+ * llvm-mc -mcpu=gfx1013 -disassemble gives v_illegal; VOP2 has no opcode 0): the code was not there
+ * when the walk read it, and the scan stops by that name; the stop then looks for up to 1 s whether
+ * the code arrives (the walk too early), and says it. Fewer zeros pass, as they did before. Other
+ * code or data left there that decodes to an s_endpgm is not told from the program.
+ * A scan that fails leaves the program's bytes in /tmp/ariel-flat-slot-<pid>-<va>.bin, 4 KiB past the
+ * place it failed at, 1 MiB at most, and the words at that place in the log.
+ * AGC_FLAT_SCAN_MUTATION (test builds): 1 (test_agc_submit_m67) the 64 KiB bound back, 2 (m68) empty memory not seen, 3 (m69) the failed program not kept.
  *
  * ARIEL_FLAT_SLOT=0 turns the rewrite off: a test control only (the 0-pixel frame of title H).
  *
@@ -54,7 +64,7 @@
  * At the stop, before it, the log gets: the packet that set SPI_SHADER_PGM_LO_PS; for each input
  * the program reads with P10 / P20, its SPI_PS_INPUT_CNTL now and at the first draw, decoded; the
  * reads; the program's s_getpc_b64 / s_setpc_b64 / s_swappc_b64 (a copy elsewhere would have to
- * relocate them); and the file /tmp/ariel-flat-slot-<pid>-<va>.bin (0600, at most 64 KiB): the
+ * relocate them); and the file /tmp/ariel-flat-slot-<pid>-<va>.bin (0600): the
  * program as the title wrote it, the rewritten reads put back on their slots.
  * AGC_FLAT_ORIG_MUTATION=1 (test_agc_submit_m21): the original slot is not kept (the rewritten
  * one recorded), the test's control. AGC_FLAT_PASS_MUTATION=1 (test_agc_submit_m24): FLAT_SHADE
@@ -71,9 +81,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "agc_private.h"
+#include "mem_peek.h"
 
 #ifndef AGC_FLAT_ORIG_MUTATION
 #define AGC_FLAT_ORIG_MUTATION 0
@@ -83,6 +95,9 @@
 #endif
 #ifndef AGC_FLAT_DEFAULT_MUTATION
 #define AGC_FLAT_DEFAULT_MUTATION 0
+#endif
+#ifndef AGC_FLAT_SCAN_MUTATION
+#define AGC_FLAT_SCAN_MUTATION 0
 #endif
 
 #define FLAT_SHADE      (1u << 10)      /* SPI_PS_INPUT_CNTL_n FLAT_SHADE (gfx10.json; sdk draw.h) */
@@ -117,7 +132,9 @@ static bool true_flat(uint32_t cntl)
 	return (cntl & (FLAT_SHADE | OFFSET_PASS)) == FLAT_SHADE;
 #endif
 }
-#define SCAN_MAX        0x10000u        /* bytes: the dumper's limit */
+#define EMPTY_RUN       64u             /* zero dwords in a row that are no program: 256 bytes, the
+					 * alignment of a program (SPI_SHADER_PGM_LO holds VA >> 8) */
+#define KEEP_MAX        0x100000u       /* bytes of a program whose scan failed kept in its file */
 #define HEAD            8u              /* first dwords kept to know the program again */
 
 /*
@@ -320,21 +337,42 @@ static bool visible(uint64_t va, uint64_t *page)
 
 /*
  * Scans the program at va to its end: e->reads, e->bytes; with `write`, the reads of attributes
- * in `flat` are rewritten to P0 and recorded in e->fix. 0, or -1 with the reason in why.
+ * in `flat` are rewritten to P0 and recorded in e->rd. 0, or -1 with the reason in why, *at the
+ * offset it stopped at and *empty the offset of the zeros when that is the reason (else NOT_EMPTY).
  */
-static int scan(uint64_t va, uint32_t flat, bool write, struct prog *e, char *why, size_t n)
+#define NOT_EMPTY       UINT64_MAX
+static int scan(uint64_t va, uint32_t flat, bool write, struct prog *e, uint64_t *at, uint64_t *empty, char *why,
+		size_t n)
 {
 	uint64_t page = 1, off = 0, reach = 0;  /* page 1: no page checked yet */
+	unsigned zeros = 0;
+	*empty = NOT_EMPTY;
 	e->reads = 0;
 	e->nrd = e->nfix = 0;
 	memset(e->pc, 0, sizeof e->pc);
-	while (off < SCAN_MAX) {
+	for (;;) {
+		*at = off;
+		if (AGC_FLAT_SCAN_MUTATION == 1 && off >= 0x10000u) {
+			snprintf(why, n, "the pixel shader at %#" PRIx64 ": no end within 65536 bytes", va);
+			return -1;
+		}
+		if (off > UINT32_MAX - 64u) {   /* prog.bytes and fs_read.dw are 32-bit */
+			snprintf(why, n, "the pixel shader at %#" PRIx64 ": no end within 4 GiB", va);
+			return -1;
+		}
 		if (!visible(va + off, &page)) {
 			snprintf(why, n, "the pixel shader at %#" PRIx64 " runs past GPU-visible memory at +%#" PRIx64
 				 " before its end", va, off);
 			return -1;
 		}
 		uint32_t *w = (uint32_t *)(uintptr_t)(va + off);
+		zeros = w[0] || off < reach ? 0 : zeros + 1u;   /* behind a branch: data it may jump over */
+		if (zeros == EMPTY_RUN && AGC_FLAT_SCAN_MUTATION != 2) {
+			*empty = off - (EMPTY_RUN - 1u) * 4u;
+			snprintf(why, n, "the pixel shader at %#" PRIx64 ": no code from +%#" PRIx64 " on, %u zero dwords in "
+				 "a row", va, *empty, EMPTY_RUN);
+			return -1;
+		}
 		unsigned base = base_dwords(w[0]);
 		if (!base) {
 			snprintf(why, n, "the pixel shader at %#" PRIx64 ": an encoding the flat-slot scan does not know "
@@ -403,12 +441,11 @@ static int scan(uint64_t va, uint32_t flat, bool write, struct prog *e, char *wh
 		e->nfix++;
 		w[0] = (x & ~0xffu) | 2u;       /* VSRC 2 = P0 */
 	}
-	snprintf(why, n, "the pixel shader at %#" PRIx64 ": no end within %u bytes", va, SCAN_MAX);
-	return -1;
 }
 
 /* the entry of the program at va, if it is the one kept: the same first dwords, and every word
- * rewritten still on P0 */
+ * rewritten still on P0. The caller has checked the first 256 bytes only: a shorter program may be
+ * there now, so a word further on is read only in GPU-visible memory */
 static struct prog *known(uint64_t va)
 {
 	struct prog *e = find(va);
@@ -416,8 +453,12 @@ static struct prog *known(uint64_t va)
 		return NULL;
 	const uint32_t *w = (const uint32_t *)(uintptr_t)va;
 	bool same = !memcmp(w, e->head, sizeof e->head);
-	for (unsigned f = 0; same && f < e->nrd; f++)
-		same = !e->rd[f].rewritten || (w[e->rd[f].dw] & 0xffu) == 2u;
+	uint64_t page = 1;      /* no page checked yet */
+	for (unsigned f = 0; same && f < e->nrd; f++) {
+		const uint64_t off = (uint64_t)e->rd[f].dw * 4u;
+		same = !e->rd[f].rewritten ||
+		       ((off < 256u || visible(va + off, &page)) && (w[e->rd[f].dw] & 0xffu) == 2u);
+	}
 	if (same)
 		return e;
 	free(e->rd);            /* other code there now: forgotten, scanned again */
@@ -456,6 +497,110 @@ static void cntl_text(char *s, size_t n, uint32_t v, bool written)
 	snprintf(s, n, "%#x (OFFSET %#x%s, DEFAULT_VAL %u, FLAT_SHADE %u%s: %s%s)", v, v & 0x3fu,
 		 v & 0x20u ? " with the 0x20 bit" : "", v >> 8 & 3u, v >> 10 & 1u,
 		 v & FP16_INTERP ? ", FP16_INTERP_MODE 1" : "", k, written ? "" : "; not written, CLEAR_STATE's");
+}
+
+/* the `bytes` of the program at va into a new file, its name in path, each rewritten read back on the
+ * slot the title wrote; 0 or an errno value, with no partial file left */
+static int keep_program(const struct prog *e, uint64_t va, uint32_t bytes, char *path, size_t n)
+{
+	snprintf(path, n, "/tmp/ariel-flat-slot-%d-%" PRIx64 ".bin", (int)getpid(), va);
+	uint32_t *copy = malloc(bytes ? bytes : 4u);
+	int err = 0;
+	if (!copy)
+		err = ENOMEM;
+	else if (!ariel_gpu_range(va, bytes) || !ariel_mem_read(va, copy, bytes)) {
+		err = EFAULT; /* the program's memory is no longer the title's GPU-visible memory, or unmapped */
+		free(copy);
+	} else {
+		for (unsigned k = 0; k < e->nrd; k++)
+			if (e->rd[k].rewritten && e->rd[k].dw < bytes / 4u)
+				copy[e->rd[k].dw] = (copy[e->rd[k].dw] & ~0xffu) | e->rd[k].slot;
+		/* a new file of our own: a file left in /tmp is removed first, O_EXCL refuses a race */
+		unlink(path);
+		int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+		if (fd < 0)
+			err = errno;
+		else {
+			const char *b = (const char *)copy;
+			size_t left = bytes;
+			while (left && !err) {
+				errno = 0;
+				ssize_t w = write(fd, b, left);
+				if (w > 0) {
+					b += w;
+					left -= (size_t)w;
+				} else if (w < 0 && errno == EINTR)
+					continue;
+				else
+					err = errno ? errno : EIO;
+			}
+			if (close(fd) && !err)
+				err = errno ? errno : EIO;
+			if (err)
+				unlink(path); /* no partial file next to a "not written" line */
+		}
+		free(copy);
+	}
+	return err;
+}
+
+/* a failed scan, kept past g_lock for its record */
+struct scan_fail {
+	struct prog e;          /* its rd is owned here */
+	uint64_t at, empty;     /* scan()'s */
+	bool failed;
+};
+
+/*
+ * A failed scan's record, into the log before the stop: the words where it failed, the program's bytes in a
+ * file (with the scan's rewrites taken back) and, for a program that was not there, whether its code
+ * arrives within 1 s: then the walk read it too early. Code that a packet of this same buffer would
+ * write does not arrive: the buffer is not on the GPU yet. A diagnosis: the run stops either way.
+ * Called without g_lock (another thread's draw, or a handler raised here, may need it meanwhile). The
+ * title may unmap the program at any time: every read is mem_peek.h's, which cannot fault.
+ * Its limits: "gone" is also said when /proc/self/mem cannot be opened; zeros under a forward branch
+ * are named from the branch's target on; and two threads that fail on one program at once write one
+ * file, the second's perhaps with reads the first had already moved to P0.
+ */
+static void report_scan(const struct scan_fail *f)
+{
+	const char *p = "[agcdriver] flat slot scan:";
+	const uint64_t va = f->e.va, code = va + f->empty;
+	if (f->empty != NOT_EMPTY) {
+		struct timespec t0, t;
+		uint64_t v = 0;
+		unsigned ms = 0;
+		bool mapped;
+		clock_gettime(CLOCK_MONOTONIC, &t0);
+		while ((mapped = ariel_gpu_range(code, 4) && ariel_mem_peek(code, 4, &v)) && !v && ms < 1000u) {
+			nanosleep(&(struct timespec){ .tv_nsec = 10000000 }, NULL);
+			clock_gettime(CLOCK_MONOTONIC, &t);
+			ms = (unsigned)((t.tv_sec - t0.tv_sec) * 1000 + (t.tv_nsec - t0.tv_nsec) / 1000000);
+		}
+		if (!mapped)
+			printf("%s the memory at %#" PRIx64 " was gone %u ms after the walk read it as zeros\n", p, code, ms);
+		else if (v)
+			printf("%s the code at %#" PRIx64 " arrived about %u ms after the walk read it as zeros: read too "
+			       "early\n", p, code, ms);
+		else
+			printf("%s the code at %#" PRIx64 " still zero %u ms after the walk read it\n", p, code, ms);
+	}
+	uint32_t w[8];
+	uint64_t first = f->at >= 16u ? f->at - 16u : 0;
+	if (ariel_gpu_range(va + first, sizeof w) && ariel_mem_read(va + first, w, sizeof w))
+		printf("%s the words at +%#" PRIx64 ": %08x %08x %08x %08x %08x %08x %08x %08x\n", p, first, w[0], w[1], w[2],
+		       w[3], w[4], w[5], w[6], w[7]);
+	uint32_t bytes = 0, want = f->at + 4096u > KEEP_MAX ? KEEP_MAX : (uint32_t)f->at + 4096u;
+	while (bytes < want && ariel_gpu_range(va + bytes, 256))
+		bytes += 256u;
+	char path[96];
+	int err = AGC_FLAT_SCAN_MUTATION == 3 ? ENOTSUP : bytes ? keep_program(&f->e, va, bytes, path, sizeof path) : EFAULT;
+	if (err)
+		printf("%s the program at %#" PRIx64 " not kept (%s)\n", p, va, strerror(err));
+	else
+		printf("%s stopped at +%#" PRIx64 "; the program's first %u bytes, as the title wrote them: %s\n", p, f->at,
+		       bytes, path);
+	fflush(stdout);
 }
 
 /* the 3A stop's record, into the log before the stop (see the top of this file) */
@@ -502,45 +647,7 @@ static void report_3a(const struct prog *e, uint64_t va, const struct agc_flat_d
 
 	/* the program as the title wrote it: the bytes now, each rewritten read on its kept slot */
 	char path[96];
-	snprintf(path, sizeof path, "/tmp/ariel-flat-slot-%d-%" PRIx64 ".bin", (int)getpid(), va);
-	uint32_t *copy = malloc(e->bytes ? e->bytes : 4u);
-	int err = 0;
-	if (!copy)
-		err = ENOMEM;
-	else if (!ariel_gpu_range(va, e->bytes)) {
-		err = EFAULT; /* the program's memory is no longer the title's GPU-visible memory: not read */
-		free(copy);
-	} else {
-		memcpy(copy, (const void *)(uintptr_t)va, e->bytes);
-		for (unsigned k = 0; k < e->nrd; k++)
-			if (e->rd[k].rewritten)
-				copy[e->rd[k].dw] = (copy[e->rd[k].dw] & ~0xffu) | e->rd[k].slot;
-		/* a new file of our own: a file left in /tmp is removed first, O_EXCL refuses a race */
-		unlink(path);
-		int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
-		if (fd < 0)
-			err = errno;
-		else {
-			const char *b = (const char *)copy;
-			size_t left = e->bytes;
-			while (left && !err) {
-				errno = 0;
-				ssize_t w = write(fd, b, left);
-				if (w > 0) {
-					b += w;
-					left -= (size_t)w;
-				} else if (w < 0 && errno == EINTR)
-					continue;
-				else
-					err = errno ? errno : EIO;
-			}
-			if (close(fd) && !err)
-				err = errno ? errno : EIO;
-			if (err)
-				unlink(path); /* no partial file next to a "not written" line */
-		}
-		free(copy);
-	}
+	int err = keep_program(e, va, e->bytes, path, sizeof path);
 	if (err)
 		printf("%s the program as the title wrote it: %s not written (%s)\n", p, path, strerror(err));
 	else
@@ -557,12 +664,17 @@ int ariel_agc_flat_slot(uint64_t va, const struct agc_flat_draw *d, char *why, s
 	for (unsigned a = 0; a < 32; a++)
 		if ((d->written >> a & 1u) && true_flat(d->cntl[a]))
 			flat |= 1u << a;
+	struct scan_fail f = { .empty = NOT_EMPTY };
 	pthread_mutex_lock(&g_lock);
 	int r = 0;
 	struct prog *e = known(va);
 	if (e) {
 		if (flat && !e->scanned) {      /* first drawn with no flat input: read now, nothing rewritten */
-			if (scan(va, 0, false, e, why, n)) {
+			if (scan(va, 0, false, e, &f.at, &f.empty, why, n)) {
+				f.e = *e;               /* the entry forgotten: its reads are f's now */
+				*e = g_prog[--g_nprog];
+				index_build();
+				f.failed = true;
 				r = -1;
 				goto out;
 			}
@@ -618,8 +730,9 @@ int ariel_agc_flat_slot(uint64_t va, const struct agc_flat_draw *d, char *why, s
 	for (unsigned a = 0; a < 32; a++)
 		e->cntl0[a] = d->written >> a & 1u ? d->cntl[a] : 0;
 	if (flat) {
-		if (scan(va, flat, true, e, why, n)) {
-			free(e->rd);
+		if (scan(va, flat, true, e, &f.at, &f.empty, why, n)) {
+			f.e = *e;
+			f.failed = true;
 			r = -1;
 			goto out;
 		}
@@ -639,5 +752,9 @@ int ariel_agc_flat_slot(uint64_t va, const struct agc_flat_draw *d, char *why, s
 	r = (int)e->nfix;
 out:
 	pthread_mutex_unlock(&g_lock);
+	if (f.failed) {
+		report_scan(&f);
+		free(f.e.rd);
+	}
 	return r;
 }

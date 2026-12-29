@@ -12,24 +12,30 @@ added 2026-11-10.)
 | Track | Folder | Branch | Hand-off (local, PT-BR) |
 |---|---|---|---|
 | SDK, system software, the system image (`os/`), board | `D:\BC-250\Project Ariel` | `main` | `next_prompt.md` |
-| System UI (`impeccable`, `shell/design/`, the launcher's screens) | `D:\BC-250\Project Ariel-ui` | `ui` | `next_prompt-ui.md` |
+| System UI (`impeccable`, `shell/design/`, the launcher's screens), and the screens the other tracks ask for: on the public history since 2026-12-29 (the folder before, `D:\BC-250\Project Ariel-ui` on `ui`, is a record: no work there) | `D:\BC-250\Project Ariel-track-ui` | `track/ui` | `next_prompt-ui.md` |
 | Project website (`site/`, GitHub Pages) | `D:\BC-250\Project Ariel-site` | `site` | `next_prompt-site.md` |
-| Title E's missing imports (Part III, `system/libs/`): **closed 2026-12-07**, landed on `main`; open items to `main`, the UI track and the author (`TODO/part3-storage-coverage-title-e.md`) | `D:\BC-250\Project Ariel-title-e` | `title-e` | (none) |
-| Title D's missing imports and its board runs (Part III; since 2026-11-24) | `D:\BC-250\Project Ariel-title-d` | `title-d` | `next_prompt-title-d.md` |
+| Title E's missing imports (Part III, `system/libs/`): **closed 2026-12-07**, landed on `main`; open items to `main`, the UI track and the author (`TODO/part3-storage-coverage-title-e.md`) | (deleted) | `title-e` | (none) |
+| Title D's missing imports and its board runs (Part III; since 2026-11-24): **closed 2026-12-29** by the author, landed on `main`; what is open: `TODO/part3-title-d.md` | (deleted) | `title-d`, on the old history only | (none) |
 | Title F's missing imports and its board runs (Part III; since 2026-11-24, `TODO/part3-title-f.md`): paused 2026-12-16, **resumed 2026-12-18**, libSceAgcDriver claimed again | `D:\BC-250\Project Ariel-title-f` | `title-f` | `next_prompt-title-f.md` |
-| Title G's missing imports (Part III; opened 2026-12-16, paused the same day): **closed 2026-12-28** by the author, nothing landed on `main`; the branch is kept as a record only (`TODO/part3-title-g-closed.md`) | `D:\BC-250\Project Ariel-title-g` | `title-g` | (none) |
-| Title I's missing imports and its board runs (Part III; since 2026-12-23, `TODO/part3-title-i.md`): the first title whose executable holds hardware ray tracing instructions | `D:\BC-250\Project Ariel-title-i` | `title-i` | `next_prompt-title-i.md` |
+| Title G's missing imports (Part III; opened 2026-12-16, paused the same day): **closed 2026-12-28** by the author, none of its library code landed on `main`; the branch is kept as a record only (`TODO/part3-title-g-closed.md`) | `D:\BC-250\Project Ariel-title-g` | `title-g` | (none) |
+| Title I's missing imports and its board runs (Part III; since 2026-12-23, `TODO/part3-title-i.md`): the first title whose executable holds hardware ray tracing instructions. **Closed 2026-12-29** by the author, landed on `main` | (deleted) | `title-i`, on the old history only | (none) |
 | The GPU clock the PS5's way: clock reading, power model from activity, the kernel's power management (since 2026-11-26, `research/bc250-ps5-power-model.md`) | `D:\BC-250\Project Ariel-power` | `power` | `next_prompt-power.md` |
 | The automatic GPU clock (S9's investigation: run M, the counters' sample, the M-P refit, the policy; then S10), a sub-track of the power track: it branches from `power` and merges back into `power` when done, not into `main` (the author, 2026-12-14) | `D:\BC-250\Project Ariel-power-clock` | `power-clock` | `next_prompt-power-clock.md` |
 | Installing packages: Debug Settings and the Package Installer (since 2026-12-28, `TODO/pkg.md`, `sdk/PROPOSAL-pkg-install.md`) | `D:\BC-250\Project Ariel-pkg` | `track/pkg` | `next_prompt-pkg.md` |
+| The system update by file from a USB drive, with no network (since 2026-12-28, `sdk/PROPOSAL-system-update.md` point 5): the logic and the state; its screen is the UI track's | `D:\BC-250\Project Ariel-usb-update` | `track/usb-update` | `next_prompt-usb-update.md` |
+| The screen of that update, the UI track's work in a folder of its own on the public history (since 2026-12-29, from `main`; the contract: `shell/UPDATE-USB-UI.md`) | `D:\BC-250\Project Ariel-usb-update-ui` | `track/usb-update-ui` | `next_prompt-usb-update-ui.md` |
+| The release build on GitHub, faster and smaller: the compiler made once, caches from `main`, KVM, no leftovers (since 2026-12-29; approved by the author 2026-12-28) | `D:\BC-250\Project Ariel-release-build` | `track/release-build` | `next_prompt-release-build.md` |
 
 ### Rules for every track
 
 These apply to **every track**: the ones in the table above and any track opened later, for
 another title or any other task (the author, 2026-11-24). A new track's hand-off points here.
 
-1. **`main` is the stable release line.** Title and task work is done on its track, not on
-   `main`. A track lands on `main` only **steps that passed** their review gate
+1. **`main` is the stable release line, and nothing is implemented on it** (the author, 2026-12-28:
+   working on `main` delays the other tracks and stops progress in parallel). Every feature, and
+   every fix that is not a few lines, gets its own folder and branch, `main`'s own areas (rule 3:
+   the SDK, the system software, the image) included. `main` receives landings, the release's
+   steps and the records of decisions. A track lands on `main` only **steps that passed** their review gate
    (`docs/SESSION-CONTROL.md` section 5), **at the end of the day**, after
    `make -j8 -k -C system check CHECK_FORCE=1` (every group, no cache) passed in its folder; while
    working, only the step's targeted tests run (the author, 2026-12-11, `docs/DECISIONS.md`). A

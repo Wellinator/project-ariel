@@ -26,6 +26,8 @@ Location setting and the Package Installer's state for both formats; the landing
       P4c, `ariel_copy install` of a `.pkg` (`system/pkg_check.c`): done, reviewed at `1cf8923`, its findings fixed after; next: a test image with FUSE on the board, the package list, the Installation Location and the queue.
       A hostile 2 MB package can cost 5 s of CPU before it is refused (`pkg_files.c`, WORK): bounded, accepted for now.
 - [x] **P5** (2026-12-28): `sdk/PROPOSAL-pkg-install.md`, every point decided by the author.
+- [ ] **Patches of a title kept as a package:** `launcher/title_tune.h` knows a title by the files of its folder, and a package's are inside it: read from the code (not
+      run), such a title starts with no Patches rows. To decide: look at them while it is mounted, or when it is installed.
 - [ ] **Before landing:** `slow_drive_test` fails on a busy PC, on `main` as here (2026-12-29: 4 of 4 on each under the same load, 6 of 6 passed here with it quieter): run the
       full check with the PC free. One failure of `copy_test.sh` section 12 ("the first line, the total and the states of a copy") was seen once and not again in 36 runs.
 - [~] **The UI contract**: `sdk/CONTRACT-package-installer.md`, a draft; the author reads it, answers its section 10, then it goes to the UI track.

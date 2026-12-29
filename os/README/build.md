@@ -149,7 +149,8 @@ while open. A refusal names the folder to remove if no build runs. Docker Deskto
 | `br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/gpu-clock-set`, `gpu-clock` | the init's GPU clock stage and its built-in pair (below, "The GPU clock" ([hardware.md](hardware.md))) |
 | `image/gpu-clock-test.sh` | the clock stage on fake `/sys` trees, with its controls (selftest check 13) |
 | `image/sdk-test.sh` | `libariel.a` linked whole against the image's libraries, `test_display_flip` under the target's loader, two controls (selftest check 14) |
-| `image/run-test.sh` | ariel-run under the target's loader, its TLS symbol, the `game =` line's files, a fake title folder listed by the launcher; three controls (selftest check 16) |
+| `image/run-test.sh` | ariel-run under the target's loader, its TLS symbol, the `game =` line's files, a fake title folder listed by the launcher; three controls; `--check-fonts` on the image's fonts, one control (selftest check 16) |
+| `image/boot-fonts-test.sh` | in QEMU: the CJK fonts written from the system's own file at a start (cut, no room, a drive that takes no write, from an older image), and the partition used by a title and a writer at once (`boot-fonts.md`) |
 | `image/qemu-test.sh` | the QEMU + OVMF boot test, run in the builder by `build.sh test` |
 | `image/update-boot-test.sh`, `image/update-screen-test.sh` | `build.sh test-update`: the boot partition's two systems in QEMU, cases 1 to 14, and case 15, an update made in the launcher's own screen ([image-and-boot-test.md](kernel-image/image-and-boot-test.md) "The update test") |
 | `image/update-lanes.sh`, `image/update-lanes-test.sh` | its driver: the groups of cases, two QEMUs at a time, one verdict; and the driver's controls (selftest check 29) |

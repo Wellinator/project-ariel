@@ -12,6 +12,7 @@ dumpe2fs, the initramfs listing with cpio. Prints PASS/FAIL per check; exit 1 on
 Reads only; never writes the image.
 """
 import hashlib
+import lzma
 import os
 import re
 import struct
@@ -208,6 +209,83 @@ SYSTEM_FILES = ["system/libs/nid_names.tsv",
                 "tests/compute/wgp_health_w4_cu.asb"]
 
 
+# The titles' option files beside ariel-run (docs/TITLE-PATCHES.md) and the system's fonts
+# (sdk/PROPOSAL-font.md 1A, Amendments 1 and 2): the small ones in the initramfs, the CJK ones on the boot
+# partition with 8 digits of their hash in their names, and the same ones compressed after the kernel in the system file. The expected ones are read from the tree
+# itself: every .json of system/title-options, and system/libs/font_files.h. The selftest's
+# controls: ARIEL_OPTIONS_EXTRA adds a file's name; ARIEL_FONT_LIST names another list.
+TREE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tree")
+FONT_LIST = os.environ.get("ARIEL_FONT_LIST", os.path.join(TREE, "system/libs/font_files.h"))
+
+
+def font_rows():
+    """The small fonts and the boot partition's, each {name: SHA-256}."""
+    with open(FONT_LIST, encoding="utf-8") as f:
+        rows = re.findall(r'F\("([\w-]+)(\.tt[fc])", \d+, "(\w{64})"\)', f.read())
+    return ({n + e: h for n, e, h in rows if e == ".ttf"},
+            {f"{n}-{h[:8]}{e}": h for n, e, h in rows if e == ".ttc"})
+
+
+def folder_hashes(path):
+    out = {}
+    for n in os.listdir(path) if os.path.isdir(path) else []:
+        with open(os.path.join(path, n), "rb") as f:
+            out[n] = hashlib.sha256(f.read()).hexdigest()
+    return out
+
+
+def check_same(what, got, want):
+    """Exactly the files of want, each with its hash: none missing, changed or added."""
+    wrong = sorted(n for n in got.keys() | want.keys() if got.get(n) != want.get(n))
+    result(bool(want) and not wrong, f"{what}, {len(want)} files, each with its SHA-256"
+           + (f"; wrong: {', '.join(wrong)}" if wrong else ""))
+
+
+def check_options_and_fonts(cpio):
+    options = {n: h for n, h in folder_hashes(os.path.join(TREE, "system/title-options")).items() if n.endswith(".json")}
+    options.update({n: "" for n in os.environ.get("ARIEL_OPTIONS_EXTRA", "").split(",") if n})
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["cpio", "-id", "--quiet", "-F", cpio, f"{SYSTEM_DIR}/fonts/*",
+                        f"{SYSTEM_DIR}/system/title-options/*"], cwd=tmp)
+        check_same(f"initramfs: the titles' option files in /{SYSTEM_DIR}/system/title-options",
+                   folder_hashes(os.path.join(tmp, SYSTEM_DIR, "system/title-options")), options)
+        check_same(f"initramfs: the small fonts in /{SYSTEM_DIR}/fonts",
+                   folder_hashes(os.path.join(tmp, SYSTEM_DIR, "fonts")), font_rows()[0])
+
+
+def check_boot_fonts(image, esp_first):
+    with tempfile.TemporaryDirectory() as tmp:
+        run("mcopy", "-n", "-s", "-i", f"{image}@@{esp_first * SECTOR}", "::ARIEL/fonts", tmp)
+        check_same("boot partition: the CJK fonts in ARIEL/fonts", folder_hashes(os.path.join(tmp, "fonts")), font_rows()[1])
+
+
+def check_carried_fonts(efi, cpio):
+    """The system file: the kernel, whose length its header gives (Documentation/arch/x86/boot.rst: setup_sects at 0x1f1,
+    syssize at 0x1f4), then the CJK fonts, each an xz stream on a multiple of 4096 bytes, and nothing after them; the list
+    in the initramfs, by which the running system finds them, says the same names, sizes and hashes."""
+    with open(efi, "rb") as f:
+        data = f.read()
+    at = (data[0x1F1] + 1) * 512 + struct.unpack_from("<I", data, 0x1F4)[0] * 16
+    kernel, got, rows, names = at, {}, [], list(font_rows()[1])
+    while at < len(data):
+        at = -(-at // 4096) * 4096
+        x = lzma.LZMADecompressor(format=lzma.FORMAT_XZ)
+        try:
+            font = x.decompress(data[at:])
+        except lzma.LZMAError:
+            break
+        packed = len(data) - at - len(x.unused_data)
+        digest = hashlib.sha256(font).hexdigest()
+        name = names.pop(0) if names else digest[:12]
+        got[name] = digest
+        rows.append([digest, name, str(len(font)), str(packed)])
+        at += packed
+    check_same(f"the system file: the CJK fonts after the kernel's {kernel} bytes, {len(data) - kernel} bytes compressed", got, font_rows()[1])
+    out = run("cpio", "-i", "--quiet", "--to-stdout", "-F", cpio, "usr/lib/arielos/boot-fonts.list").stdout
+    result(at == len(data) and bool(rows) and [l.split() for l in out.splitlines()] == rows,
+           "the system file ends with the last of them, and usr/lib/arielos/boot-fonts.list says the same names, sizes and hashes, in order")
+
+
 def resolve_path(listing, path, hops=16):
     """resolve() for a path whose directories may be links too (lib64 -> lib on Buildroot)."""
     parts = path.split("/")
@@ -373,7 +451,8 @@ def check_espeak(cpio, listing):
 
 # The ESP's room (sdk/PROPOSAL-ssd-install.md, point 1: "the image check fails the build when two
 # copies plus the logs no longer fit"): ariel-update holds the running system file and the new one
-# (ARIEL/SYSTEM, usr/lib/arielos/system-slots), beside the boot loader and the files the system
+# (ARIEL/SYSTEM, usr/lib/arielos/system-slots), beside the boot loader, the fonts (ARIEL/fonts, in the image
+# already, so not in its free bytes) and the files the system
 # writes on the ESP: ARIEL/boot.log, ARIEL/launcher.log and the small switches. ESP_LOG_ROOM is
 # their allowance, a choice, not a sourced value (the logs are the bring-up's text plus one dmesg). The free room is read from the FAT32 itself (mdir's free
 # bytes) with the image's own files in place. ARIEL_ESP_EXTRA (bytes) adds to the system file's
@@ -451,7 +530,7 @@ def check_boot_files(image, esp_first, images, tmp):
         return
     name = files[0][:-4]
     data = take(f"ARIEL/SYSTEM/{files[0]}")
-    result(data == kernel, "the system file is the built bzImage, byte for byte")
+    result(data == kernel, "the system file is the built one (bzImage and the fonts after it), byte for byte")
     result(is_pe(data) and is_kernel(data), "the system file has the MZ and PE headers of an EFI application, and HdrS")
     entries = names("loader/entries")
     want = [f"title ArielOS {name[:-13]}", "sort-key arielos", "version 1", f"efi /ARIEL/SYSTEM/{name}.efi",
@@ -531,6 +610,8 @@ def main():
         r = run("mdir", "-b", "-i", f"{image}@@{f1 * SECTOR}", "::ARIEL")
         result(r.returncode == 0 and "README.TXT" in r.stdout.upper(), "ARIEL/README.txt on the ESP")
         result("AUTHORIZED_KEYS" not in r.stdout.upper(), "no authorized_keys in the image (the user adds it)")
+        check_boot_fonts(image, f1)
+        check_carried_fonts(os.path.join(images, "bzImage"), os.path.join(images, "rootfs.cpio"))
         check_esp_room(image, f1, os.path.getsize(os.path.join(images, "bzImage")))
 
         # 4. The data partition: ext4 labelled ARIEL-DATA.
@@ -586,7 +667,7 @@ def main():
             "usr/lib/arielos/image-mount", "usr/lib/arielos/pkg-mount", "usr/lib/arielos/pkg-check",
             "usr/lib/arielos/bringup", "usr/lib/arielos/wgp-check", "usr/lib/arielos/live-layout",
             "usr/lib/arielos/launcher-stand-in",
-            "etc/arielos-login", "usr/lib/arielos/login-hint", "usr/bin/ariel-update"]
+            "etc/arielos-login", "usr/lib/arielos/login-hint", "usr/bin/ariel-update", "usr/lib/arielos/boot-fonts"]
     for p in need:
         mode, link = listing.get(p, ("", ""))
         ok = bool(mode) and "busybox" not in link
@@ -615,6 +696,7 @@ def main():
     check_libraries(cpio, listing)
     check_ca_bundle(cpio, listing)
     check_system_programs(cpio, listing)
+    check_options_and_fonts(cpio)
     check_sftp_server(cpio, listing)
     check_espeak(cpio, listing)
     check_formatters(listing)

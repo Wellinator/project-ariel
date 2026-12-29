@@ -47,6 +47,13 @@
  *      part alone: the controls (AVPLAYER_PLAY_MUTATION 1, a looping pass's length counted from
  *      where it began; 2, the start position kept for every Start; 3, only the last frame kept)
  *      must fail it.
+ *   9. Init (init-trickspeed.md): a 0x78-byte block; the player returned, NULL for a null block; each
+ *      callback group called with its own object; the buffer count at +0x68, auto start at +0x6C and
+ *      the language at +0x70, which picks the second audio stream (French) of avplayer_clip2.mp4. The
+ *      bytes past the block hold another language, so a player that reads there picks the first
+ *      (control AVPLAYER_INIT_MUTATION 1). SetTrickSpeed: 100 OK and the clip plays on; the title's
+ *      other speeds stop the run (control AVPLAYER_SPEED_MUTATION 1, every speed answered OK).
+ *      `test_avplayer DIR init` runs this part alone.
  *   Control: the chroma read at width * height (an unaligned plane, the defect a wrong pitch makes)
  *   must fail the red check.
  */
@@ -102,6 +109,7 @@ int ariel_app0_path(const char *path, char *out, size_t outsz)
 /* the exports under test */
 struct player;
 int sceAvPlayerSetLogCallback(void *cb, void *user);
+struct player *sceAvPlayerInit(const void *init);
 int sceAvPlayerInitEx(const void *init, struct player **h);
 int sceAvPlayerAddSource(struct player *p, const char *filename);
 int sceAvPlayerAddSourceEx(struct player *p, uint32_t uri_type, const void *sd);
@@ -122,6 +130,7 @@ int sceAvPlayerPause(struct player *p);
 int sceAvPlayerResume(struct player *p);
 int sceAvPlayerJumpToTime(struct player *p, uint64_t ms);
 int sceAvPlayerSetLooping(struct player *p, bool loop);
+int sceAvPlayerSetTrickSpeed(struct player *p, int32_t speed);
 
 struct video_ex { uint32_t width, height; float aspect; uint8_t lang[4]; uint32_t framerate, cl, cr, ct, cb, pitch;
 		  uint8_t lbd, cbd, full, r1[5]; double frame_rate; uint8_t r2[24]; };
@@ -637,6 +646,114 @@ static void check_play(void)
 	expect("the last two frames handed out never rewritten", g_marks_lost, 0);
 }
 
+/* 9: Init and SetTrickSpeed. Each group's object is its own, so a group read at a wrong offset shows */
+static int g_mem_obj, g_file_obj, g_ev_obj, g_wrong_obj;
+static void *i_alloc(void *o, uint32_t al, uint32_t n) { g_wrong_obj += o != &g_mem_obj; return alloc_cb(o, al, n); }
+static void i_free(void *o, void *p) { g_wrong_obj += o != &g_mem_obj; free_cb(o, p); }
+static void *i_tex(void *o, uint32_t al, uint32_t n) { g_wrong_obj += o != &g_mem_obj; return tex_cb(o, al, n); }
+static int32_t i_open(void *o, const char *path) { g_wrong_obj += o != &g_file_obj; return f_open(o, path); }
+static int32_t i_close(void *o) { g_wrong_obj += o != &g_file_obj; return f_close(o); }
+static int32_t i_read(void *o, uint8_t *b, uint64_t pos, uint32_t n) { g_wrong_obj += o != &g_file_obj; return f_read(o, b, pos, n); }
+static uint64_t i_size(void *o) { g_wrong_obj += o != &g_file_obj; return f_size(o); }
+static void i_event(void *o, int32_t id, int32_t src, void *data) { g_wrong_obj += o != &g_ev_obj; event_cb(o, id, src, data); }
+
+/* the 0x78-byte block, and past its end a pointer to another language */
+static void make_init_old(uint8_t b[0x80], const char *lang, int auto_start)
+{
+	static const char past[] = "eng";
+	const char *beyond = past;
+	void *mem[5] = { &g_mem_obj, (void *)i_alloc, (void *)i_free, (void *)i_tex, (void *)i_free };
+	void *files[5] = { &g_file_obj, (void *)i_open, (void *)i_close, (void *)i_read, (void *)i_size };
+	void *ev[2] = { &g_ev_obj, (void *)i_event };
+	uint32_t prio = 705;    /* the title's base priority and buffer count */
+	int32_t bufs = 6;
+	memset(b, 0, 0x80);
+	memcpy(b, mem, sizeof mem);
+	memcpy(b + 0x28, files, sizeof files);
+	memcpy(b + 0x50, ev, sizeof ev);
+	memcpy(b + 0x64, &prio, 4);
+	memcpy(b + 0x68, &bufs, 4);
+	b[0x6C] = (uint8_t)auto_start;
+	memcpy(b + 0x70, &lang, sizeof lang);
+	memcpy(b + 0x78, &beyond, sizeof beyond);
+}
+
+static int speed_stops(struct player *p, int32_t speed)
+{
+	int stopped = 0;
+	g_stop_armed = 1;
+	if (!setjmp(g_stop_jmp))
+		sceAvPlayerSetTrickSpeed(p, speed);
+	else
+		stopped = 1;
+	g_stop_armed = 0;
+	return stopped;
+}
+
+static void check_init(void)
+{
+	static uint64_t ts[512];
+	uint8_t b[0x80];
+	int live = __atomic_load_n(&g_live, __ATOMIC_SEQ_CST);
+
+	expect("Init, no block: NULL", sceAvPlayerInit(NULL) == NULL, 1);
+	make_init_old(b, NULL, 0);
+	memset(b + 0x18, 0, 8);
+	int stopped = 0;
+	g_stop_armed = 1;
+	if (!setjmp(g_stop_jmp))
+		sceAvPlayerInit(b);
+	else
+		stopped = 1;
+	g_stop_armed = 0;
+	expect("Init without allocate_texture stops the run", stopped, 1);
+
+	/* auto start with a language */
+	reset_events();
+	make_init_old(b, "fra", 1);
+	int tex = g_textures;
+	struct player *p = sceAvPlayerInit(b);
+	expect("Init gives a player", p != NULL, 1);
+	if (!p)
+		return;
+	expect("AddSource (Init)", sceAvPlayerAddSource(p, "/app0/avplayer_clip2.mp4"), 0);
+	expect("auto start at +0x6C: Play", wait_event(3, 2000), 1);
+	expect("no Ready with auto start", wait_event(2, 1), 0);
+	expect("the 6 buffers of +0x68", g_textures - tex, 6);
+	struct frame_info a;
+	int got = 0;
+	for (int t = 0; t < 2000 && !(got = sceAvPlayerGetAudioData(p, &a)); t++)
+		usleep(1000);
+	expect("an audio chunk (Init)", got, 1);
+	expect("the language of +0x70 picks the French audio", got && !memcmp(a.a.l, "fra", 4), 1);
+	expect("Close (Init)", sceAvPlayerClose(p), 0);
+
+	/* the title's own block: no language, no auto start; then the normal speed */
+	reset_events();
+	make_init_old(b, NULL, 0);
+	p = sceAvPlayerInit(b);
+	expect("Init (no auto start)", p != NULL, 1);
+	if (!p)
+		return;
+	expect("SetTrickSpeed, no player: INVALID_PARAMS", sceAvPlayerSetTrickSpeed(NULL, 100), (int)0x806A0001);
+	expect("AddSource (no auto start)", sceAvPlayerAddSource(p, "/app0/avplayer_clip.mp4"), 0);
+	expect("Ready (no auto start)", wait_event(2, 2000), 1);
+	expect("no Play before Start", wait_event(3, 1), 0);
+	sceAvPlayerEnableStream(p, 0);
+	sceAvPlayerEnableStream(p, 1);
+	expect("Start (Init)", sceAvPlayerStart(p), 0);
+	int n = collect(p, 200, ts, 512, 1);
+	expect("SetTrickSpeed 100: OK", sceAvPlayerSetTrickSpeed(p, 100), 0);
+	static const int32_t speeds[] = { 400, 800, 1600, 3200, -800, -1600, -3200 };   /* the title's table */
+	for (size_t i = 0; i < sizeof speeds / sizeof speeds[0]; i++)
+		expect("SetTrickSpeed, a speed other than 100 stops the run", speed_stops(p, speeds[i]), 1);
+	n += collect(p, 2000, ts, 512, 1);
+	expect_true("the clip plays on at the normal speed (28..31 frames)", n >= 28 && n <= 31, n);
+	expect("Close (no auto start)", sceAvPlayerClose(p), 0);
+	expect("each callback given its own object", g_wrong_obj, 0);
+	expect("every buffer freed (Init)", __atomic_load_n(&g_live, __ATOMIC_SEQ_CST), live);
+}
+
 int main(int argc, char **argv)
 {
 	snprintf(g_dir, sizeof g_dir, "%s", argc > 1 ? argv[1] : ".");
@@ -653,6 +770,11 @@ int main(int argc, char **argv)
 	if (argc > 2 && !strcmp(argv[2], "streaminfo")) {
 		check_stream_info();
 		printf("[avplayer] streaminfo: %d checks, %d bad\n", g_checks, g_bad);
+		return g_bad ? 1 : 0;
+	}
+	if (argc > 2 && !strcmp(argv[2], "init")) {
+		check_init();
+		printf("[avplayer] init: %d checks, %d bad\n", g_checks, g_bad);
 		return g_bad ? 1 : 0;
 	}
 	expect("SetLogCallback", sceAvPlayerSetLogCallback(NULL, NULL), 0);
@@ -796,6 +918,7 @@ int main(int argc, char **argv)
 	check_add_source();
 	check_stream_info();
 	check_play();
+	check_init();
 
 	printf("[avplayer] %d checks, %d bad\n", g_checks, g_bad);
 	return g_bad ? 1 : 0;

@@ -165,6 +165,7 @@ int sceKernelAprResolveFilepathsToIdsAndFileSizes(const char **, uint32_t, uint3
 int sceKernelAprResolveFilepathsWithPrefixToIds(const char *, const char **, uint32_t, uint32_t *, uint32_t *);
 int sceKernelAprResolveFilepathsToIdsForEach(const char **, uint32_t, uint32_t *, int *);
 int sceKernelAprGetFileSize(uint32_t, uint64_t *);
+int sceKernelAprGetFileStat(uint32_t, struct ps5_stat *);
 int sceAmprCommandBufferConstructor(void *);
 int sceAmprAprCommandBufferConstructor(void *, uint64_t *, uint64_t *);
 int sceAmprCommandBufferSetBuffer(void *, void *, uint32_t);
@@ -299,7 +300,7 @@ static void submit_async(uint8_t *ob)
 }
 
 /* `./test_files apr-fields` / `apr-mask-held`: counter waits in a process of their own, as a wait
- * that never holds keeps the one APR queue forever (research/clean-room/kernel_apr.md 2.1, 2.2).
+ * that never holds keeps its priority's APR queue forever (research/clean-room/kernel_apr.md 2.1, 2.2).
  * Prints the stage the run reached and counter 11 */
 static int apr_sub_counters(const char *mode)
 {
@@ -1662,6 +1663,75 @@ int main(int argc, char **argv)
 	expect("apr for-each results", res[0] == 0 && res[1] == (int)0x80020002u && res[2] == 0, 1);
 	const char *outside[1] = { "/app0/../outside.txt" };
 	expect("apr cannot leave /app0", sceKernelAprResolveFilepathsToIdsForEach(outside, 1, ids, res), 0);
+
+	/* sceKernelAprGetFileStat: what sceKernelStat answers for the same path, all 120 bytes
+	 * (research/clean-room/title-i-libkernel.md, section 3; its refusals are test_ampr.c's) */
+	{
+		struct ps5_stat by_path, by_id;
+		const char *dp[1] = { "/data/apr_stat.bin" };
+		uint32_t did = 7;
+		memset(&by_id, 0xFF, sizeof by_id);
+		expect("apr stat: big.bin's path", sceKernelStat(ap[1], &by_path), 0);
+		expect("apr stat: big.bin's id", sceKernelAprGetFileStat(1, &by_id), 0);
+		expect("apr stat: big.bin, the 120 bytes of its path", memcmp(&by_id, &by_path, 120), 0);
+		expect("apr stat: big.bin, 20 bytes", by_id.st_size, 20);
+		expect("apr stat: big.bin, mode 0100444", by_id.st_mode, 0100444);
+		memset(&by_id, 0xFF, sizeof by_id);
+		expect("apr stat: Level0.txt's path", sceKernelStat(ap[0], &by_path), 0);
+		expect("apr stat: Level0.txt's id", sceKernelAprGetFileStat(0, &by_id), 0);
+		expect("apr stat: Level0.txt, the 120 bytes of its path", memcmp(&by_id, &by_path, 120), 0);
+		expect("apr stat: Level0.txt, 10 bytes", by_id.st_size, 10);
+
+		/* a file under /data keeps its own mode, also on the descriptor number an /app0 file resolved
+		 * a second time has just given back */
+		fd = sceKernelOpen(dp[0], 0x601, 0640);
+		expect("apr stat: a file under /data", sceKernelWrite(fd, "1234567", 7), 7);
+		sceKernelClose(fd);
+		expect("apr stat: its mode set", sceKernelChmod(dp[0], 0640), 0);
+		expect("apr stat: an /app0 file again", sceKernelAprResolveFilepathsToIdsForEach(ap, 1, ids, res), 1);
+		expect("apr stat: the /data file resolved", sceKernelAprResolveFilepathsToIdsForEach(dp, 1, &did, res), 1);
+		memset(&by_id, 0xFF, sizeof by_id);
+		expect("apr stat: /data, the path", sceKernelStat(dp[0], &by_path), 0);
+		expect("apr stat: /data, the id", sceKernelAprGetFileStat(did, &by_id), 0);
+		expect("apr stat: /data, the 120 bytes of its path", memcmp(&by_id, &by_path, 120), 0);
+		expect("apr stat: /data, mode 0100640", by_id.st_mode, 0100640);
+
+		/* the read-only mark of /app0 follows the open file, not the number: each opener below gets the
+		 * number an /app0 file resolved again has just given back, and answers its own mode */
+		{
+			struct ps5_stat s;
+			int pf[2] = { -1, -1 }, w, a, n;
+			sceKernelAprResolveFilepathsToIdsForEach(ap, 1, ids, res);
+			w = sceKernelOpen("/dev/null", 2, 0);
+			expect("app0 mark: /dev/null after an /app0 file, 020666", (sceKernelFstat(w, &s), s.st_mode), 020666);
+			sceKernelClose(w);
+			sceKernelAprResolveFilepathsToIdsForEach(ap, 1, ids, res);
+			ariel_pipe(pf);
+			expect("app0 mark: a pipe after an /app0 file, 0600", (sceKernelFstat(pf[0], &s), s.st_mode & 0777), 0600);
+			sceKernelClose(pf[0]);
+			sceKernelClose(pf[1]);
+			w = sceKernelOpen(dp[0], 2, 0);
+			a = sceKernelOpen(ap[0], 0, 0);
+			n = ariel_fcntl(a, 0, 0);
+			expect("app0 mark: F_DUPFD of an /app0 file, 0100444", (sceKernelFstat(n, &s), s.st_mode), 0100444);
+			sceKernelClose(n);
+			n = ariel_fcntl(a, 17, 0);
+			expect("app0 mark: F_DUPFD_CLOEXEC of an /app0 file, 0100444", (sceKernelFstat(n, &s), s.st_mode), 0100444);
+			expect("app0 mark: a /data file over it (F_DUP2FD)", ariel_fcntl(w, 10, n), n);
+			expect("app0 mark: ... 0100640", (sceKernelFstat(n, &s), s.st_mode), 0100640);
+			expect("app0 mark: ... and its mode can be set", sceKernelFchmod(n, 0640), 0);
+			expect("app0 mark: an /app0 file over it (F_DUP2FD), 0100444",
+			       (ariel_fcntl(a, 10, n), sceKernelFstat(n, &s), s.st_mode), 0100444);
+			sceKernelClose(n);
+			sceKernelClose(a);
+			sceKernelClose(w);
+		}
+
+		/* read at the call, from the id's own descriptor (3.2): the present size, a deleted file too */
+		expect("apr stat: the file cut to 3 bytes", sceKernelTruncate(dp[0], 3), 0);
+		expect("apr stat: ... and deleted", sceKernelUnlink(dp[0]), 0);
+		expect("apr stat: the id still answers, 3 bytes", sceKernelAprGetFileStat(did, &by_id) == 0 && by_id.st_size == 3, 1);
+	}
 
 	/* libSceAmpr records, the kernel runs them (ampr.c, kernel_apr.c; AnyPS5 Export.cpp, Apr.cpp) */
 	uint8_t cbobj[0x18], cbmem[256], dst1[16], dst2[8];

@@ -478,11 +478,22 @@ uint32_t *sceAgcDcbResetQueue(struct agc_cb *buf, uint32_t op, uint32_t state)
  *   - any other event: 0, the console's words. The console writes even SAMPLE_STREAMOUTSTATS1
  *     (row b, type 1) plainly, with no address; AnyPS5's reading of the console's function does
  *     the same for every type but the two below.
- *   - PIXEL_PIPE_STAT_CONTROL/DUMP (0x38, 0x39): AnyPS5 writes index 1 and the address (3 body
- *     dwords), mesa writes CONTROL with index 1 and no address (ac_cmdbuf.c) and DUMP with an
- *     address only on GFX11 (radv_query.c); no console row. They stop, the type named.
+ *   - PIXEL_PIPE_STAT_DUMP (0x39): 4 dwords, index 1, then the address the DBs write their
+ *     occlusion counts to. nvd.h gives index 1 to "ZPASS_DONE, PIXEL_PIPE_STAT_*"; PAL (MIT, c5e80007
+ *     gfx9CmdUtil.cpp BuildSampleEventWrite, gfx9OcclusionQueryPool.cpp Begin / End) writes these words
+ *     on GFX10, mesa on GFX11 (radv_query.c; ZPASS_DONE before it). No console row. Each DB writes 64
+ *     bits, bit 63 set when written (radv_query.c), at the stride of the PIXEL_PIPE_STAT_CONTROL in the
+ *     system's preamble (agc_submit.c ariel_agc_pixel_pipe_stat). An address of 0 or off 8 bytes stops.
+ *   - PIXEL_PIPE_STAT_CONTROL (0x38): PAL and mesa write the control word where the address goes;
+ *     that the console's argument is that word is not shown, and no title asks: it stops.
  */
 #define PM4_OP_EVENT_WRITE_AGC    0x46u
+
+/* the tests' defects, listed at the packets put together dword by dword below */
+#ifndef AGC_PKT_MUTATION
+#define AGC_PKT_MUTATION 0
+#endif
+#define PKT_MUT(n) (AGC_PKT_MUTATION == (n))
 
 uint32_t *sceAgcDcbEventWrite(struct agc_cb *buf, uint8_t eventType, const volatile void *address)
 {
@@ -490,9 +501,20 @@ uint32_t *sceAgcDcbEventWrite(struct agc_cb *buf, uint8_t eventType, const volat
 	uint32_t t = eventType;
 	if (t > 0x3fu)
 		cb_stop(__func__, "an event type above 0x3f (VGT_EVENT_TYPE has 6 bits)", NULL);
-	if (t == 0x38u || t == 0x39u)
-		cb_stop(__func__, "PIXEL_PIPE_STAT_CONTROL / DUMP (0x38, 0x39): no console words, AnyPS5 "
-			"and mesa disagree", NULL);
+	if (t == 0x38u)
+		cb_stop(__func__, "PIXEL_PIPE_STAT_CONTROL (0x38): what its argument holds on the console is not known",
+			NULL);
+	if (t == 0x39u) {
+		const uint64_t va = (uint64_t)(uintptr_t)address;
+		if (!va || (va & 7u))
+			cb_stop(__func__, "PIXEL_PIPE_STAT_DUMP (0x39) to an address of 0 or not on 8 bytes", NULL);
+		uint32_t *d = cb_alloc(buf, 4, __func__);
+		d[0] = PM4_PKT3(PM4_OP_EVENT_WRITE_AGC, 2);
+		d[1] = (PKT_MUT(20) ? 0u : 1u << 8) | t;
+		d[2] = (uint32_t)va;
+		d[3] = PKT_MUT(21) ? 0u : (uint32_t)(va >> 32);
+		return d;
+	}
 	uint32_t index = (t == 0x07 || t == 0x0f || t == 0x10) ? 4u : 0u;
 	uint32_t *p = cb_alloc(buf, 2, __func__);
 	p[0] = PM4_PKT3(PM4_OP_EVENT_WRITE_AGC, 0);
@@ -764,15 +786,11 @@ static uint32_t *write_data(struct agc_cb *buf, uint32_t dw1, uint64_t address, 
  * research/clean-room/av-agc/packet-writers.md 3.6-3.8): a writer checks its arguments, lists the dwords and
  * records the list, so the room asked for is always the length of what was listed.
  *
- * AGC_PKT_MUTATION n breaks one rule of these writers (18, 19: one field of sceAgcDcbSetPredication's
- * packet and of the workload markers' ATOMIC_MEM) for the tests (test_agc_cb_r<n>, `make -C
+ * AGC_PKT_MUTATION n (above, before sceAgcDcbEventWrite) breaks one rule of these writers (18, 19: one
+ * field of sceAgcDcbSetPredication's packet and of the workload markers' ATOMIC_MEM; 20, 21: the event index
+ * and the address of sceAgcDcbEventWrite's PIXEL_PIPE_STAT_DUMP) for the tests (test_agc_cb_r<n>, `make -C
  * system check-agc-cb` names the check each one must fail); 0 in every other build.
  */
-#ifndef AGC_PKT_MUTATION
-#define AGC_PKT_MUTATION 0
-#endif
-#define PKT_MUT(n) (AGC_PKT_MUTATION == (n))
-
 struct dword_list {
 	unsigned n;
 	uint32_t dw[16];        /* the longest frame, the 64-bit wait's */
@@ -1283,7 +1301,8 @@ int sceAgcDmaDataPatchSetDstAddressOrOffset(uint32_t *cmd, uint64_t address)
  * Acb/src/Sync.cpp:32. The console's words (agcbuild_AcbEventWrite_a-c) are the Dcb form's: 0xc0004600
  * and the type alone, the address not written. EVENT_INDEX 4 for CS_PARTIAL_FLUSH (7)
  * only, AnyPS5's Acb reading (no row); the graphics partial flushes have no meaning on this queue and
- * get 0. Above 0x3f and PIXEL_PIPE_STAT_CONTROL / DUMP stop, as in the Dcb form.
+ * get 0. Above 0x3f stops as in the Dcb form, and so do PIXEL_PIPE_STAT_CONTROL / DUMP: PAL lets the
+ * compute engine sample the pipeline statistics alone (gfx9CmdUtil.cpp BuildSampleEventWrite).
  */
 uint32_t *sceAgcAcbEventWrite(struct agc_cb *buf, uint8_t eventType, const volatile void *address)
 {
@@ -1434,17 +1453,16 @@ uint32_t sceAgcAcbEventWriteGetSize(uint8_t eventType)
 	return 8;
 }
 
-/* the graphics EVENT_WRITE: 8 (row, type 0). The two types whose packet sceAgcDcbEventWrite does
- * not write (PIXEL_PIPE_STAT_CONTROL / DUMP, 0x38 and 0x39; AnyPS5 answers 16 for them) stop here
- * as they stop there; above 0x3f stops as the writer does. */
+/* the graphics EVENT_WRITE: 8 (row, type 0), 16 for PIXEL_PIPE_STAT_DUMP (0x39), the 4 dwords the
+ * writer writes. PIXEL_PIPE_STAT_CONTROL (0x38; AnyPS5 answers 16) stops here as it stops there;
+ * above 0x3f stops as the writer does. */
 uint32_t sceAgcDcbEventWriteGetSize(uint8_t eventType)
 {
 	if (eventType > 0x3fu)
 		cb_stop(__func__, "an event type above 0x3f (VGT_EVENT_TYPE has 6 bits)", NULL);
-	if (eventType == 0x38u || eventType == 0x39u)
-		cb_stop(__func__, "PIXEL_PIPE_STAT_CONTROL / DUMP (0x38, 0x39): the writer has no console "
-			"words for them", NULL);
-	return 8;
+	if (eventType == 0x38u)
+		cb_stop(__func__, "PIXEL_PIPE_STAT_CONTROL (0x38): the writer does not write it", NULL);
+	return eventType == 0x39u ? 16 : 8;
 }
 
 /* WaitOnAddress: 56 for size 0 (row). Size 1 is 64 and any other size 0 in AnyPS5 (Acb and DcbFlow

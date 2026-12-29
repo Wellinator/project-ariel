@@ -34,6 +34,11 @@
  *   ?cend=STATUS the end's toast; Settings > Storage: ?sec=settings&cat=6 [&srow=N&store=1 its titles, ?stsel=N, ?stdel=1&dsel=0|1; ?cpct=N a move held]
  * settings: ?sec=settings ?cat=0..7 (4: Users; ?umenu=1 [&usel=0..2]: the list of user ?srow; ?udel=1 [&dsel=1]: Delete <name>?) ?szone=rail|rows ?srow=N ?smenu=1 ?test=1; Display, Mode: ?smode=1 (the list),
  *   ?sconf=1 (Keep this resolution?), each with ?fsel=N (the mode) and ?ftimeout=N
+ * a title's patches: ?tune=1|16|72 the focused title has that many (made-up data in the form of
+ *   system/title-options; the menus then hold the launcher's own rows); on its page (?sec=library&lsel=N&page=1) ?opts=1 [&osel=N] the menu,
+ *   ?topen=1 the options' page; over the title (?run=1&hmenu=1) ?hrow=N the menu, ?topen=1 the same page there; ?tu=N the focused row (without it, and with more than one category, the categories: ?tcat=N),
+ *   ?tset=ROW:VALUE,... stored since the start, ?tfail=ROW:late|both not applied, ?tsave=ROW not saved, ?tnp=N the note's page,
+ *   ?tban=1 the notification of a title whose version was not tested
  * the power button: ?pwr=focus|menu|restart|off|sent-restart|sent-off [&psel=0|1] [&pcan=0: not ArielOS, the items off]
  * Settings > Advanced, the WGP map: ?sec=settings&cat=advanced [&wst=factory|validated|pending|restored|notapplied|unknown] [&wov=cmdline|fused]
  *   [&wgp=1 the map open: ?wz=grid|rows ?wsa=0..3 ?ww=0..4 ?wr=N ?wflip=14,34 (SA and WGP digits switched in the edit); ?wask=fail|discard|restore [&dsel=0|1]] (?cat also takes a category's name)
@@ -559,6 +564,7 @@ body.page .tabs { opacity: 0; visibility: hidden; }
 .tp-menu.open { opacity: 1; transform: none; }
 .tp-menu .it { padding: 8px 20px; border-radius: 14px; display: flex; justify-content: space-between; gap: 24px; }
 .tp-menu .it .v { color: var(--dim); }
+.tp-menu .it .v svg { width: 22px; height: 22px; display: block; margin-top: 7px; }
 .tp-menu .it.hl { background: var(--accent); color: var(--ground); }
 .tp-menu .it.hl .v { color: var(--ground); }
 .tp-menu .foot { padding: 12px 20px 8px; border-top: 1px solid var(--line); margin-top: 8px; }
@@ -603,6 +609,35 @@ body.page-store #tp-acts, body.page-store #tp-note, body.page-store #tp-facts { 
 .tp-sheet dd { margin: 2px 0 22px; }
 .tp-sheet .foot { position: absolute; left: 48px; right: 48px; bottom: 112px; }
 .tp-sheet .close { position: absolute; left: 48px; bottom: 44px; display: flex; gap: 14px; align-items: center; }
+
+/* a title's patches: Settings' rows and panel, the same on the title's page and in the Home menu */
+#tp-tune { display: none; }
+body.page-tune #tp-tune { display: block; }
+body.page-tune #tp-logo, body.page-tune #tp-acts, body.page-tune #tp-note, body.page-tune #tp-facts { visibility: hidden; }
+body.page-tune .bg img { filter: var(--bg-filter); } body.page-tune .bg img.on { opacity: var(--art-opacity); }
+body.page-tune .scrim { opacity: 1; } body.page-tune .pscrim { opacity: 0; }
+.tucov { display: block; width: 268px; height: 268px; border-radius: var(--r-card); object-fit: cover; background: var(--empty); }
+.tune .srow > span:first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tune .srow .v { flex: none; max-width: 380px; white-space: nowrap; }
+.srail.tcats { left: 86px; top: 166px; width: 400px; height: 788px; padding: 10px; overflow: hidden; --fade-top: #000; --fade-bot: #000;
+  -webkit-mask-image: linear-gradient(180deg, var(--fade-top), #000 6%, #000 88%, var(--fade-bot)); mask-image: linear-gradient(180deg, var(--fade-top), #000 6%, #000 88%, var(--fade-bot)); }
+.srail.tcats.more { --fade-bot: transparent; } .srail.tcats.less { --fade-top: transparent; }
+.tcats .scat { flex: none; display: flex; justify-content: space-between; gap: 24px; }
+.tcats .scat span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tcats .n { font-variant-numeric: tabular-nums; }
+.sprev.tup { display: flex; flex-direction: column; }
+.tup .tnote { position: relative; flex: 1; min-height: 0; margin-top: 8px; overflow: hidden; }
+.tup .tnote p { position: absolute; left: 0; right: 24px; top: 0; }
+.tup .tbar { position: absolute; right: 0; top: 0; width: 4px; background: var(--line); }
+.tup .tbar i { position: absolute; left: 0; width: 4px; background: var(--dim); }
+.tup .tfacts { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
+.tup dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 24px; font-variant-numeric: tabular-nums; }
+.tup dt { color: var(--dim); } .tup dd { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tup .tsay { margin-top: 12px; }
+/* the notification banner (DESIGN/components.md): 650 wide, 30 px from the right and the top, opaque */
+.nban { position: absolute; right: 30px; top: 30px; width: 650px; padding: 20px 24px; border-radius: 22px; z-index: 8; display: none;
+  background: linear-gradient(var(--glass-strong), var(--glass-strong)), var(--ground); border: 1px solid var(--line); box-shadow: 0 24px 56px rgba(0,0,0,.45); }
+.nban.on { display: block; }
 
 /* Settings: the category rail, the rows, and a preview of what the focused row does */
 .srail { position: absolute; left: 96px; top: 176px; width: 380px; display: flex; flex-direction: column; gap: 8px; }
@@ -836,7 +871,7 @@ body.page-store #tp-acts, body.page-store #tp-note, body.page-store #tp-facts { 
   </div>
 
   <div class="view off" id="v-title">
-    <div class="abs crumb t32 dim"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Library</div>
+    <div class="abs crumb t32 dim" id="tp-crumb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Library</div>
     <div class="abs tp-logo rise" id="tp-logo"></div>
     <div class="abs tp-facts t28 rise" id="tp-facts"></div>
     <div class="tp-acts t32 rise" id="tp-acts">
@@ -848,9 +883,15 @@ body.page-store #tp-acts, body.page-store #tp-note, body.page-store #tp-facts { 
     </div>
     <div class="tp-menu t28" id="tp-menu"></div>
     <div class="tp-store t32" id="tp-store"></div>
+    <div id="tp-tune">
+      <div class="srail" id="tu-rail"></div>
+      <div class="srows tune t32" id="tu-rows"></div>
+      <div class="sprev tup" id="tu-prev"></div>
+    </div>
     <div class="abs note t28 dim" id="tp-note" style="top:872px">Sample art: Steam library art<br>of PS5 / PC titles, © their publishers</div>
     <div class="hints t28">
       <div class="hint" data-a="fav" id="tp-favh"><span class="g"></span><span>Favorite</span></div>
+      <div class="hint" data-a="read" id="tp-moreh" style="display:none"><span class="g"></span><span>More text</span></div>
       <div class="hint" data-a="back"><span class="g"></span><span>Back</span></div>
       <div class="hint" data-a="ok"><span class="g"></span><span id="tp-hint">Play</span></div>
     </div>
@@ -864,6 +905,7 @@ body.page-store #tp-acts, body.page-store #tp-note, body.page-store #tp-facts { 
   </div>
 
   <div class="toast t28" id="toast"></div>
+  <div class="nban" id="nban"><div class="t28 dim" id="nban-s"></div><div class="t32" id="nban-m"></div></div>
   <div class="abs palette t28 dim" id="palette-hint" style="top:1028px">Theme: 1 Aurora · 2 Art-led · 3 Mono · M Motion</div>
 
   <div class="prompt t32"><span>Click here, then use the arrow keys</span></div>
@@ -1000,6 +1042,7 @@ body.page-store #tp-acts, body.page-store #tp-note, body.page-store #tp-facts { 
       <div class="abs status glass t28" id="hm-status"><img class="sav" alt=""><span class="stx"></span></div>
       <div class="srail t32" id="hm-rail"></div>
       <div class="srows t32" id="hm-rows"></div>
+      <div class="sprev tup" id="hm-tune" style="display:none"></div>
       <div class="sprev" id="hm-prev">
         <h2 id="hp-h"></h2>
         <div class="note t28 dim" id="hp-note"></div>
@@ -1008,7 +1051,8 @@ body.page-store #tp-acts, body.page-store #tp-note, body.page-store #tp-facts { 
       </div>
       <div class="abs note t28 dim" id="hm-note"></div>
       <div class="hints t28">
-        <div class="hint" data-a="home"><span class="g"></span><span>Hold: go to Home</span></div>
+        <div class="hint" data-a="home" id="hm-homeh"><span class="g"></span><span>Hold: go to Home</span></div>
+        <div class="hint" data-a="read" id="hm-moreh" style="display:none"><span class="g"></span><span>More text</span></div>
         <div class="hint" data-a="back"><span class="g"></span><span id="hm-back">Back to the title</span></div>
         <div class="hint" data-a="ok"><span class="g"></span><span id="hm-hint">Select</span></div>
       </div>
@@ -1446,6 +1490,166 @@ function toggleFav() {
   if (page.open) layoutPage();
 }
 
+// ---- A title's patches (sdk/CONTRACT-title-options-ui.md) ------------------------
+// The rows come from the title's option file: no title and no option is known here by name. One item,
+// "Patches" (the author, 2026-12-27), opens them in the title page's Options and in the Home menu; the rows, the
+// panel and the rules are the same in both. A title without options has no item. Made-up data.
+const TUNE = "Patches";
+const TUNE_NOTE = "Optional changes tested for this title: more speed, or another picture.";
+const TUNE_WHY = { late: "it does not fit this title's files", both: "another patch changes the same thing" };
+const LONG_NAME = "Distance at which the shadows of small plants and rocks are cut";   // 63 bytes, the most a file may have
+const LONG_NOTE = ("Sets how far from the camera small things still cast a shadow. Near the camera nothing changes. Far away the ground looks flatter and the GPU has less to draw, most of all in open areas with grass. " +
+  "At the lowest values shadows can be seen appearing a few steps ahead while the camera moves quickly. ").repeat(4).slice(0, 1023).replace(/[^.]*$/, "");
+const on2 = ["Off", "On"], q3 = ["Low", "Medium", "High"];
+const TUNES = {
+  1: () => [{ n: "Render resolution", a: "Draws the scene in fewer pixels. The picture is less sharp and the GPU has less work.", vals: ["Original", "1440p", "1080p"] }],
+  16: () => [
+    { n: "Render resolution", a: "Draws the scene in fewer pixels. The picture is less sharp and the GPU has less work.", vals: ["Original", "1440p", "1080p"] },
+    { n: "Render scale", a: "The share of the resolution the scene is drawn at, in percent.", range: [50, 100, 5], def: 10 },
+    { n: LONG_NAME, a: LONG_NOTE, vals: ["Original", "Far", "Middle", "Near"] },
+    { n: "Shadow quality", a: "The size of the shadow maps.", vals: q3, def: 2 },
+    { n: "Reflections", a: "Reflections on water and metal.", vals: on2, def: 1 },
+    { n: "Motion blur", a: "Blurs what moves quickly.", vals: on2, def: 1, pic: true },
+    { n: "Film grain", a: "A fine noise over the picture.", vals: on2, def: 1, pic: true, live: true },
+    { n: "Crowd density", a: "How many people walk in the streets.", vals: q3, def: 2 },
+    { n: "Grass density", a: "How much grass is drawn.", vals: q3, def: 2 },
+    { n: "Texture filter", a: "Sharpness of surfaces seen at an angle.", vals: q3, def: 2 },
+    { n: "Volumetric fog", a: "Light seen through fog.", vals: q3, def: 1 },
+    { n: "Particle count", a: "Sparks, dust and smoke.", vals: q3, def: 2 },
+    { n: "Lens distortion", a: "Bends the edges of the picture, as a lens.", vals: on2, def: 1, pic: true },
+    { n: "Depth of field", a: "Blurs what is out of focus.", vals: on2, def: 1, pic: true },
+    { n: "Field of view", a: "How wide the camera sees, in degrees.", range: [60, 100, 1], def: 10, pic: true },
+    { n: "Vignette", a: "Darkens the corners of the picture.", vals: on2, def: 1, pic: true },
+  ],
+};
+// many patches, as a community adds them: no number is a limit here
+TUNES[72] = () => {
+  const words = {
+    Speed: ["Render resolution", "Render scale", "Crowd density", "Traffic density", "Grass density", "Draw distance", "Object detail", "Particle count", "Physics rate", "Cloth detail", "Water detail", "Hair detail"],
+    Shadows: ["Shadow quality", "Shadow distance", "Contact shadows", "Shadow filter", "Cloud shadows", "Lamp shadows", "Cascade count", "Shadow update rate"],
+    Lighting: ["Ambient occlusion", "Reflections", "Global light", "Volumetric fog", "Light shafts", "Bloom", "Lamp count", "Sky detail", "Reflection distance"],
+    Effects: ["Motion blur", "Film grain", "Lens distortion", "Lens flare", "Depth of field", "Vignette", "Chromatic aberration", "Camera shake", "Rain drops", "Screen dirt"],
+    Camera: ["Field of view", "Camera distance", "Camera height", "Follow speed", "Aim view", "Vehicle view"],
+    Textures: ["Texture filter", "Texture detail", "Terrain detail", "Decal count", "Skin detail", "Sign detail", "Texture bias"],
+    Picture: ["Sharpening", "Contrast", "Saturation", "Colour grade", "Black level", "Antialiasing", "Exposure speed", "Frame borders"],
+    Interface: ["Text size", "Map size", "Marker size", "Hint text", "Subtitle back", "Minimap turn", "Compass", "Hit marks", "Damage marks", "Button hints", "Menu blur", "Cursor speed"],
+  };
+  return Object.entries(words).flatMap(([cat, L]) => L.map((n, i) => ({ n, cat, a: `Changes ${n.toLowerCase()} in this title.`,
+    ...(i % 4 === 1 ? { range: [50, 100, 5], def: 10 } : i % 2 ? { vals: on2, def: 1 } : { vals: q3, def: 2 }) })));
+};
+// the category comes from the file; the categories stand in the order they first appear in it, their patches in the
+// file's order; v the stored value, run the one the open title runs with
+function tuneMake(k) {
+  const L = TUNES[k] ? TUNES[k]() : [];
+  for (const o of L) { o.def = o.def || 0; o.v = o.run = o.def; }
+  for (const o of L) o.cat = o.cat || (o.pic ? "Picture" : "Speed");
+  const cats = tuneCats({ tune: L });
+  return cats.flatMap((c) => L.filter((o) => o.cat === c));
+}
+function tuneCats(t) { return [...new Set(t.tune.map((o) => o.cat))]; }
+// opened: with one category its rows; with more, the categories are focused first (Settings' rail)
+function tuneOpen(t, sel) {
+  const rail = sel === undefined && tuneCats(t).length > 1;
+  return { sel: Math.min(t.tune.length - 1, sel || 0), np: 0, rail };
+}
+function tuneHook(t) {   // ?tu=N &tnp=N, or ?tcat=N
+  const tu = tuneOpen(t, params.has("tu") ? +params.get("tu") || 0 : undefined), C = tuneCats(t);
+  tu.np = +params.get("tnp") || 0;
+  if (tu.rail) tu.sel = t.tune.findIndex((o) => o.cat === C[Math.min(C.length - 1, +params.get("tcat") || 0)]);
+  return tu;
+}
+function tuneBack(t, tu) { if (tu.rail || tuneCats(t).length < 2) return false; tu.rail = true; tu.np = 0; return true; }
+const tuneN = (o) => (o.vals ? o.vals.length : Math.floor((o.range[1] - o.range[0]) / o.range[2]) + 1);
+const tuneT = (o, i) => (o.vals ? o.vals[i] : String(o.range[0] + i * o.range[2]));
+const tuneHas = (t) => !!(t && t.tune && t.tune.length);
+const tuneFailed = (o) => o.fail && o.v === o.failV;   // the value that could not be applied is still the stored one
+const tuneMark = (t, o) => (tuneFailed(o) ? "not applied" : st.open === t && o.run !== o.v ? "next start" : "");
+const tuneVal = (t, o) => tuneT(o, o.v) + (tuneMark(t, o) ? " · " + tuneMark(t, o) : "");
+function tuneStep(t, tu, d, wrap) {   // as the cap's row: left / right stop at the ends, confirm wraps
+  const o = t.tune[tu.sel], n = tuneN(o), v = wrap ? (o.v + 1) % n : Math.min(n - 1, Math.max(0, o.v + d));
+  if (v === o.v) return false;
+  o.v = v; if (o.live && st.open === t) o.run = v;
+  return true;
+}
+function tuneStart(t) { for (const o of t.tune || []) o.run = tuneFailed(o) ? o.def : o.v; }
+function tuneMove(t, tu, dx, dy) {
+  const cat = t.tune[tu.sel].cat;
+  if (tu.rail) {
+    if (dx > 0) { tu.rail = false; return true; }
+    const C = tuneCats(t), n = Math.min(C.length - 1, Math.max(0, C.indexOf(cat) + dy));
+    if (C[n] === cat) return false;
+    tu.sel = t.tune.findIndex((o) => o.cat === C[n]); return true;
+  }
+  if (dx) return tuneStep(t, tu, dx, false);
+  const n = tu.sel + dy;
+  if (!dy || !t.tune[n] || t.tune[n].cat !== cat) return false;
+  tu.sel = n; tu.np = 0; return true;
+}
+function tuneConfirm(t, tu) { if (tu.rail) { tu.rail = false; return true; } return tuneStep(t, tu, 1, true); }
+// a column of rows kept on its focused one, faded where more lies past an end
+function tuneScroll(box, fr, last) {
+  box.scrollTop = Math.max(0, fr.offsetTop + fr.offsetHeight + (last ? 10 : 90) - box.clientHeight);   // the next one shows
+  box.classList.toggle("more", box.scrollTop + box.clientHeight < box.scrollHeight - 1);
+  box.classList.toggle("less", box.scrollTop > 0);
+}
+function tuneRail(el, t, tu) {
+  const C = tuneCats(t), cur = t.tune[tu.sel].cat;
+  el.innerHTML = C.map((c) => `<div class="scat${c === cur ? " current" : ""}${c === cur && tu.rail ? " focused" : ""}"><span>${escH(c)}</span><span class="n">${t.tune.filter((o) => o.cat === c).length}</span></div>`).join("");
+  tuneScroll(el, el.children[C.indexOf(cur)], cur === C[C.length - 1]);
+}
+function tuneRows(rows, t, tu) {
+  const cat = t.tune[tu.sel].cat, L = t.tune.filter((o) => o.cat === cat);
+  rows.classList.toggle("unfocused", tu.rail);
+  rows.innerHTML = `<div class="sq">${TUNE}</div>` + L.map((o) => ROW(escH(o.n), escH(tuneVal(t, o)), !tu.rail && o === t.tune[tu.sel])).join("");
+  const i = L.indexOf(t.tune[tu.sel]);
+  tuneScroll(rows, rows.querySelectorAll(".srow")[i], i === L.length - 1);
+}
+// the panel: the whole name, the note (whole lines; the right stick moves it when it is longer than its
+// room), then the facts and when the value counts. Returns whether the note is longer.
+function tunePanel(el, t, tu) {
+  const o = t.tune[tu.sel], run = st.open === t;
+  if (tu.rail) {   // a category: what it holds
+    const L = t.tune.filter((x) => x.cat === o.cat), n = L.filter((x) => x.v !== x.def).length, bad = L.filter(tuneFailed).length;
+    el.innerHTML = `<h2>${escH(o.cat)}</h2><div class="tnote t28 dim"><p>${L.length} ${L.length === 1 ? "patch" : "patches"}, ${n ? n + " changed" : "all at their default"}.${bad ? ` ${bad} not applied at the last start.` : ""}</p></div>`;
+    return false;
+  }
+  const say = o.unsaved ? "Could not be saved. It is kept until the console restarts."
+    : tuneFailed(o) ? `Not applied at the last start: ${TUNE_WHY[o.fail]}. The title ran without it.`
+    : o.live && run ? "A change counts at once." : "A change counts from the title's next start.";
+  el.innerHTML = `<h2>${escH(o.n)}</h2><div class="tnote t28 dim"><p>${escH(o.a)}</p></div><div class="tfacts t28"><dl>` +
+    (o.vals ? `<dt>Choice</dt><dd>${o.v + 1} of ${tuneN(o)}</dd>` : `<dt>Range</dt><dd>${o.range[0]} to ${o.range[1]}</dd>`) +
+    `<dt>Default</dt><dd>${escH(tuneT(o, o.def))}</dd>` + (run ? `<dt>Running now</dt><dd>${escH(tuneT(o, o.run))}</dd>` : "") +
+    `</dl><div class="tsay">${escH(say)}</div></div>`;
+  const box = el.querySelector(".tnote"), p = box.firstChild, lh = 36;
+  const fit = Math.max(1, Math.floor(box.clientHeight / lh)), lines = Math.round(p.offsetHeight / lh), last = Math.max(0, lines - fit);
+  tu.np = Math.min(tu.np || 0, last);
+  box.style.flex = "none"; box.style.height = fit * lh + "px"; el.querySelector(".tfacts").style.marginTop = "auto";
+  if (last) {
+    const top = tu.np, h = fit * lh, bar = Math.max(32, h * fit / lines);
+    p.style.top = -top * lh + "px";
+    box.insertAdjacentHTML("beforeend", `<div class="tbar" style="height:${h}px"><i style="top:${(h - bar) * top / last}px;height:${bar}px"></i></div>`);
+  }
+  return last > 0;
+}
+// once a frame: the right stick reads the note, a line as it leaves its still zone, then 14 a second at full tilt
+const tread = { dir: 0, part: 0, last: 0, key: 0 };
+const tuneOn = () => hm.open ? hm.tune : page.open ? page.tune : null;
+function tuneRead(gp, now) {
+  const tu = tuneOn(), dt = Math.min(KSTEP, (now - (tread.last || now)) / 1000), y = (gp && gp.axes[3]) || 0;
+  tread.last = now;
+  if (!tu) { tread.dir = tread.key = 0; return; }
+  const t = Math.abs(y) > KDEAD ? Math.min(1, (Math.abs(y) - KDEAD) / (1 - KDEAD)) : tread.key ? 1 : 0;
+  const dir = !t ? 0 : Math.abs(y) > KDEAD ? Math.sign(y) : tread.key;
+  if (dir && !tread.key) useInput("pad");
+  tread.part = !dir ? 0 : dir === tread.dir ? tread.part + t * 14 * dt : 1;
+  tread.dir = dir;
+  const n = Math.floor(tread.part);
+  tread.part -= n;
+  if (!n) return;
+  tu.np = Math.max(0, (tu.np || 0) + dir * n);
+  if (hm.open) hmLayout(); else layoutPage();
+}
+
 // ---- The title page ---------------------------------------------------------------------------
 // Opened by confirm on a cover in the Library. The backdrop clears into the title's art; one row
 // of actions: Play, Favorite, Options (a menu; its values are illustrative), Information (a sheet
@@ -1453,6 +1657,7 @@ function toggleFav() {
 const page = { open: false, t: null, act: 0, menu: false, menuSel: 0, info: false };
 const STAR_LINE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>';
 const RES = ["Native", "1920 × 1080", "1280 × 720"], FPS = ["Off", "60", "30"];
+const CAPS = ["Off", "30 fps", "20 fps"], CAP_NOTE = "A cap can slow a title that counts frames instead of time, or lower its resolution.";
 // Options: the storage actions that apply come first (the PS5's Game Library > Options, "Move Games
 // and Apps" / "Copy"), then the title's settings (illustrative). off: shown dim with why, skipped.
 function optList(t) {
@@ -1465,6 +1670,12 @@ function optList(t) {
       L.push({ n: "Delete", v: "", go: () => askOpen("delete") });
     } else L.push({ n: "Copy to console storage", v: busy, off: !!busy, go: () => askOpen("copy") });
     L.push({ sep: true });
+  }
+  if (tuneHas(t)) {   // the launcher's own items, then the title's options
+    t.cap = t.cap || 0;
+    L.push({ n: "Frame rate cap", v: CAPS[t.cap], note: CAP_NOTE, go: () => { t.cap = (t.cap + 1) % CAPS.length; } });
+    L.push({ n: TUNE, v: "", opens: true, note: TUNE_NOTE, go: () => { page.tune = tuneOpen(t); } });
+    return L;
   }
   L.push({ n: "Reset play time", v: t.played ? fmt(t.played) : "None", go: () => {
     t.played = 0; t.last = ""; page.menu = false;
@@ -1529,11 +1740,23 @@ function layoutPage() {
   ring.style.width = box.offsetWidth + 20 + "px"; ring.style.height = box.offsetHeight + 20 + "px";
   const menu = document.getElementById("tp-menu"), opts = optList(t);
   menu.innerHTML = opts.map((o, i) => o.sep ? '<div class="sep"></div>'
-    : `<div class="it${o.off ? " off" : ""}${i === page.menuSel ? " hl" : ""}"><span>${escH(o.n)}</span><span class="v">${escH(o.v)}</span></div>`).join("") +
-    '<div class="foot dim">Resolution and frame rate are illustrative: the system has no call for them yet.</div>';
+    : `<div class="it${o.off ? " off" : ""}${i === page.menuSel ? " hl" : ""}"><span>${escH(o.n)}</span><span class="v">${escH(o.v)}${o.opens ? CHEV : ""}</span></div>`).join("") +
+    (tuneHas(t) ? `<div class="foot dim" style="min-height:93px${(opts[page.menuSel] || {}).note ? "" : ";border-color:transparent"}">${escH((opts[page.menuSel] || {}).note || "")}</div>`
+      : '<div class="foot dim">Resolution and frame rate are illustrative: the system has no call for them yet.</div>');
   menu.style.left = 96 + els[2].offsetLeft - 8 + "px";
-  menu.classList.toggle("open", page.menu);
+  menu.classList.toggle("open", page.menu && !page.tune);
   pageStore();
+  document.body.classList.toggle("page-tune", !!page.tune);
+  document.getElementById("tp-crumb").lastChild.data = page.tune ? t.name : "Library";
+  let more = false;
+  if (page.tune) {
+    const rl = document.getElementById("tu-rail"), many = tuneCats(t).length > 1;
+    rl.className = many ? "srail tcats t32" : "srail";
+    if (many) tuneRail(rl, t, page.tune); else rl.innerHTML = hasArt(t) ? `<img class="tucov" alt="" src="${art(t, "library_600x900.jpg")}">` : "";
+    tuneRows(document.getElementById("tu-rows"), t, page.tune);
+    more = tunePanel(document.getElementById("tu-prev"), t, page.tune);
+  }
+  document.getElementById("tp-moreh").style.display = more ? "" : "none";
   document.getElementById("tp-sheet-name").textContent = t.name;
   const rows = [
     ["Play time", t.played ? fmt(t.played) : "None yet"],
@@ -1551,9 +1774,9 @@ function layoutPage() {
   // with the sheet open, both buttons close it; the hint row names only the right one, Back
   const th = document.getElementById("tp-hint"), a = page.ask ? askRows(t, page.ask.k) : null;
   th.textContent = a ? (page.ask.sel ? a.rows[page.ask.sel].hint || a.rows[page.ask.sel].n : a.rows[0].n)
-    : cp.t === t ? "Cancel copy" : page.menu ? "Choose" : ACT_HINT[page.act];
+    : cp.t === t ? "Cancel copy" : page.tune ? (page.tune.rail ? "Select" : "Change") : page.menu ? ((optList(t)[page.menuSel] || {}).opens ? "Open" : "Choose") : ACT_HINT[page.act];
   th.parentElement.style.display = page.info ? "none" : "";
-  document.getElementById("tp-favh").style.display = a || cp.t === t ? "none" : "";
+  document.getElementById("tp-favh").style.display = a || cp.t === t || page.tune ? "none" : "";
 }
 // ---- The title page's storage actions (sdk/PROPOSAL-title-copy.md, 5) --------------------------
 // Each asks first, in place of the action row, in the grammar of "Close title?" and "Delete <user>?":
@@ -1624,6 +1847,7 @@ function pageMove(dx, dy) {
     return;
   }
   if (cp.t === page.t) return;   // one row: Cancel copy
+  if (page.tune) { if (tuneMove(page.t, page.tune, dx, dy)) { beep(); layoutPage(); } return; }
   if (page.menu) {
     const n = dy ? nextOn(optList(page.t), page.menuSel, dy) : page.menuSel;
     if (n !== page.menuSel) { page.menuSel = n; beep(); layoutPage(); }
@@ -1643,6 +1867,7 @@ function pageConfirm() {
     return;
   }
   if (cp.t === t) { page.ask = { k: "cancel", sel: 0 }; beep(); layoutPage(); return; }   // asks: Keep copying focused
+  if (page.tune) { if (tuneConfirm(t, page.tune)) { beep(); layoutPage(); } return; }
   if (page.menu) {
     const o = optList(t)[page.menuSel];
     if (o && !o.off && o.go) o.go();
@@ -1656,6 +1881,7 @@ function pageConfirm() {
 }
 function pageBack() {
   if (page.ask) { page.ask = null; beep(); layoutPage(); return; }   // back keeps the title where it is
+  if (page.tune) { if (!tuneBack(page.t, page.tune)) page.tune = null; beep(); layoutPage(); return; }   // to the menu, its item focused
   if (page.menu || page.info) { page.menu = page.info = false; beep(); layoutPage(); return; }
   closePage();
 }
@@ -2714,7 +2940,7 @@ function confirm() {
 function runTitle(t) {
   if (um.open) umClose();
   if (st.open && st.open !== t) { toast(`${st.open.name} is open: close it from the Home menu first`); return; }
-  if (st.open !== t) { st.runStart = performance.now(); st.open = t; kmove.x = kmove.y = 0; document.getElementById("run-said").textContent = ""; }
+  if (st.open !== t) { st.runStart = performance.now(); st.open = t; tuneStart(t); kmove.x = kmove.y = 0; document.getElementById("run-said").textContent = ""; }
   st.running = true; st.runTitle = t; t.open = true;
   document.getElementById("run-name").textContent = t.name;
   document.getElementById("run-note").innerHTML = artNote(t);   // the stand-in is sample art: said so, as on Home
@@ -2868,6 +3094,21 @@ const HM = [
     { id: "off", label: "Power off", vis: "power", src: "illustrative", value: "", chev: true, note: "Closes the title, then turns the console off." },
   ] },
 ];
+// With a title's options shown (?tune) the menu holds the launcher's own rows and its one category.
+const HMV = { hud: ["Off", "FPS", "FPS + frame time", "Graph"], opa: ["80 %", "60 %", "40 %", "20 %", "100 %"], size: ["Medium", "Small", "Large"], pos: ["Top left", "Top right", "Bottom left", "Bottom right"], cap: CAPS };
+const hmv = { hud: 1, opa: 0, size: 0, pos: 0 };
+const vrow = (label, k, note) => ({ label, step: k, vis: "", src: "illustrative", note,
+  value: () => HMV[k][k === "cap" ? st.open.cap || 0 : hmv[k]] });
+if (params.has("tune")) {
+  HM.length = 1;
+  HM[0].rows.splice(1, 2,
+    vrow("Performance HUD", "hud", "The frame rate over the title. Left and right change it; the next titles keep it."),
+    vrow("HUD opacity", "opa", "How solid the HUD is over the title."), vrow("HUD size", "size", "How large the HUD is over the title."),
+    vrow("HUD position", "pos", "Which corner of the screen the HUD sits in."),
+    vrow("Frame rate cap", "cap", "The most pictures a second this title shows. It changes at the title's next picture."),
+    { id: "tune", label: TUNE, vis: "", src: "illustrative", chev: true, value: "",
+      note: "Optional changes tested for this title: more speed, or another picture. The same as in its page's Options." });
+}
 // The menu's questions (hm.ask): Keep playing is always the first answer, focused.
 const HMASK = {
   close: { q: (t) => `Close ${t.name}?`, yes: "Close title", hint: "Close",
@@ -2879,7 +3120,7 @@ const HMASK = {
 };
 const hm = { open: false, cat: 0, zone: "rows", row: 0, adjust: false, ask: false, askSel: 0, msg: "" };
 function hmOpen() {
-  Object.assign(hm, { open: true, cat: 0, zone: "rows", row: 0, adjust: false, ask: false, msg: "" });   // Resume focused: a second press returns
+  Object.assign(hm, { open: true, cat: 0, zone: "rows", row: 0, adjust: false, ask: false, msg: "", tune: null });   // Resume focused: a second press returns
   beep(); hmLayout();
   document.getElementById("hmenu").classList.add("on");
 }
@@ -2919,6 +3160,7 @@ function hmPreview(r) {
   }
   const src = hm.ask ? "illustrative" : r.src, s = document.getElementById("hp-src");
   s.className = "src t28 dim src-" + src;
+  s.style.display = !hm.ask && (r.step || r.id === "tune") ? "none" : "";   // the launcher's own values carry no source line
   s.querySelector("span").textContent = src === "illustrative" ? "Illustrative: no system overlay yet" : SRC[src];
 }
 function hmLayout() {
@@ -2928,6 +3170,19 @@ function hmLayout() {
     `<div class="scat${i === hm.cat ? " current" : ""}${rail && i === hm.cat ? " focused" : ""}">${x.name}</div>`).join("");
   const rows = document.getElementById("hm-rows");
   rows.classList.toggle("unfocused", rail);
+  rows.classList.toggle("tune", !!hm.tune); rows.classList.remove("more", "less"); rows.scrollTop = 0;
+  document.getElementById("hm-tune").style.display = hm.tune ? "" : "none";
+  document.getElementById("hm-prev").style.display = hm.tune ? "none" : "";
+  document.getElementById("hm-homeh").style.display = hm.tune || params.has("tune") ? "none" : "";
+  document.getElementById("hm-moreh").style.display = "none";
+  document.getElementById("hm-rail").className = "srail t32";
+  if (hm.tune) {   // the title's patches in the rows' place; more than one category: they take the rail's
+    if (tuneCats(t).length > 1) { document.getElementById("hm-rail").className = "srail tcats t32"; tuneRail(document.getElementById("hm-rail"), t, hm.tune); }
+    tuneRows(rows, t, hm.tune);
+    if (tunePanel(document.getElementById("hm-tune"), t, hm.tune)) document.getElementById("hm-moreh").style.display = "";
+    document.getElementById("hm-hint").textContent = hm.tune.rail ? "Select" : "Change"; document.getElementById("hm-back").textContent = "Back";
+    return;
+  }
   if (hm.ask) {
     const a = HMASK[hm.ask];
     rows.innerHTML = `<div class="hm-q">${a.q(t)}</div>` + ROW("Keep playing", "", hm.askSel === 0) + ROW(a.yes, "", hm.askSel === 1);
@@ -2941,12 +3196,19 @@ function hmLayout() {
   }
   const r = c.rows[hm.row];
   document.getElementById("hm-hint").textContent = rail ? "Select" : hm.ask ? (hm.askSel ? HMASK[hm.ask].hint : "Keep playing") :
-    hm.adjust ? "Done" : r.kind === "slider" ? "Adjust" : r.id === "resume" ? "Resume" : "Select";
+    hm.adjust ? "Done" : r.step ? "Change" : r.kind === "slider" ? "Adjust" : r.id === "resume" ? "Resume" : "Select";
   document.getElementById("hm-back").textContent = hm.ask ? "Back" : hm.adjust || !rail && hm.cat ? "Back" : "Back to the title";
   hmPreview(r);
 }
+function hmStep(r, d, wrap) {
+  const L = HMV[r.step], cur = r.step === "cap" ? st.open.cap || 0 : hmv[r.step], n = wrap ? (cur + 1) % L.length : Math.min(L.length - 1, Math.max(0, cur + d));
+  if (r.step === "cap") st.open.cap = n; else hmv[r.step] = n;
+  beep(); hmLayout();
+}
 function hmMove(dx, dy) {
   hm.msg = "";
+  if (hm.tune) { if (tuneMove(st.open, hm.tune, dx, dy)) { beep(); hmLayout(); } return; }
+  if (!hm.ask && dx && params.has("tune")) { const r = HM[0].rows[hm.row]; if (r.step) hmStep(r, dx); return; }
   if (hm.ask) { const n = Math.min(1, Math.max(0, hm.askSel + dy)); if (dy && n !== hm.askSel) { hm.askSel = n; beep(); hmLayout(); } return; }
   if (hm.adjust) { if (volStep(dx)) hmLayout(); return; }
   if (hm.zone === "rail") {
@@ -2960,11 +3222,14 @@ function hmMove(dx, dy) {
   if (dy && n !== hm.row) { hm.row = n; beep(); hmLayout(); }
 }
 function hmConfirm() {
+  if (hm.tune) { if (tuneConfirm(st.open, hm.tune)) { beep(); hmLayout(); } return; }
   if (hm.ask) { if (hm.askSel === 1) { const k = hm.ask; beep(); if (k === "close") titleEnded(); else userLeave(k); } else { hm.ask = false; hmClose(); } return; }
   if (hm.adjust) { hm.adjust = false; beep(); hmLayout(); return; }
   if (hm.zone === "rail") { hm.zone = "rows"; hm.row = 0; beep(); hmLayout(); return; }
   const r = HM[hm.cat].rows[hm.row];
   if (r.id === "resume") { hmClose(); return; }
+  if (r.step) { hmStep(r, 1, true); return; }
+  if (r.id === "tune") { hm.tune = tuneOpen(st.open); beep(); hmLayout(); return; }
   if (r.id === "home") { beep(); goHome(0); return; }
   if (r.id === "settings") { beep(); goHome(2); return; }
   if (r.id === "close" || r.id === "switch" || r.id === "logout") { hm.ask = r.id; hm.askSel = 0; beep(); hmLayout(); return; }   // Keep playing focused: a blind press keeps the title
@@ -3014,6 +3279,7 @@ function umConfirm() {
 function umBack() { beep(); if (um.ask) { um.ask = null; umLayout(); return; } umClose(); }
 function hmBack() {
   hm.msg = "";
+  if (hm.tune) { if (!tuneBack(st.open, hm.tune)) hm.tune = null; beep(); hmLayout(); return; }   // to the menu, its row focused
   if (hm.ask) { hm.ask = false; beep(); hmLayout(); return; }
   if (hm.adjust) { hm.adjust = false; beep(); hmLayout(); return; }
   if (hm.zone === "rows" && hm.cat) { hm.zone = "rail"; beep(); hmLayout(); return; }
@@ -3202,13 +3468,14 @@ const HANDLED = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Ent
 // own glyph (no console's logo).
 const ACTS = {   // action: [the pad's button, the keyboard's keys]
   ok: ["south", ["Enter"]], back: ["east", ["Esc"]], fav: ["north", ["F"]], space: ["north", ["Space"]],
-  del: ["west", ["Backspace"]], secs: ["l1+r1", ["Q", "E"]], done: ["r2", ["R"]], kshift: ["l2", ["Z"]], kacc: ["r3", ["A"]], kcl: ["l1", ["Q"]], kcr: ["r1", ["E"]], home: ["home", ["H"]],
+  del: ["west", ["Backspace"]], secs: ["l1+r1", ["Q", "E"]], read: ["rs", ["Shift", "\u2191\u2193"]], done: ["r2", ["R"]], kshift: ["l2", ["Z"]], kacc: ["r3", ["A"]], kcl: ["l1", ["Q"]], kcr: ["r1", ["E"]], home: ["home", ["H"]],
 };
 const SVG = (d) => `<svg viewBox="0 0 24 24">${d}</svg>`;
 const PADSET = {
   south: SVG('<path d="M5 5 19 19M19 5 5 19"/>'), east: SVG('<circle cx="12" cy="12" r="7.5"/>'),
   west: SVG('<rect x="5" y="5" width="14" height="14" rx="1"/>'), north: SVG('<path d="M12 4.5 20 18.5H4z"/>'),
   l1: "L1", r1: "R1", l2: "L2", r2: "R2", r3: "R3",
+  rs: '<svg viewBox="0 0 48 48" style="width:48px;height:48px;flex:none;stroke:none;fill:var(--ink)"><path d="M24 5l4 4h-8zM24 43l-4-4h8z"/><text x="24" y="34" text-anchor="middle" font-size="28">R</text></svg>',
 };
 const HOMEG = SVG('<path d="M4.5 11.5 12 5l7.5 6.5M7 10v8.5h10V10"/>');
 function promptGlyph(btn) {
@@ -3242,6 +3509,7 @@ const KBD_PC = { Enter: "down", Backspace: "del", " ": "space", Escape: "close",
 // the right stick's stand-in on a PC keyboard: Shift and the arrows, at full tilt (the plain arrows move the focus)
 addEventListener("keydown", (e) => {
   if (kMovable() && e.shiftKey && e.key.startsWith("Arrow")) { e.preventDefault(); useInput("kb"); kmove.keys.add(e.key); return; }
+  if (tuneOn() && e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); useInput("kb"); tread.key = e.key === "ArrowUp" ? -1 : 1; return; }
   if (kbd.on && !boot.on && KBD_PC[e.key]) {
     e.preventDefault(); useInput("kb");
     if (e.repeat && e.key !== "Backspace") return;
@@ -3269,7 +3537,7 @@ addEventListener("keydown", (e) => {
   if ((e.key === "x" || e.key === "X") && st.running && !hm.open) { const t = st.open; titleEnded(); teOpen(t, TESAMPLE); }   // the title stops at a missing function
   if ((e.key === "t" || e.key === "T") && st.running && !hm.open && !md.on && !kbd.on) imeOpen(ime.buf || IMESAMPLE.text, IMESAMPLE.max, IMESAMPLE.enter, IMESAMPLE.label);
 });
-addEventListener("keyup", (e) => { kmove.keys.delete(e.key); if (e.key === "Shift") kmove.keys.clear(); keys.delete(e.key.toLowerCase()); if (rep.key === e.key) stopRepeat(); if (kbd.on && e.key === "Enter") kbdAct("up"); });
+addEventListener("keyup", (e) => { kmove.keys.delete(e.key); if (e.key === "Shift" || e.key === "ArrowUp" || e.key === "ArrowDown") tread.key = 0; if (e.key === "Shift") kmove.keys.clear(); keys.delete(e.key.toLowerCase()); if (rep.key === e.key) stopRepeat(); if (kbd.on && e.key === "Enter") kbdAct("up"); });
 addEventListener("blur", () => { keys.clear(); kmove.keys.clear(); stopRepeat(); });
 addEventListener("pointerdown", () => { window.focus(); document.body.focus(); });
 addEventListener("resize", fit);
@@ -3331,7 +3599,7 @@ function frame(now) {
     pad.prev = gp.buttons.map((x) => x.pressed);
     home = home || b(16);
   }
-  kMove(gp, now);
+  kMove(gp, now); tuneRead(gp, now);
   homeHeld(home, now);
   if (!st.running) { const dt = lastT ? Math.min(0.05, (now - lastT) / 1000) : 0; drawCaustics(dt); drawDust(now); }
   requestAnimationFrame(frame);
@@ -3852,12 +4120,26 @@ Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]).th
   layout();
   libInit();
   setInit();
+  // the options, for review: the focused title's, on its page or on Home
+  if (params.has("tune")) {
+    const t = page.open ? page.t : titles[st.sel], num = (k) => (params.get(k) || "").split(",").filter(Boolean).map((x) => x.split(":"));
+    t.tune = tuneMake(params.get("tune"));
+    for (const [i, why] of num("tfail")) { const o = t.tune[+i]; if (o) { o.v = o.failV = (o.def + 1) % tuneN(o); o.fail = why; } }
+    for (const [i] of num("tsave")) if (t.tune[+i]) t.tune[+i].unsaved = true;
+    if (params.get("run") !== "1") for (const [i, v] of num("tset")) if (t.tune[+i]) t.tune[+i].v = Math.min(tuneN(t.tune[+i]) - 1, +v || 0);
+    if (params.get("tban") === "1") {
+      document.getElementById("nban-s").textContent = t.name;
+      document.getElementById("nban-m").textContent = "Patches are off: this version was not tested";
+      document.getElementById("nban").classList.add("on"); t.tune = [];
+    }
+  }
   // the copy, for review (with ?sec=library&lsel=N&page=1): ?cpct=0..100 a copy of the page's title held there
   // (?cmove=usb0..2 a move to that drive instead; ?cplay=1 a title open: paused); ?ask=copy|move|delete|cancel [&asel=N]
   // the question; ?cend=ok|no-space|source-gone|too-large-for-fat32|exists|cancelled|io the toast at the end
   if (page.open) {
     const t = page.t;
-    if (page.menu) page.menuSel = firstOn(optList(t));
+    if (page.menu) page.menuSel = params.has("osel") ? +params.get("osel") || 0 : firstOn(optList(t));
+    if (tuneHas(t) && params.get("topen") === "1") { page.menu = true; page.menuSel = optList(t).length - 1; page.tune = tuneHook(t); }
     if (params.has("cpct") || params.has("cend")) {
       const mv = params.get("cmove") || (t.on === "console" ? STORES.find((s) => !sWhy(s, t))?.id : "");
       copyStart(t, t.on === "console" ? "move" : "copy", t.on === "console" ? mv || "usb0" : "console");
@@ -3902,6 +4184,10 @@ Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]).th
     if (params.get("hask") === "1") { hm.cat = 0; hm.row = 3; hm.ask = "close"; hm.askSel = num("hsel", 1); }
     if (params.get("hask") === "switch" || params.get("hask") === "logout") { hm.cat = 3; hm.row = params.get("hask") === "switch" ? 0 : 1; hm.ask = params.get("hask"); hm.askSel = num("hsel", 1); }
     if (params.get("hadj") === "1") { hm.cat = 1; hm.row = 0; hm.adjust = true; }
+    if (tuneHas(st.open)) {   // ?tset here: changed since the title started
+      for (const x of (params.get("tset") || "").split(",").filter(Boolean)) { const [i, v] = x.split(":"), o = st.open.tune[+i]; if (o) { o.v = Math.min(tuneN(o) - 1, +v || 0); if (o.live) o.run = o.v; } }
+      if (params.get("topen") === "1") { hm.row = HM[0].rows.findIndex((r) => r.id === "tune"); hm.tune = tuneHook(st.open); }
+    }
     hmLayout();
   }
   if (st.running && params.get("hhome") === "1") goHome();

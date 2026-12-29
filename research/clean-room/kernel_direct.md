@@ -222,8 +222,8 @@ numbering (`ariel_thread()->errno_bsd`; EINVAL 22, ENOMEM 12, EACCES 13). The PS
 
 ### 2.6 `sceKernelGetPageTableStats`
 
-- **Role.** libkernel, NID `tZ2yplY8MBY`. Imported by the titles' `libc.prx`, not yet called on
-  the board (`research/libkernel-spec/batch2.md` scope note).
+- **Role.** libkernel, NID `tZ2yplY8MBY`. Imported by the titles' `libc.prx` (`research/libkernel-spec/batch2.md`
+  scope note); title D's own code calls it on the board (2026-12-28).
 - **Signature.** `int sceKernelGetPageTableStats(int *cpu_total, int *cpu_avail, int *gpu_total, int *gpu_avail)`.
 - **What the title observes.** Any null pointer: EFAULT, nothing written (rank 6). Otherwise 0 and
   four counts: the CPU's and the GPU's page-table pool size and how much of it is free. The

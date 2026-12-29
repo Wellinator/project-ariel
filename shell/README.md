@@ -988,6 +988,16 @@ into `rate_cap` before the lease; a `titles.conf` test program gets nothing. Che
 (`make -C shell check`). The menu row and the title's Options row are the UI track's (below, "The
 frame-rate cap's rows").
 
+**A title's Patches** (`sdk/PROPOSAL-title-speed-options.md`, step 4, 2026-12-27): `launcher/title_tune.h` gives the UI track the
+rows of a title's option file with the user's choices, kept in the same file as the cap (`<titleId> <option id> <value>`, the
+default has no line), and the `--title-option` words of a start. `launcher/title_tune_look.h` finds the entry for the title's
+version off the menu thread and keeps the executables' SHA-256 in `<root>/system_data/priv/mms/ariel-title-hashes`. The rows
+themselves are the UI track's (`sdk/CONTRACT-title-options-ui.md`). Checked by `make -C shell check-title-tune` with its controls.
+Since step 4b (2026-12-27) a start also gives the title a memory file (`title_run.option_fd`, `ARIEL_OPTION_FD`,
+`system/loader/option_file.h`) where the runtime says what became of each option; `title_tune_turn` reads it for the rows' `last`.
+`make -C shell check-title-answer` runs that with a real `ariel-run`. Two more lines of a title in the choices' file are Ariel's own:
+`patches_for` (what the title was when a choice last applied) and `patches_told` (the update the user was told of).
+
 ### Step 1, CPU (`make -C shell check`; the shader in `ariel-mesa`)
 
 - `png_test`: 30 round trips (5 colour types x the 5 filters and a filter per row, IDAT split
@@ -4658,8 +4668,8 @@ are safe are in `ariel_system_update.c`'s header. For example:
 
 Check (`make check-system-update`, part of `make check`; about 30 s): `update_manifest_test`, each refusal of the format with
 samples that must be refused for it and near ones that must be taken, each rule turned off in turn as its control;
-`system_update_test.py`, 39 cases against HTTPS servers on 127.0.0.1 with certificates made at the start, no internet
-needed, and 44 controls (a copy of the source with one check broken, which its case must see); one that cannot run here is
+`system_update_test.py`, 55 cases, against HTTPS servers on 127.0.0.1 with certificates made at the start, no internet
+needed, and with folders as USB drives, and 65 controls (a copy of the source with one check broken, which its case must see); one that cannot run here is
 said and counted as not run. The container needs
 `libcurl-devel`. `install` runs a stand-in for `ariel-update`, and in one case the overlay's own on a folder in place of the
 boot partition. Not judged: the image (not built), the board, GitHub's own two redirects.
@@ -4669,11 +4679,14 @@ boot partition. Not judged: the image (not built), the board, GitHub's own two r
 with a title open. The version and the bytes shown are always those of what the state names. While a file is in RAM, a
 cancel and a dismissed failure (`upd_dismiss`) lead back to it, whatever a later check found; a check that finds another
 version still shows that one. When the program dies while `ariel-update` writes, the result is not known and is said so;
-trying again finds it out, or asks for a new download when the file was already removed; a restart shows it too. Until nothing
+trying again finds it out, or asks for a new download when the file was already removed (after a restart of the launcher, for a new check); a restart shows it too. Until nothing
 of an install that failed writes any more (also when `ariel-update` was killed and the `cp` it started goes on), no
 title starts and Restart and Power off stay off: who writes keeps the download folder's lock, which the launcher looks at
 when the install ends, then once a second (`upd_look`), and once when it starts, for an install begun before PID 1 started
 it again (`upd_found`).
+An update can also come from a USB drive (`sdk/PROPOSAL-system-update-usb.md`): a check or a download is given its source, and the
+source, the drive's slot and its name (`upd_run.from`) stay with the version, the file in RAM or the failure they gave; `upd_fail_text`
+words a failure by its source. The page does not offer it yet: the contract for the UI track is `UPDATE-USB-UI.md`.
 `launcher.c` does what needs no screen: once per start of the board, when the launcher is up and the network has had an address for 5 s, it asks for a new version (Settings' value `update-check`, on by default); a new one
 gives one notification, any failure is silent. When the previous system came back (`/run/ariel/system-returned`), it says
 so once per event. 
@@ -4686,4 +4699,41 @@ by its buttons (2026-12-27, `os/image/update-screen-test.sh`), on a card that dr
 (2026-12-28) the page asked the real GitHub twice and said that the server does not have the update (404: 0.1.0 has no manifest), and the
 setting was saved. Not judged: an update through the page on the board, and in `launcher.c` what is held during an install.
 
-Check of the state: `update_run_test`, 30 checks, 41 controls: against a stand-in (also killed, it or the process it started, while a child holds the lock), and every sequence of up to 4 operations with no process. Not judged: `launcher.c`'s loop (it needs the screen).
+Check of the state: `update_run_test`, 37 checks, 53 controls: against a stand-in (also killed, it or the process it started, while a child holds the lock), and every sequence of up to 4 operations with no process. Not judged: `launcher.c`'s loop (it needs the screen).
+
+### A title's Patches: the title page and the Home menu (2026-12-27, the previews approved by the author)
+
+One screen in two places (`DESIGN/screens.md` "Patches"): the title page's Options and the Home menu over a title. A row
+is an optional change to a title, from the title track's option files.
+
+- `launcher/patches.h`: the state, the rules and every string, no drawing. The rows come from a source (`struct
+  patch_src`: count, gen, row, value, step); no title, patch or number of rows is fixed in the code.
+- `launcher/patches_draw.h` (GPU quads, the page) and `home_menu_draw.h` `hmd_patches` (CPU canvas, over a title) draw the
+  same `struct patch_view`. The HUD's thread reads its copy only, never the source.
+- The right stick reads a long note (`patches_stick`, `hm_stick`), with the on-screen keyboard's still zone
+  (`osk_move.h`). Over a title the stick does not reach the title: `system/libs/pad.c` `intercept()` answers a neutral
+  record while the menu is up.
+- `launcher/patches_tune.h` connects it (2026-12-27): the source over the title track's `title_tune.h`. The launcher has a
+  title's files looked at again when its page opens, writes the choices when the screen closes in either place, and tells
+  of a save that failed in a pop-up ("The titles' options were not saved": the frame-rate caps are in the file too;
+  once, until a save succeeds),
+  over a title too. A step with no room for it (memory, or the file at its cap) changes nothing, and the panel says so. The save is the whole
+  file's, so the panel's sentence is about "the last changes", on every row, until a save succeeds. A choices' file that could not be read
+  at the start is never written: a choice made then is said the same way (not under `--games`, memory only on purpose). Why a
+  patch was left out at the last start (`last`) is said of the value the title was started with, not of one chosen since;
+  after the title's end, that value is not known when its rows were read again (its files changed) or when it is the first one, and nothing is said.
+- A title updated since its patches last applied, with none for what it is now: "Patches are off: this version was not
+  tested", once for each version, with the title's name and icon, on the launcher's screens (`patches_updated_turn`).
+- The made-up rows (`launcher/patches_sample.h`) are for `patches_test` and `--dump-patches N[:cAT|:rAT[:LINE]]` only.
+
+Both screens follow the source's `gen` each turn, so a value changed in one shows in the other, and a save that fails
+later is said. An input looks at it first, and does nothing in the turn the focused row or category goes: the new focus is
+drawn before anything can act on it (over a title, by the HUD's thread: `hud_live_menu_drawn`). A library read again
+closes the page's screen, and that turn's input does nothing. In the Home menu a direction held since before
+the loss was found, or pressed in that turn, is pressed again to count: it was meant for the old focus. On the page a change always counts
+from the next start, also for a patch that the Home menu can change at once.
+
+`patches_test` (from `shell/`): 20 checks, 20 controls; `--png DIR` writes the Home menu's previews.
+`make -C shell check-patches-tune`: the screen over the real functions, option file and choices' file, 10 controls. Its
+launcher hooks (the page's look, the pop-ups) are only compiled, not judged by a test. Not run on the board:
+the stick's speed and the drawing's cost over a running title.

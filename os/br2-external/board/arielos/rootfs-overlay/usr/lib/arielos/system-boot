@@ -86,7 +86,7 @@ began|again|failed)
         case "$2" in launcher-ended|launcher-hung|unknown) word="$2" ;; *) fail "'$2' is no reason" ;; esac
     fi
     ss_lock 120 || fail "an ariel-update has held the boot partition for 120 s ($SS_LOCK)"
-    ss_mount rw || fail "$ss_why"
+    ss_join || fail "$ss_why"
     name="$(ss_running)"
     if [ "$mode" = again ]; then
         bl_again "$name" || fail "the try of $name could not be given back"
@@ -114,7 +114,8 @@ good)
     # Read now, not before the wait: ariel-update moves a disk itself.
     what="$(cat "$SS_PENDING" 2>/dev/null)"
     [ -n "$what" ] || { ss_done; exit 0; }
-    ss_mount rw || fail "$ss_why"
+    # The move reads its copies back from the drive, so it needs the partition alone: held by a title, the next start does it.
+    case "$what" in move) ss_mount rw ;; *) ss_join ;; esac || fail "$ss_why"
     case "$what" in
     move)
         ss_move "$(ss_version "$(cat "$SS_ROOT/etc/arielos-version")")" || fail "$ss_why: BOOTX64.EFI left as it was"

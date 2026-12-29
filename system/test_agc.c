@@ -6,7 +6,8 @@
  * table[bank][slot] -> the group), and title H's sceAgcInit(8) and sceAgcGetRegisterDefaults() read
  * the way its code reads them (eboot.bin+0x2725d6: bank[0][0] walked for the u32 count at 0x20;
  * 8-byte type entries), and title E's sceAgcInit_0090(12) and its version 12 tables (the version 10
- * data, 12-byte entries). The groups against their data file, read here (test_data); its controls are
+ * data, 12-byte entries), and title I's version 7 tables (data of their own).
+ * The groups against their data file, read here (test_data); its controls are
  * builds with a defective agc_regdefs.c (tools/agc_regdefs_test.py --mutant). `test_agc flat12` runs only
  * the flat state's version check, on data made to differ. Run by `make -C system check`. Exit 0 =
  * every expectation held and the control failed as it must.
@@ -325,6 +326,62 @@ static void test_ctx_v12(void)
 	       l2[3] == 9u, 1);
 }
 
+/*
+ * Version 7 (title I): its getters hand out tables of their own, 126 public and 21 internal groups, the
+ * keys title I looks up. Against version 10: two public keys fewer, asked for by no lookup of title I;
+ * against version 8's internal groups: CxNggModeCntl fewer. Every group by its key through title A's
+ * lookup, title I's too (12-byte entries). The controls: version 10's data, and one changed value, are
+ * seen to differ. The context list (title I calls operation 3) has 481 pairs, version 12's 487 without the 6 of the
+ * internal context groups version 7 lacks.
+ */
+static void test_v7(void)
+{
+	void *p7 = sceAgcGetRegisterDefaults2(7), *i7 = sceAgcGetRegisterDefaults2Internal(7);
+	expect("v7: the same tables again", sceAgcGetRegisterDefaults2(7) == p7 && sceAgcGetRegisterDefaults2Internal(7) == i7,
+	       1);
+	expect("v7: tables of its own", p7 != sceAgcGetRegisterDefaults2(10) && p7 != sceAgcGetRegisterDefaults2(11) &&
+	       i7 != sceAgcGetRegisterDefaults2Internal(10) && i7 != sceAgcGetRegisterDefaults2Internal(11), 1);
+	expect("v7: public groups", *(uint32_t *)((uint8_t *)p7 + 0x38), 126);
+	expect("v7: internal groups", *(uint32_t *)((uint8_t *)i7 + 0x38), 21);
+	expect("v7: public, every group by its key",
+	       check_table("v7 public", p7, agc_defaults_v7_primary, agc_defaults_v7_primary_count, ~0u), 0);
+	expect("v7: internal, every group by its key",
+	       check_table("v7 internal", i7, agc_defaults_v7_internal, agc_defaults_v7_internal_count, ~0u), 0);
+	uint32_t c[4], ci[4];
+	int wb = 0;
+	for (unsigned b = 0; b < 4; b++) {
+		wb += check_bank_walk(p7, agc_defaults_v7_primary, agc_defaults_v7_primary_count, b, &c[b]);
+		wb += check_bank_walk(i7, agc_defaults_v7_internal, agc_defaults_v7_internal_count, b, &ci[b]);
+	}
+	expect("v7: public counts 481 159 27 0", c[0] == 481 && c[1] == 159 && c[2] == 27 && c[3] == 0, 1);
+	expect("v7: internal counts 3 15 0 5", ci[0] == 3 && ci[1] == 15 && ci[2] == 0 && ci[3] == 5, 1);
+	expect("v7: each bank one array, in slot order", wb, 0);
+	expect("v7: no UcMemoryMappingMask, no CxDualSourceBlendControl", lookup(p7, 0x4cc673a0u, NULL) ||
+	       lookup(p7, 0xa6d12629u, NULL), 0);
+	expect("v7: no internal CxNggModeCntl", lookup(i7, 0xd427322fu, NULL) != NULL, 0);
+	unsigned n;
+	const struct agc_def_group *g = agc_internal_groups(7, &n);
+	expect("v7: its internal groups for the preamble", g == agc_defaults_v7_internal && n == 21, 1);
+
+	expect("v7 control: version 10's public data is seen to differ (two keys, the count)",
+	       check_table_n("v7 control", p7, agc_defaults_v10_primary, agc_defaults_v10_primary_count, 0xffffu, 12), 3);
+	expect("v7 control: version 8's internal data is seen to differ (one key, the count)",
+	       check_table_n("v7 control", i7, agc_defaults_v8_internal, agc_defaults_v8_internal_count, 0xffffu, 12), 2);
+	expect("v7 control: one changed value is one mismatch",
+	       check_table("v7 control", p7, agc_defaults_v7_primary, agc_defaults_v7_primary_count, 0x202), 1);
+
+	struct ctx_run r = ctx_child(7, 0);
+	expect("ctx v7: a list for version 7", r.ok && r.has_list && r.version == 7u, 1);
+	expect("ctx v7: 481 pairs, sorted", r.count == 481u && r.sorted, 1);
+	expect("ctx v7: offset 0x202 holds the public default", r.v202, 0x00cc0010u);
+	expect("ctx v7: the base console prints no message", r.msg, 0);
+	r = ctx_child(7, 1);
+	expect("ctx v7, trinity: the list stays, no 0x212 pair, the module's message", r.ok && r.count == 481u &&
+	       r.v212 == 0u && r.msg == 1, 1);
+	r = ctx_child(8, 0);
+	expect("ctx v8 control: no list", r.ok && !r.has_list, 1);
+}
+
 /* ---- the groups against research/clean-room/agc-defaults.tsv (its section 10, checks 1 and 3 to 6) ---- */
 
 static const uint32_t *bank_regs(const void *table, unsigned b, uint32_t *n)
@@ -442,7 +499,10 @@ static void test_data(void)
 {
 	void *p10 = sceAgcGetRegisterDefaults2(10), *i10 = sceAgcGetRegisterDefaults2Internal(10);
 	void *p11 = sceAgcGetRegisterDefaults2(11), *i11 = sceAgcGetRegisterDefaults2Internal(11);
+	void *p7 = sceAgcGetRegisterDefaults2(7), *i7 = sceAgcGetRegisterDefaults2Internal(7);
 	expect("TSV: 712 rows read", tsv_load(), 712);
+	expect("TSV: version 7's public table", tsv_mismatches(p7, "v7p"), 0);
+	expect("TSV: version 7's internal table", tsv_mismatches(i7, "v7i"), 0);
 	expect("TSV: version 10's public table", tsv_mismatches(p10, "v10p"), 0);
 	expect("TSV: version 10's internal table", tsv_mismatches(i10, "v10i"), 0);
 	expect("TSV: version 11's public table", tsv_mismatches(p11, "v11p"), 0);
@@ -462,10 +522,13 @@ static void test_data(void)
 		}
 	expect("TSV: version 8's internal groups, 22 of 24 registers", n8 == 22 && regs == 24 && want == 24 && seen == 24, 1);
 
+	expect("order: version 7, by bank and key, slots from 0", order_mismatches(p7) + order_mismatches(i7), 0);
 	expect("order: version 10, by bank and key, slots from 0", order_mismatches(p10) + order_mismatches(i10), 0);
 	expect("order: version 11, by bank and key, slots from 0", order_mismatches(p11) + order_mismatches(i11), 0);
+	expect("one value: version 7, each offset", value_conflicts(p7, i7), 0);
 	expect("one value: version 10, each offset", value_conflicts(p10, i10), 0);
 	expect("one value: version 11, each offset", value_conflicts(p11, i11), 0);
+	expect("FSR reach: version 7", reach_mismatches(p7), 0);
 	expect("FSR reach: version 10", reach_mismatches(p10), 0);
 	expect("FSR reach: version 11", reach_mismatches(p11), 0);
 	/* the group after the depth target's in bank 0 starts right past its last pair */
@@ -476,15 +539,16 @@ static void test_data(void)
 			next = g_tsv[i].key;
 	expect("depth group: version 11, 17 pairs, DB_HTILE_SURFACE at 13", htile_pair(p11, 17, next), 13);
 	expect("depth group: version 10, 16 pairs without DB_HTILE_SURFACE", htile_pair(p10, 16, next), -1);
+	expect("depth group: version 7, 16 pairs without DB_HTILE_SURFACE", htile_pair(p7, 16, next), -1);
 	printf("[agc] the register defaults are the data file's, in key order, one value per offset\n");
 }
 
-/* the flat context state takes the table the version's getter hands out, for each of the four */
+/* the flat context state takes the table the version's getter hands out, for each of the five */
 static void test_flat_version(void)
 {
-	static const uint32_t k_version[] = { 10, 11, 12, 13 };
+	static const uint32_t k_version[] = { 7, 10, 11, 12, 13 };
 	uint32_t st, flat[512], want[512];
-	for (unsigned v = 0; v < 4; v++) {
+	for (unsigned v = 0; v < 5; v++) {
 		char what[80];
 		sceAgcInit_0090(&st, k_version[v]);
 		sceAgcGetDefaultCxStateFlat(flat, sizeof flat);
@@ -512,6 +576,7 @@ int main(int argc, char **argv)
 		return g_bad ? 1 : 0;
 	}
 	test_ctx_v12();
+	test_v7();
 
 	/* sceAgcInit_0090: 0, nothing written, the version recorded */
 	uint32_t state = 0x5a5a5a5au;
@@ -650,6 +715,9 @@ int main(int argc, char **argv)
 	expect("suspend point answers 0", sceAgcSuspendPoint(), 0);
 
 	/* other versions stop the run (no table in Ariel) */
+	expect("version 6 stops", stops_for(sceAgcGetRegisterDefaults2, 6), 7);
+	expect("internal version 6 stops", stops_for(sceAgcGetRegisterDefaults2Internal, 6), 7);
+	expect("version 8 stops", stops_for(sceAgcGetRegisterDefaults2, 8), 7);
 	expect("version 9 stops", stops_for(sceAgcGetRegisterDefaults2, 9), 7);
 	expect("internal version 9 stops", stops_for(sceAgcGetRegisterDefaults2Internal, 9), 7);
 	expect("version 14 stops", stops_for(sceAgcGetRegisterDefaults2, 14), 7);

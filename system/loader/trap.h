@@ -39,6 +39,12 @@ void     trap_end(unsigned code, const char *subject, const char *detail);
  * kernel's timeout and reset) and record the signal; trap_term_signal() gives the first one, 0
  * before any, which ariel-run's watch thread turns into the summary and exit 0. */
 int      trap_term_init(void);
+/* Whole lines that every end of the run repeats (a trap, a stop, a fault and the title's own exit before they
+ * settle the GPU; ariel-run's summary after it, below its first line): what a report must show even when it keeps only the log's last
+ * part (the title's options, loader/option_load.c). text is kept, not copied,
+ * and may be of any length. */
+void     trap_note(const char *text);
+void     trap_note_say(void);
 /* Fix A (research/teardown-freeze.md): the GPU buffers already handed over carried out before an
  * exit, at most 3 s, one "[settle]" line; ariel_stop, the fault handler and the title's own exits
  * call it (the libraries through a weak reference: their tests do not link trap.c) */

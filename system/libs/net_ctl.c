@@ -42,6 +42,7 @@
  *    Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT", the addresses in hex as
  *    the kernel holds them (net/ipv4/fib_trie.c fib_route_seq_show); a default route has
  *    destination and mask 0 and the flag RTF_UP 0x1 (include/uapi/linux/route.h).
+ *  - Title I (2026-12-24): sceNetCtlInit, Kyty and the title's call site (below).
  */
 #include <arpa/inet.h>
 #include <ifaddrs.h>
@@ -97,9 +98,11 @@ struct net_ctl_slot {
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct net_ctl_slot g_slots[NET_CTL_CALLBACKS];
+static int g_init_called;               /* sceNetCtlInit answered, no sceNetCtlTerm since */
 
 /* NET_CTL_MUTATION (test builds only, system/Makefile): 0 in every real build. 1: a removed callback
- * is still called until its slot is used again, so system/test_net.c can show that it sees it */
+ * is still called until its slot is used again; 2: a second sceNetCtlInit answers 0 instead of
+ * stopping; so system/test_net.c can show that it sees them */
 #ifndef NET_CTL_MUTATION
 #define NET_CTL_MUTATION 0
 #endif
@@ -361,8 +364,37 @@ int sceNetCtlGetResult(int event, int *result)
 	return 0;
 }
 
-/* a no-op in the module AnyPS5 read: the callbacks stay, the library stays initialized */
+/*
+ * int sceNetCtlInit(void): 0 (Kyty 4733b7e source/emulator/src/Network.cpp:1366-1371, one emulator,
+ * rank 6; title I, the first to call it, passes no argument and ignores the answer,
+ * eboot.bin+0x1894bc4). Nothing is left to start: the callback slots are static and every function
+ * reads the board's link at its own call, with or without Init (title C never calls it), so what a
+ * title registered before Init stays. A second Init with no Term between has no source for its
+ * answer, so the run stops, named.
+ */
+int sceNetCtlInit(void)
+{
+	ARIEL_CALL("");
+	pthread_mutex_lock(&g_lock);
+	int again = g_init_called;
+	g_init_called = 1;
+	pthread_mutex_unlock(&g_lock);
+#if NET_CTL_MUTATION != 2
+	if (again)
+		ariel_stop("sceNetCtlInit: called again with no sceNetCtlTerm between (its answer has no "
+			   "source; research/libSceNetCtl-spec.md)\n");
+#else
+	(void)again;
+#endif
+	return 0;
+}
+
+/* a no-op in the module AnyPS5 read: the callbacks stay, the library stays initialized (a title that
+ * never called Init calls it too); only sceNetCtlInit's own mark is cleared */
 void sceNetCtlTerm(void)
 {
 	ARIEL_CALL("");
+	pthread_mutex_lock(&g_lock);
+	g_init_called = 0;
+	pthread_mutex_unlock(&g_lock);
 }

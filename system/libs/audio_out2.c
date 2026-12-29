@@ -44,7 +44,8 @@
  * SPEECH_MUTATION (test builds only, system/Makefile): 0 in every real build; 1 the mixer does not
  * add the speech, 14 the clock path does not take it (system/test_tts2_engine.c).
  * AO2_MUTATION (the same): 1 the speaker report's arguments checked before the initialisation
- * (system/test_audio_out2.c).
+ * (system/test_audio_out2.c); 2 a port handle with 8 bits for its slot; 3 the object ports' side
+ * (attribute 5) not applied.
  */
 #include <pthread.h>
 #include <stddef.h>
@@ -86,22 +87,25 @@
 #define AO2_DEFAULT_DEPTH  1u
 #define AO2_QUERY_MEMORY   0x10000u
 #define AO2_MAX_CONTEXTS   32        /* the module's context table (AnyPS5's note on 4.03, rank 3) */
-/* The bounds of the 13.60 module's low-latency path, as AnyPS5 reads it (1891347
- * src/AudioOut2Low.cpp:14-20, rank 4): max_ports <= 0x20, max_object_ports <= 0x80, queue_depth
- * <= 0x10 (0x80268001), num_grains 0x100..0x800 in steps of 0x100 (0x8026800d). The standard path's
- * checks have no source: Ariel answers no error from them, it sizes its tables from them and stops
- * the run on a context past them. */
+/* The bounds past which a context stops the run. All but the object ports' are the 13.60 module's
+ * low-latency path's, as AnyPS5 reads it (1891347 src/AudioOut2Low.cpp:14-20, rank 4): max_ports <=
+ * 0x20, queue_depth <= 0x10 (0x80268001), num_grains 0x100..0x800 in steps of 0x100 (0x8026800d).
+ * That path's max_object_ports is <= 0x80; the standard path takes at least 0x100, the constant
+ * title I asks for without a fallback (rank 5; spec, "Title I"). The standard path's checks have no
+ * source: Ariel answers no error from the bounds, it sizes its tables from them. */
 #define AO2_MAX_BED_PORTS    0x20u
-#define AO2_MAX_OBJECT_PORTS 0x80u
+#define AO2_MAX_OBJECT_PORTS 0x100u
 #define AO2_MAX_DEPTH        0x10u
 #define AO2_GRAIN_UNIT       0x100u
 #define AO2_MAX_GRAIN        0x800u
 /* The mixer's block: 256 frames, the grain unit above, so it divides every grain a context may have
  * (256, 512 and 1024 seen: titles A, D and F) and a ring never splits a block. */
 #define AO2_BLOCK            AO2_GRAIN_UNIT
-/* A port handle: the context's slot in bits 8 and up, the port's slot in bits 0-7, plus 1 (a
- * context holds at most 0x20 + 0x80 = 160 ports) */
-#define AO2_PORT_SHIFT     8
+/* A port handle: the context's slot in bits 9 and up, the port's slot in bits 0-8, plus 1 (a
+ * context holds at most 0x20 + 0x100 = 288 ports) */
+#define AO2_PORT_SHIFT     (AO2_MUTATION == 2 ? 8 : 9)
+_Static_assert(AO2_MUTATION == 2 || AO2_MAX_BED_PORTS + AO2_MAX_OBJECT_PORTS <= 1u << AO2_PORT_SHIFT,
+               "a port's slot fits its bits of the handle");
 #define AO2_MAX_USERS      16
 #define AO2_PORT_QUEUE     16        /* buffers kept per port between grains, the oldest dropped: Ariel's own choice (item 12) */
 #define AO2_GRAIN_QUEUE    16        /* advanced grains not yet pushed */
@@ -109,6 +113,10 @@
 
 #define AO2_ATTR_DATA      0u
 #define AO2_ATTR_VOLUME    1u
+#define AO2_ATTR_SIDE      5u        /* object ports: 0 none, 1 left, 2 right (title I; spec, "Title I") */
+
+#define AO2_PORT_PERSONAL  2         /* a user's port, title I (Ariel's name; the console's is not known) */
+#define AO2_PORT_OBJECT    0x100     /* an object port: one channel, placed by its attributes (title I) */
 
 struct ao2_context_param {      /* AnyPS5 SceTypes.hpp AudioOut2ContextParam, 64 bytes */
 	uint32_t max_ports;
@@ -185,6 +193,7 @@ struct ao2_context {
 	struct timespec next;
 	uint32_t pushing;                /* grains a Push took and the clock has not let go yet */
 	int speech;                      /* the consumer of the system's speech (system_audio.h) */
+	uint32_t object_ignored;         /* its object ports' ignored attributes (the first 8 are printed) */
 	uint64_t pushes, advances, empty_grains, vibration_grains, silent_blocks;
 };
 
@@ -195,6 +204,7 @@ struct ao2_port {
 	uint32_t format, channels, bytes;  /* bytes per sample */
 	int fold;
 	float volume[AO2_CHANNELS_MAX];
+	uint32_t side;                   /* AO2_ATTR_SIDE, object ports */
 	uint8_t *queue;                  /* AO2_PORT_QUEUE grains as set */
 	uint32_t head, count;
 	uint64_t sets, dropped;
@@ -429,8 +439,8 @@ int sceAudioOut2ContextCreate(const struct ao2_context_param *p, void *buffer, u
 		ariel_stop("sceAudioOut2ContextCreate: a grain that is not 256..2048 frames in steps of 256 (the module's "
 			   "low-latency path refuses it, 0x8026800d; the standard path's answer has no source)\n");
 	if (p->max_ports > AO2_MAX_BED_PORTS || p->max_object_ports > AO2_MAX_OBJECT_PORTS || depth > AO2_MAX_DEPTH)
-		ariel_stop("sceAudioOut2ContextCreate: more than 0x20 ports, 0x80 object ports or a queue depth of 0x10 (the "
-			   "module's low-latency path refuses them, 0x80268001; the standard path's answer has no source)\n");
+		ariel_stop("sceAudioOut2ContextCreate: more than 0x20 ports, 0x100 object ports or a queue depth of 0x10 (no "
+			   "title seen asks for more, and the standard path's answer has no source)\n");
 	/* Several contexts: the module keeps a table of 32 (AnyPS5's note on firmware 4.03, Terminate
 	 * walks 32 slots, rank 3); one more has no source for its answer and stops. Every context's
 	 * sound goes to the one mixer (the head of this file). */
@@ -464,8 +474,9 @@ int sceAudioOut2ContextCreate(const struct ao2_context_param *p, void *buffer, u
 	c->grain = grain;
 	c->depth = depth;
 	/* the ports: max_ports plus max_object_ports slots (the low-latency path's memory holds
-	 * max_ports + max_object_ports ports, AudioOut2Low.cpp:23); which port type is an object
-	 * port has no source, so any port takes a slot of the sum */
+	 * max_ports + max_object_ports ports, AudioOut2Low.cpp:23); type 0x100 is an object port
+	 * (title I), but how the console counts the two kinds has no source, so any port takes a slot
+	 * of the sum */
 	c->nports = p->max_ports + p->max_object_ports;
 	c->done = calloc((size_t)AO2_GRAIN_QUEUE * grain * 2, sizeof(float));
 	c->ports = c->nports ? calloc(c->nports, sizeof(*c->ports)) : NULL;
@@ -557,7 +568,10 @@ int sceAudioOut2ContextDestroy(uint64_t handle)
  * is AnyPS5's reading, not measured. Port types: 0 (main) and 1 play in the main mix, as AnyPS5
  * routes every type but its controller ones (3 speaker, 6 vibration); libSceAudioOut calls its type
  * 1 BGM (AnyPS5 AudioOut.cpp), whether AudioOut2's 1 is the same is not known. Type 1 takes the
- * main type's format checks (not measured for it). Other types stop the run. */
+ * main type's format checks (not measured for it). Type 2, a user's stereo port, plays in the main
+ * mix too (the same routing; title I makes it, and where a console plays it is not known). Type
+ * 0x100, an object port of one float channel (title I): both sides, or one by attribute 5; its
+ * position (attribute 3) is not applied. Other types stop the run. */
 int sceAudioOut2PortCreate(uint64_t context, const struct ao2_port_param *p, uint64_t *handle)
 {
 	ARIEL_CALL("%#llx, %p, %p", (unsigned long long)context, (const void *)p, (void *)handle);
@@ -568,8 +582,14 @@ int sceAudioOut2PortCreate(uint64_t context, const struct ao2_port_param *p, uin
 		return AO2_ERROR_INVALID_HANDLE;
 	if (!p || !handle)
 		return AO2_ERROR_INVALID_ARGUMENT;
-	printf("[audioout2] port: type %#x, format %#x, %u Hz, flags %#x, user %#llx\n", p->port_type,
-	       p->data_format, p->sampling_freq, p->flags, (unsigned long long)p->user_handle);
+	bool object = p->port_type == AO2_PORT_OBJECT;
+	/* a title may make an object port per sound: the first ones are printed */
+	static uint32_t objects_seen;
+	uint32_t nth = object ? __atomic_fetch_add(&objects_seen, 1, __ATOMIC_RELAXED) : 0;
+	if (nth < 8)
+		printf("[audioout2] port: type %#x, format %#x, %u Hz, flags %#x, user %#llx%s\n", p->port_type,
+		       p->data_format, p->sampling_freq, p->flags, (unsigned long long)p->user_handle,
+		       nth == 7 ? " (the next object ports are not printed)" : "");
 	uint32_t channels = p->data_format >> 8 & 0xf, type = p->data_format & 0x7f;
 	int fold = -1;
 	for (int k = 0; k < (int)(sizeof(k_fold) / sizeof(k_fold[0])); k++)
@@ -581,9 +601,14 @@ int sceAudioOut2PortCreate(uint64_t context, const struct ao2_port_param *p, uin
 	 * fallback with no pad device, gain 1), the vibration is taken from the queue and dropped (AnyPS5
 	 * drops it with no pad device: AudioOut2Port.cpp:147-151) */
 	bool pad_port = (p->port_type == 3 || p->port_type == 6) && (channels == 1 || channels == 2);
-	if (p->port_type > 1 && !pad_port)
-		ariel_stop("sceAudioOut2PortCreate: a port type other than 0, 1, or a 1-2 channel pad port 3 / 6 (its "
-			   "output is not known)\n");
+	/* the two forms title I makes, with no other source: a stereo float type 2, a mono float object */
+	bool title_form = (p->port_type == AO2_PORT_PERSONAL && p->data_format == 0x200) ||
+	                  (object && p->data_format == 0x100);
+	if (p->port_type > 1 && !pad_port && !title_form)
+		ariel_stop("sceAudioOut2PortCreate: a port type other than 0, 1, a 1-2 channel pad port 3 / 6, a type 2 of "
+			   "format 0x200 or an object port (0x100) of format 0x100 (its output is not known)\n");
+	if (p->port_type == AO2_PORT_PERSONAL)
+		printf("[audioout2] port type 2: played in the main mix (where the console plays it is not known)\n");
 	if (p->port_type == 6)
 		printf("[audioout2] port type 6: the controller's vibration; no haptics output yet, its samples are "
 		       "dropped\n");
@@ -676,7 +701,9 @@ _Static_assert(offsetof(struct ao2_port_state, flags) == 8, "SceAudioOut2PortSta
  * data format; the pad's speaker (type 3) and vibration (type 6) the controller's output 0x04 with
  * 1 channel; volume -1 (a payload on a PS5 read -1 on its main ports) except the pad speaker's 127;
  * reroute counter and flags 0, the rest zero. Title C reads flags bit 0 (call at
- * eboot+0x6878a36); what the bit means is not known. */
+ * eboot+0x6878a36); title I takes it on its main port as 3D audio being on (its own reading), which
+ * 0 answers for Ariel. Types 2 and 0x100 have no source for their state and stop: title I does not
+ * read them. */
 int sceAudioOut2PortGetState(uint64_t handle, struct ao2_port_state *state)
 {
 	ARIEL_CALL("%#llx, %p", (unsigned long long)handle, (void *)state);
@@ -689,6 +716,8 @@ int sceAudioOut2PortGetState(uint64_t handle, struct ao2_port_state *state)
 		return AO2_ERROR_INVALID_HANDLE;
 	if (!state)
 		return AO2_ERROR_INVALID_ARGUMENT;
+	if (type == AO2_PORT_PERSONAL || type == AO2_PORT_OBJECT)
+		ariel_stop("sceAudioOut2PortGetState: the state of a type 2 or an object port (no source gives it)\n");
 	memset(state, 0, sizeof *state);
 	bool pad = type == 3 || type == 6;
 	state->output = pad ? 0x04 : 0x01;
@@ -702,7 +731,10 @@ int sceAudioOut2PortGetState(uint64_t handle, struct ao2_port_state *state)
  * rank 4) or the grain's bytes (title F's main sound, eboot.bin+0x68054e0: the address in an 8-byte
  * slot, the size the buffer's; rank 5, a shipped title's only main path, so the console takes that
  * size too). Another size has no source and stops. Attribute 1 one float gain
- * per channel. Other ids are logged and ignored, as AnyPS5 does. */
+ * per channel. Attribute 5 on an object port: the one side it plays on (title I splits a stereo
+ * sound over two object ports, the left samples to the one with 1, the right ones to the one with 2;
+ * every other object has 0). Other ids are logged and ignored, as AnyPS5 does: on an object port 3
+ * is its position and 4 a float (title I), so an object plays at the centre. */
 int sceAudioOut2PortSetAttributes(uint64_t handle, const struct ao2_attribute *a, uint32_t num)
 {
 	ARIEL_CALL_HOT("%#llx, %p, %u", (unsigned long long)handle, (const void *)a, num);
@@ -745,7 +777,17 @@ int sceAudioOut2PortSetAttributes(uint64_t handle, const struct ao2_attribute *a
 			/* title A gives 8 gains to a stereo port: the first 'channels' are taken (what the
 			 * console does with the rest is not known; AnyPS5 takes exactly 'channels') */
 			memcpy(q->volume, a[n].value, q->channels * sizeof(float));
-		} else if (q->ignored++ < 4) {
+		} else if (a[n].attribute_id == AO2_ATTR_SIDE && q->type == AO2_PORT_OBJECT) {
+			uint32_t side = UINT32_MAX;
+			if (a[n].value_size == sizeof side)
+				memcpy(&side, a[n].value, sizeof side);
+			if (side > 2) {
+				pthread_mutex_unlock(&g_lock);
+				ariel_stop("sceAudioOut2PortSetAttributes: an object port's attribute 5 that is not a 4-byte "
+					   "0, 1 or 2 (its meaning is not known)\n");
+			}
+			q->side = AO2_MUTATION == 3 ? 0 : side;
+		} else if (q->ignored++ < 4 && (q->type != AO2_PORT_OBJECT || c->object_ignored++ < 8)) {
 			printf("[audioout2] port %llu: attribute %#x, %llu bytes, ignored:", (unsigned long long)handle,
 			       a[n].attribute_id, (unsigned long long)a[n].value_size);
 			for (uint64_t w = 0; w < a[n].value_size / 4 && w < 8; w++) {
@@ -783,6 +825,9 @@ static void mix_grain(struct ao2_context *c, uint64_t handle, float *out)
 			continue;
 		}
 		const float *fl = k_fold[q->fold].l, *fr = k_fold[q->fold].r;
+		static const float none[AO2_CHANNELS_MAX];
+		if (q->side)                    /* an object port on one side (attribute 5) */
+			*(q->side == 1 ? &fr : &fl) = none;
 		for (uint32_t f = 0; f < c->grain; f++) {
 			float l = 0, r = 0;
 			for (uint32_t ch = 0; ch < q->channels; ch++) {

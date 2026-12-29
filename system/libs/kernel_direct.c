@@ -2928,9 +2928,10 @@ int sceKernelMtypeprotect(const void *addr, size_t len, int type, int prot)
  * one for the GPU, the console's published 16 GB of memory in 2 MiB blocks (16 GiB / 2 MiB). The counting is
  * Ariel's own model: an entry per 2 MiB block (what
  * an x86-64 page-directory entry covers, so mappings sharing a block share its table); available =
- * the pool less the blocks any mapping record touches, each block once, floored at 0. Ariel's maps are
+ * the pool less the blocks any mapping record touches, each block once, floored at 0; the table keeps
+ * that count as records come and go (kd_maps.h kmr_blocks_own), so a call walks nothing. Ariel's maps are
  * the CPU's and the GPU's at once, so both pairs are equal. */
-#define PT_BLOCK        (2ull << 20)
+#define PT_BLOCK        KMR_BLOCK       /* 2 MiB */
 #define PT_POOL         ((unsigned)((16ull << 30) / PT_BLOCK))  /* 8192 */
 int sceKernelGetPageTableStats(int *cpu_total, int *cpu_avail, int *gpu_total, int *gpu_avail)
 {
@@ -2938,7 +2939,7 @@ int sceKernelGetPageTableStats(int *cpu_total, int *cpu_avail, int *gpu_total, i
 	ARIEL_CALL("%p, %p, %p, %p", (void *)cpu_total, (void *)cpu_avail, (void *)gpu_total, (void *)gpu_avail);
 	if (!cpu_total || !cpu_avail || !gpu_total || !gpu_avail)
 		return SCE_EFAULT;
-	uint64_t used = kmr_blocks_touched(&g_maps, PT_BLOCK);
+	uint64_t used = g_maps.blocks;
 	int avail = used >= PT_POOL ? 0 : (int)(PT_POOL - used);
 	*cpu_total = *gpu_total = (int)PT_POOL;
 	*cpu_avail = *gpu_avail = avail;

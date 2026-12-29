@@ -113,7 +113,9 @@ type and the focus are Ariel's. The author approved the prototype's previews on 
   picture; only for a library title
   with a title id and a status page, otherwise Close title moves up into its place; its panel
   says what it does, with no source line and no warning: the warning is the title page's Options
-  foot's alone; the author, 2026-12-19; `sdk/PROPOSAL-frame-rate-cap.md` Amendment 1) and
+  foot's alone; the author, 2026-12-19; `sdk/PROPOSAL-frame-rate-cap.md` Amendment 1), Patches
+  (a chevron, no value: opens the title's patches, the screen its page has, `DESIGN/screens.md`
+  "Patches"; only for a title that has some; the author, 2026-12-27) and
   Close title set 24 px apart ("Asks first"). Close title asks in place of the rows: the question in Body 600 ("Close <name>?")
   over two rows, Keep playing (focused) and Close title; Back leaves the question, Keep playing
   returns to the title. Sound has the volume (the Settings slider, the same value) and the

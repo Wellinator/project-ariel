@@ -1084,7 +1084,9 @@ static void menu_run(const struct ui_font *hf, const struct ui_font *uf, unsigne
 	hm_publish(&m, &ring);
 	hud_live_menu_set(&mlive, &m);
 	now += MS;
-	ok[MV_OPEN] = made && first && hud_live_step(&mlive, now) && mlive.layer_on &&
+	const bool waits = hud_live_menu_drawn(&mlive) != hud_live_menu_handed(&mlive);        /* handed over, not drawn yet */
+	ok[MV_OPEN] = made && first && waits && hud_live_step(&mlive, now) && mlive.layer_on &&
+	              hud_live_menu_drawn(&mlive) == hud_live_menu_handed(&mlive) &&
 	              menu_screen_ok(&ring, &m, uf, HUD_TIMES, now, &bad[MV_OPEN]);
 	/* the title's next picture: the HUD drawn again, under the menu */
 	ariel_frame_push(&ring, &rec[k]);

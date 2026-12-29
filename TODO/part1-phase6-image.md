@@ -355,7 +355,9 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part I, Phase 6: the mini syste
               hash and a cut file refused, are selftest check 17's: on a folder, not in QEMU.
             - [x] Online from Settings, the previous version kept as a fallback: decided 2026-12-26, in
               0.1.1 (`sdk/PROPOSAL-system-update.md`).
-            - [ ] From a file on a USB drive: after 0.1.1 (the same proposal, point 5).
+            - [ ] From a file on a USB drive (`sdk/PROPOSAL-system-update-usb.md`, track `usb-update`): the program and the
+              launcher's state done 2026-12-29, reviewed (PASS), offline only. Left: the screen (track `usb-update-ui`, from
+              `shell/UPDATE-USB-UI.md`), then on the board: an update from a drive with no network, a drive pulled out in the copy.
       - [~] Image releases by GitHub Actions (the author, 2026-12-22; `docs/RELEASE.md`,
             `.github/workflows/release.yml`): written 2026-12-23 and checked on the PC; `os/release-publish.sh` tried
             against the real GitHub the same day (`docs/RELEASE.md`), the workflow itself never run there.
@@ -393,6 +395,19 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part I, Phase 6: the mini syste
             `docs/BOARD-FACTS/sound-titles-image.md`, "Title A's start on ArielOS"). Open from the
             review: titles B-E not rerun after the 2026-11-24 13:39 commit; the two cache controls run by hand, not built
             into test_unwind; no concurrent-call test. A's ~10 s left at the start: the main menu, held while the author chose (the 2026-11-24 14:59 commit + next commit)
+      - [ ] The titles' option files and the system's fonts in the image, the CJK fonts on the boot partition, both with their
+            update (`sdk/PROPOSAL-font.md`, Amendment 1; `os/README/packages.md`). Built 2026-12-28, checked in QEMU. Reviewed.
+            Left: a QEMU case for the launcher's log not saved while an update holds the boot partition (`os/init/init.c`,
+            `UPDATE_LOCK`); on the board, a title that opens a CJK set.
+      - [x] The CJK fonts inside the `.efi`, so that every update brings them (`sdk/PROPOSAL-font.md`, Amendment 2; `os/README/boot-fonts.md`).
+            Built 2026-12-28, checked in QEMU, from 0.1.1 too. Reviewed the same day (PASS). On
+            the board, 2026-12-29, over the published 0.1.1: started, written in 21 s, marked good (`os/README/boot-fonts.md`).
+            Not measured: the firmware's time to read the bigger file
+      - [ ] Before a CJK font changes: remove from the boot partition the fonts neither installed system lists (another set does not fit)
+      - [ ] A power off asked while the first start writes the fonts waits for them (about 24 s by estimate, system on trial): PID 1
+            should end `boot-fonts` then; the next start writes them again
+      - [ ] `fsck.fat` at the start for the boot partition: a power cut can leave clusters taken by no file, and with 76.8 MB systems
+            one such loss refuses the next update until a PC repairs it
       - [ ] The first launcher run over SSH, the author at the board: the clock state known first, then the
             launcher; `reboot` over SSH returns to Bazzite (seen 2026-11-13, 20 s). **The session's plan ready 2026-11-13** (`os/board-plan.sh`, `os/README/board.md` "The board session"): Bazzite baseline and B1's check, the 4th image boot judged (1-11), A5 with its R / 2 control, the launcher, the watchdog hook (control reboot 0, hook 32), B3's `--probe`; smoke test 16/16 with controls; waiting for the author
     - [x] Audio through the screen: the image has `SND_HDA_INTEL` but not the AMD HDMI/DP codec

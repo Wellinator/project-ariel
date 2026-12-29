@@ -21,6 +21,7 @@
 /* the library name for each id the titles pass (AnyPS5 6c1efc7 ModuleTable.hpp kModuleTable,
  * level 3), filled as the runs show them */
 static const struct { uint16_t id; const char *name; } ids_seen[] = {
+	{ 0x0006, "libSceFiber" },      /* research/clean-room/title-i-fiber.md, 6.6; title I */
 	{ 0x00ba, "libSceRandom" },     /* ModuleTable.hpp:76; title A's entry stub */
 	{ 0x010f, "libSceShare" },      /* ModuleTable.hpp:156; title C, eboot.bin+0x6882437 */
 	{ 0, NULL },

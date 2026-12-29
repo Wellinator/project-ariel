@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Project Ariel - ariel-system-update against local HTTPS servers (sdk/PROPOSAL-system-update.md, steps 4 and 5).
+"""Project Ariel - ariel-system-update against local HTTPS servers (sdk/PROPOSAL-system-update.md, steps 4 and 5)
+and against folders in place of the USB drives (sdk/PROPOSAL-system-update-usb.md, step 1).
 
-    python3 -I system_update_test.py [--helper P] [--certs P] [--source F] [--no-mutants]    (from shell/)
+    python3 -I system_update_test.py [--helper P] [--certs P] [--source F] [--no-mutants] [--only NAME]    (from shell/)
 
 Every server is on 127.0.0.1, at a port the kernel picks, with certificates update_certs makes at the
 start under a CA of the test; the helper is pointed there by its test options. Nothing leaves the
@@ -12,6 +13,13 @@ its own. "install" runs a stand-in for ariel-update (--update-program), and in o
 image's overlay on a folder in place of the boot partition. The cases are independent (their own servers and folders)
 and run in parallel. Each judges the end line, the exit code, that the output is the protocol's, and
 what the download folder holds.
+
+The USB cases (c_usb_*) give the program a folder with usb0 .. usb7 (--drives), and compare each file of it before
+and after every run. The program runs there with SHIM preloaded: a socket(2) kills it, by a seccomp filter, so glibc's
+own calls count too; each open and a start of libcurl are written down; and a read of one file can be slow, or fail
+with EIO from an offset on. That stands for a drive pulled out as read(2) returns it: what the kernel does before (how
+long the read waits, what comes from the page cache, what a file system says of a name it can no longer look up) is
+not tested here.
 
 Controls: each way the helper could be wrong is made in a copy of its source (MUTANTS: one text
 replaced, which must be there exactly once), built, and run on the case that must see it.
@@ -28,6 +36,7 @@ import shutil
 import signal
 import socket
 import ssl
+import stat
 import struct
 import subprocess
 import sys
@@ -38,8 +47,92 @@ import time
 LATEST = "/latest/download/arielos-update.txt"
 EFI = b"MZ" + bytes((i * 7 + i // 251) & 255 for i in range(300_000))
 STATUS = ("update none min-version data-version ready network resolve server http certificate clock redirect "
-          "manifest size hash not-efi room busy version cancelled io usage installed no-file refused").split()
+          "manifest size hash not-efi room busy version cancelled io usage installed no-file refused "
+          "no-update no-manifest no-system drive-lost").split()
 OVERLAY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../os/br2-external/board/arielos/rootfs-overlay")
+
+
+# preloaded in the USB cases. SHIM_LOG: where it writes; SHIM_READ=<end of a path>:<offset>:<ms>: that file is read
+# 10000 bytes at a time, <ms> apart, and from <offset> on (-1: never) the read fails with EIO. x86-64, as the board
+SHIM = r"""
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+static int out = -1, ms;
+static long at = -1;
+static char name[128];
+__attribute__((constructor)) static void start(void)
+{
+	const char *log = getenv("SHIM_LOG"), *rd = getenv("SHIM_READ");
+	struct sock_filter f[] = {
+		BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+		BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_socket, 1, 0),
+		BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_socketpair, 0, 1),
+		BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),
+		BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW) };
+	struct sock_fprog p = { 5, f };
+	if (rd && sscanf(rd, "%127[^:]:%ld:%d", name, &at, &ms) != 3)
+		abort();
+	out = open(log, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+	if (out < 0 || prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &p))
+		abort();
+}
+static int opened(int dir, const char *path, int flags, int mode)
+{
+	const int fd = syscall(SYS_openat, dir, path, flags, mode), e = errno;
+	char link[64], in[4096] = "";
+	if (out >= 0) {
+		if (path[0] != '/' && dir != AT_FDCWD) {
+			snprintf(link, sizeof(link), "/proc/self/fd/%d", dir);
+			if (readlink(link, in, sizeof(in) - 1) < 0)
+				abort();
+			strcat(in, "/");
+		}
+		dprintf(out, "open %d %s%s\n", flags, in, path);
+	}
+	errno = e;
+	return fd;
+}
+#define MODE int mode = 0; if (flags & O_CREAT) { va_list a; va_start(a, flags); mode = va_arg(a, int); va_end(a); }
+int open(const char *p, int flags, ...) { MODE return opened(AT_FDCWD, p, flags, mode); }
+int open64(const char *p, int flags, ...) { MODE return opened(AT_FDCWD, p, flags, mode); }
+int openat(int d, const char *p, int flags, ...) { MODE return opened(d, p, flags, mode); }
+int openat64(int d, const char *p, int flags, ...) { MODE return opened(d, p, flags, mode); }
+long curl_global_init(long flags)
+{
+	dprintf(out, "curl\n");
+	return ((long (*)(long))dlsym(RTLD_NEXT, "curl_global_init"))(flags);
+}
+ssize_t read(int fd, void *b, size_t n)
+{
+	char link[64], to[4096] = "";
+	snprintf(link, sizeof(link), "/proc/self/fd/%d", fd);
+	const ssize_t l = name[0] ? readlink(link, to, sizeof(to) - 1) : 0, end = strlen(name);
+	if (l > end && !strcmp(to + l - end, name)) {
+		const long pos = lseek(fd, 0, SEEK_CUR);
+		n = n < 10000 ? n : 10000;
+		if (at >= 0 && pos >= at) {
+			errno = EIO;
+			return -1;
+		}
+		if (at >= 0 && n > (size_t)(at - pos))
+			n = at - pos;
+		usleep(ms * 1000);
+	}
+	return syscall(SYS_read, fd, b, n);
+}
+"""
 
 
 def manifest(version="0.1.2", tag=None, body=EFI, **over):
@@ -111,6 +204,7 @@ class Run:
     def __init__(self, helper, certs, tmp):
         self.helper, self.certs, self.tmp, self.servers = helper, certs, tmp, []
         self.dir = os.path.join(tmp, "update")
+        self.drives = None                      # the folder of the USB drives, once there is one
         self.version("0.1.1")
 
     def version(self, text):
@@ -146,7 +240,7 @@ class Run:
     def judge(self, out, code, op):
         lines = self.lines = out.splitlines()
         assert lines and re.fullmatch(rf"ariel-system-update 1 ({op}|-) (\S+)", lines[0]), "first line: " + out
-        kinds = r"state (checking|downloading|installing)|update \S+ \d+|progress \d+ \d+"
+        kinds = r"state (checking|downloading|installing)|drive [0-7]|update \S+ \d+|progress \d+ \d+"
         assert all(re.fullmatch(kinds, l) for l in lines[1:-1]), "a line that is not the protocol's: " + out
         assert lines[-1].startswith("end ") and out.endswith("\n"), "no end line: " + out
         status = lines[-1].split()[1]
@@ -154,6 +248,9 @@ class Run:
         want = 2 if status == "usage" else 0 if status == "ready" or \
             (op == "check" and status in STATUS[:4]) or (op == "install" and status in ("installed", "none")) else 1
         assert code == want, f"exit {code} with {lines[-1]}"
+        drive = [i for i, l in enumerate(lines) if l.startswith("drive ")]
+        assert drive in ([], [2]) and (not drive or (self.drives and lines[1] == "state checking")), "the drive line: " + out
+        self.drive = int(lines[2][6:]) if drive else None
         return lines[-1][4:]
 
     def want(self, got, *starts):
@@ -163,6 +260,60 @@ class Run:
     def empty(self):
         left = os.listdir(self.dir) if os.path.isdir(self.dir) else []
         assert not left, f"left in the folder: {left}"
+
+    def usb(self, n, files, folder="ARIEL/UPDATE"):
+        """drive n, made again, with these files (None: a FIFO; a str: a link there) in that folder"""
+        self.drives = os.path.join(self.tmp, "mnt")
+        shutil.rmtree(os.path.join(self.drives, f"usb{n}"), ignore_errors=True)
+        at = os.path.join(self.drives, f"usb{n}", folder)
+        os.makedirs(at)
+        for name, what in files.items():
+            path = os.path.join(at, name)
+            if what is None:
+                os.mkfifo(path)
+            elif isinstance(what, str):
+                os.symlink(what, path)
+            else:
+                with open(path, "wb") as f:
+                    f.write(what)
+        return at
+
+    def usb_args(self, op, *more):
+        return [self.helper, "--source", "usb", "--drives", self.drives, "--version-file",
+                os.path.join(self.tmp, "version"), "--dir", self.dir, *more, op]
+
+    def usb_env(self, read=None):
+        self.log = os.path.join(self.tmp, "shim.log")
+        open(self.log, "w").close()
+        return {**os.environ, "LD_PRELOAD": os.path.join(self.certs, "shim.so"), "SHIM_LOG": self.log,
+                **({"SHIM_READ": read} if read else {})}
+
+    def tree(self):
+        """all of the drives: names, kinds, permissions, times and bytes"""
+        got = {}
+        for d, dirs, files in os.walk(self.drives):
+            for path in [d, *(os.path.join(d, n) for n in dirs + files)]:
+                s = os.lstat(path)
+                got[path] = (s.st_ino, s.st_mode, s.st_size, s.st_mtime_ns, s.st_ctime_ns,
+                             open(path, "rb").read() if stat.S_ISREG(s.st_mode) else None)
+        return got
+
+    def from_usb(self, op, drive, *starts, read=None):
+        """a run on the drives: its end, and the slot it must name (None: none); a refused download leaves nothing"""
+        before = self.tree()
+        p = subprocess.run(self.usb_args(op), capture_output=True, text=True, timeout=25, env=self.usb_env(read))
+        assert p.returncode >= 0, f"ended by signal {-p.returncode}" + (": it made a socket" if p.returncode == -signal.SIGSYS else "")
+        assert not p.stderr, "stderr: " + p.stderr
+        got = self.want(self.judge(p.stdout, p.returncode, op), *starts)
+        assert self.drive == drive, f"it named drive {self.drive}, not {drive}: {got}"
+        assert self.tree() == before, "the drives were changed"
+        if op == "download" and not got.startswith("ready "):
+            self.empty()
+        return got
+
+    def both(self, drive, *starts, read=None):
+        for op in ("check", "download"):
+            self.from_usb(op, drive, *starts, read=read)
 
     def refused(self, server, *starts, more=()):
         """a download that must end so and leave nothing"""
@@ -473,8 +624,8 @@ def slow(h):
             return
 
 
-def started(r, s):
-    p = subprocess.Popen(r.args("download", s.url), stdout=subprocess.PIPE, text=True)
+def started(r, args, env=None):
+    p = subprocess.Popen(args, stdout=subprocess.PIPE, text=True, env=env)
     out = ""
     while "progress 1" not in out:              # some bytes are in: 10000 or more
         l = p.stdout.readline()
@@ -484,17 +635,22 @@ def started(r, s):
     return p, out
 
 
-def c_cancel(r):
-    s = r.release(page=slow)
+def cancelled(r, args, env=None):
     for sig in (signal.SIGTERM, signal.SIGQUIT):
-        p, out = started(r, s)
+        p, out = started(r, args, env)
         p.send_signal(sig)
         r.want(r.judge(out + p.communicate(timeout=10)[0], p.returncode, "download"), "cancelled")
+        done = int([l for l in r.lines if l.startswith("progress ")][-1].split()[1])
+        assert done < len(EFI) // 2, f"heard only after {done} bytes"
         r.empty()
-    p, out = started(r, s)                      # the launcher gone: its end of the pipe closed
+    p, out = started(r, args, env)              # the launcher gone: its end of the pipe closed
     p.stdout.close()
     assert p.wait(timeout=10) == 1
     r.empty()
+
+
+def c_cancel(r):
+    cancelled(r, r.args("download", r.release(page=slow).url))
 
 
 def c_busy(r):
@@ -558,8 +714,12 @@ def c_behind(r):
             h.wfile.write(EFI[i:i + 10_000])
             h.wfile.flush()
             h.server_stop.wait(0.12)
+    behind(r, r.args("download", r.release(page=page).url))
+
+
+def behind(r, args, env=None):
     rd, wr = os.pipe()
-    p = subprocess.Popen(r.args("download", r.release(page=page).url), stdout=wr)
+    p = subprocess.Popen(args, stdout=wr, env=env)
     out = b""
     while b"progress 1" not in out:
         out += os.read(rd, 4096)
@@ -802,6 +962,211 @@ def c_install_real(r):
     r.empty()
 
 
+# ---------------------------------------------------------------- the USB drives
+
+F, M = "arielos-0.1.2.efi", "arielos-update.txt"
+
+
+def release(version="0.1.2", body=EFI, **over):
+    """the two files of a release, as they lie on a drive"""
+    return {f"arielos-{version}.efi": body, M: manifest(version, body=body, **over)}
+
+
+def c_usb_versions(r):
+    r.usb(2, release())
+    for ours, want in (("0.1.1", f"update 0.1.2 {len(EFI)}"), ("0.1.2", "none 0.1.2"), ("0.1.10", "none 0.1.2")):
+        r.version(ours)
+        assert r.from_usb("check", 2, want) == want
+    r.from_usb("download", 2, "none 0.1.2")
+    r.version("0.1.1")
+    r.usb(2, release("0.3.0", min_version="0.2.0"))
+    r.both(2, "min-version 0.3.0 0.2.0")
+    r.usb(2, release("0.3.0", data_version=2))
+    r.both(2, "data-version 0.3.0 2")
+
+
+def c_usb_download(r):
+    """the copy, its lines, an earlier file removed; then the drive pulled out: the install does not need it"""
+    files = release()
+    r.usb(7, files)                             # the last slot, ARIEL-GAMES's
+    os.mkdir(r.dir, 0o700)
+    open(os.path.join(r.dir, "arielos-0.1.1.efi"), "w").close()
+    r.from_usb("download", 7, f"ready 0.1.2 {len(EFI)} {r.dir}/{F}")
+    assert r.lines[3:6] == [f"update 0.1.2 {len(EFI)}", "state downloading", f"progress 0 {len(EFI)}"], r.lines
+    assert r.lines[-2] == f"progress {len(EFI)} {len(EFI)}", r.lines
+    assert {n: open(os.path.join(r.dir, n), "rb").read() for n in os.listdir(r.dir)} == files, "not the drive's two files"
+    shutil.rmtree(r.drives)
+    i = Installer(r, DONE)
+    put(r, i, "installed 0.1.2")
+    assert i.took() == f"2|{r.dir}/{F}|{hashlib.sha256(EFI).hexdigest()}"
+
+
+def c_usb_nothing(r):
+    r.usb(0, {}, folder="")
+    r.both(None, "no-update")
+    r.usb(1, {"readme.txt": b"x", "arielos-notes.txt": b"x"})
+    r.usb(3, release(), folder="ARIEL")
+    r.usb(4, {"ARIEL": b"a file"}, folder="")
+    r.both(None, "no-update")
+    shutil.rmtree(r.drives)
+    r.both(None, "no-update")
+
+
+def c_usb_one_file(r):
+    files = release()
+    r.usb(1, {F: files[F]})
+    r.both(1, "no-manifest " + F)
+    r.usb(1, {M: files[M]})
+    r.both(1, "no-system " + F)
+
+
+def c_usb_bad_file(r):
+    """the size is seen by check too; what needs the bytes, by download"""
+    for body in (EFI[:-1], EFI + b"x", b""):
+        r.usb(1, {**release(), F: body})
+        r.both(1, f"size {F} has {len(body)} bytes, the manifest states {len(EFI)}")
+    r.usb(1, {**release(), F: EFI[:-1] + bytes([EFI[-1] ^ 1])})
+    r.from_usb("check", 1, "update")
+    r.from_usb("download", 1, "hash")
+    r.usb(1, release(body=b"ZM" + EFI[2:]))
+    r.from_usb("download", 1, "not-efi")
+
+
+def c_usb_manifest(r):
+    good = manifest()
+    for text, why in ((b"", "its first line"), (good[:-1], "no line feed"), (good + b"note " + b"x" * 4096 + b"\n", "over 4096 bytes")):
+        r.usb(1, {F: EFI, M: text})
+        r.both(1, "manifest " + why)
+
+
+def c_usb_several(r):
+    """the highest version; the lowest slot of two; with none to take, what is wrong before what is old"""
+    r.usb(1, release())
+    r.usb(3, release("0.1.10"))
+    r.usb(5, release("0.1.9"))
+    r.usb(7, release("0.1.10"))
+    r.both(3, "update 0.1.10", "ready 0.1.10")
+    r.usb(3, {M: b"damaged"})
+    r.usb(0, release("0.9.0", min_version="0.2.0"))
+    r.both(7, "update 0.1.10", "ready 0.1.10")
+
+
+def c_usb_order(r):
+    """one more drive at a time, each a better answer than all before it"""
+    r.usb(7, release("0.1.0"))
+    r.both(7, "none 0.1.0")
+    r.usb(6, release("0.1.1"))
+    r.both(6, "none 0.1.1")
+    r.usb(5, {F: EFI})
+    r.both(5, "no-manifest")
+    r.usb(4, {F: EFI, M: b"damaged"})
+    r.both(4, "manifest")
+    r.usb(3, {"arielos-update.txt": manifest("0.5.0", data_version=2)})
+    r.both(3, "data-version 0.5.0 2")
+    r.usb(2, release("0.6.0", min_version="0.2.0"))
+    r.both(2, "min-version 0.6.0")
+    r.usb(1, release())
+    r.both(1, "update 0.1.2", "ready 0.1.2")
+
+
+def c_usb_chosen_bad(r):
+    """the highest version's system file is wrong: refused, though another drive has a good one"""
+    r.usb(1, release())
+    at = r.usb(3, {**release("0.1.3"), "arielos-0.1.3.efi": EFI[:-1] + b"?"})
+    r.from_usb("download", 3, "hash arielos-0.1.3.efi")
+    os.unlink(os.path.join(at, "arielos-0.1.3.efi"))
+    r.both(3, "no-system arielos-0.1.3.efi")
+
+
+def c_usb_odd(r):
+    """a FIFO, a link and a folder in place of each file; a link in place of the folder"""
+    files = release()
+    for odd in (None, "../../real", {}):
+        for name, want in ((M, "manifest it is not a regular file"), (F, "no-system " + F)):
+            at = r.usb(1, {n: b for n, b in files.items() if n != name} | ({} if odd == {} else {name: odd}))
+            with open(os.path.join(at, "../../real"), "wb") as f:
+                f.write(files[name])
+            if odd == {}:
+                os.mkdir(os.path.join(at, name))
+            r.both(1, want)
+    r.usb(1, files, folder="real")
+    os.mkdir(os.path.join(r.drives, "usb1/ARIEL"))
+    os.symlink("../real", os.path.join(r.drives, "usb1/ARIEL/UPDATE"))
+    r.both(None, "no-update")
+
+
+def c_usb_lost(r):
+    """the read fails at the start and in the middle of each file; a drive that fails does not hide a good one"""
+    r.usb(1, release())
+    r.both(1, "drive-lost " + M, read=M + ":0:0")
+    r.both(1, "drive-lost " + M, read=M + ":100:0")
+    r.from_usb("download", 1, f"drive-lost {F} was not read after 0 bytes: Input/output error", read=F + ":0:0")
+    r.from_usb("download", 1, f"drive-lost {F} was not read after 200000 bytes: Input/output error", read=F + ":200000:0")
+    assert "state downloading" in r.lines, r.lines
+    r.usb(0, release("0.1.3"))
+    gone = f"usb0/ARIEL/UPDATE/{M}:0:0"
+    r.from_usb("download", 1, "ready", read=gone)
+    r.usb(1, {M: b"damaged"})
+    r.both(0, "drive-lost " + M, read=gone)
+
+
+def c_usb_cancel(r):
+    r.usb(1, release())
+    cancelled(r, r.usb_args("download"), r.usb_env(F + ":-1:200"))
+
+
+def c_usb_behind(r):
+    r.usb(1, release())
+    behind(r, r.usb_args("download"), r.usb_env(F + ":-1:120"))
+
+
+def c_usb_read_only(r):
+    """a drive whose permissions let nothing be written; each open there is a reading one, that follows no link and
+    never waits (the flags, since the tests may run as root); the files themselves are compared after every run"""
+    r.usb(1, release())
+    for d, _, files in os.walk(r.drives, topdown=False):
+        for path in [*(os.path.join(d, n) for n in files), d]:
+            os.chmod(path, 0o444 if path != d else 0o555)
+    try:
+        r.from_usb("download", 1, "ready")
+    finally:
+        for d, _, _ in os.walk(r.drives):
+            os.chmod(d, 0o755)
+    seen = [l.split(" ", 2) for l in open(r.log).read().splitlines() if f" {r.drives}/" in l]
+    assert {p.rsplit("/", 1)[1] for _, _, p in seen} >= {"usb1", "ARIEL", "UPDATE", F, M}, seen
+    must = os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK
+    for _, flags, path in seen:
+        assert int(flags) & ~os.O_DIRECTORY & ~0o100000 == must, f"{path} opened with {int(flags):o}"     # 0100000: O_LARGEFILE
+
+
+def c_usb_no_network(r):
+    """every run above dies at a socket; here libcurl is not started either, and the same shim sees both of the
+    network's: without them this case would prove nothing"""
+    r.usb(1, release())
+    r.both(1, "update", "ready")
+    assert "open " in open(r.log).read() and "curl\n" not in open(r.log).read(), "libcurl was started"
+    p = subprocess.run(r.args("check", NOWHERE), capture_output=True, timeout=25, env=r.usb_env())
+    assert p.returncode == -signal.SIGSYS, f"a socket was not seen: {p.returncode}"
+    assert "curl\n" in open(r.log).read(), "libcurl's start was not seen"
+
+
+def c_usb_usage(r):
+    r.usb(1, release())
+    env = r.usb_env()
+
+    def usage(*args):
+        p = subprocess.run([r.helper, *args], capture_output=True, text=True, timeout=25, env=env)
+        r.want(r.judge(p.stdout, p.returncode, "-"), "usage")
+        assert r.lines[0] == "ariel-system-update 1 - -"
+    for more in (("--tag", "v0.1.2"), ("--base", NOWHERE), ("--ca", "/none"), ("--connect-limit", "5"), ("--stall-limit", "5")):
+        usage(*r.usb_args("check", *more)[1:])
+    usage(*r.usb_args("install")[1:])
+    for source in ("network", ""):
+        usage("--source", source, "check")
+    usage("--drives", r.drives, "check")
+    assert not os.path.exists(r.dir)
+
+
 CASES = {n[2:]: f for n, f in list(globals().items()) if n.startswith("c_")}
 
 # what is wrong, the case that must see it, the text and what takes its place
@@ -851,6 +1216,29 @@ MUTANTS = [
     ("a signal ends the wait for ariel-update", "install_cancel", "if (errno != EINTR)\n\t\t\tEND(1, \"io waitpid", "if (1)\n\t\t\tEND(1, \"io waitpid"),
     ("the folder not held by ariel-update", "install_alone", "fcntl(g_dir, F_DUPFD, 100) < 0 || ", ""),
     ("the tag not compared", "tag", "if (o_tag && strcmp(o_tag, m->tag))", "if (0)"),
+    ("the last slot not looked at", "usb_download", "#define DRIVES   8", "#define DRIVES   7"),
+    ("the lowest version taken", "usb_several", "um_compare(&a.m.v, &best.m.v) > 0", "um_compare(&a.m.v, &best.m.v) < 0"),
+    ("a tie to the highest slot", "usb_several", "um_compare(&a.m.v, &best.m.v) > 0", "um_compare(&a.m.v, &best.m.v) >= 0"),
+    ("a bad manifest before a good one", "usb_several", "S_BAD, S_LOST, S_NOT_FOR_US, S_UPDATE }", "S_LOST, S_NOT_FOR_US, S_UPDATE, S_BAD }"),
+    ("an old file before a damaged one", "usb_order", "S_OLD, S_NO_MANIFEST, S_BAD,", "S_NO_MANIFEST, S_BAD, S_OLD,"),
+    ("another drive taken for a missing file", "usb_chosen_bad", "a == UM_UPDATE ? S_UPDATE",
+     "a == UM_UPDATE && !faccessat(s->dir, s->m.file, F_OK, 0) ? S_UPDATE"),
+    ("the drive not named", "usb_versions", 'line("drive %d", best.n);', ";"),
+    ("nothing found not named", "usb_nothing", "if (best.rank == S_NOTHING)", "if (0)"),
+    ("the install needs the drive", "usb_download", "\t\trecheck(&m, &ours);",
+     '\t\tchar d[PATH_MAX];\n\t\tsnprintf(d, sizeof(d), "%s/../mnt", o_dir);\n\t\tif (!access(d, F_OK))\n\t\t\trecheck(&m, &ours);\n\t\telse\n\t\t\tEND(1, "drive-lost");'),
+    ("a file with no manifest not named", "usb_one_file", "\t\t\ts->rank = S_NO_MANIFEST;", "\t\t\t;"),
+    ("a missing system file taken as a lost drive", "usb_one_file", "if (fd < 0 && (errno == ENOENT || errno == ELOOP))", "if (0)"),
+    ("the size not compared by check", "usb_bad_file", "if ((uint64_t)st.st_size != m->size)", "if (0)"),
+    ("a link followed", "usb_odd", "O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)", "O_CLOEXEC | O_NONBLOCK)"),
+    ("anything taken as a file", "usb_odd", "S_ISREG(st->st_mode) ? 0 : ELOOP", "0"),
+    ("an open that can wait", "usb_read_only", "O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)", "O_CLOEXEC | O_NOFOLLOW)"),
+    ("a failed read taken as the end", "usb_lost", "g->rerr = errno;", ";"),
+    ("a signal not heard during the copy", "usb_cancel", "if (g_cancel)\n\t\t\treturn false;", ";"),
+    ("a socket with a drive", "usb_no_network", "from = ask_drives(", "from = has_address() * 0 + ask_drives("),
+    ("libcurl started with a drive", "usb_no_network", "from = ask_drives(", "from = curl_global_init(CURL_GLOBAL_DEFAULT) * 0 + ask_drives("),
+    ("the network's options taken with a drive", "usb_usage", "if (!wrong && (o_source ? net : drives))", "if (0)"),
+    ("a source taken by install", "usb_usage", "if (!wrong && o_source && (put || ", "if (!wrong && o_source && ("),
 ]
 
 
@@ -894,12 +1282,15 @@ def main():
     a.add_argument("--certs", default="./update_certs")
     a.add_argument("--source", default="ariel_system_update.c")
     a.add_argument("--no-mutants", action="store_true")
+    a.add_argument("--only", default="", help="the cases whose name starts so, and their controls")
     a = a.parse_args()
     start, count = time.monotonic(), {"ok": 0, "bad": 0, "not run": 0}
     with tempfile.TemporaryDirectory(prefix="ariel-update-") as top, cf.ThreadPoolExecutor(12) as pool:
         subprocess.run([os.path.abspath(a.certs), top], check=True)
-        cases = {n: pool.submit(run_case, n, os.path.abspath(a.helper), top, top) for n in CASES}
-        muts = [] if a.no_mutants else [(m, pool.submit(run_mutant, m, a.source, top, top)) for m in MUTANTS]
+        subprocess.run([*os.environ.get("CC", "gcc").split(), "-w", "-shared", "-fPIC", "-xc", "-", "-o", top + "/shim.so"],
+                       input=SHIM, text=True, check=True)
+        cases = {n: pool.submit(run_case, n, os.path.abspath(a.helper), top, top) for n in CASES if n.startswith(a.only)}
+        muts = [] if a.no_mutants else [(m, pool.submit(run_mutant, m, a.source, top, top)) for m in MUTANTS if m[1].startswith(a.only)]
         for n, f in [*cases.items(), *((f"control, {m[0]}", f) for m, f in muts)]:
             how, note = f.result()
             count[how] += 1

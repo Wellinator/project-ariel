@@ -95,9 +95,8 @@ are one byte, nonzero for true (an `int` returning 0/1 is ABI-compatible).
 | `Wnp1OVcrZgk` | `bool sceAvPlayerGetAudioData(Handle h, FrameInfo *info)` |
 | `NkJwDzKmIlw` | `int sceAvPlayerClose(Handle h)` |
 
-Known imports Ariel does **not** export (a title that imports them traps, as today):
-`sceAvPlayerInit` (`aS66RI0gGgo`), `sceAvPlayerSetTrickSpeed` (`av8Z++94rs0`)
-(`research/import-coverage/functions-class-c-d.md`, class C). Not in scope of the rewrite.
+`sceAvPlayerInit` (`aS66RI0gGgo`) and `sceAvPlayerSetTrickSpeed` (`av8Z++94rs0`) were not in scope of
+the rewrite; added 2026-12-26 from [`init-trickspeed.md`](init-trickspeed.md).
 
 ## 4. Codes and events
 

@@ -1,5 +1,9 @@
 # kernel_apr.c (libkernel APR: counters, waits, gather and scatter reads): clean-room specification
 
+**Since 2026-12-28 there is a worker per priority and the counters have a lock**: where this file says
+"one worker" (sections 2, 2.2 and 3) it describes 2026-12-20 (`research/libkernel-spec/apr.md`, "A queue
+per priority").
+
 Status: written 2026-12-20, step 1 of the clean-room rewrite (`research/clean-room/README.md`).
 Scope: the counter store, the counter reads and writes, the wait engine and the continuation of
 gather and scatter reads in `system/libs/kernel_apr.c`, which the audit of 2026-12-08 found copied
@@ -98,7 +102,8 @@ measured on a PS5.
   2 s (the test's limit, `becomes`: 2,000 polls of 1 ms); the test sleeps 30 ms and expects the
   run still held.
 - While a wait holds, the whole APR queue waits behind it (one worker: Ariel's own model, header
-  comment of `kernel_apr.c`).
+  comment of `kernel_apr.c`). Since 2026-12-28 only the later
+  buffers of its priority do.
 - **Ariel's diagnostic (keep an equivalent):** a wait still unsatisfied after about one second
   prints one line naming the wait (address or counter, compare) and that the queue waits behind
   it; printed once per wait, the wait continues.

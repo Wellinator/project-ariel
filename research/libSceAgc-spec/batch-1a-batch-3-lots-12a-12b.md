@@ -136,8 +136,8 @@ before writing to reserve room. Code: `agc_cb.c`, after `sceAgcCbSetShRegisterRa
   (`Acb` and `DcbFlow` `src/Sync.cpp`; the writer of a size past 1 answers null, as the console's
   `AcbWaitRegMem` row does); AcbEventWrite is 8 for every type; a register list whose size passes
   32 bits is refused (`Cb/src/Registers.cpp`), so it stops in Ariel.
-- **Stops**: DcbEventWriteGetSize of PIXEL_PIPE_STAT_CONTROL / DUMP (0x38, 0x39; AnyPS5 answers
-  16) and of a type above 0x3f, as `sceAgcDcbEventWrite` stops for them: no size for a packet
+- **Stops**: DcbEventWriteGetSize of PIXEL_PIPE_STAT_CONTROL (0x38; AnyPS5 answers 16; 0x39, DUMP,
+  is 16 since 2026-12-23) and of a type above 0x3f, as `sceAgcDcbEventWrite` stops for them: no size for a packet
   Ariel does not write.
 - **The siblings agree**: of the 40, 18 have a writer in Ariel (Acb/Dcb AcquireMem, Acb/Dcb
   DmaData, Acb/Dcb EventWrite, DcbDispatchIndirect, DcbDrawIndirect, DcbDrawIndexAuto, DcbJump,

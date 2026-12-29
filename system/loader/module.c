@@ -9,6 +9,7 @@
 #include <string.h>
 #include <sys/mman.h>
 
+#include "process.h"
 #include "trap.h"
 
 #define DT_OS_SYMTABSZ          0x6100003fll
@@ -186,6 +187,19 @@ int module_load(struct module *m, const char *path, unsigned tls_index)
 	return 0;
 }
 
+int module_load_internal(struct module *m, const char *path, unsigned tls_index)
+{
+	if (module_load(m, path, tls_index))
+		return -1;
+	char file[sizeof m->name];
+	memcpy(file, m->name, sizeof file);
+	snprintf(m->name, sizeof m->name, "libSceLibcInternal=%.100s", file);
+	m->serves = "libSceLibcInternal";
+	m->own_nid = "959qrazPIrg";     /* sceKernelGetProcParam */
+	m->own_addr = (uint64_t)(uintptr_t)ariel_libc_internal_proc_param;
+	return 0;
+}
+
 static int export_cmp(const void *a, const void *b)
 {
 	const struct mod_export *x = a, *y = b;
@@ -311,6 +325,10 @@ static uint64_t resolve(struct module *m, struct module *all, unsigned nall, uns
 	const char *lib = lib_name(m->imp, m->nimp, id);
 	if (!lib)
 		return 0;
+	if (m->own_nid && !strcmp(m->own_nid, nid) && !strcmp(lib, "libkernel")) {
+		m->c.from_ariel++;
+		return m->own_addr;
+	}
 	for (unsigned k = 0; k < nall; k++) {
 		uint64_t a = &all[k] == m ? 0 : module_find_export(&all[k], lib, nid);
 		if (a) {
@@ -386,6 +404,7 @@ static int apply(struct module *m, struct module *all, unsigned nall, const Elf6
 
 int module_link(struct module *m, struct module *all, unsigned nall)
 {
+	m->stage = MOD_LINKED;
 	if (apply(m, all, nall, m->rela, m->nrela) || apply(m, all, nall, m->jmprel, m->njmprel))
 		return -1;
 	return m->c.rel_unsupported ? 1 : 0;
@@ -411,7 +430,7 @@ static void check_table(const struct module *m, const struct module *all, unsign
 				   (uint64_t)r[i].r_addend < m->span;
 		} else if (type == R_X86_64_GLOB_DAT || type == R_X86_64_JUMP_SLOT) {
 			(*bound_n)++;
-			*bound_ok += in_any(all, nall, v);
+			*bound_ok += in_any(all, nall, v) || (m->own_nid && v == m->own_addr);
 		}
 	}
 }
@@ -451,6 +470,7 @@ unsigned module_check(const struct module *m, const struct module *all, unsigned
  * 20261107-144142-system). */
 int module_protect(struct module *m)
 {
+	m->stage = MOD_PROTECTED;
 	uint64_t pages = (m->span + 0xfff) >> 12;
 	uint8_t *pp = calloc(pages ? pages : 1, 1);
 	if (!pp)

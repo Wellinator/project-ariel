@@ -5,7 +5,8 @@
  * context and the frames that reach the SDK audio port (a fake ALSA device under
  * ariel_audio_set_sys, which a test can hold in its write). Run by `make -C system check`.
  * Exit 0 = every expectation held and the control failed as it must. audio_out2.c built with
- * AO2_MUTATION=1 must fail the "A1: GetSpeakerInfo" checks.
+ * AO2_MUTATION=1 must fail the "A1: GetSpeakerInfo" checks, with 2 and 3 title I's port handles and
+ * sides. `test_audio_out2 --cost` times title I's mix instead.
  */
 #include <errno.h>
 #include <math.h>
@@ -636,6 +637,163 @@ static int object_ports(void)
 	}
 	return 0;
 }
+/* ---- title I (spec, "Title I"): 18 ports and 256 object ports, depth 1, grain 256. The first four
+ * are the ones its audio thread makes and asks for again until they succeed: main, type 1, and two
+ * mono object ports that carry a stereo pair by attribute 5; the rest are objects here ---- */
+#define TI_PORTS 274
+static uint64_t g_ti[TI_PORTS], g_ti_ctx;
+static int title_i_make(void)
+{
+	g_ti_ctx = make_ctx(18, 256, 1, GRAIN);
+	if (!g_ti_ctx)
+		return 0;
+	for (int k = 0; k < TI_PORTS; k++)
+		if (!(g_ti[k] = make_port(g_ti_ctx, k == 0 ? 0 : k == 1 ? 1 : 0x100, k == 0 ? 0x800 : k == 1 ? 0x200 : 0x100)))
+			return 0;
+	return 1;
+}
+/* one grain of a constant on an object port, as title I sets it: ids 0, 1, 4, 5, 3 in one list */
+static int set_object(uint64_t port, float v, float gain, uint32_t side)
+{
+	float buf[GRAIN], four = 0, pos[3] = { 1, 0, 0 };
+	const void *bufp = buf;
+	for (uint32_t f = 0; f < GRAIN; f++)
+		buf[f] = v;
+	const struct attribute a[5] = { { 0, 0, &bufp, 8 }, { 1, 0, &gain, 4 }, { 4, 0, &four, 4 }, { 5, 0, &side, 4 },
+	                                { 3, 0, pos, 12 } };
+	return sceAudioOut2PortSetAttributes(port, a, 5);
+}
+/* the next grain of title I's context at the device: every frame L l, R r */
+static int title_i_hears(float l, float r)
+{
+	g_nframes = 0;
+	if (sceAudioOut2ContextAdvance(g_ti_ctx) || sceAudioOut2ContextPush(g_ti_ctx, 1) || !drained(g_ti_ctx) || g_nframes != GRAIN)
+		return 0;
+	for (uint32_t f = 0; f < GRAIN; f++)
+		if (g_frames[2 * f] != s16(l) || g_frames[2 * f + 1] != s16(r)) {
+			printf("[title I] frame %u: %d %d, want %d %d\n", f, g_frames[2 * f], g_frames[2 * f + 1], s16(l), s16(r));
+			return 0;
+		}
+	return 1;
+}
+/* every port has its own handle, another context's ports too, and each handle reaches its own port:
+ * the sound of the slots around 255 and the last one */
+static int title_i_ports(void)
+{
+	if (!title_i_make())
+		return 1;
+	uint64_t other = make_ctx(18, 256, 1, GRAIN), far[3];
+	for (int k = 0; k < 3; k++)
+		far[k] = make_port(other, 0x100, 0x100);
+	for (int i = 0; i < TI_PORTS; i++) {
+		for (int j = 0; j < i; j++)
+			if (g_ti[i] == g_ti[j])
+				return 2;
+		for (int k = 0; k < 3; k++)
+			if (g_ti[i] == far[k])
+				return 3;
+	}
+	static const int slots[] = { 2, 254, 255, 256, 257, 273 };
+	for (unsigned k = 0; k < sizeof slots / sizeof *slots; k++)
+		if (set_object(g_ti[slots[k]], 0.25f, 0.5f, 0) || !title_i_hears(0.125f, 0.125f))
+			return 4;
+	/* all 272 objects at once */
+	for (int k = 2; k < TI_PORTS; k++)
+		if (set_object(g_ti[k], 1.0f / 1024, 1, 0))
+			return 5;
+	if (!title_i_hears(272.0f / 1024, 272.0f / 1024))
+		return 6;
+	return title_i_hears(0, 0) ? 0 : 7;     /* control: nothing set, nothing heard */
+}
+/* a destroyed port's handle, the ones past the context's slots, another context's and a destroyed
+ * context's are refused; the ports that live are still heard */
+static int title_i_refused(void)
+{
+	if (!title_i_make())
+		return 1;
+	if (sceAudioOut2PortDestroy(g_ti[270]) || sceAudioOut2PortDestroy(g_ti[270]) != E_HANDLE ||
+	    set_object(g_ti[270], 0.5f, 1, 0) != E_HANDLE)
+		return 2;
+	if (set_object(g_ti[273] + 1, 0.5f, 1, 0) != E_HANDLE || set_object(~0ull, 0.5f, 1, 0) != E_HANDLE ||
+	    set_object(0, 0.5f, 1, 0) != E_HANDLE || set_object(g_ti[273] + (1ull << 32), 0.5f, 1, 0) != E_HANDLE)
+		return 3;
+	uint64_t other = make_ctx(1, 0, 1, GRAIN), far = make_port(other, 0x100, 0x100);
+	if (!far || set_object(far + 1, 0.5f, 1, 0) != E_HANDLE)
+		return 4;                       /* the other context has one slot */
+	if (set_object(far, 0.5f, 1, 0) || set_object(g_ti[269], 0.25f, 1, 0) || !title_i_hears(0.25f, 0.25f))
+		return 5;                       /* the other context's sound stays its own */
+	if (make_port(g_ti_ctx, 0x100, 0x100) != g_ti[270])
+		return 6;                       /* the one free slot */
+	if (sceAudioOut2ContextDestroy(g_ti_ctx) || set_object(g_ti[273], 0.5f, 1, 0) != E_HANDLE ||
+	    sceAudioOut2PortDestroy(g_ti[0]) != E_HANDLE)
+		return 7;
+	return 0;
+}
+/* a stereo pair over two object ports, by attribute 5: 1 left, 2 right; it stays until set again */
+static int title_i_sides(void)
+{
+	if (!title_i_make() || set_object(g_ti[2], 0.25f, 1, 1) || set_object(g_ti[3], 0.5f, 1, 2) || !title_i_hears(0.25f, 0.5f))
+		return 1;
+	float left[GRAIN];
+	for (uint32_t f = 0; f < GRAIN; f++)
+		left[f] = 0.25f;
+	if (set_data(g_ti[2], left) || !title_i_hears(0.25f, 0))
+		return 2;
+	return set_object(g_ti[2], 0.25f, 1, 0) || !title_i_hears(0.25f, 0.25f) ? 3 : 0;
+}
+static int title_i_side_3(void) { return !title_i_make() || set_object(g_ti[2], 0.25f, 1, 3) ? 1 : 0; }
+static int title_i_275th(void)
+{
+	if (!title_i_make())
+		return 1;
+	printf("[test] 274 ports taken, the 275th next\n");
+	make_port(g_ti_ctx, 0x100, 0x100);
+	return 2;
+}
+static uint16_t g_state_type;
+static int state_of_type(void)
+{
+	uint8_t st[64];
+	uint64_t h = make_port(make_ctx(18, 256, 1, GRAIN), g_state_type, g_state_type == 2 ? 0x200 : 0x100);
+	return h && sceAudioOut2PortGetState(h, st) ? 1 : 0;
+}
+static int port_type5(void) { return port_of_type(5, 0x200, 48000); }
+static int port_type2_mono(void) { return port_of_type(2, 0x100, 48000); }
+static int port_object_stereo(void) { return port_of_type(0x100, 0x200, 48000); }
+
+/* `test_audio_out2 --cost`: a grain of title I's context, 274 ports open (not part of the checks:
+ * times). The mix runs in Advance, under the library's lock; a grain is 5333 us */
+static void cost(int playing)
+{
+	enum { N = 2000 };
+	static double set[N], mix[N];
+	float buf[GRAIN], one = 1, pos[3] = { 0 };
+	const void *bufp = buf;
+	uint32_t side = 0;
+	const struct attribute a[5] = { { 0, 0, &bufp, 8 }, { 1, 0, &one, 4 }, { 4, 0, &one, 4 }, { 5, 0, &side, 4 },
+	                                { 3, 0, pos, 12 } };
+	for (uint32_t f = 0; f < GRAIN; f++)
+		buf[f] = (float)f / 65536;
+	double sum_set = 0, sum_mix = 0, max_mix = 0;
+	for (int n = 0; n < N; n++) {
+		struct timespec t[3];
+		clock_gettime(CLOCK_MONOTONIC, &t[0]);
+		for (int k = TI_PORTS - playing; k < TI_PORTS; k++)
+			sceAudioOut2PortSetAttributes(g_ti[k], a, k < 2 ? 1 : 5);
+		clock_gettime(CLOCK_MONOTONIC, &t[1]);
+		sceAudioOut2ContextAdvance(g_ti_ctx);
+		clock_gettime(CLOCK_MONOTONIC, &t[2]);
+		set[n] = (t[1].tv_sec - t[0].tv_sec) * 1e6 + (t[1].tv_nsec - t[0].tv_nsec) / 1e3;
+		mix[n] = (t[2].tv_sec - t[1].tv_sec) * 1e6 + (t[2].tv_nsec - t[1].tv_nsec) / 1e3;
+		sum_set += set[n];
+		sum_mix += mix[n];
+		max_mix = mix[n] > max_mix ? mix[n] : max_mix;
+		sceAudioOut2ContextPush(g_ti_ctx, 1);
+	}
+	printf("[cost] 274 ports open, %3d playing: SetAttributes of all %.1f us, Advance (the mix) %.1f us mean, %.1f us max, "
+	       "of a 5333 us grain (%.2f%%)\n", playing, sum_set / N, sum_mix / N, max_mix, (sum_set + sum_mix) / N / 53.33);
+}
+
 static uint32_t g_bad_ports, g_bad_objects, g_bad_depth, g_bad_grain;
 static int context_bounds(void)
 {
@@ -937,10 +1095,18 @@ static double ms_since(const struct timespec *t0)
 	return (t1.tv_sec - t0->tv_sec) * 1e3 + (t1.tv_nsec - t0->tv_nsec) / 1e6;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
 	ariel_audio_set_sys(&fake_sys);
 	setenv("ARIEL_AUDIO_DEVICE", "0,3", 1);
+	if (argc > 1 && !strcmp(argv[1], "--cost")) {
+		if (sceAudioOut2Initialize() || !title_i_make())
+			return 1;
+		cost(272);
+		cost(8);
+		cost(0);
+		return 0;
+	}
 
 	/* A1: before Initialize every call answers "not initialised", whatever its arguments: one call
 	 * valid in all else, one with every other argument wrong. No other call of the library comes first */
@@ -996,7 +1162,9 @@ int main(void)
 	g_play_type = 3;
 	expect("a pad speaker port on the second context is heard", stops(second_play_port), 0);
 	g_play_type = 2;
-	expect("control: a type 2 port on the second context still stops", stops(second_play_port), 7);
+	expect("a type 2 port on the second context is heard", stops(second_play_port), 0);
+	g_play_type = 5;
+	expect("control: a type 5 port on the second context still stops", stops(second_play_port), 7);
 	expect("two contexts (grain 1024 and 512, 0x880) both heard, summed, in blocks of 256", stops(two_contexts), 0);
 	expect("control: a device that heard A alone fails the check", stops(heard_control), 0);
 	expect("a context that stops pushing does not starve the other", stops(not_starved), 0);
@@ -1008,10 +1176,22 @@ int main(void)
 	expect("16 ports + 128 object ports: 144 port slots", stops(object_ports), 0);
 	g_extra_port = 1;
 	expect("control: the 145th port stops", stops(object_ports), 7);
+	expect("title I: 274 ports, distinct handles, each heard (slots 254 to 257 and 273, then all)", stops(title_i_ports), 0);
+	expect("title I: stale and foreign port handles refused", stops(title_i_refused), 0);
+	expect("title I: attribute 5 puts an object port on one side", stops(title_i_sides), 0);
+	expect("title I: attribute 5 = 3 stops", stops(title_i_side_3), 7);
+	expect("title I: the 275th port stops", stops(title_i_275th), 7);
+	expect("a type 5 port stops", stops(port_type5), 7);
+	expect("a mono type 2 port stops", stops(port_type2_mono), 7);
+	expect("a stereo object port stops", stops(port_object_stereo), 7);
+	g_state_type = 2;
+	expect("the state of a type 2 port stops", stops(state_of_type), 7);
+	g_state_type = 0x100;
+	expect("the state of an object port stops", stops(state_of_type), 7);
 	struct { uint32_t ports, objects, depth, grain; int want; const char *what; } bounds[] = {
-		{ 0x20, 0x80, 0x10, 0x800, 0, "the bounds themselves: 0x20 ports, 0x80 object ports, depth 0x10, grain 2048" },
+		{ 0x20, 0x100, 0x10, 0x800, 0, "the bounds themselves: 0x20 ports, 0x100 object ports, depth 0x10, grain 2048" },
 		{ 0x21, 0, 1, 256, 7, "0x21 ports stop" },
-		{ 16, 0x81, 1, 256, 7, "0x81 object ports stop" },
+		{ 18, 0x101, 1, 256, 7, "0x101 object ports stop" },
 		{ 16, 0, 0x11, 256, 7, "queue depth 0x11 stops" },
 		{ 16, 0, 1, 384, 7, "grain 384 (not a multiple of 256) stops" },
 		{ 16, 0, 1, 0x900, 7, "grain 2304 stops" },
@@ -1162,7 +1342,7 @@ int main(void)
 	expect("sample type 2 refused", sceAudioOut2PortCreate(g_context, &pp, &bad), E_FORMAT);
 	expect("port type 1 opens (main mix)", stops(port_type1), 0);
 	expect("port type 3 (the pad's speaker) opens", stops(port_type3), 0);
-	expect("port type 2 stops", stops(port_type2), 7);
+	expect("port type 2 (stereo float) taken", stops(port_type2), 0);
 	expect("44100 Hz stops", stops(port_44k), 7);
 	expect("bit 7 with 8 channels opens (read as the plain 8 channels)", stops(port_bit7), 0);
 	pp.data_format = 0x200;             /* stereo float */

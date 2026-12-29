@@ -1,0 +1,64 @@
+# The occlusion count packets on gfx1013: PIXEL_PIPE_STAT_CONTROL (0x38) and _DUMP (0x39). gfx-ok (render
+# node, no screen, no sudo, no compute).
+#
+# The system writes the control word at the end of every title's graphics preamble (commit of 2026-12-23),
+# as PAL does; Mesa writes it on GFX11 and later only. Measured 2026-12-24: 12 of 12 passed
+# (research/libSceAgc-spec/fusion-and-pixel-pipe-stat.md). tests/graphics/pixel_pipe_stat_test.c; words and
+# sources: tests/graphics/pixel_pipe_stat.h. The draw is exactly 215040 samples (480 x 448); pps-edge and
+# pps-edge-title draw an unaligned rectangle of exactly 206664 (474 x 436).
+#
+# Order: least risky first, but for pps-no-control, which can only stand before the first control word.
+# One submission per case (pps-zpass and pps-two-submissions: two, each named in the log before it is
+# sent, the second only if the first was right; a dump not written when the fence signals is followed by
+# one empty submission, to tell late from never, but not in pps-no-control). RUN ONE CASE PER COMMAND and read the kernel log after
+# each; exit 2 or a ring timeout ends the sequence.
+#   pps-zpass-first     ZPASS_DONE, RADV's event on GFX10, no control word: the reference, 215040. Like
+#                       pps-no-control it stands for "before any control word" only right after a power
+#                       cycle, before any title: that state outlives a submission and its process (2026-12-24).
+#   pps-no-control      the dumps with no control word in the submission. RECORDED, not judged (the fence and
+#                       the pixels are): the words are printed. Unlike pps-dump's: the set-up matters. The
+#                       same as pps-dump's: it does not show the set-up is not needed, since the state may
+#                       come from firmware, the kernel or an earlier program. Run later it means nothing.
+#   pps-control         the control word alone: only the fence is judged
+#   pps-dump            bit 63 in all 32 words, the sum of end - begin = 215040
+#   pps-ctl-no-dump     the dumps left out: the checker must answer "not ready", 0 of 32 words
+#   pps-ctl-depth-fail  every sample fails the depth test: all words written, the sum exactly 0
+#   pps-ctl-half        half the area: the sum exactly 107520
+#   pps-edge            pps-dump on the unaligned rectangle: 206664
+#   pps-edge-title      the same with the titles' DB_COUNT_CONTROL, 0x11000102 (all others: RADV's precise
+#                       0x11000106): all words written, the sum not 0; its difference from 206664 is
+#                       RECORDED (no source gives the conservative count). No HTILE here: a title's draw
+#                       with HTILE may count otherwise.
+#   pps-zpass           ZPASS_DONE without, then with a control word in the submission: both 215040, the
+#                       same words written
+#   pps-dump-twice      pps-dump with a second control word between the dumps: 215040
+#   pps-two-submissions begin and draw in one submission (16 begins written, no end); then the system's
+#                       preamble (CLEAR_STATE included), the control word and the end: 215040. Not as in a
+#                       title: the first submission has the SDK's default state for a preamble (the draw
+#                       needs it), neither has the internal register defaults of a title's version
+#                       (system/libs, not linked here), and the CPU waits between the two. Another
+#                       program's counted draw between them would add to the sum.
+#
+# Format: name | mode | timeout_s | command | visual question (optional)
+# See tests/plans/hello.tests for the mode definitions.
+#
+#!exit 0 = ok (or, for a control, the checker refused as it must)
+#!exit 1 = setup error (nothing ran on the GPU, or a submit was refused)
+#!exit 2 = fence did not signal: likely GPU hang; the last "submitting" line names the submission
+#!exit 3 = a word not written, a wrong count, wrong pixels, or a control not seen (a first submission wrong: no second)
+#!exit 4 = right only after a further submission: the frame fence does not cover the dumps
+#!exit 5 = guard changed: a write outside the 256 bytes (pps-no-control: recorded, exit 0)
+#!exit 124 = runner timeout
+
+pps-zpass-first     | gfx-ok | 30 | ./tests/graphics/pixel_pipe_stat_test --case zpass-first --vs tests/graphics/tri_z_vs.asb --ps tests/graphics/tri_fs.asb |
+pps-no-control      | gfx-ok | 30 | ./tests/graphics/pixel_pipe_stat_test --case no-control --vs tests/graphics/tri_z_vs.asb --ps tests/graphics/tri_fs.asb |
+pps-control         | gfx-ok | 30 | ./tests/graphics/pixel_pipe_stat_test --case control --vs tests/graphics/tri_z_vs.asb --ps tests/graphics/tri_fs.asb |
+pps-dump            | gfx-ok | 30 | ./tests/graphics/pixel_pipe_stat_test --case dump --vs tests/graphics/tri_z_vs.asb --ps tests/graphics/tri_fs.asb |
+pps-ctl-no-dump     | gfx-ok | 30 | ./tests/graphics/pixel_pipe_stat_test --case dump --control no-dump --vs tests/graphics/tri_z_vs.asb --ps tests/graphics/tri_fs.asb |
+pps-ctl-depth-fail  | gfx-ok | 30 | ./tests/graphics/pixel_pipe_stat_test --case dump --control depth-fail --vs tests/graphics/tri_z_vs.asb --ps tests/graphics/tri_fs.asb |
+pps-ctl-half        | gfx-ok | 30 | ./tests/graphics/pixel_pipe_stat_test --case dump --control half --vs tests/graphics/tri_z_vs.asb --ps tests/graphics/tri_fs.asb |
+pps-edge            | gfx-ok | 30 | ./tests/graphics/pixel_pipe_stat_test --case edge --vs tests/graphics/tri_z_vs.asb --ps tests/graphics/tri_fs.asb |
+pps-edge-title      | gfx-ok | 30 | ./tests/graphics/pixel_pipe_stat_test --case edge-title --vs tests/graphics/tri_z_vs.asb --ps tests/graphics/tri_fs.asb |
+pps-zpass           | gfx-ok | 30 | ./tests/graphics/pixel_pipe_stat_test --case zpass --vs tests/graphics/tri_z_vs.asb --ps tests/graphics/tri_fs.asb |
+pps-dump-twice      | gfx-ok | 30 | ./tests/graphics/pixel_pipe_stat_test --case dump-twice --vs tests/graphics/tri_z_vs.asb --ps tests/graphics/tri_fs.asb |
+pps-two-submissions | gfx-ok | 30 | ./tests/graphics/pixel_pipe_stat_test --case two-submissions --vs tests/graphics/tri_z_vs.asb --ps tests/graphics/tri_fs.asb |

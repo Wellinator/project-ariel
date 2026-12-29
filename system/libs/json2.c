@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 /*
  * Project Ariel - libSceJson2 (sce::Json), the C++ JSON library PS5 titles and system modules link
- * (title A's PSN.prx and libSceNpCppWebApi.prx, title C's eboot, title F's eboot).
+ * (title A's PSN.prx and libSceNpCppWebApi.prx, title C's eboot, title F's and title I's eboots).
  *
- * Written from research/clean-room/json2.md (the behaviour a title sees, with sources and ranks),
+ * Title I's rows: research/clean-room/json2-title-i.md. The rest is
+ * written from research/clean-room/json2.md (the behaviour a title sees, with sources and ranks),
  * RFC 8259 (the JSON grammar), the Itanium C++ ABI (mangled names, `this` first, a class result
  * through a hidden pointer, `bool` in one byte) and ISO C (printf "%.17g", strcmp order). Section
  * numbers below ("spec 5.2") are that file's.
@@ -12,8 +13,9 @@
  * - A Value is the 32-byte object the title holds (spec 2.1). A string, array or object Value points
  *   at an 8-byte handle of its own, and the handle at the library's storage.
  * - Text: a 24-byte header {bytes, length} and, when not empty, a block of length + 1 bytes.
- * - Arrays: a table of pointers to separately allocated 32-byte element Values, so an element
- *   never moves while others are appended.
+ * - Arrays: a table of pointers to separately allocated elements (the Value and a link to the next
+ *   one), so an element never moves while others are appended. An iterator is an element pointer,
+ *   NULL past the end, and stays valid while others are appended.
  * - Objects: one allocated member per key, holding the title-visible Pair (key String, 8 reserved
  *   bytes, Value at +0x10) and a link to the next member in key order; a table of the members
  *   sorted by key (strcmp) answers lookups by binary search and indexes in O(1). An iterator is a
@@ -52,6 +54,10 @@ enum { JT_NULL, JT_BOOLEAN, JT_INTEGER, JT_UINTEGER, JT_REAL, JT_STRING, JT_ARRA
 #define JSON_ERR_NOT_LIST     ((int)0x80848118u)
 #define JSON_ERR_INVALID      ((int)0x80848120u)
 
+#ifndef JSON2_MUTATION
+#define JSON2_MUTATION 0        /* 1..7: one of title I's rows broken, for test_json2_title_i's controls */
+#endif
+
 #define JSON_MAX_DEPTH 512      /* spec 8 and 9 D3 (rank 6) */
 
 /* ---- the objects the title sees (spec 2.1) ---- */
@@ -81,6 +87,12 @@ struct jarray_store {
 	jvalue *holder;
 };
 struct jarray { struct jarray_store *store; };
+struct jelement {               /* what every slot points at: the Value first */
+	jvalue value;
+	struct jelement *next;
+};
+struct jarray_iterator { struct jelement *at; };
+_Static_assert(sizeof(struct jarray_iterator) == 8, "Array::iterator is 8 bytes (json2-title-i.md 6)");
 
 struct jmember {
 	struct jstring key;     /* the Pair: key +0, reserved +8, value +0x10 (spec 2.1) */
@@ -122,6 +134,13 @@ struct init_param {             /* InitParameter2, 0x28 bytes (spec 2.1) */
 };
 _Static_assert(sizeof(struct init_param) == 0x28, "InitParameter2 is 0x28 bytes (spec 2.1)");
 
+struct init_param_v1 {          /* InitParameter, 0x18 bytes: no special-float format (json2-title-i.md 2) */
+	void *allocator;
+	void *user;
+	uint64_t file_buffer_size;
+};
+_Static_assert(sizeof(struct init_param_v1) == 0x18, "InitParameter is 0x18 bytes (json2-title-i.md 2)");
+
 /* ---- stops ---- */
 __attribute__((noreturn, format(printf, 1, 2))) static void json_stop(const char *fmt, ...)
 {
@@ -142,6 +161,7 @@ struct lib_state {
 	uint64_t file_buffer_size;
 	int32_t float_format;
 	void *context;          /* the 24-byte block taken at initialize */
+	void *null_fn, *null_ctx;       /* the global null-access callback (json2-title-i.md 3) */
 };
 static pthread_mutex_t g_init_lock = PTHREAD_MUTEX_INITIALIZER;   /* initialize / terminate, one at a time */
 static pthread_mutex_t g_state_lock = PTHREAD_MUTEX_INITIALIZER;  /* every read and change of g_lib */
@@ -346,10 +366,23 @@ static void array_store_free(struct jarray_store *s)
 	mem_put(s);
 }
 
+/* a new null element, not yet in a table */
+static jvalue *element_new(jvalue *parent)
+{
+	struct jelement *e = mem_get(sizeof *e);
+	if (!e)
+		return NULL;
+	memset(e, 0, sizeof *e);
+	e->value.parent = parent;
+	return &e->value;
+}
+
 static int array_store_append(struct jarray_store *s, jvalue *e)
 {
 	if (table_room((void ***)&s->slot, s->count, &s->cap))
 		return -1;
+	if (s->count)
+		((struct jelement *)s->slot[s->count - 1])->next = (struct jelement *)e;
 	s->slot[s->count++] = e;
 	return 0;
 }
@@ -566,11 +599,9 @@ static struct jarray_store *array_store_copy(const struct jarray_store *src, jva
 	if (!s)
 		return NULL;
 	for (uint64_t i = 0; i < src->count; i++) {
-		jvalue *e = mem_get(sizeof *e);
+		jvalue *e = element_new(holder);
 		if (!e)
 			goto fail;
-		memset(e, 0, sizeof *e);
-		e->parent = holder;
 		if (value_copy(e, src->slot[i]) || array_store_append(s, e)) {
 			element_free(e);
 			goto fail;
@@ -766,11 +797,20 @@ static void assign_value(jvalue *dst, const jvalue *src)
 static const jvalue *call_null_access(const jvalue *v, int asked, bool *called)
 {
 	*called = false;
+	struct lib_state s = lib_now();
 	struct jaux *a = root_of(v)->aux;
-	if (!a || !a->null_fn || !lib_now().on || !handler_enter())
+	/* the root's own callback, else the global one (json2-title-i.md 3) */
+	bool global = !a || !a->null_fn;
+	void *fn = global ? s.null_fn : a->null_fn, *ctx = global ? s.null_ctx : a->null_ctx;
+	if (JSON2_MUTATION == 1 && global)
+		fn = NULL;
+	if (!fn || !s.on || !handler_enter())
 		return NULL;
+	if (global && !v->parent)
+		json_stop("libSceJson2: the global null-access callback for a null Value with no parent (asked type %d): "
+			  "no source for the parent the console passes (research/clean-room/json2-title-i.md)\n", asked);
 	*called = true;
-	const jvalue *r = ((null_access_fn)a->null_fn)(asked, v->parent, a->null_ctx);
+	const jvalue *r = ((null_access_fn)fn)(asked, v->parent, ctx);
 	handler_leave();
 	return r;
 }
@@ -874,14 +914,14 @@ void _ZN3sce4Json11InitializerC1Ev(uint8_t *self)
 	self[0] = 0;
 }
 
-int _ZN3sce4Json11Initializer10initializeEPKNS0_14InitParameter2E(uint8_t *self, const struct init_param *p)
+/* both forms of initialize; a null parameter block comes as a null allocator */
+static int lib_initialize(uint8_t *self, void *allocator, void *user, uint64_t file_buffer_size, int32_t float_format)
 {
-	ARIEL_CALL("%p, %p", (void *)self, (const void *)p);
 	pthread_mutex_lock(&g_init_lock);
 	int rc = 0;
 	if (lib_now().on || self[0])
 		rc = JSON_ERR_ALREADY_INIT;
-	else if (!p || !p->allocator || (uint32_t)p->float_format > 2)
+	else if (!allocator || (uint32_t)float_format > 2)
 		rc = JSON_ERR_INVALID;
 	if (rc) {
 		pthread_mutex_unlock(&g_init_lock);
@@ -889,26 +929,58 @@ int _ZN3sce4Json11Initializer10initializeEPKNS0_14InitParameter2E(uint8_t *self,
 		return rc;
 	}
 	/* the first call to the title's allocator; its failure is not notified (spec 2.2) */
-	uint64_t *context = ((alloc_slot)vtable_of(p->allocator)[2])(p->allocator, 24, p->user);
+	uint64_t *context = ((alloc_slot)vtable_of(allocator)[2])(allocator, 24, user);
 	if (!context) {
 		pthread_mutex_unlock(&g_init_lock);
 		printf("[json2] initialize: the 24-byte context could not be allocated\n");
 		return JSON_ERR_NOMEM;
 	}
-	context[0] = (uintptr_t)p->allocator;
-	context[1] = (uintptr_t)p->user;
-	context[2] = p->file_buffer_size;
+	context[0] = (uintptr_t)allocator;
+	context[1] = (uintptr_t)user;
+	context[2] = file_buffer_size;
 	pthread_mutex_lock(&g_state_lock);
-	g_lib.allocator = p->allocator;
-	g_lib.user = p->user;
-	g_lib.file_buffer_size = p->file_buffer_size;
-	g_lib.float_format = p->float_format;
+	g_lib.allocator = allocator;
+	g_lib.user = user;
+	g_lib.file_buffer_size = file_buffer_size;
+	g_lib.float_format = float_format;
 	g_lib.context = context;
 	g_lib.on = 1;
 	pthread_mutex_unlock(&g_state_lock);
 	self[0] = 1;
 	pthread_mutex_unlock(&g_init_lock);
 	return 0;
+}
+
+int _ZN3sce4Json11Initializer10initializeEPKNS0_14InitParameter2E(uint8_t *self, const struct init_param *p)
+{
+	ARIEL_CALL("%p, %p", (void *)self, (const void *)p);
+	if (!p || lib_now().on || self[0])      /* already initialised: answered without reading p */
+		return lib_initialize(self, NULL, NULL, 0, 2);
+	return lib_initialize(self, p->allocator, p->user, p->file_buffer_size, p->float_format);
+}
+
+/* the older block ends at 0x18: the format is the library's default, never read past the block */
+int _ZN3sce4Json11Initializer10initializeEPKNS0_13InitParameterE(uint8_t *self, const struct init_param_v1 *p)
+{
+	ARIEL_CALL("%p, %p", (void *)self, (const void *)p);
+	if (!p || lib_now().on || self[0])      /* already initialised: answered without reading p */
+		return lib_initialize(self, NULL, NULL, 0, 2);
+	int32_t format = JSON2_MUTATION == 2 ? ((const struct init_param *)(const void *)p)->float_format : 2;
+	return lib_initialize(self, p->allocator, p->user, p->file_buffer_size, format);
+}
+
+/* Initializer::setGlobalNullAccessCallBack (json2-title-i.md 3); terminate forgets the callback */
+int _ZN3sce4Json11Initializer27setGlobalNullAccessCallBackEPFRKNS0_5ValueENS0_9ValueTypeEPS3_PvES7_(uint8_t *self, void *fn, void *ctx)
+{
+	ARIEL_CALL("%p, %p, %p", (void *)self, fn, ctx);
+	pthread_mutex_lock(&g_state_lock);
+	int rc = g_lib.on && self[0] ? 0 : JSON_ERR_NOT_INIT;
+	if (!rc) {
+		g_lib.null_fn = fn;
+		g_lib.null_ctx = ctx;
+	}
+	pthread_mutex_unlock(&g_state_lock);
+	return rc;
 }
 
 static int lib_terminate(uint8_t *self)
@@ -1177,13 +1249,11 @@ void _ZN3sce4Json5Array9push_backERKNS0_5ValueE(struct jarray *self, const jvalu
 	memset(&tmp, 0, sizeof tmp);
 	if (value_copy(&tmp, v))
 		return;
-	jvalue *e = mem_get(sizeof *e);
+	jvalue *e = element_new(s->holder);
 	if (!e) {
 		release_payload(&tmp);
 		return;
 	}
-	memset(e, 0, sizeof *e);
-	e->parent = s->holder;
 	e->type = tmp.type;
 	e->payload = tmp.payload;
 	set_holder(e);
@@ -1210,6 +1280,49 @@ const jvalue *_ZNK3sce4Json5Array4backEv(const struct jarray *self)
 	return self->store->slot[self->store->count - 1];
 }
 
+/* Array::iterator (json2-title-i.md 6) */
+struct jarray_iterator *_ZNK3sce4Json5Array5beginEv(struct jarray_iterator *result, const struct jarray *self)
+{
+	ARIEL_CALL_HOT("%p, %p", (void *)result, (const void *)self);
+	const struct jarray_store *s = self->store;
+	result->at = s && s->count ? (struct jelement *)s->slot[0] : NULL;
+	return result;
+}
+
+struct jarray_iterator *_ZNK3sce4Json5Array3endEv(struct jarray_iterator *result, const struct jarray *self)
+{
+	ARIEL_CALL_HOT("%p, %p", (void *)result, (const void *)self);
+	result->at = NULL;
+	return result;
+}
+
+void _ZN3sce4Json5Array8iteratorD1Ev(struct jarray_iterator *self)
+{
+	ARIEL_CALL_HOT("%p", (void *)self);
+}
+
+struct jarray_iterator *_ZN3sce4Json5Array8iteratorppEv(struct jarray_iterator *self)
+{
+	ARIEL_CALL_HOT("%p", (void *)self);
+	if (self->at)
+		self->at = JSON2_MUTATION == 7 ? NULL : self->at->next;
+	return self;
+}
+
+jvalue *_ZNK3sce4Json5Array8iteratordeEv(const struct jarray_iterator *self)
+{
+	ARIEL_CALL_HOT("%p", (const void *)self);
+	if (!self->at)
+		json_stop("libSceJson2: Array::iterator::operator* on an iterator with no element\n");
+	return &self->at->value;
+}
+
+bool _ZNK3sce4Json5Array8iteratorneERKS2_(const struct jarray_iterator *self, const struct jarray_iterator *other)
+{
+	ARIEL_CALL_HOT("%p, %p", (const void *)self, (const void *)other);
+	return self->at != other->at;
+}
+
 /* =================== Value: construction, assignment, type (spec 4.5) =================== */
 
 static void value_zero(jvalue *v) { memset(v, 0, sizeof *v); }
@@ -1224,6 +1337,16 @@ void _ZN3sce4Json5ValueC1Ev(jvalue *self)
 {
 	ARIEL_CALL_HOT("%p", (void *)self);
 	value_zero(self);
+}
+
+void _ZN3sce4Json5ValueC1ERKS1_(jvalue *self, const jvalue *other)
+{
+	ARIEL_CALL_HOT("%p, %p", (void *)self, (const void *)other);
+	value_zero(self);
+	if (JSON2_MUTATION == 4)
+		self->parent = other->parent;
+	if (!value_copy(self, other))
+		fix_reals(self);
 }
 
 void _ZN3sce4Json5ValueC1Eb(jvalue *self, bool b)
@@ -1367,6 +1490,20 @@ void _ZN3sce4Json5Value3setEm(jvalue *self, uint64_t u)
 	set_scalar(self, JT_UINTEGER, u);
 }
 
+void _ZN3sce4Json5Value3setEd(jvalue *self, double x)
+{
+	ARIEL_CALL_HOT("%p, %g", (void *)self, x);
+	if (self == &g_null)
+		return;
+	release_payload(self);
+	if (JSON2_MUTATION == 3) {
+		self->type = JT_INTEGER;
+		self->payload = (uint64_t)(int64_t)x;
+		return;
+	}
+	store_real(self, x, true);
+}
+
 void _ZN3sce4Json5Value3setERKNS0_6StringE(jvalue *self, const struct jstring *s)
 {
 	ARIEL_CALL_HOT("%p, %p", (void *)self, (const void *)s);
@@ -1467,6 +1604,15 @@ jvalue *_ZN3sce4Json5Value10referValueEm(jvalue *self, uint64_t index)
 {
 	ARIEL_CALL_HOT("%p, %llu", (void *)self, (unsigned long long)index);
 	return entry_at(self, index);
+}
+
+/* the member with that key, else null, as the index form (json2-title-i.md 4) */
+jvalue *_ZN3sce4Json5Value10referValueERKNS0_6StringE(jvalue *self, const struct jstring *key)
+{
+	ARIEL_CALL_HOT("%p, %p", (void *)self, (const void *)key);
+	struct jmember *m = self->type == JT_OBJECT && key->text ?
+		object_store_find(object_of(self), text_cstr(key->text), NULL) : NULL;
+	return m ? &m->value : JSON2_MUTATION == 5 ? &g_null : NULL;
 }
 
 /* =================== Value: reading (spec 4.6) =================== */
@@ -1814,6 +1960,28 @@ int _ZN3sce4Json5Value9serializeERNS0_6StringE(jvalue *self, struct jstring *out
 	return b.nomem ? JSON_ERR_NOMEM : rc;
 }
 
+/* void: sets out to the value's text (json2-title-i.md 5). A string Value gives its characters, not
+ * quoted and not escaped. No source says what the other types give, so they stop the run. */
+void _ZNK3sce4Json5Value8toStringERNS0_6StringE(const jvalue *self, struct jstring *out)
+{
+	static const char *const names[] = { "null", "boolean", "integer", "unsigned integer", "real", "string",
+					     "array", "object" };
+	ARIEL_CALL_HOT("%p, %p", (const void *)self, (void *)out);
+	if (self->type != JT_STRING)
+		json_stop("libSceJson2: Value::toString on a Value of type %d (%s, payload %#llx): no source for its text "
+			  "(research/clean-room/json2-title-i.md 5)\n", self->type,
+			  (uint32_t)self->type <= JT_LAST ? names[self->type] : "unknown", (unsigned long long)self->payload);
+	const struct jtext *t = text_of(self);
+	if (JSON2_MUTATION == 6) {
+		(void)_ZN3sce4Json5Value9serializeERNS0_6StringE((jvalue *)self, out);
+		return;
+	}
+	if (!out->text)
+		out->text = text_new(t->bytes, t->length);
+	else if (out->text != t)
+		(void)text_assign(out->text, t->bytes, t->length);
+}
+
 /* =================== parsing (spec 8) =================== */
 
 struct reader {
@@ -2088,13 +2256,11 @@ static bool read_array(struct reader *r, jvalue *t)
 		skip_space(r);
 		if (!starts_value(r))
 			return false;
-		jvalue *e = mem_get(sizeof *e);
+		jvalue *e = element_new(t);
 		if (!e) {
 			r->nomem = true;
 			return false;
 		}
-		value_zero(e);
-		e->parent = t;
 		if (array_store_append(array_of(t), e)) {
 			mem_put(e);
 			r->nomem = true;

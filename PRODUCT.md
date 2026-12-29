@@ -77,7 +77,9 @@ engine (`sdk/PROPOSAL-launcher.md`, 1A).
 - **A title's own settings** live in its Options on the title page, after the storage actions:
   so far its frame rate cap (Off, or a picture every 2nd or 3rd refresh, named in fps: Off / 30 /
   20 at 60 Hz), also in the Home menu over the running title (the author, 2026-12-19;
-  `DESIGN/screens.md` "Storage", `DESIGN/overlays.md` "Home menu").
+  `DESIGN/screens.md` "Storage", `DESIGN/overlays.md` "Home menu"). A title with tested patches also has
+  **Patches** there and in the Home menu: a screen of its own, by category, with no limit on how
+  many (the author, 2026-12-27; `DESIGN/screens.md` "Patches"; the rows' source not connected yet).
 - **About the console** is in Settings > System: the software's version, who made it, and the
   open-source projects it stands on, each licence readable in full (the author, 2026-12-19;
   `DESIGN/screens.md` "Settings, System (About)").

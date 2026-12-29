@@ -33,6 +33,7 @@ int ariel_share_overlay(char *path, size_t n, int32_t *margin_x, int32_t *margin
 
 /* kernel_file.c's read-only open through the title's mounts: here the host path itself */
 int ariel_file_open_ro(const char *path) { return open(path, O_RDONLY); }
+void ariel_file_close_ro(int fd) { close(fd); }
 
 /* an image that exists (made in main) and one that does not */
 static char g_image[64] = "/tmp/test_share_XXXXXX";

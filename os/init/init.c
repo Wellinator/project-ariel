@@ -114,6 +114,7 @@
 #define L_TEST     "/run/ariel/launcher-test"   /* written by the bring-up from ARIEL/launcher-test */
 #define ESP_DEV    "/run/ariel/esp-dev"         /* the ESP's device, written by the bring-up */
 #define ESP_DIR    "/mnt/esp"
+#define UPDATE_LOCK "/run/ariel/update.lock"    /* flock(2) on it: ariel-update, boot-fonts or system-boot works on the boot partition */
 #define AGAIN_MS   1000                         /* an end -> started again 1 s later */
                                                 /* ... unless GIVE_UP_N ends fall within GIVE_UP_MS (trial.h):
                                                  * given up until the next boot */
@@ -572,9 +573,27 @@ static void copy_tail(int out, const char *path, const char *heading)
 	close(f);
 }
 
-/* both launcher logs to ARIEL/launcher.log on the ESP (proposal 4A), on a give-up and a shutdown */
+/* Is the boot partition being updated? The file stays when nobody holds it (usr/lib/arielos/system-slots, ss_lock). */
+static int update_runs(void)
+{
+	const int f = open(UPDATE_LOCK, O_RDONLY | O_CLOEXEC);
+	const int held = f >= 0 && flock(f, LOCK_SH | LOCK_NB) && errno == EWOULDBLOCK;
+	if (f >= 0)
+		close(f);
+	return held;
+}
+
+/* both launcher logs to ARIEL/launcher.log on the ESP (proposal 4A), on a give-up and a shutdown. A title that outlived
+ * the launcher may hold the partition read only, with a system font open (system/libs/font_files.c): the kernel then answers
+ * EBUSY to a read-write mount, so it is joined read only, made writable for the log and read only again. Not while an update
+ * runs or the system writes its fonts (UPDATE_LOCK; usr/lib/arielos/boot-fonts, for tens of seconds at the first start of a
+ * new system): the partition is then its own, and its read-only check must stay one. A give-up's log is saved when they
+ * end (PID 1's loop, each LOG_AGAIN_MS): of a new system that does not come up it is what says why */
+#define LOG_AGAIN_MS 1000
+static const char *g_log_waits;                 /* the save that waits; NULL: none */
 static void save_launcher_log(const char *why)
 {
+	g_log_waits = NULL;
 	char dev[128], up[32];
 	settle_log();           /* the launcher's last lines, still in the pipe at its end */
 	word(ESP_DEV, dev, sizeof(dev));
@@ -582,8 +601,17 @@ static void save_launcher_log(const char *why)
 		mark("launcher log FAIL not saved (%s): no ESP device", why);
 		return;
 	}
-	if (mount(dev, ESP_DIR, "vfat", 0, NULL)) {
-		mark("launcher log FAIL not saved (%s): mount %s: %s", why, dev, strerror(errno));
+	int e = mount(dev, ESP_DIR, "vfat", 0, NULL) ? errno : 0;
+	if (e == EBUSY && update_runs()) {
+		g_log_waits = why;
+		mark("launcher log waits (%s): %s is held by an update or by the writing of the fonts (%s)", why, dev, UPDATE_LOCK);
+		return;
+	}
+	const int held = e == EBUSY && !mount(dev, ESP_DIR, "vfat", MS_RDONLY, NULL);
+	if (held && (e = mount(NULL, ESP_DIR, NULL, MS_REMOUNT, NULL) ? errno : 0))
+		umount(ESP_DIR);
+	if (e) {
+		mark("launcher log FAIL not saved (%s): mount %s: %s", why, dev, strerror(e));
 		return;
 	}
 	mkdir(ESP_DIR "/ARIEL", 0755);
@@ -600,7 +628,8 @@ static void save_launcher_log(const char *why)
 		ok = fsync(f) == 0;
 		close(f);
 	}
-	const int um = umount(ESP_DIR);
+	int um = held ? mount(NULL, ESP_DIR, NULL, MS_REMOUNT | MS_RDONLY, NULL) : 0;
+	um |= umount(ESP_DIR);
 	if (ok && um == 0)
 		mark("launcher log ok ARIEL/launcher.log (%s)", why);
 	else
@@ -1064,7 +1093,9 @@ int main(void)
 			.next = next, .launcher = launcher_held() ? 0 : L.again, .logd = D.again, .started = L.pid > 0 ? L.started : 0,
 			.closing = pending && bringup <= 0, .asked = S.pid > 0 ? asked : 0,
 		};
-		const int64_t until = trial_wake(&S.t, &when, now);
+		int64_t until = trial_wake(&S.t, &when, now);
+		if (g_log_waits && until > now + LOG_AGAIN_MS)
+			until = now + LOG_AGAIN_MS;
 		const int64_t wait = until - now > 0 ? until - now : 1;
 		struct pollfd pf[2 + PB_MAX];
 		pf[0] = (struct pollfd){ .fd = sfd, .events = POLLIN };
@@ -1136,6 +1167,8 @@ int main(void)
 				}
 			}
 		}
+		if (g_log_waits && !update_runs())
+			save_launcher_log(g_log_waits);
 		if (S.restart && !pending)
 			pending = SIGTERM;
 		S.restart = 0;
