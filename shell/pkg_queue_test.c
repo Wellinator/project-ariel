@@ -486,7 +486,7 @@ static bool t_failed(void)
 	if (r.last.reason != PKG_R_DAMAGED || r.state != PKG_ST_READY || there.last.reason || new.last.reason)
 		return no_("\"%s\"; on another drive \"%s\", another file \"%s\"", pkg_reason_word[r.last.reason], pkg_reason_word[there.last.reason], pkg_reason_word[new.last.reason]);
 	hold = true;
-	if (ask("a.pkg", "PPSA00001", 0, "console", "-1|io 5 x"))
+	if (ask("a.pkg", "PPSA00001", 0, "console", "-1|no-space 5000 70"))
 		return false;
 	r = row("a.pkg", ""), pkg_queue_mark(&q, &r, 0);
 	if (r.last.reason || r.state != PKG_ST_QUEUED)
@@ -495,8 +495,8 @@ static bool t_failed(void)
 	if (!until_ends(2))
 		return false;
 	r = row("a.pkg", ""), pkg_queue_mark(&q, &r, 0);
-	if (r.last.reason != PKG_R_IO || r.last.io != 5 || r.last.remove)
-		return no_("the second time: \"%s\" %d", pkg_reason_word[r.last.reason], r.last.io);
+	if (r.last.reason != PKG_R_NO_SPACE || r.last.needed != 5000 || r.last.free != 70 || strcmp(r.last.location, "place console") || r.last.remove)
+		return no_("the second time: \"%s\" on \"%s\", %llu of %llu", pkg_reason_word[r.last.reason], r.last.location, r.last.free, r.last.needed);
 	pkg_queue_forget(&q);
 	r = row("a.pkg", ""), pkg_queue_mark(&q, &r, 0);
 	for (unsigned i = 0; i < PKG_QUEUE_MAX + 3; i++) {      /* more than are kept: the oldest go */

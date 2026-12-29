@@ -241,12 +241,13 @@ Added on 2026-12-29 for the UI track's drawing:
 
 - `pkg_view.count`, one for each source as `at`: `known`, how many packages, and `more` (there are more than the list takes). A source not shown is
   counted once each time the page opens, and with the page closed once from when its drive is there (`pkg_list_closed_turn`), by its files' names, refused ones included; draw no number while it is not `known`.
-- `pkg_row.last`: how the last job of that file failed (the reason, `io`, `maybe`, and `remove` when it was its deletion); reason 0: it did not. The row's `state` stays
+- `pkg_row.last`: how the last job of that file failed (the reason, `io`, `maybe`, its `location`, `needed` and `free` with `no-space`, and `remove` when it was its deletion); reason 0: it did not. The row's `state` stays
   what it is, so it can be asked for again. It goes when that is done, when the file is another, and when the page closes (`pkg_queue_forget`); a job that fails while it is closed shows when it opens.
 - `pkg_queue_needed`: the bytes the queue still takes of a location. A package that does not fit in what is left is refused at once, `no-space`: needed are
   its size and that sum, `free` is the location's. A job can still end in `no-space`: something else may fill the drive.
 - `win` of a job that ended `done`, an install or a deletion: `at` is not 0 when the drive was not closed after the work. `copy_run.h copy_window_text` makes the line, as for
   a copy in Storage ("... is still open: turn the console off before removing it"): shown in place of the end that went well.
+- `unread` of the location's view: the setting is there and could not be read, so no place is chosen; else a place that is not there is a drive that is missing.
 - `target` of a job and of a location says which kind of place it is: `console`, `ext1` (the internal SSD), `usb0` to `usb7`; empty when there is none.
 
 The jobs are handed over as an array in the queue's order: the running one first, then the `queued` ones; a job's index among the `queued` is its place.

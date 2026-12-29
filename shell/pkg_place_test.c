@@ -464,7 +464,7 @@ static bool t_absent(void)
 	if (!settle() || !set("usb0"))
 		return false;
 	pull(0);
-	if (!settle() || !now_is("", PKG_PLACE_MISSING) || strcmp(l.view.now.name, PKG_LOC_GONE) || !file_is("location exfat 000000A1\n"))
+	if (!settle() || !now_is("", PKG_PLACE_MISSING) || strcmp(l.view.now.name, PKG_LOC_GONE) || l.view.unread || !file_is("location exfat 000000A1\n"))
 		return false;
 	plug(0, "b", "exfat", "/dev"), plug(1, "f", "vfat", "/proc");           /* and one with its serial and another file system */
 	if (!settle() || !now_is("", PKG_PLACE_MISSING))
@@ -688,9 +688,9 @@ static bool t_unread(void)
 	sh("mkdir -p %s/system_data/priv/arielos", top);
 	unread();
 	restart();
-	if (!settle() || !now_is("", PKG_PLACE_MISSING) || strcmp(l.view.now.name, PKG_LOC_UNREAD) || l.view.at != -1)
+	if (!settle() || !now_is("", PKG_PLACE_MISSING) || strcmp(l.view.now.name, PKG_LOC_UNREAD) || l.view.at != -1 || !l.view.unread)
 		return false;
-	if (!set("ext1") || !now_is("ext1", PKG_PLACE_YES) || !file_is("location ext1\n"))
+	if (!set("ext1") || l.view.unread || !now_is("ext1", PKG_PLACE_YES) || !file_is("location ext1\n"))
 		return false;
 	l.write = &fails;
 	const enum pkg_reason r = pkg_loc_set(&l, &io, *choice("console"));
