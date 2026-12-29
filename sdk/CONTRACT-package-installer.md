@@ -139,8 +139,8 @@ The texts. **Approved by the author, 2026-12-29**: the question with the preview
 | `io <number>` | <file> was not deleted: a read or write error (io <number>). |
 | `io <number>` with `maybe` | Deleting <file> did not finish. Look in the list: it may still be there. |
 
-**Not approved yet**, both in the launcher now: Storage's refusal while an install runs, "<name> is installing: one at a time", and the one of a title kept on the internal SSD
-while a package is installed there, "<name> is installing on the internal SSD: try again when it ends" (with a title kept open: "close the open title first").
+**Approved by the author, 2026-12-29**, both in the launcher: Storage's refusal while an install runs, "<name> is installing: one at a time", and the one of a title kept on the internal SSD
+while a package is installed there, "<name> is installing on the internal SSD: try again when it ends" (with a title kept open: "close the open game first").
 
 ## 6. The reasons, with their texts
 

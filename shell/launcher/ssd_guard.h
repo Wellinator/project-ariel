@@ -72,7 +72,7 @@ static inline bool ssd_play_refused(const struct ssd_win *w, const struct copy_r
 	if (w->sweep)
 		snprintf(out, n, COPY_SWEEP_TOAST);
 	else if (w->install)
-		snprintf(out, n, "%.90s is installing on the internal SSD: %s", name, paused ? "close the open title first" : "try again when it ends");
+		snprintf(out, n, "%.90s is installing on the internal SSD: %s", name, paused ? "close the open game first" : "try again when it ends");
 	else
 		snprintf(out, n, "%.90s is being deleted from the internal SSD: %s", name, paused ? "close the open title first"
 		                                                                                   : "try again in a moment");

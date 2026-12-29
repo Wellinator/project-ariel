@@ -28,10 +28,11 @@ Location setting and the Package Installer's state for both formats; the landing
 - [x] **P5** (2026-12-28): `sdk/PROPOSAL-pkg-install.md`, every point decided by the author.
 - [ ] **Patches of a title kept as a package:** `launcher/title_tune.h` knows a title by the files of its folder, and a package's are inside it: read from the code (not
       run), such a title starts with no Patches rows. To decide: look at them while it is mounted, or when it is installed.
+- **Nothing new enters this version** (the author, 2026-12-29): add-ons, updates and the Patches of a packaged title come after it lands. Of a review, what loses data, hangs or misleads is fixed; the rest is recorded.
 - [ ] **Before landing:** `slow_drive_test` fails on a busy PC, on `main` as here (2026-12-29: 4 of 4 on each under the same load, 6 of 6 passed here with it quieter): run the
       full check with the PC free. One failure of `copy_test.sh` section 12 ("the first line, the total and the states of a copy") was seen now and then: the test's own random image, fixed in `fd3f5aa`.
       **The wiring** (`shell/launcher/pkg_wire.h`): written 2026-12-29, to be reviewed; no page calls it yet (the UI track; its calls: the contract, section 9). Open in it:
-      - two texts to be approved by the author (contract, section 5): "<name> is installing: one at a time", and the refusal of a title on the internal SSD during an install there. No text for a cancel
+      - no text for a cancel
         that cannot be, nor for a setting that could not be written;
       - an install on the internal SSD keeps the launcher off it from its beginning to its end (`ext1-write` takes it off at both): no new title is seen meanwhile, on any storage, and a title kept there does not start. To shorten it, the
         guard would have to be let go in the middle and taken again before the end (not studied);
