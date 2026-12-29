@@ -1,6 +1,6 @@
 #!/bin/sh
-# ArielOS: a title's exFAT disk image mounted read only, and unmounted (sdk/PROPOSAL-pkg-install.md
-# 2C, step P4a). The PS5 keeps an installed title as one image and mounts it at
+# ArielOS: a title's exFAT disk image or package mounted read only, and unmounted (sdk/PROPOSAL-pkg-install.md
+# 2C, steps P4a and P4b). The PS5 keeps an installed title as one image and mounts it at
 # /mnt/sandbox/pfsmnt/<title id>-app0 (research/storage-layout-spec.md section 2, rank 4); the same
 # place here.
 #
@@ -9,10 +9,14 @@
 #
 # <name>: the title id, or any other name of letters, digits, '_' and '-' (32 at most), such as the
 # one an installer reads a source image under. Exit 0: done; else refused or failed, the reason in one
-# line on stderr, nothing left mounted: 2 not an exFAT image, 3 a cut or damaged one, 1 anything else (ariel_copy's
-# "install" tells them apart by these).
+# line on stderr, nothing left mounted: 2 not an exFAT image or a package Ariel knows, 3 a cut or damaged one, 1 anything
+# else (ariel_copy's "install" tells them apart by these).
 #
-# Refused before anything is mounted: a file that is not regular, an image whose boot sector is not
+# A package (its first four bytes: research/pkg-install.md section 3) is mounted by pkg-mount, which has the rest of this
+# to itself (system/pkg_mount.c): a server of its own stays until the unmount and holds the lock $RUN/<name>. A mount
+# whose server is gone is undone here, by -u and by the next mount of that name.
+#
+# An exFAT image: refused before anything is mounted: a file that is not regular, one whose boot sector is not
 # exFAT's, and a cut one, whose file is shorter than its volume. The kernel does not promise to see
 # the last: its missing end would be read errors while the title runs. The fields (Microsoft, "exFAT
 # file system specification", section 3.1): the name "EXFAT   " at 3, VolumeLength in sectors at 72
@@ -27,6 +31,7 @@
 LOG=/run/ariel/init.log
 LOCK=/run/ariel/image-mount.lock
 TOP=/mnt/sandbox/pfsmnt
+RUN=/run/ariel/pkg-mount
 
 say() { echo "ARIEL-IMAGE: $*" >> "$LOG" 2>/dev/null; }
 refuse() {
@@ -41,6 +46,19 @@ mounted() {
     while read -r src at type opts rest; do
         [ "$at" = "$1" ] && echo "$src $type $opts"
     done < /proc/mounts
+}
+# a package at $mp whose server is gone: every use of it fails, so it is detached even while something holds it
+gone() {
+    case "$(mounted "$mp")" in *" fuse.ariel-pkg "*) flock -n "$RUN/$name" true 2>/dev/null || [ ! -e "$RUN/$name" ] ;; *) false ;; esac
+}
+# waits for the package's server to end, $1 tenths of a second at most
+ended() {
+    i=0
+    until flock -n "$RUN/$name" true; do
+        i=$((i + 1)); [ "$i" -le "$1" ] || return 1
+        sleep 0.1
+    done
+    rm -f "$RUN/$name"
 }
 # $2 bytes at $1 of the boot sector as one hex number, the last byte first (little-endian)
 field() {
@@ -65,20 +83,36 @@ flock 9
 
 if [ -n "$undo" ]; then
     [ -n "$(mounted "$mp")" ] || refuse "it is not mounted"
-    if ! e="$(umount "$mp" 2>&1)"; then
+    lazy=""; ! gone || lazy=-l
+    if ! e="$(umount $lazy "$mp" 2>&1)"; then
         case "$e" in
             *": Device or resource busy") refuse "it is in use" ;;
             *) refuse "it could not be unmounted: $(reason "$e")" ;;
         esac
     fi
     rmdir "$mp" 2>/dev/null
-    say "an image unmounted"
+    if [ -e "$RUN/$name" ] && ! ended 30; then
+        kill -9 "$(cat "$RUN/$name")" 2>/dev/null
+        ended 20 || refuse "unmounted, but the package's server does not end: its drive does not answer"
+    fi
+    say "an image unmounted${lazy:+; its server had ended before}"
     exit 0
 fi
 
 case "$img" in /*) ;; *) img="./$img" ;; esac      # never an option of od or ls
 [ -f "$img" ] && [ -r "$img" ] || refuse "the image is not a file that can be read"
-[ "$(field 3 8)" = 2020205441465845 ] && [ "$(field 510 2)" = aa55 ] || code=2 refuse "not an exFAT image"
+if gone; then
+    umount -l "$mp" && rmdir "$mp"
+    say "a package's mount whose server had ended: undone"
+fi
+case "$(field 0 4)" in
+    544e437f | 4849467f | 48494c7f)         # "\x7fCNT", "\x7fFIH", "\x7fLIH"
+        [ -z "$(mounted "$mp")" ] || refuse "the name is already mounted"
+        mkdir -p "$TOP" || refuse "the mount point could not be made"
+        # in this program's place, with its lock: killed, it is pkg-mount that is killed
+        exec "${0%/*}/pkg-mount" "$img" "$name" ;;
+esac
+[ "$(field 3 8)" = 2020205441465845 ] && [ "$(field 510 2)" = aa55 ] || code=2 refuse "not an exFAT image or a package"
 shift_="$(field 108 1)"; shift_=$((0x$shift_))
 [ "$shift_" -ge 9 ] && [ "$shift_" -le 12 ] || code=2 refuse "not an exFAT image (its sector size)"
 sectors=$((0x$(field 72 8)))
@@ -92,6 +126,7 @@ size="$5"
 [ -z "$(mounted "$mp")" ] || refuse "the name is already mounted"
 
 mkdir -p "$mp" || refuse "the mount point could not be made"
+rm -f "$RUN/$name"      # of a package once mounted under this name and killed: PID 1 would take it for this one's
 if ! e="$(mount -t exfat -o loop,ro,nosuid,nodev,iocharset=utf8 "$img" "$mp" 2>&1)"; then
     rmdir "$mp" 2>/dev/null
     case "$e" in

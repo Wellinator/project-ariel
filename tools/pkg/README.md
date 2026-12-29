@@ -26,7 +26,8 @@ python -I tools/pkg/pkgread_test.py --control   # one rule removed at a time: it
 
 Opens the encrypted image of a **community** package and reads its files in place: nothing is unpacked or written.
 It is in `system/libs/` because `/app0` is served there (`kernel_file.c`) and `ariel-run` already links the only library
-it needs, OpenSSL's `libcrypto` (AES-128-XTS, SHA-256, SHA3-256, HMAC). No program of the image uses it yet.
+it needs, OpenSSL's `libcrypto` (AES-128-XTS, SHA-256, SHA3-256, HMAC). In the image, `pkg-mount` uses it and the next two
+(`os/README/storage/disk-images.md`).
 
 ```
 make -C system pkg_outer && ./system/pkg_outer <file> [--passcode <32 characters>] [--verify] [--files] [--names] [--read]
@@ -46,13 +47,13 @@ make -C system check-pkg-image        # test_pkg_image: packages it builds itsel
 - **Two public packages** (F4 and F5 of the document's section 3), by hand on 2026-12-29: both open with the default
   passcode and are refused with one character changed. `--verify`: F4 205 of 207 blocks (the other two are the superblock, which has
   its own digest, and the zero block no inode uses), F5 28 of 28.
-- **Not seen on a real file:** a clear image, new crypt, indirect blocks past the first level, a folder over one block. The test covers
+- **Not seen on a real file:** a clear PS4 image, new crypt, indirect blocks past the first level, a folder over one block. The test covers
   them on packages written from the same document, so it cannot see a mistake of the document.
 
 # The game's files (`system/libs/pkg_files.c`)
 
-Lists and reads the files inside `pfs_image.dat`, in place: PS4 (PFSC, zlib) and PS5 (`naps_pkg_layout.dat`, Kraken). Made for `/app0`,
-which does not use it yet: one index opened once and shared, one reader per thread, any byte range, only the touched blocks unpacked.
+Lists and reads the files inside `pfs_image.dat`, in place: PS4 (PFSC, zlib) and PS5 (`naps_pkg_layout.dat`, Kraken). `/app0` meets it
+through `pkg-mount`: one index opened once and shared, one reader per thread, any byte range, only the touched blocks unpacked.
 
 ```
 ./system/pkg_outer <file> --files     # counts only: files, folders, bytes, blocks of each sort. No name
@@ -62,20 +63,23 @@ make -C system check-pkg-files        # test_pkg_files: PS4 and PS5 packages it 
 ```
 
 - **Needs zlib** (`-lz`), for PS4 only. The image already has it (zlib 1.3.2, `BR2_PACKAGE_ZLIB`); the dev container has zlib-ng's
-  compatible one. When `ariel-run` links this, `ariel-run.mk` must name `zlib` in its dependencies.
+  compatible one.
 - **Paths** answer as `/app0` does today (`kernel_file.c`): each part exact first, then the one name equal but for ASCII case; two
   such names are no answer. Lookup is a binary search in each folder.
 - **Memory:** the block table stays as the file has it. For 216 GB in 824,000 blocks and 286,000 files: 16 MB of names (measured) and 9 to 16 MB
-  of table on PS5, 26 MB on PS4 (computed); 48 MB more while it opens. Each reader: 2.8 MB on PS5, 0.6 MB on PS4.
+  of table on PS5, 26 MB on PS4 (computed); some 70 MB more while it opens (computed). Each reader: 2.8 MB on PS5, 0.6 MB on PS4.
 - **Checked at the open:** the whole block table, in one walk; then the inodes and folders. Files that together claim more than the image holds are
-  refused, and so is an open that needs more work than 1 GiB plus the image's size (Ariel's own bound).
-- **Refused, each with its name:** a shuffled block, more than one key, a predictor, any bit no source names, a gap the starts do not
-  name, a read inside a gap, an inner file marked compressed, bytes after a zlib stream, an inode named twice.
+  refused, and so is an open that unpacks and copies more than 2 GiB plus the image's size, or reads more than 4,096 outer blocks and 4 for each the
+  image has, or a unit of 256 KiB where 256 records or more begin (Ariel's own bounds; known writers put at most 32 there).
+- **Gaps** of the PS5 table read as zeros. Where they may be: the document, 8.7 step 8.
+- **Refused, each with its name:** a shuffled block, more than one key, a predictor, any bit no source names, a hole the starts do not
+  bound, a one-byte block that is not zeros, a repeat of a block of another size, an inner file marked compressed, bytes after a zlib stream, an inode named twice.
 - **The two public packages,** by hand on 2026-12-29: F4 11 folders and 82 files, 199 stored blocks; F5 5 folders and 7 files, 7 stored, 11 Kraken and 36
   one-byte blocks. Every file reads. The counts include the image's own tables; the game's are 9 and 81, 3 and 4.
 - **Speed, one thread,** i7-7700K under WSL2, 356 MB of libraries packed by the test (2.9 to 1; PS4 2.6 to 1): 371 MB/s of output on PS5, 387 on PS4. PS5: 67% of the
   time in the decoder and copies, 30% in the digests, 2% in decryption. Not measured on the board.
-- **Not seen on a real file:** zlib blocks, gaps, repeated blocks without a size, indirect blocks, folders over one block.
+- **A PS5 game of 6.9 GB** (G6 of the document), the same day: clear with the marker, 301 folders and 1,096 files, all read (6,894,654,552 bytes); 28 gaps, none inside a file.
+- **Not seen on a real file:** zlib blocks, repeated blocks without a size, indirect blocks, folders over one block.
 
 # The Kraken decoder (`system/libs/kraken.c`)
 

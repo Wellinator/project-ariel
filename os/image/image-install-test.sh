@@ -112,7 +112,7 @@ chmod +x "$r/init"
 kvm=(); [ -w /dev/kvm ] && kvm=(-enable-kvm)
 timeout 150 qemu-system-x86_64 -machine q35 "${kvm[@]}" -m 1024 -smp 2 -cpu max -nographic -no-reboot -nic none \
     -device qemu-xhci,id=xhci -drive if=none,id=stick,format=raw,file="$w/usb.img" -device usb-storage,bus=xhci.0,drive=stick \
-    -kernel "$out/images/bzImage" -initrd "$w/i.cpio" -append "console=ttyS0 quiet panic=-1" < /dev/null > "$w/log" 2>&1 || true
+    -kernel "${IMAGE_KERNEL:-$out/images/bzImage}" -initrd "$w/i.cpio" -append "console=ttyS0 quiet panic=-1" < /dev/null > "$w/log" 2>&1 || true
 tr -d '\r' < "$w/log" | grep -aoE "(PASS|FAIL|END) image-install.*" > "$w/res" || true
 cat "$w/res"
 want=10

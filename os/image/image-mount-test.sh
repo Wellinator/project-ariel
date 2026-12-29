@@ -7,6 +7,7 @@
 #   image-mount-test.sh [OUT]    in the builder container; OUT: a finished build, only read
 #                                (default /build/arielos)
 #   IMAGE_MOUNT=<file>           another script in place of the overlay's
+#   IMAGE_KERNEL=<bzImage>       another kernel than the build's
 #
 # The exFAT image is made here (mkfs.exfat, 8 MiB) and filled by the guest: an eboot.bin of 3 MiB, sce_sys, an
 # empty file, a name that is not ASCII. Judged, on a tmpfs:
@@ -114,7 +115,7 @@ chmod +x "$r/init"
 (cd "$r" && find . | cpio -o -H newc 2>/dev/null) > "$w/i.cpio"
 kvm=(); [ -w /dev/kvm ] && kvm=(-enable-kvm)
 timeout 150 qemu-system-x86_64 "${kvm[@]}" -m 1024 -smp 2 -cpu max -nographic -no-reboot -nic none \
-    -kernel "$out/images/bzImage" -initrd "$w/i.cpio" -append "console=ttyS0 quiet panic=-1" < /dev/null > "$w/log" 2>&1 || true
+    -kernel "${IMAGE_KERNEL:-$out/images/bzImage}" -initrd "$w/i.cpio" -append "console=ttyS0 quiet panic=-1" < /dev/null > "$w/log" 2>&1 || true
 tr -d '\r' < "$w/log" | grep -aoE "(PASS|FAIL|END) image-mount.*" > "$w/res" || true   # the first line follows the firmware's escape codes
 cat "$w/res"
 want=29

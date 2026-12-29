@@ -100,6 +100,16 @@ The entries:
   executable (`eboot.bin`) and every asset are inside, so nothing of the title's code can be read
   before the image is decrypted.
 
+**The container's own files: names and digests** (observed on 2026-12-29 on the two public packages of
+`research/pkg-image-format.md` section 3, F4 and F5; no source read says it, no other package was looked at):
+
+| What | Where | Seen |
+|---|---|---|
+| A file's name | row `+0x04`: its place in entry `0x200`, a table of names ending in a zero byte; 0 = no name | F4: `param.sfo`, `icon0.png`, `save_data.png`, three PlayGo files. F5: `param.json`, `playgo-chunk.dat`, `playgo-hash-table.dat`, `playgo-ficm.dat` |
+| A digest for each entry | entry `0x1`: 32 bytes a row, in the table's order; its own row's are zeros | SHA-256 on F4 (14 of 14 rows match), SHA3-256 on F5 (10 of 10) |
+
+So the ids of `pic0.png` and `pic1.png` are not needed: the name says it. `system/libs/pkg_entries.c` reads both tables.
+
 What this means for the plan: the library entry (name, icon, background, sound) can be built
 from the clear entries alone, without the image; the install proper needs the image's
 decryption (P3) and its file system (P4).

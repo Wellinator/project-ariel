@@ -90,7 +90,7 @@ copies the tree while it runs, so a file edited meanwhile may or may not be in t
 not seen). A failed build leaves none. The inputs: `os/` (its README files
 excepted), `sdk/`, the launcher package's sources (`shell/`, `tests/graphics`, `tests/perf`,
 `tests/compute`, `tools/fontc`, `tools/asb_pack.py`, `tools/texc/tex_pattern.h`, the
-`system/libs` headers and the `system/libs` sources `shell/Makefile` names), tracked and untracked
+`system/libs` headers and the `system/libs` sources `shell/Makefile` names; `pkg-mount`'s sources and its test's writer), tracked and untracked
 files git does not ignore, Markdown excluded, and the builder image's id. A PASS writes that hash to
 `/build/arielos/ariel-test-pass` (any other result removes it). `test` is skipped, naming the stamp,
 only when the tree's hash now, the image's and the stamp's are equal. Not in the hash: the rest of
@@ -162,6 +162,7 @@ while open. A refusal names the folder to remove if no build runs. Docker Deskto
 | `image/image-install-test.sh` | in QEMU, a disk image installed by `ariel_copy`, started and ended as the launcher does (`storage/disk-images.md`) |
 | `image/stuck-drive-test.sh` | in QEMU, a USB drive that stops answering (its I/O throttled to 1 byte a second): the restart keeps what is on `/user`, `ext1-write end` ends; two disk images left mounted do not keep `/user` or the drive busy (judgement 27; alone: `stuck-drive-test.sh IMAGE [DIR]` in the builder, DIR's files in place of the image's) |
 | `image/image-mount-test.sh` | in QEMU, `image-mount` with the build's kernel and busybox: an exFAT disk image mounted read only and unmounted, the damaged ones refused, two controls (run by `test` after the boot test; alone: `image-mount-test.sh [OUT]` in the builder) |
+| `image/pkg-mount-test.sh`, `image/pkg-make.c`, `image/pkg-try.c` | in QEMU, a community package mounted by `image-mount` and `pkg-mount` (built from this tree with the build's compiler), the server killed, damaged and refused packages, PID 1's unmount, three controls; the writer of its packages and the program that reads them as a title does (run by `test` after `image-mount-test.sh`; `IMAGE_KERNEL=<bzImage>` in the three tests: another kernel than the build's; `storage/disk-images.md`) |
 | `br2-external/board/arielos/busybox.fragment` | busybox's settings over Buildroot's own: `sync -f` |
 | `image/nvme-disk.py` | the GPT of the QEMU test's emulated NVMe disk (judgement 16) |
 | `image/btrfs-subvol.c` | the QEMU test's subvolume maker (`BTRFS_IOC_SUBVOL_CREATE`), built static in the builder and run in the preparation boot's guest to shape the btrfs stand-ins like Bazzite's volume (judgement 16, `sdk/PROPOSAL-nvme-games.md` step 3); never in the image |

@@ -28,6 +28,7 @@
 # (sdk/), and the test's own files under os/ (qemu-test.sh, first-boot-check.py, disk-grown.py,
 # nvme-disk.py...). So the list is: os/ (its README files excepted), sdk/, the launcher package's
 # folders, and the builder image. Markdown files anywhere are excluded (no package reads one).
+# pkg-mount-test.sh builds pkg-mount and its packages from system/: those sources are in it too.
 # Not in it, on purpose: system/ outside those headers and sources (ariel-run: installed in the
 # image, never run by the QEMU test; its bytes are judged by the selftest, checks 10-12j and 16).
 # Its controls are in os/image/test-stamp-test.sh (os/build.sh selftest, 22).
@@ -41,6 +42,7 @@ pathspecs() {      # ROOT: git pathspecs of the inputs
     local root="$1" c
     printf '%s\n' os ':(exclude)os/README' ':(exclude)os/README.md' sdk shell tests/graphics \
         tests/perf tests/compute tools/fontc tools/asb_pack.py tools/texc/tex_pattern.h \
+        system/pkg_mount.c ':(glob)system/libs/pkg_*.c' system/libs/kraken.c 'system/test_pkg_*' system/test_kraken.c \
         ':(glob)system/libs/*.h' ':(exclude,glob)**/*.md'
     # The system/libs sources the launcher compiles in (shell/Makefile, e.g. PAD_CTL_SRC).
     if [ -f "$root/shell/Makefile" ]; then

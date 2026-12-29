@@ -324,6 +324,7 @@ __pycache__/
 /system/test_build_stamp
 /system/test_build_stamp*.log
 /system/pkg_outer
+/system/pkg-mount
 /system/test_pkg_image
 /system/test_pkg_image.log
 /system/test_kraken

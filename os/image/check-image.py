@@ -583,6 +583,7 @@ def main():
             "etc/arielos-version", "dev/console", "etc/mdev.conf", "usr/lib/arielos/usb-mount",
             "usr/lib/arielos/find-label", "usr/lib/arielos/ext1-mount",
             "usr/lib/arielos/ext1-write", "usr/lib/arielos/usb-write",
+            "usr/lib/arielos/image-mount", "usr/lib/arielos/pkg-mount",
             "usr/lib/arielos/bringup", "usr/lib/arielos/wgp-check", "usr/lib/arielos/live-layout",
             "usr/lib/arielos/launcher-stand-in",
             "etc/arielos-login", "usr/lib/arielos/login-hint", "usr/bin/ariel-update"]

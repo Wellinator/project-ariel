@@ -114,7 +114,8 @@ from the source drive, which is what ShadowMountPlus does, not the PS5's install
 - **2C (decided 2026-12-28, for images and packages alike): copy the package whole to the Installation Location, mount its image when the
   title runs.** The PS5's model. An exFAT image needs only a loop device, which the image's kernel has. A package needs a
   reader of its own under `/app0`: Linux has no driver for its file system, and a PS5 image can be packed in Kraken
-  blocks (LibProsperoPKG section 3.3), which the CPU would unpack while the title runs: cost not measured.
+  blocks (LibProsperoPKG section 3.3), which the CPU unpacks while the title runs. Since 2026-12-29 that reader is a real
+  mount at the PS5's place, `pkg-mount` (P4b), so `/app0` and every library see a folder: `os/README/storage/disk-images.md`.
 - 2A (not taken; it was proposed as a first step for packages): unpack into a title folder, through `ariel_copy`'s machinery. Works with the
   library, Delete and Storage as they are, and is the deviation already accepted for installed titles
   (`docs/PS5-ALIGNMENT.md`, "plain folders where the console mounts images"): a title sees only `/app0`. It uses the
@@ -165,6 +166,9 @@ Only Package Installer is in the first version. The other stock entries of the P
   `ariel_copy install` ends with `unknown-format`, `damaged`, `no-space`, `source-gone`, `cancelled`, `io`, and `exists` for
   `already-installed`; also `not-a-title`, `busy`, `outside`, `read-only`, `too-large-for-fat32` (`shell/README.md`).
   In the PC reader a disk image has its own verdict `contents-not-read`.
+- **Locked** (decided 2026-12-29): a row whose verdict is `encrypted-store` or `encrypted-image` carries `locked`; the UI
+  draws a padlock in the corner of its icon. The row stays in the list, with its name and icon when they can be read, and gives its
+  reason when chosen. No other refusal (damaged, update, add-on) has the padlock.
 - **Job**: `queued`, `checking`, `installing` (bytes done / total, file), `finishing`, `done`, `cancelled`,
   `failed <reason>`. One job at a time, paused while a title runs, as the copy (`sdk/PROPOSAL-title-copy.md` 3A).
 - **Reasons**: `encrypted-store`, `encrypted-image`, `damaged`, `incomplete-split`, `unknown-format`, `update-not-supported`,
@@ -185,14 +189,15 @@ Only Package Installer is in the first version. The other stock entries of the P
 | P2 | The reader on the PC (`tools/pkg/`): header, kind, name, icon, verdict | the ten files give the table above; controls: wrong magic, cut table, entry past the end, each refused |
 | P3 | (the outer image: `system/libs/pkg_image.c`, 2026-12-29, `tools/pkg/README.md`; open: what `pfs_image.dat` holds) Open the image of a community package, PS4 and PS5 | the opened image has a valid file table; controls: a wrong key and a store-marked header, each refused |
 | P4a | (P4a-1, `image-mount`, P4a-2, the shutdown unmounts them, and P4a-3, `ariel_copy install` and the title's start and end: 2026-12-28; open: the screen, the Installation Location setting and the board; `os/README/storage/disk-images.md`) An exFAT disk image: copied whole, mounted read only when the title runs (loop device) | an image made for the test: the mounted tree equals its listing and sizes; control: a cut image refused |
-| P4b | The package image (clear, or opened by P3): walk and read in place, under `/app0` | a package made for the test; control: a damaged inode refused |
+| P4b | (the files listed and read, `system/libs/pkg_files.c`, and mounted while the title runs, `system/pkg_mount.c`: 2026-12-29; open: `ariel_copy install` of a package, the board, a real title) The package image (clear, or opened by P3): walk and read in place, under `/app0` | a package made for the test; control: a damaged inode refused |
 | P5 | This proposal approved | the author |
 | P6 | The board: install, list, start, cancel, delete, pulled drive | the author, one test at a time |
 | later | updates; add-ons; mounting on the source drive (2B); network | own proposals |
 
 ## Deviations to record
 
-Ariel's own error reasons; disk images accepted; a reader of Ariel's own under `/app0` instead of a mounted package image; the folders scanned.
+Ariel's own error reasons; disk images accepted; the package image mounted by a program of Ariel's own, its blocks
+unpacked by the CPU; the container's files shown in `sce_sys`; the folders scanned.
 
 ## To decide (all decided)
 
@@ -201,7 +206,7 @@ Ariel's own error reasons; disk images accepted; a reader of Ariel's own under `
 3. ~~Where~~: **3A**, the Installation Location setting, decided 2026-12-28.
 4. ~~Sources~~: **4A**, the drive's root and `/data/pkg` (our reading of "pasta raiz e demais"), decided 2026-12-28.
 5. ~~Debug Settings~~: **5A**, an item of its own in Settings, always visible, decided 2026-12-28.
-6. ~~Order~~: **6A**, base titles first, decided 2026-12-28.
+6. ~~Order~~: **6A**, base titles first, decided 2026-12-28; add-ons before updates since 2026-12-29.
 7. ~~Disk images~~: exFAT images are installable too, decided 2026-12-28 (an addition to the PS5's menu).
 8. ~~Where the files came from~~: closed 2026-12-28. The author: some packages were made with homebrew tools from his
    backups, others by the community; he does not say which and supplies no backups. Community packages are supported as a format; Ariel cannot tell
