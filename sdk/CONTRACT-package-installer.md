@@ -1,6 +1,6 @@
 # Contract for the UI track: Debug Settings and the Package Installer
 
-Status: **draft for the author's review, 2026-12-29** (he approved writing it; it goes to the UI track after he has read it).
+Status: **approved by the author, 2026-12-29** ("concordo": the five points of section 10 as recommended).
 The decisions behind it: `sdk/PROPOSAL-pkg-install.md` and `docs/DECISIONS.md`. This document gives state, rules, texts and
 examples. **It has no layout**: the drawing, the motion and the final place of every item are the UI track's (`DESIGN.md`).
 
@@ -10,10 +10,10 @@ Names, sizes and titles in the examples are invented.
 
 | Part | State on 2026-12-29 |
 |---|---|
-| Opening a package, its files, its kind, its verdict (`system/libs/pkg_*.c`) | done, reviewed, except the kind (with the next row); read on the board |
+| Opening a package, its files, its kind, its verdict (`system/libs/pkg_*.c`) | done, reviewed; read on the board |
 | `ariel_copy install <file> <storage>` for an exFAT image | done, reviewed; never run on the board |
-| The same for a `.pkg` | being tested; then its review |
-| The mount when the title starts | done; the review's fix is being tested; needs an image with FUSE |
+| The same for a `.pkg` | done, reviewed; never run on the board |
+| The mount when the title starts | done, reviewed; needs an image with FUSE; never run on the board |
 | The list, `launcher/pkg_list.h` | written, reviewed and corrected, tested on the PC; not wired in the launcher |
 | `launcher/pkg_queue.h` (the queue), the Installation Location setting | **not written**: the names and fields below are the plan. The UI can start from them with a stand-in; a change is told to the UI track before it is made |
 | Add-ons, then updates | after the first version |
@@ -58,6 +58,7 @@ A drive that stops answering keeps its rows, and the source says so (`not-answer
   another package: the focus follows the file.
 - **`refused`** rows stay in the list and can take the focus: choosing one gives the reason. They never start anything.
 - **A row with `io`** was not read because of the drive or of time; it is looked at again when the page is opened again.
+  A file whose entry on the drive is damaged, so that not even its size can be read, has no row.
 - **Changing the source** while a drive does not answer can leave the new source empty for up to 15 s: the list says `known` is false, which is not "no packages".
 - **`installed`**: a base title whose id is already installed, in any version, on any storage. Choosing it gives the text of `already-installed`.
 - **`ready` is not a promise that every byte is good**: the list opens the package and does not read it whole. Damage further in is found while it is copied.
@@ -105,7 +106,7 @@ A drive that stops answering keeps its rows, and the source says so (`not-answer
 
 ## 6. The reasons, with their texts
 
-The texts are proposed here for the author's approval; the UI track may shorten them to fit, without changing what they say. `<name>` is the row's name.
+The texts are approved by the author (2026-12-29); the UI track may shorten them to fit, without changing what they say. `<name>` is the row's name.
 
 | Reason | When known | Text |
 |---|---|---|
@@ -199,7 +200,9 @@ struct pkg_place { char name[48], fs[8]; unsigned long long free; bool missing, 
 What the person can ask: show a source, install a row, cancel a job (running or queued), delete a package's file, set the location. Each
 answers at once with accepted or a reason of section 6.
 
-## 10. For the author to decide
+## 10. Decided by the author, 2026-12-29
+
+Each as recommended.
 
 1. **The texts of section 6 and 7.** Recommended: as written.
 2. **A package with a passcode of its own** (none seen: every package tried opens with the default one). Recommended: not in the first version; it shows as
