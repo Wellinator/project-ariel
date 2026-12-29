@@ -6,6 +6,10 @@ Part of [TODO](../TODO.md). Track `pkg`, decided 2026-12-15 (the author), **open
 `research/pkg-install.md`. Running a PS4 title is a later stage, outside this track (same file,
 section 5).
 
+**The author, 2026-12-29:** the priority is the package (`.pkg`), not the exFAT image. The track lands on `main`
+only when everything is ready for the UI track to start on the screens. Order now: P3, P4b, then the Installation
+Location setting and the Package Installer's state for both formats; the landing comes after them.
+
 - [x] **Analysis and plan** (2026-12-15): title P's PS4 package read (header, 28 entries,
       metadata in clear, PFS image encrypted); plan P0-P7 written (`research/pkg-install.md`).
 - [x] **P0** (2026-12-28): open the track (worktree `D:\BC-250\Project Ariel-pkg`, branch `track/pkg`, hand-off
