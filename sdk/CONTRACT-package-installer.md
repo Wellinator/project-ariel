@@ -15,8 +15,9 @@ Names, sizes and titles in the examples are invented.
 | The same for a `.pkg` | done, reviewed; never run on the board |
 | The mount when the title starts | done, reviewed; needs an image with FUSE; never run on the board |
 | The list, `launcher/pkg_list.h` | written, reviewed and corrected, tested on the PC; not wired in the launcher |
-| The queue, `launcher/pkg_queue.h` | written, tested on the PC; in review; not wired in the launcher |
-| The Installation Location setting; deleting a package's file | **not written**: what is below is the plan. The UI can start from them with a stand-in; a change is told to the UI track before it is made |
+| The queue, `launcher/pkg_queue.h` | written, reviewed, tested on the PC; not wired in the launcher |
+| The Installation Location setting, `launcher/pkg_place.h` | written, tested on the PC; in review; not wired in the launcher |
+| Deleting a package's file | **not written**: what is below is the plan. The UI can start from them with a stand-in; a change is told to the UI track before it is made |
 | Add-ons, then updates | after the first version |
 
 ## 1. The screens, as facts
@@ -71,10 +72,12 @@ A drive that stops answering keeps its rows, and the source says so (`not-answer
 
 - **Choices**: Console storage, each USB drive that can be written, the internal SSD when it is mounted. NTFS is never offered (read only).
 - **Per choice**: its name (as Storage names it today), file system, free bytes, and `can`: `yes`, `read-only`, `not-answering`.
-- **Default**: Console storage on an installed system; `ARIEL-GAMES` on a live disk.
+- **Default**: Console storage on an installed system; `ARIEL-GAMES` on a live disk (Console storage when the disk has none).
 - **The drive that was chosen is not there**: state `missing`. The setting keeps it, and an install is refused with `location-missing`.
   Ariel never installs somewhere else by itself.
-- The drive is remembered by its volume, not by its USB number, which changes when it is plugged in again.
+  Its name is then "The chosen USB drive" (a new text: its old number may be another drive's by now).
+- The drive is remembered by its volume, not by its USB number, which changes when it is plugged in again. Two connected drives with the same serial number: the one chosen stays while it is
+  connected; after that it is `missing` until the person chooses again. Console storage and the internal SSD are remembered as places.
 - The source and the location may be the same drive.
 - The drive in a slot changed while its job runs: the title never goes to another drive; the job ends `location-missing`.
 - Changing the setting affects the next jobs. A queued or running job keeps the location it was given.
@@ -199,8 +202,10 @@ The queue is in `shell/launcher/pkg_queue.h`, which is the truth for its fields:
 location it was given, its state, bytes done and total, needed and free with `no-space`, the reason, `io`, `maybe`), `pkg_queue_add`, `pkg_queue_cancel` (no: it is
 finishing), `pkg_queue_mark` (gives a row of the list its job's state and place), and one end per job from `pkg_queue_turn`, for the notification.
 
-**Not written yet**: the setting. A location is `struct pkg_place` (`pkg_queue.h`): its name, its file system, its free bytes, and `can`: yes, read-only,
-not-answering, missing; and `id`, which the queue needs and the screen does not show.
+The setting is in `shell/launcher/pkg_place.h`, which is the truth for its fields: the choices, each a `struct pkg_place` (its name, its file system, its
+free bytes, `can`: yes, read-only, not-answering, missing; its `id`, which the queue needs and the screen does not show), the one chosen, `known` (false: the
+drives are still being looked at, so `missing` is not shown yet) and `games` (which choice is `ARIEL-GAMES`). `pkg_loc_set` answers at once: accepted, or
+`location-missing`, `read-only`, `io`. Why a drive is read-only is not told.
 
 The jobs are handed over as an array in the queue's order: the running one first, then the `queued` ones; a job's index among the `queued` is its place.
 Two rows can have the same name: a job is matched to its row by `source` and `file`. (These fields: the UI track's reading of 2026-12-29.)

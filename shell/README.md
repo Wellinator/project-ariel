@@ -4799,3 +4799,25 @@ A drive that stops while a file is opened is imitated (an `open` that does not r
 `pkg_queue_test`: 29 tests and 41 controls, no child or descriptor left after each. 21 use a stand-in of `ariel_copy` (the test itself); eight the real one with the
 real `pkg-check`: a package installed, one cancelled in the middle and as it starts, one with a damaged block, the target changed before it is opened and in the middle
 (another folder on another mount: no drive is mounted), the SSD by its file system, and one cut after its swap. Not judged: an exFAT image through the real `ariel_copy`, the board.
+
+### The Installation Location (2026-12-29, `sdk/CONTRACT-package-installer.md` section 4)
+
+`launcher/pkg_place.h`, the state only: no drawing, and `launcher.c` does not use it yet. It gives the `struct pkg_place` that the queue takes.
+
+- **For the page:** `pkg_loc_turn`, once a turn after `slow_turn`, keeps `pkg_loc.view`: the choices, which one is the location (`at`, -1 when it is not there), which one
+  is `ARIEL-GAMES` (`games`), and the location itself (`now`). `known` is false until every storage there was read: `missing` is not to be shown then.
+- **Choices**, in Storage's order and with its names: Console storage, the internal SSD when mounted, each USB drive by its slot. `ARIEL-GAMES` is `USB drive 8`, as in Storage.
+  NTFS is never one. `can` is `read-only` for a drive marked as not closed or a read-only device (`usb-write` refuses it), and for the SSD after `ext1-write` left its BLOCKED file.
+- **Setting:** `pkg_loc_set` with a choice as it was drawn: 0, or `location-missing`, `read-only`, `io` (not written), and then nothing changed. It is `install-location` beside the HUD's files, one line,
+  written as they are (a power cut leaves the old line or the new one). A file that is not one of its lines, whole, is the default.
+- **Which drive:** a USB drive is its file system and its volume's serial, the UUID `blkid` shows, read from the device's first sector once for each mount. Console storage and the internal SSD are
+  remembered as places (`console`, `ext1`), whichever disk is in the console.
+- **Default:** `ARIEL-GAMES` when `/mnt/usb7` is a partition of the disk in `/run/ariel/system-disk`, else Console storage: an installed system, and a live disk too small or too old to have it.
+- **Not there:** `missing`, or `not-answering`; the setting stays and nothing takes its place. The same volume in another slot is found again.
+- **Two volumes with one serial** (a disk copied block by block): the one chosen, or found alone first, while it is mounted. Otherwise none is, `missing`, until one is chosen again.
+  A FAT volume with no serial is the location until it is unmounted.
+- **The menu's thread touches no drive:** one job a second (`docs/slow-drives.md`), for the room and the identity.
+
+`pkg_place_test`: 18 tests and 24 controls, no descriptor left after each. Drives said by a file, one that does not return, the setting's write cut at each step, the place handed to the queue and installed by the real
+`ariel_copy`. One test mounts FAT volumes from loop devices and compares the serial with `blkid`'s; it needs `docker run --privileged` and says `[not run]` without it. Not judged: a mounted exFAT volume (the
+PC's kernel has no exFAT; the serial's place was compared once with `blkid` on an image of `mkfs.exfat`), the board.

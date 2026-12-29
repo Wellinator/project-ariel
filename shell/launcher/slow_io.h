@@ -60,7 +60,8 @@ struct slow_store {
 	bool mounted;
 	unsigned gen;                   /* another number for each mount */
 	unsigned long id;               /* mountinfo's mount ID */
-	char dev[SLOW_DEV];             /* and its source */
+	char dev[SLOW_DEV];             /* its source */
+	char type[16];                  /* and its file system, the kernel's name for it ("exfat") */
 	struct slow_task probe;
 	bool ask;                       /* slow_ask */
 	uint64_t again;                 /* the next probe not before */
@@ -295,7 +296,7 @@ static inline void slow_probe_turn(struct slow_io *io, int k, uint64_t now)
 
 /* ---- the mounts ---- */
 
-struct slow_mount { unsigned long id; char dev[SLOW_DEV]; };
+struct slow_mount { unsigned long id; char dev[SLOW_DEV], type[16]; };
 /* mountinfo's text: "ID parent major:minor root mount-point options [fields] - type source ..." (proc_pid_mountinfo(5));
  * the last line of a mount point is the one seen there. */
 static inline void slow_mounts_parse(const char *text, const char *root, struct slow_mount m[SLOW_N])
@@ -303,7 +304,7 @@ static inline void slow_mounts_parse(const char *text, const char *root, struct 
 	memset(m, 0, sizeof m[0] * SLOW_N);
 	for (const char *l = text; *l;) {
 		const size_t n = strcspn(l, "\n");
-		char line[1024], mp[PATH_MAX], dev[SLOW_DEV] = "";
+		char line[1024], mp[PATH_MAX], dev[SLOW_DEV] = "", type[16] = "";
 		unsigned long id;
 		snprintf(line, sizeof line, "%.*s", (int)(n < sizeof line - 1 ? n : sizeof line - 1), l);
 		l += n + (l[n] == '\n');
@@ -314,9 +315,10 @@ static inline void slow_mounts_parse(const char *text, const char *root, struct 
 			continue;
 		const char *dash = strstr(line, " - ");
 		if (dash)
-			sscanf(dash, " - %*s %127s", dev);
+			sscanf(dash, " - %15s %127s", type, dev);
 		m[k].id = id;
 		snprintf(m[k].dev, sizeof m[k].dev, "%s", dev);
+		snprintf(m[k].type, sizeof m[k].type, "%s", type);
 	}
 }
 static inline void slow_mounts_turn(struct slow_io *io, uint64_t now)
@@ -342,6 +344,7 @@ static inline void slow_mounts_turn(struct slow_io *io, uint64_t now)
 		s->mounted = m[k].id != 0;
 		s->id = m[k].id;
 		snprintf(s->dev, sizeof s->dev, "%s", m[k].dev);
+		snprintf(s->type, sizeof s->type, "%s", m[k].type);
 		s->ask = false;
 		s->again = 0;
 		io->news |= 1u << k;

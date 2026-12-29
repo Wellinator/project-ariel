@@ -148,6 +148,7 @@ desktop.ini
 /shell/title_image_test
 /shell/pkg_list_test
 /shell/pkg_queue_test
+/shell/pkg_place_test
 /shell/lease_test
 /shell/hud_test
 /shell/menu_test
