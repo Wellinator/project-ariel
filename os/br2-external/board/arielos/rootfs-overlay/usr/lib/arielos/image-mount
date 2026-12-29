@@ -66,7 +66,7 @@ if [ -n "$undo" ]; then
     [ -n "$(mounted "$mp")" ] || refuse "it is not mounted"
     if ! e="$(umount "$mp" 2>&1)"; then
         case "$e" in
-            *busy*) refuse "it is in use" ;;
+            *": Device or resource busy") refuse "it is in use" ;;
             *) refuse "it could not be unmounted: $(reason "$e")" ;;
         esac
     fi
@@ -94,7 +94,7 @@ mkdir -p "$mp" || refuse "the mount point could not be made"
 if ! e="$(mount -t exfat -o loop,ro,nosuid,nodev,iocharset=utf8 "$img" "$mp" 2>&1)"; then
     rmdir "$mp" 2>/dev/null
     case "$e" in
-        *"nvalid argument"*) refuse "the image is damaged: the exFAT driver refused it" ;;
+        *"failed: Invalid argument") refuse "the image is damaged: the exFAT driver refused it" ;;
         *) refuse "the image could not be mounted: $(reason "$e")" ;;
     esac
 fi

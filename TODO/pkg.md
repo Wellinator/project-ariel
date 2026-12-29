@@ -14,7 +14,7 @@ section 5).
       then PS5). The part P2 uses: 2026-12-28. Open: FPKG key entries, PFS inodes, PFSC.
 - [x] **P2** (2026-12-28, reviewed at `b863d3f`): the package reader on the PC, `tools/pkg/pkgread.py`, with its test and controls.
 - [ ] **P3**: the image's decryption for packages not bound to console keys.
-- [~] **P4**: P4a, an exFAT image copied whole and mounted (P4a-1, the mount program `image-mount`: in review,
+- [~] **P4**: P4a, an exFAT image copied whole and mounted (P4a-1, the mount program `image-mount`: done,
       2026-12-28; next: PID 1's shutdown unmounts it, the copy, the library and the title's start); P4b, the PFS file system of a package, read in place.
 - [x] **P5** (2026-12-28): `sdk/PROPOSAL-pkg-install.md`, every point decided by the author.
 - [ ] **P6**: install on the board (homebrew packages made for the test: a PS5 one that starts, a PS4 one
