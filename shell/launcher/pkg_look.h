@@ -44,18 +44,20 @@ enum pkg_row_kind { PKG_K_UNKNOWN = PKGC_UNKNOWN, PKG_K_BASE = PKGC_BASE, PKG_K_
 /* the contract's section 6, in its order; the list itself gives those up to PKG_R_ADDON and PKG_R_IO */
 enum pkg_reason {
 	PKG_R_NONE, PKG_R_STORE, PKG_R_ENCRYPTED, PKG_R_DAMAGED, PKG_R_SPLIT, PKG_R_UNKNOWN, PKG_R_NOT_A_TITLE, PKG_R_UPDATE, PKG_R_ADDON,
-	PKG_R_INSTALLED, PKG_R_NO_SPACE, PKG_R_LOCATION, PKG_R_FAT32, PKG_R_READ_ONLY, PKG_R_SOURCE, PKG_R_BUSY, PKG_R_IO, PKG_REASONS
+	PKG_R_INSTALLED, PKG_R_NO_SPACE, PKG_R_LOCATION, PKG_R_FAT32, PKG_R_READ_ONLY, PKG_R_SOURCE, PKG_R_BUSY, PKG_R_IO,
+	PKG_R_CHANGED,                  /* of a file's deletion alone (section 5) */
+	PKG_REASONS
 };
 static const char *const pkg_reason_word[PKG_REASONS] = {
 	"", "encrypted-store", "encrypted-image", "damaged", "incomplete-split", "unknown-format", "not-a-title", "update-not-supported",
-	"add-on-not-supported", "already-installed", "no-space", "location-missing", "too-large-for-fat32", "read-only", "source-gone", "busy", "io",
+	"add-on-not-supported", "already-installed", "no-space", "location-missing", "too-large-for-fat32", "read-only", "source-gone", "busy", "io", "changed",
 };
 
 /* the tests' controls, each a rule left out; never in the launcher */
 enum { PKG_CTL_LINKS = 1, PKG_CTL_CASE = 2, PKG_CTL_EXT = 4, PKG_CTL_LOCK = 8, PKG_CTL_NAMELESS = 16, PKG_CTL_TITLE = 32, PKG_CTL_ORDER = 64,
        PKG_CTL_FOCUS = 128, PKG_CTL_AGAIN = 256, PKG_CTL_LATE = 512, PKG_CTL_NO_LIMIT = 1024, PKG_CTL_TRUST = 2048, PKG_CTL_INSTALLED = 4096,
        PKG_CTL_GROWING = 8192, PKG_CTL_CUT = 16384, PKG_CTL_SILENT = 32768, PKG_CTL_BAD = 1 << 16, PKG_CTL_STALL = 1 << 17, PKG_CTL_FIRST = 1 << 18,
-       PKG_CTL_ICON = 1 << 19, PKG_CTL_ENDED = 1 << 20 };
+       PKG_CTL_ICON = 1 << 19, PKG_CTL_ENDED = 1 << 20, PKG_CTL_LEAVE = 1 << 21, PKG_CTL_INODE = 1 << 22 };
 #ifdef PKG_LIST_CONTROLS
 static atomic_uint pkg_ctl;
 #else

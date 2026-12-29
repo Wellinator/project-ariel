@@ -2678,9 +2678,28 @@ static bool c_placed(unsigned ctl, char *why, size_t n)
 		{ "syncing", "lost", "signal 9", "", COPY_PLACED_NO }, { "copying", "cancelled", "", "", COPY_PLACED_NO },
 		{ "", "io", "0 usb-write 1 begin: exit 1", "usb-write: is marked dirty", COPY_PLACED_NO }, { "", "lost", "exit 127", "", COPY_PLACED_NO },
 	};
+	/* a package's file deleted: the same, and its folder's fsync; the library is not read again, and no toast */
+	static const struct { const char *state, *status, *detail, *why; enum copy_placed at; } d[] = {
+		{ "closing", "ok", "9 1", "", COPY_PLACED_YES }, { "closing", "lost", "signal 9", "", COPY_PLACED_YES },
+		{ "closing", "io", "0 usb-write end: exit 1", "usb-write: FAIL not read only", COPY_PLACED_YES },
+		{ "deleting", "lost", "signal 9", "", COPY_PLACED_MAYBE }, { "deleting", "io", "5 fsync the folder of a", "", COPY_PLACED_MAYBE },
+		{ "deleting", "io", "5 remove a", "", COPY_PLACED_NO }, { "", "changed", "", "", COPY_PLACED_NO }, { "", "lost", "exit 127", "", COPY_PLACED_NO },
+	};
 	static struct copy_run r;
 	bool ok = true;
+	char toast[256];
 	why[0] = 0;
+	for (unsigned k = 0; k < sizeof d / sizeof d[0]; k++) {
+		copy_init(&r);
+		r.op = COPY_OP_DELETE_PACKAGE, r.wctl = ctl;
+		snprintf(r.state, sizeof r.state, "%s", d[k].state), snprintf(r.status, sizeof r.status, "%s", d[k].status);
+		snprintf(r.detail, sizeof r.detail, "%s", d[k].detail), snprintf(r.why, sizeof r.why, "%s", d[k].why);
+		const enum copy_placed at = copy_placed_of(&r);
+		const struct copy_end_plan p = copy_end_plan_of(&r, true, 0);
+		if (at != d[k].at || p.reload || p.accept_empty || p.close_page || copy_end_toast(&r, COPY_EV_END, "A", "", "", toast, sizeof toast, 0))
+			ok = false, snprintf(why + strlen(why), n - strlen(why), "a file: %s, \"%s %s\": %d, reload %d; ", d[k].state, d[k].status, d[k].detail, at, p.reload);
+	}
+	ok = ok && copy_writes_drive(COPY_OP_DELETE_PACKAGE, NULL, true) && !copy_writes_drive(COPY_OP_DELETE_PACKAGE, NULL, false);
 	for (unsigned k = 0; k < sizeof t / sizeof t[0]; k++) {
 		copy_init(&r);
 		r.op = COPY_OP_INSTALL;

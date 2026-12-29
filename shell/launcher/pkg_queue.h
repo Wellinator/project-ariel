@@ -36,6 +36,12 @@
  *             not answering: the same, at the job's turn
  *   id        a disk image's title id is known only once ariel_copy has mounted it, and ariel_copy looks for it on the target alone: a title
  *             the library has, on any storage, is stopped there, before its copy: PKG_R_INSTALLED
+ *   delete    pkg_queue_delete, on a row, whatever its state: its file goes, what was installed from it stays (contract, section 5). A job as
+ *             the others (`remove`), its end from pkg_queue_turn too. Refused while the shared run goes or the file is in the queue. It goes before
+ *             the installs that wait, at the next turn that may start one, and nothing else starts until it ended. It is of the file the list
+ *             read (pkg_row.was, --is): another in its place stays, PKG_R_CHANGED. Waiting, it can be cancelled; once it runs, not, paused or
+ *             not. It begins once the list's look at that file ended, and the list begins no other: a deleted file that is still open keeps its
+ *             drive from being made read only (fs/namespace.c, sb_prepare_remount_readonly, s_remove_count; Linux 6.18)
  *   power     nothing of the queue is written anywhere: the power gone, it is gone. The leftovers are the start's sweep's
  */
 #ifndef ARIEL_LAUNCHER_PKG_QUEUE_H
@@ -48,7 +54,7 @@
 #define PKG_FAT_MAX   0xffffffffull     /* a FAT file's largest size (ariel_copy.c FAT_MAX) */
 
 enum pkg_job_state { PKG_JOB_NONE, PKG_JOB_QUEUED, PKG_JOB_CHECKING, PKG_JOB_INSTALLING, PKG_JOB_FINISHING, PKG_JOB_PAUSED,
-                     PKG_JOB_DONE, PKG_JOB_CANCELLED, PKG_JOB_FAILED };
+                     PKG_JOB_DONE, PKG_JOB_CANCELLED, PKG_JOB_FAILED, PKG_JOB_DELETING };
 /* the contract's struct pkg_job; pkg_list.h has that name for its reading jobs */
 struct pkg_queue_job {
 	enum pkg_job_state state;
@@ -59,11 +65,13 @@ struct pkg_queue_job {
 	unsigned long long needed, free;        /* PKG_R_NO_SPACE */
 	unsigned char reason;           /* PKG_JOB_FAILED: enum pkg_reason */
 	int io;                         /* PKG_R_IO */
-	bool maybe;                     /* PKG_JOB_FAILED: the title may be in its place all the same */
+	bool maybe;                     /* PKG_JOB_FAILED: the title may be in its place all the same; remove: the file may be gone */
+	bool remove;                    /* the file is deleted, not installed: no location; PKG_JOB_DELETING for the four states of an install */
 	/* the queue's own */
 	char id[16], target[8];
 	unsigned source_gen, target_gen;
 	uint64_t target_id;
+	struct pkg_was was;
 };
 enum pkg_place_can { PKG_PLACE_YES, PKG_PLACE_READ_ONLY, PKG_PLACE_NOT_ANSWERING, PKG_PLACE_MISSING };
 struct pkg_place {                      /* the Installation Location */
@@ -109,11 +117,26 @@ enum {
 	PKG_QCTL_PAUSED = 1u << 28,     /* one paused as it finishes not cancelled */
 	PKG_QCTL_TOLD = 1u << 29,       /* started over a delete whose end is not told */
 };
+/* the same for a deletion (pkg_queue.dctl) */
+enum {
+	PKG_DCTL_WORKER = 1u << 0,      /* asked for while the shared run goes: taken */
+	PKG_DCTL_FILE = 1u << 1,        /* a file of the queue taken */
+	PKG_DCTL_NTFS = 1u << 2,
+	PKG_DCTL_SOURCE = 1u << 3,      /* a source gone or silent taken */
+	PKG_DCTL_LAST = 1u << 4,        /* it goes after the installs that wait */
+	PKG_DCTL_CANCEL = 1u << 5,      /* one that runs is cancelled */
+	PKG_DCTL_LOOK = 1u << 6,        /* the list's look not looked at */
+	PKG_DCTL_LEAVE = 1u << 7,       /* the list not told */
+	PKG_DCTL_MARK = 1u << 8,        /* its row shown as an install's */
+	PKG_DCTL_ID = 1u << 9,          /* a row whose folder's mount is not known taken */
+	PKG_DCTL_FULL = 1u << 10,       /* a full queue says yes and adds nothing */
+};
 
 struct pkg_queue {
 	const char *prog, *root;                                /* ariel_copy, and its --root; the caller's, as the two below */
 	bool (*installed)(const void *ctx, const char *id);     /* pkg_list's */
 	const void *ctx;
+	struct pkg_list *list;          /* the launcher's; NULL: none looks at the files */
 	unsigned n;                     /* job[0 .. n - 1]: what is drawn, the running one first, then the queued ones in their order */
 	unsigned ended;                 /* job[n ..]: those that ended and were not given yet, the oldest first */
 	struct pkg_queue_job job[PKG_QUEUE_MAX];
@@ -125,7 +148,7 @@ struct pkg_queue {
 	pid_t mine;                     /* job[0]'s */
 	uint64_t held;                  /* a delete's end seen at, */
 	bool told;                      /* and its time over at the last turn */
-	unsigned ctl;
+	unsigned ctl, dctl;
 };
 
 /* ---- the jobs ---- */
@@ -138,11 +161,11 @@ static inline int pkg_queue_find(const struct pkg_queue *q, int source, const ch
 			return (int)i;
 	return -1;
 }
-/* a row of `source`, as pkg_list.h made it, given its job's state (none: left as it is) */
+/* a row of `source`, as pkg_list.h made it, given its job's state (none, or its deletion: left as it is) */
 static inline void pkg_queue_mark(const struct pkg_queue *q, struct pkg_row *r, int source)
 {
 	const int i = pkg_queue_find(q, source, r->file);
-	if (i < 0)
+	if (i < 0 || (q->job[i].remove && !(q->dctl & PKG_DCTL_MARK)))
 		return;
 	r->state = !i && q->runs ? PKG_ST_INSTALLING : PKG_ST_QUEUED;
 	r->place = r->state == PKG_ST_QUEUED ? (unsigned)i + !q->runs : 0;
@@ -152,6 +175,8 @@ static inline void pkg_queue_out(struct pkg_queue *q, unsigned i, enum pkg_job_s
 {
 	struct pkg_queue_job j = q->job[i];
 	const unsigned all = q->n + q->ended;
+	if (!i && j.remove && q->list)
+		pkg_list_leave(q->list, 0, NULL);
 	j.state = state;
 	j.reason = (unsigned char)reason;
 	memmove(&q->job[i], &q->job[i + 1], (all - 1 - i) * sizeof j);
@@ -181,7 +206,7 @@ static inline bool pkg_silent(const struct pkg_queue *q, const struct slow_io *i
 /* the shared run is job[0]'s */
 static inline bool pkg_run_mine(const struct pkg_queue *q, const struct copy_run *r)
 {
-	return (r->at != COPY_IDLE && r->op == COPY_OP_INSTALL && r->pid == q->mine) || q->ctl & PKG_QCTL_RUN;
+	return (r->at != COPY_IDLE && r->op == (q->job[0].remove ? COPY_OP_DELETE_PACKAGE : COPY_OP_INSTALL) && r->pid == q->mine) || q->ctl & PKG_QCTL_RUN;
 }
 /* the storages the running job reads and writes, for slow_ask_all (bit k: slow_at.h's number); 0: none, or none runs */
 static inline unsigned pkg_queue_stores(const struct pkg_queue *q)
@@ -243,16 +268,49 @@ static inline enum pkg_reason pkg_queue_add(struct pkg_queue *q, const struct sl
 	return PKG_R_NONE;
 }
 
+/* The file of a row of `source` deleted (asked for after the question that names it). PKG_R_NONE: it is a job, whose end comes from a turn. Else
+ * nothing is: PKG_R_BUSY, PKG_R_SOURCE its source is gone or does not answer, PKG_R_READ_ONLY a file system usb-write does not write */
+static inline enum pkg_reason pkg_queue_delete(struct pkg_queue *q, const struct copy_run *r, const struct slow_io *io, const struct pkg_row *row,
+                                               int source)
+{
+	const bool usb = source != PKG_CONSOLE;
+	unsigned i = 0;
+	if (usb && (!io->s[source].mounted || slow_silent(io, source)) && !(q->dctl & PKG_DCTL_SOURCE))
+		return PKG_R_SOURCE;
+	if (!row->was.mnt && !(q->dctl & PKG_DCTL_ID))
+		return PKG_R_SOURCE;
+	if (usb && strcmp(io->s[source].type, "exfat") && strcmp(io->s[source].type, "vfat") && !(q->dctl & PKG_DCTL_NTFS))
+		return PKG_R_READ_ONLY;
+	if ((q->runs || r->at == COPY_RUNNING) && !(q->dctl & PKG_DCTL_WORKER))
+		return PKG_R_BUSY;
+	if (pkg_queue_find(q, source, row->file) >= 0 && !(q->dctl & PKG_DCTL_FILE))
+		return PKG_R_BUSY;
+	if (q->n + q->ended >= PKG_QUEUE_MAX)
+		return q->dctl & PKG_DCTL_FULL ? PKG_R_NONE : PKG_R_BUSY;
+	while (i < q->n && (q->job[i].remove || (!i && q->runs) || q->dctl & PKG_DCTL_LAST))
+		i++;
+	struct pkg_queue_job *const j = &q->job[i];
+	memmove(j + 1, j, (q->n + q->ended - i) * sizeof *j);
+	*j = (struct pkg_queue_job){ .state = PKG_JOB_QUEUED, .remove = true, .source = (unsigned char)source, .total = row->was.st.size, .was = row->was };
+	memcpy(j->file, row->file, sizeof j->file);
+	memcpy(j->name, row->name, sizeof j->name);
+	j->source_gen = usb ? io->s[source].gen : 0;
+	q->n++;
+	return PKG_R_NONE;
+}
+
 /* the running job as ariel_copy says it, paused or not. A package's copy is opened again after its last byte, still in "copying" */
 static inline enum pkg_job_state pkg_run_state(const struct pkg_queue *q, const struct copy_run *r)
 {
+	if (q->job[0].remove)
+		return PKG_JOB_DELETING;
 	if (!r->state[0])
 		return PKG_JOB_CHECKING;
 	if (!strcmp(r->state, "copying") && (r->done < r->total || !r->total || q->ctl & PKG_QCTL_PHASE))
 		return PKG_JOB_INSTALLING;
 	return PKG_JOB_FINISHING;
 }
-/* false: there is no such job, or it finishes (paused: it can still be). true: its end comes from a turn, and is `done` when the cancel came too late */
+/* false: there is no such job, or it finishes (paused: it can still be), or it is a deletion that runs. true: its end comes from a turn, and is `done` when the cancel came too late */
 static inline bool pkg_queue_cancel(struct pkg_queue *q, struct copy_run *r, int source, const char *file)
 {
 	const int i = pkg_queue_find(q, source, file);
@@ -264,6 +322,8 @@ static inline bool pkg_queue_cancel(struct pkg_queue *q, struct copy_run *r, int
 		return true;
 	}
 	if (!pkg_run_mine(q, r))                /* over: its end comes */
+		return false;
+	if (q->job[0].remove && !(q->dctl & PKG_DCTL_CANCEL))
 		return false;
 	if (pkg_run_state(q, r) == PKG_JOB_FINISHING && !(copy_paused(r) && !(q->ctl & PKG_QCTL_PAUSED)) && !(q->ctl & PKG_QCTL_FINISH))
 		return false;
@@ -299,9 +359,9 @@ static inline void pkg_queue_end(struct pkg_queue *q, const struct copy_run *r)
 			sscanf(r->detail, "%llu %llu", &j->needed, &j->free);
 		reason = reason ? reason : PKG_R_IO;
 	}
-	printf("[packages] install to %s: %s%s%s%s (%s%s%s)%s%s\n", j->target,
+	printf("[packages] %s%s: %s%s%s%s (%s%s%s)%s%s\n", j->remove ? "file deletion" : "install to ", j->target,
 	       state == PKG_JOB_DONE ? "done" : state == PKG_JOB_CANCELLED ? "cancelled" : "failed", reason ? ", " : "", pkg_reason_word[reason],
-	       j->maybe ? ", perhaps in its place" : "", r->status, r->detail[0] ? " " : "", r->detail, r->why[0] ? ": " : "", r->why);
+	       j->maybe ? j->remove ? ", perhaps gone" : ", perhaps in its place" : "", r->status, r->detail[0] ? " " : "", r->detail, r->why[0] ? ": " : "", r->why);
 	pkg_queue_out(q, 0, state, reason);
 	q->runs = false;
 }
@@ -329,20 +389,31 @@ static inline void pkg_queue_start(struct pkg_queue *q, struct copy_run *r, cons
 		snprintf(at, sizeof at, "%s/data/pkg/%s", root, j->file);
 	else
 		snprintf(at, sizeof at, "%s/mnt/usb%d/%s", root, j->source, j->file);
+	char is[160];
+	snprintf(is, sizeof is, "%llu:%llu:%llu:%lld.%09lld", (unsigned long long)j->was.mnt, (unsigned long long)j->was.ino, j->was.st.size, j->was.st.s,
+	         j->was.st.ns);
+	if (j->remove && q->list && !(q->dctl & PKG_DCTL_LEAVE))
+		pkg_list_leave(q->list, j->source, j->file);
 	const int k = pkg_target_key(j->target);
 	const uint64_t id = k == SLOW_NONE || q->ctl & PKG_QCTL_TARGET ? 0 : j->target_id;
-	if (copy_start_to(r, q->prog, q->root, COPY_OP_INSTALL, at, j->target, -1, 0, 0, k == SLOW_SSD ? 0 : id, k == SLOW_SSD ? id : 0, 0, err,
-	                  sizeof err)) {
-		printf("[packages] install not started: %s\n", err);
+	if (j->remove ? copy_start_is(r, q->prog, q->root, COPY_OP_DELETE_PACKAGE, at, NULL, -1, 0, 0, 0, 0, is, 0, err, sizeof err)
+	              : copy_start_to(r, q->prog, q->root, COPY_OP_INSTALL, at, j->target, -1, 0, 0, k == SLOW_SSD ? 0 : id, k == SLOW_SSD ? id : 0, 0,
+	                              err, sizeof err)) {
+		printf("[packages] %s not started: %s\n", j->remove ? "file deletion" : "install", err);
 		copy_init(r);
 		if (!(q->ctl & PKG_QCTL_START))
 			pkg_queue_out(q, 0, PKG_JOB_FAILED, PKG_R_IO);
 		return;
 	}
-	printf("[packages] install to %s: pid %d\n", j->target, (int)r->pid);
+	printf("[packages] %s%s: pid %d\n", j->remove ? "file deletion" : "install to ", j->target, (int)r->pid);
 	q->runs = true, q->known = q->have = false;
 	q->busy = true, q->pid = q->mine = r->pid;
-	j->state = PKG_JOB_CHECKING;
+	j->state = j->remove ? PKG_JOB_DELETING : PKG_JOB_CHECKING;
+}
+/* the list's look at the file of the first job, a deletion, goes: it ends in PKG_LOOK_MS at most */
+static inline bool pkg_queue_looked(const struct pkg_queue *q)
+{
+	return q->job[0].remove && q->list && pkg_list_reads(q->list, q->job[0].source, q->job[0].file) && !(q->dctl & PKG_DCTL_LOOK);
 }
 
 /* The end of the run there now has been told: any but an ok delete's at once, that one's COPY_HOLD_MS after it was seen, and a turn
@@ -366,7 +437,7 @@ static inline const struct pkg_queue_job *pkg_queue_turn(struct pkg_queue *q, st
 	const bool goes = r->at == COPY_RUNNING, told = pkg_run_told(q, r, q->busy || q->pid != r->pid);
 	q->busy = goes, q->pid = r->pid;
 	if (q->runs && !pkg_run_mine(q, r)) {
-		printf("[packages] install to %s: its end was not seen: another run took its place\n", q->job[0].target);
+		printf("[packages] %s%s: its end was not seen: another run took its place\n", q->job[0].remove ? "file deletion" : "install to ", q->job[0].target);
 		q->job[0].maybe = true;
 		pkg_queue_out(q, 0, PKG_JOB_FAILED, PKG_R_IO);
 		q->runs = false;
@@ -389,7 +460,7 @@ static inline const struct pkg_queue_job *pkg_queue_turn(struct pkg_queue *q, st
 			i++;
 		else
 			pkg_queue_out(q, i, PKG_JOB_FAILED, PKG_R_SOURCE);
-	if (q->n && !q->runs && (!goes || q->ctl & PKG_QCTL_WORKER) && !fresh && told && (!hold || q->ctl & PKG_QCTL_HOLD))
+	if (q->n && !q->runs && (!goes || q->ctl & PKG_QCTL_WORKER) && !fresh && told && (!hold || q->ctl & PKG_QCTL_HOLD) && !pkg_queue_looked(q))
 		pkg_queue_start(q, r, io);
 	if (!q->ended)
 		return NULL;

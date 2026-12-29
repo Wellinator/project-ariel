@@ -107,6 +107,8 @@ static struct dirent *t_readdir(DIR *d)
 	memset(n, 'n', l - 4), memcpy(n + l - 4, ".pkg", 5);
 	return &big.e;
 }
+static atomic_bool made_up;                     /* the folder's file system makes its inode numbers up */
+#define COPY_PLACE_NO_INO(type) (atomic_load(&made_up))
 #define open    t_open
 #define fstatat t_fstatat
 #define readdir t_readdir
@@ -296,6 +298,7 @@ static void begin(unsigned ctl)
 	atomic_store(&bad_open, 0), atomic_store(&bad_dir, 0), atomic_store(&bad_read, 0), atomic_store(&bad_stat, 0);
 	atomic_store(&longer, 0), atomic_store(&swap, 0), atomic_store(&opens, 0);
 	bad_file[0] = 0;
+	atomic_store(&made_up, false);
 }
 static void give(const char *made, const char *as) { sh("cp -p %s/made/%s %s/%s", top, made, top, as); }
 static unsigned looks(void)             /* since the last call */
@@ -998,6 +1001,44 @@ static bool t_installed(void)
 	return ok && up == PKG_ST_REFUSED && store == PKG_ST_REFUSED && !looks();
 }
 
+/* which file a row is: its folder's mount, its inode but where they are made up, its size and its time. Another of the same size and time,
+ * told by its inode, is looked at again */
+static bool t_was(void)
+{
+	struct stat st;
+	give("five.pkg", "mnt/usb0/a.pkg");
+	bool ok = settle(5000) && !stat(at("mnt/usb0/a.pkg"), &st);
+	const struct pkg_was w = row("a.pkg")->was;
+	snprintf(why, sizeof why, "mount %llu, inode %llu, %llu bytes, time %lld.%lld", (unsigned long long)w.mnt, (unsigned long long)w.ino, w.st.size, w.st.s, w.st.ns);
+	ok = ok && w.mnt && w.mnt == copy_mount_of(at("mnt/usb0")) && w.ino == st.st_ino && pkg_same(w.st, pkg_stamp_of(&st));
+	looks();
+	sh("cd %s && cp -p a.pkg b && mv b a.pkg", at("mnt/usb0"));
+	ok = ok && again() && again() && !stat(at("mnt/usb0/a.pkg"), &st);
+	const unsigned n = looks();
+	snprintf(why + strlen(why), sizeof why - strlen(why), "; another: inode %llu, %u looks", (unsigned long long)row("a.pkg")->was.ino, n);
+	ok = ok && st.st_ino != w.ino && row("a.pkg")->was.ino == st.st_ino && n == 1;
+	atomic_store(&made_up, true);
+	return ok && again() && again() && row("a.pkg")->was.mnt == w.mnt && !row("a.pkg")->was.ino;
+}
+/* a file being deleted is not opened; a look at it that goes is told; after it the folder is read at once */
+static bool t_leave(void)
+{
+	give("five.pkg", "mnt/usb0/a.pkg"), give("four.pkg", "mnt/usb0/b.pkg");
+	pkg_list_leave(&l, 0, "a.pkg");
+	for (int i = 0; i < 600; i++)
+		turn();
+	bool ok = l.v.nrow == 2 && row("a.pkg")->state == PKG_ST_READING && row("b.pkg")->state == PKG_ST_READY && !pkg_list_reads(&l, 0, "a.pkg");
+	snprintf(why, sizeof why, "a.pkg's state %u, b.pkg's %u", row("a.pkg")->state, row("b.pkg")->state);
+	atomic_store(&stuck, true);
+	pkg_list_leave(&l, 0, NULL);
+	const bool now = !l.s[0].at;
+	for (int i = 0; i < 2000 && !pkg_list_reads(&l, 0, "a.pkg"); i++)
+		turn();
+	const bool reads = pkg_list_reads(&l, 0, "a.pkg"), other = pkg_list_reads(&l, 0, "b.pkg") || pkg_list_reads(&l, 1, "a.pkg");
+	atomic_store(&stuck, false);
+	return ok && now && reads && !other && settle(5000) && !pkg_list_reads(&l, 0, "a.pkg") && row("a.pkg")->state == PKG_ST_READY;
+}
+
 static const struct { const char *what; bool (*f)(void); unsigned ctl[4]; } tests[] = {
 	{ "the packages of a source, and no other file", t_files, { PKG_CTL_LINKS, PKG_CTL_CASE } },
 	{ "the console's folder: missing, a link, full", t_folder, { PKG_CTL_LINKS } },
@@ -1028,6 +1069,8 @@ static const struct { const char *what; bool (*f)(void); unsigned ctl[4]; } test
 	{ "a checker's CPU time has an end", t_cpu, { 0 } },
 	{ "a checker that lies costs its row (control inside: one that does not)", t_lies, { 0 } },
 	{ "installed: a base title of the library", t_installed, { PKG_CTL_INSTALLED } },
+	{ "which file a row is", t_was, { PKG_CTL_INODE } },
+	{ "a file being deleted is left alone", t_leave, { PKG_CTL_LEAVE } },
 };
 
 static unsigned descriptors(void)

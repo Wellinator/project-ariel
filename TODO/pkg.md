@@ -32,8 +32,10 @@ Location setting and the Package Installer's state for both formats; the landing
       full check with the PC free. One failure of `copy_test.sh` section 12 ("the first line, the total and the states of a copy") was seen now and then: the test's own random image, fixed in `fd3f5aa`.
       The queue (`shell/launcher/pkg_queue.h`): written 2026-12-29, in review, not wired. For the wiring: `pkg_queue_turn` right after `copy_poll`, before `copy_wait_go`; the job's drives (`pkg_queue_stores`) among those probed. Copy and move to a drive swapped
       in its slot have no identity check yet (`ariel_copy --to` is for install only; a small change). Open in it: `no-space` of console storage, when another location was chosen, names the wrong storage;
-      Storage's `busy` toast says "is copying" during an install; deleting a package's file needs a new `ariel_copy` operation (`delete-package`: the lock, a regular file directly in a source's folder,
-      compared with the one the question was on by mount, inode, size and time, the drive's write window, never NTFS, never a file in the queue).
+      Storage's `busy` toast says "is copying" during an install and a package file's deletion.
+      Deleting a package's file (`ariel_copy delete-package`, `pkg_queue_delete`): written 2026-12-29, to be reviewed, not wired. For the wiring: `pkg_queue.list` is the launcher's list. Open in it: its texts
+      (contract, section 5) to be shown to the author; never run on a real FAT or exFAT drive (their inode numbers, times and the remount back to read only); a run that is killed leaves its drive
+      writable until the next write anywhere or the console's end, as a title's delete killed before its rename does; a drive not closed after it is `done`, told in the log alone, as for an install.
       The queue's second review: PASS at `c354b1a`; two low points left: an install whose last folder `fsync` fails is told `done` where `maybe` would be honest; a move
       without `--to` relies on `usb-write end` alone to see a swapped drive before its source goes. The test image's boot test: 398 passed, 1 not reached in its 120 s on a busy PC (`twob`), to run again.
       The Installation Location (`shell/launcher/pkg_place.h`): written 2026-12-29, reviewed three times (PASS at `fca6cc4`), no path left to a wrong drive, not wired. Accepted in it, all low: two drives

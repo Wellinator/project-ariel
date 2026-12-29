@@ -2978,6 +2978,7 @@ ariel_copy [--root R] [--usb-write P] [--ext1-write E] move   <title folder> con
 ariel_copy [--root R] [--usb-write P] [--ext1-write E] delete <title folder>
 ariel_copy [--root R] nested <title folder>
 ariel_copy [--root R] [--usb-write P] [--ext1-write E] [--image-mount M] [--pkg-check C] [--passcode W] [--to <mount>:<file system>] install <image or package file> console|usb<N>|ext1
+ariel_copy [--root R] [--usb-write P] [--image-mount M] --is <mount>:<inode>:<size>:<seconds>.<nanoseconds> delete-package <file>
 ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
 ```
 
@@ -2991,6 +2992,9 @@ ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
   `sce_sys`. Same staging, checks, flushes, cancel and end as a copy; the source is kept, and may be on the target's own
   storage. `app.exfat` stands for `eboot.bin` wherever this program and the launcher look for one
   (`launcher/title_exe.h`). What is around it: `os/README/storage/disk-images.md`.
+- **`delete-package`** (since 2026-12-29, `sdk/CONTRACT-package-installer.md` section 5): the `*.pkg` or `*.exfat` file directly in a
+  drive's top folder or in `R/data/pkg`; what was installed from it stays. `--is` is the file the question was on: another one there, or none, ends
+  `changed`; its drive gone or another, `source-gone`; NTFS and a read-only device, `read-only`; any other path, a link or a folder, `usage`.
 - **`install` of a package** (since 2026-12-29, P4c): the same with a community `.pkg`, PS4 or PS5, kept whole as `app.pkg`.
   In a folder with more than one of them the order is `eboot.bin`, `app.pkg`, `app.exfat`. This program is root and
   never looks inside a package: `pkg-check` (`system/pkg_check.c`) does, with no rights. It opens both of the package's images before
@@ -4757,7 +4761,7 @@ the stick's speed and the drawing's cost over a running title.
 - **Another source** waits for the job under way, which is told to end: up to 15 s when it is stuck in the kernel. `known` is false meanwhile
   when that source was never read.
 - **The menu's thread touches no file:** one job at a time (`docs/slow-drives.md`) reads the folder every 2 s or looks at one file. A file is
-  looked at once, and again only when its size or time changes and then stands still for one read of the folder.
+  looked at once, and again only when its size, time or inode changes and then stands still for one read of the folder.
 - **`launcher/pkg_look.h`** looks at one: an exFAT image by its first bytes; anything else by `pkg-check --list`, the program that
   `ariel_copy` runs, without what only a copy needs. It also gives the kind, and what a refused package has in clear: `param.json`, `icon0.png`.
 - **`pkg-check` is not trusted:** 10 s for a package, `param.json` 1 MiB, the icon 4 MiB and 1024 px a side. One that hangs, ends or
@@ -4768,9 +4772,10 @@ the stick's speed and the drawing's cost over a running title.
   because neither its size nor that it is a file is known. A folder that cannot be read, or whose every file fails, keeps the rows of the last read, and
   the drive is tried (`slow_ask`).
 - **Names** go up to 765 bytes: vfat, exFAT and NTFS give 255 UTF-16 units. A longer one is left out.
+- **Which file a row is** (`pkg_row.was`): its folder's mount, its inode (not on FAT and exFAT), its size and time, for its deletion. The file of a deletion that runs is not looked at.
 - `not-a-title` is told in the list for a package: `pkg-check` knows it. For an exFAT image only the install does.
 
-`pkg_list_test`: 29 tests, 26 controls and no descriptor or icon left after each, packages of `os/image/pkg-make.c` through the real `pkg-check`, and `pkg_check_fake.c` for the lies.
+`pkg_list_test`: 31 tests, 28 controls and no descriptor or icon left after each, packages of `os/image/pkg-make.c` through the real `pkg-check`, and `pkg_check_fake.c` for the lies.
 A drive that stops while a file is opened is imitated (an `open` that does not return). Not judged: a real one (state D), the board.
 
 ### The Package Installer's queue (2026-12-29, `sdk/CONTRACT-package-installer.md` sections 5, 6 and 9)
@@ -4794,11 +4799,13 @@ A drive that stops while a file is opened is imitated (an `open` that does not r
 - **A disk image's title id** is known only once it is mounted. When the library has it, on any storage, the install is stopped before its copy: `already-installed`.
 - **The title in its place** is `done`, whatever came after `state closing`: `ariel_copy` killed, its drive not closed, or pulled. Cut between `state swapping` and
   that line, or its end not seen, the job is `failed`, `io 0`, with `maybe`: the title may be there, and the text may not say that nothing was installed.
+- **A package's file deleted:** `pkg_queue_delete`, on a row of any state: a job with `remove`, before the installs that wait. Refused, `busy`, while the shared run goes or the
+  file is in the queue. It begins once the list's look at that file ended (`pkg_queue.list`): a deleted file that is still open would keep its drive from being closed.
 - **A drive that stops answering under the running job:** `pkg_queue_stores` gives the job's drives, for the launcher's probes (`slow_ask_all`). The queue times nothing.
 
-`pkg_queue_test`: 29 tests and 41 controls, no child or descriptor left after each. 21 use a stand-in of `ariel_copy` (the test itself); eight the real one with the
+`pkg_queue_test`: 40 tests and 60 controls, no child or descriptor left after each. 29 use a stand-in of `ariel_copy` (the test itself); eleven the real one with the
 real `pkg-check`: a package installed, one cancelled in the middle and as it starts, one with a damaged block, the target changed before it is opened and in the middle
-(another folder on another mount: no drive is mounted), the SSD by its file system, and one cut after its swap. Not judged: an exFAT image through the real `ariel_copy`, the board.
+(another folder on another mount: no drive is mounted), the SSD by its file system, and one cut after its swap; a file deleted, one changed since, a drive not closed after it. Not judged: an exFAT image through the real `ariel_copy`, the board.
 
 ### The Installation Location (2026-12-29, `sdk/CONTRACT-package-installer.md` section 4)
 

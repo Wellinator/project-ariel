@@ -7,10 +7,10 @@
  * launcher's order. ariel_copy's stand-in is this program itself, started by copy_run.h: the "package" it is given is a text, "<title
  * id>|<phase>|<end line>|<why>", and it waits at that phase (0 before its first line, 1 looked at, 2 a third copied, 3 all copied, 4 syncing)
  * until the root has a file "go", or it is told to end. An end line "!..." comes with no "state closing" before it, "kill" and "!kill" are
- * its own SIGKILL there. The tests named "real" run the real ariel_copy with the real system/pkg-check on a package of os/image/pkg-make.c.
+ * its own SIGKILL there. Given a file to delete it waits at 2 only, after "state deleting". The tests named "real" run the real ariel_copy with the real system/pkg-check on a package of os/image/pkg-make.c.
  * A drive is another one when its folder is on another mount: /dev/shm against /tmp, so no test mounts anything.
  *
- * Each test runs as it is, then with one rule left out (PKG_QCTL_*, or an ariel_copy control), and must fail then. After each no child and
+ * Each test runs as it is, then with one rule left out (PKG_QCTL_*, PKG_DCTL_*, or an ariel_copy control), and must fail then. After each no child and
  * no descriptor may be left. From shell/, after make ariel_copy pkg-make ../system/pkg-check. As root, as make check is (pkg-check
  * changes its user).
  */
@@ -38,9 +38,10 @@ static void wait_at(const char *root, int phase, int now)
 		exit(1);
 	}
 }
-static int fake(char **argv)            /* --root R [--to M:F] install FILE TARGET, or delete FILE */
+static int fake(char **argv)            /* --root R [--to M:F] install FILE TARGET, [--is ...] delete-package FILE, or delete FILE */
 {
-	if (!strcmp(argv[3], "--to"))
+	const bool remove = !strcmp(argv[3], "--is") && !strcmp(argv[5], "delete-package");
+	if (!strcmp(argv[3], "--to") || remove)
 		argv[4] = argv[6];
 	char b[512] = "", *f[4] = { b, "", "", "" };
 	struct sigaction sa = { .sa_handler = on_term };
@@ -53,6 +54,20 @@ static int fake(char **argv)            /* --root R [--to M:F] install FILE TARG
 		*f[i]++ = 0;
 	const int phase = atoi(f[1]);
 	wait_at(argv[2], phase, 0);
+	if (remove && phase >= 0) {
+		printf("ariel-copy 1 delete-package - %s\ntotal 300 1\nstate deleting\n", argv[4]);
+		wait_at(argv[2], phase, 2);
+		if (f[2][0] != '!')
+			printf("state closing\n");
+		else
+			f[2]++;
+		if (!strcmp(f[2], "kill"))
+			raise(SIGKILL);
+		if (f[3] && f[3][0])
+			printf("why %s\n", f[3]);
+		printf("end %s\n", f[2]);
+		return strncmp(f[2], "ok", 2) != 0;
+	}
 	printf("ariel-copy 1 install %s %s\n", b, argv[4]);
 	wait_at(argv[2], phase, 1);
 	if (phase < 0) {                /* refused as it was looked at */
@@ -87,6 +102,8 @@ static struct slow_io io;
 static struct copy_run run;
 static struct pkg_queue q;
 static bool hold;
+static unsigned dctl;                  /* the deletion's rule left out */
+static struct pkg_list list;
 static unsigned ids[SLOW_N], mask, bad;         /* bad: test's own steps that failed */
 static const char *library;
 static struct pkg_queue_job ends[2 * PKG_QUEUE_MAX];
@@ -176,7 +193,8 @@ static void begin(unsigned ctl)
 		copy_shutdown(&run, 0);
 	copy_init(&run);
 	memset(&q, 0, sizeof q);
-	q.prog = self, q.root = top, q.installed = in_library, q.ctl = ctl;
+	q.prog = self, q.root = top, q.installed = in_library, q.ctl = ctl, q.dctl = dctl;
+	memset(&list, 0, sizeof list);
 	hold = false, library = NULL, nends = 0;
 	unsetenv("ARIEL_COPY_CTL"), unsetenv("USBW");
 	sh("rm -rf %s && mkdir %s", shm, shm);
@@ -230,6 +248,17 @@ static enum pkg_reason ask(const char *file, const char *id, int source, const c
 	snprintf(text, sizeof text, "%s|%s", id[0] ? id : "PPSA09999", script);
 	put(rel, text);
 	return pkg_queue_add(&q, &io, &r, source, &p);
+}
+/* a stand-in's package on `source`, to be deleted */
+static enum pkg_reason ask_delete(const char *file, int source, const char *script)
+{
+	char rel[PATH_MAX], text[512];
+	struct pkg_row r = row(file, "PPSA00001");
+	r.was = (struct pkg_was){ 7, 8, { 300, 9, 10 } };
+	snprintf(rel, sizeof rel, "%s/%s", dir_of(source), file);
+	snprintf(text, sizeof text, "PPSA00001|%s", script);
+	put(rel, text);
+	return pkg_queue_delete(&q, &run, &io, &r, source);
 }
 /* the ends so far, "file:state/reason/io ", a "?" before the space for one that may be in its place */
 static const char *told_ends(void)
@@ -766,7 +795,207 @@ static bool early(unsigned wctl)
 static bool r_early(void) { return early(0); }
 static bool r_early_lost(void) { return early(COPY_WCTL_TERM_LOST); }
 
-static const struct { const char *what; bool (*f)(void); unsigned ctl[8]; bool (*other)(void); } tests[] = {
+/* ---- a package's file deleted ---- */
+
+/* 30. Before the installs that wait; nothing else starts while it goes; its row stays as it was */
+static bool d_order(void)
+{
+	hold = true;
+	bool ok = !ask("a.pkg", "PPSA00001", 0, "console", "9|ok 300 3") && !ask("b.pkg", "PPSA00002", 0, "console", "9|ok 300 3") &&
+	          !ask_delete("x.pkg", 1, "2|ok 300 1") && !ask_delete("y.pkg", PKG_CONSOLE, "9|ok 300 1") && turns(20) && !q.runs;
+	struct pkg_row x = row("x.pkg", ""), a = row("a.pkg", "");
+	pkg_queue_mark(&q, &a, 0);
+	ok = ok && q.n == 4 && q.job[0].remove && q.job[0].state == PKG_JOB_QUEUED && !strcmp(q.job[0].file, "x.pkg") && a.place == 3;
+	hold = false;
+	ok = ok && until(PKG_JOB_DELETING);
+	const pid_t was = run.pid;
+	pkg_queue_mark(&q, &x, 1);
+	ok = ok && turns(50) && run.pid == was && run.op == COPY_OP_DELETE_PACKAGE && pkg_queue_stores(&q) == 2 && x.state == PKG_ST_READY &&
+	     q.job[1].state == PKG_JOB_QUEUED && copy_refusal_of(&run, top, true, 0) == COPY_REFUSE_BUSY && !nends;
+	snprintf(why, sizeof why, "first %s, state %d; x's row %u, a's place %u", q.job[0].file, q.job[0].state, x.state, a.place);
+	go(true);
+	return ok && until_ends(4) && turns(5) && is("x.pkg:6//0 y.pkg:6//0 a.pkg:6//0 b.pkg:6//0 ") && ends[0].remove && !ends[2].remove && nends == 4;
+}
+/* 31. Refused, one thing wrong at a time; and what is refused for a file that is to be deleted */
+static bool d_refusals(void)
+{
+	static const struct { const char *what, *type; bool gone, silent, unknown; enum pkg_reason r; } t[] = {
+		{ "right", "exfat", false, false, false, PKG_R_NONE }, { "FAT", "vfat", false, false, false, PKG_R_NONE },
+		{ "NTFS", "ntfs3", false, false, false, PKG_R_READ_ONLY }, { "the source gone", "exfat", true, false, false, PKG_R_SOURCE },
+		{ "a source that does not answer", "exfat", false, true, false, PKG_R_SOURCE }, { "its mount not known", "exfat", false, false, true, PKG_R_SOURCE },
+	};
+	bool ok = true;
+	why[0] = 0;
+	for (unsigned i = 0; i < sizeof t / sizeof *t; i++) {
+		struct pkg_row r = row("a.pkg", "PPSA00001");
+		r.was.mnt = !t[i].unknown;
+		r.state = PKG_ST_REFUSED, r.reason = PKG_R_STORE;       /* any row's file can go */
+		snprintf(io.s[0].type, sizeof io.s[0].type, "%s", t[i].type);
+		io.s[0].mounted = !t[i].gone;
+		atomic_store(&io.set.silent, t[i].silent);
+		const enum pkg_reason got = pkg_queue_delete(&q, &run, &io, &r, 0);
+		if (got != t[i].r || q.n != !got)
+			ok = false, snprintf(why + strlen(why), sizeof why - strlen(why), "%s: \"%s\", %u in the queue; ", t[i].what, pkg_reason_word[got], q.n);
+		q.n = 0;
+	}
+	io.s[0].mounted = true, snprintf(io.s[0].type, sizeof io.s[0].type, "exfat"), atomic_store(&io.set.silent, 0);
+	return ok;
+}
+static bool d_busy(void)
+{
+	hold = true;
+	bool ok = !ask("a.pkg", "PPSA00001", 0, "console", "2|ok 300 3");
+	const enum pkg_reason waits = ask_delete("a.pkg", 0, "9|ok 300 1");      /* rewrites the script, */
+	put("mnt/usb0/a.pkg", "PPSA00001|2|ok 300 3");                          /* so it is put back */
+	hold = false;
+	ok = ok && until(PKG_JOB_INSTALLING);
+	const enum pkg_reason runs = ask_delete("b.pkg", 0, "9|ok 300 1"), own = pkg_queue_delete(&q, &run, &io, &(struct pkg_row){ .file = "a.pkg", .was.mnt = 1 }, 0);
+	go(true);
+	ok = ok && until_ends(1), go(false);
+	ok = ok && !ask_delete("b.pkg", 0, "2|ok 300 1") && until(PKG_JOB_DELETING);
+	const enum pkg_reason again = ask_delete("b.pkg", 0, "2|ok 300 1"), install = ask("b.pkg", "PPSA00002", 0, "console", "2|ok 300 3");
+	const enum pkg_reason twin = ask("c.pkg", "PPSA00001", 0, "console", "9|ok 300 3");      /* another file of its title */
+	snprintf(why, sizeof why, "in the queue %s, one runs %s, it runs %s, twice %s, to install %s, another %s", pkg_reason_word[waits], pkg_reason_word[runs],
+	         pkg_reason_word[own], pkg_reason_word[again], pkg_reason_word[install], pkg_reason_word[twin]);
+	return ok && waits == PKG_R_BUSY && runs == PKG_R_BUSY && own == PKG_R_BUSY && again == PKG_R_BUSY && install == PKG_R_BUSY && !twin && q.n == 2;
+}
+/* Storage's own run goes: refused, though the queue is empty */
+static bool d_storage(void)
+{
+	char err[256];
+	put("mnt/usb0/copy", "PPSA00077|2|ok 300 3");
+	if (copy_start(&run, self, top, COPY_OP_COPY, at("mnt/usb0/copy"), "console", 0, err, sizeof err))
+		return false;
+	const enum pkg_reason got = ask_delete("a.pkg", 0, "9|ok 300 1");
+	snprintf(why, sizeof why, "\"%s\", %u in the queue", pkg_reason_word[got], q.n);
+	return got == PKG_R_BUSY && !q.n;
+}
+static bool d_full(void)
+{
+	hold = true;
+	char f[16], id[16];
+	for (unsigned i = 0; i < PKG_QUEUE_MAX; i++) {
+		snprintf(f, sizeof f, "%u.pkg", i), snprintf(id, sizeof id, "PPSA%05u", i);
+		if (ask(f, id, 0, "console", "9|ok 300 3"))
+			return false;
+	}
+	const enum pkg_reason got = ask_delete("x.pkg", 0, "9|ok 300 1");
+	snprintf(why, sizeof why, "\"%s\", %u jobs", pkg_reason_word[got], q.n);
+	return got == PKG_R_BUSY && q.n == PKG_QUEUE_MAX;
+}
+/* 32. Cancelled while it waits, never once it runs, paused or not; its drive pulled while it waits */
+static bool d_cancel(void)
+{
+	hold = true;
+	bool ok = !ask_delete("a.pkg", 0, "2|ok 300 1") && turns(3) && pkg_queue_cancel(&q, &run, 0, "a.pkg") && until_ends(1) && is("a.pkg:7//0 ");
+	ok = ok && !ask_delete("b.pkg", 1, "9|ok 300 1");
+	mask &= ~2u, mounts();
+	ok = ok && until_ends(2) && is("a.pkg:7//0 b.pkg:8/source-gone/0 ");
+	hold = false;
+	ok = ok && !ask_delete("c.pkg", 0, "2|ok 300 1") && until(PKG_JOB_DELETING);
+	const bool sent = pkg_queue_cancel(&q, &run, 0, "c.pkg");
+	copy_pause(&run, COPY_PEV_SPAWN, true);
+	turns(3);
+	const enum pkg_job_state s = q.job[0].state;
+	const bool paused = pkg_queue_cancel(&q, &run, 0, "c.pkg");
+	copy_pause(&run, COPY_PEV_END, false);
+	go(true);
+	snprintf(why, sizeof why, "running: cancel %d; state %d: cancel %d", sent, s, paused);
+	return ok && !sent && !paused && s == PKG_JOB_PAUSED && until_ends(3) && is("a.pkg:7//0 b.pkg:8/source-gone/0 c.pkg:6//0 ");
+}
+/* 33. Its ends: gone, whatever came after; perhaps gone; not */
+static bool d_ends(void)
+{
+	static const char *const t[] = { "9|io 0 usb-write end: exit 1|usb-write: the remount failed", "9|kill", "9|!kill", "9|!io 5 fsync the folder of c.pkg",
+		"9|!io 5 remove d.pkg", "-1|changed", "-1|read-only exfat", "-1|source-gone", "-1|busy", "-1|usage x", "-1|cancelled",
+		"-1|io 0 usb-write 0 begin: exit 1|usb-write: is marked dirty" };
+	char all[400] = "";
+	static const char *const want[] = { "6//0", "6//0", "8/io/0?", "8/io/5?", "8/io/5", "8/changed/0", "8/read-only/0", "8/source-gone/0", "8/busy/0", "8/io/0",
+		"7//0", "8/io/0" };
+	for (unsigned i = 0; i < sizeof t / sizeof *t; i++) {
+		char f[16];
+		snprintf(f, sizeof f, "%u.pkg", i);
+		snprintf(all + strlen(all), sizeof all - strlen(all), "%s:%s ", f, want[i]);
+		if (ask_delete(f, 0, t[i]))
+			return false;
+	}
+	return until_ends(sizeof t / sizeof *t) && is(all);
+}
+/* 34. The list has the file open: it begins once that look ended, and the list leaves the file alone until its end */
+static bool d_look(void)
+{
+	struct slow_job look = { .state = SLOW_RUN };
+	q.list = &list;
+	list.task.j = &look, list.under_k = 0, list.s[0].at = 5;
+	snprintf(list.under, sizeof list.under, "a.pkg");
+	bool ok = !ask_delete("a.pkg", 0, "2|ok 300 1") && turns(30) && !q.runs && !list.leave[0];
+	atomic_store(&look.state, SLOW_DONE);
+	ok = ok && until(PKG_JOB_DELETING);
+	const bool left = !strcmp(list.leave, "a.pkg") && !list.leave_k;
+	go(true);
+	snprintf(why, sizeof why, "the look goes: started %d; then left alone %d", !ok, left);
+	ok = ok && left && until_ends(1) && !list.leave[0] && !list.s[0].at && is("a.pkg:6//0 ");
+	q.list = NULL;
+	return ok;
+}
+
+/* a row as the list's own job reads it */
+static struct pkg_row listed(const char *dir, const char *file)
+{
+	struct pkg_job o = { .f = calloc(PKG_ROWS, sizeof *o.f) };
+	struct pkg_ent e = { .icon = NULL };
+	pkg_folder_run(&o, at(dir));
+	for (unsigned i = 0; i < o.n; i++)
+		if (!strcmp(o.f[i].file, file))
+			pkg_ent_new(&e, &o.f[i], o.mnt, true);
+	free(o.f);
+	return e.r;
+}
+/* 35. The real one: the file goes from a drive and from the console, and the title installed from it stays */
+static bool r_delete(void)
+{
+	q.prog = real_copy;
+	bool ok = ask_real("five.pkg", "five.pkg") && until_ends(1) && sh("cp $T/made/five.pkg $T/data/pkg/c.pkg && cp $T/made/bad.pkg $T/mnt/usb0/bad.pkg");
+	const struct pkg_row a = listed("mnt/usb0", "five.pkg"), c = listed("data/pkg", "c.pkg");
+	ok = ok && a.was.mnt && a.was.ino && !pkg_queue_delete(&q, &run, &io, &a, 0) && !pkg_queue_delete(&q, &run, &io, &c, PKG_CONSOLE) && until_ends(3);
+	return is("five.pkg:6//0 five.pkg:6//0 c.pkg:6//0 ") && ok && names("$T/mnt/usb0", "bad.pkg ") && names("$T/data/pkg", "") && left(true);
+}
+/* 36. Another file put there after the question */
+static bool d_changed(const char *ctl)
+{
+	q.prog = real_copy;
+	setenv("ARIEL_COPY_CTL", ctl, 1);
+	bool ok = sh("cp $T/made/five.pkg $T/mnt/usb0/a.pkg");
+	const struct pkg_row a = listed("mnt/usb0", "a.pkg");
+	ok = ok && sh("cd $T/mnt/usb0 && cp -p a.pkg b.pkg && mv b.pkg a.pkg") && !pkg_queue_delete(&q, &run, &io, &a, 0) && until_ends(1);
+	return is("a.pkg:8/changed/0 ") && ok && names("$T/mnt/usb0", "a.pkg ");
+}
+static bool r_changed(void) { return d_changed(""); }
+/* ariel_copy refuses, so nothing goes */
+static bool r_delete_not(void)
+{
+	setenv("ARIEL_COPY_CTL", "ro-device", 1);
+	return r_delete();
+}
+static bool r_changed_any(void) { return d_changed("any-is"); }
+/* 37. Its drive not closed, and ariel_copy killed as it closes: the file is gone, and said so */
+static bool r_gone(void)
+{
+	static const char *const usbw[] = { "exit 1", "kill -9 $PPID" };
+	setenv("USBW", at("usbw"), 1);
+	bool ok = true;
+	for (unsigned i = 0; ok && i < 2; i++) {
+		char s[100];
+		snprintf(s, sizeof s, "#!/bin/sh\n[ $2 = begin ] || { %s; }\n", usbw[i]);
+		put("usbw", s), chmod(at("usbw"), 0755), put("mnt/usb0/a.pkg", "x");
+		q.prog = real_copy, nends = 0;
+		const struct pkg_row a = listed("mnt/usb0", "a.pkg");
+		ok = !pkg_queue_delete(&q, &run, &io, &a, 0) && until_ends(1) && is("a.pkg:6//0 ") && names("$T/mnt/usb0", "");
+	}
+	return ok;
+}
+
+static const struct { const char *what; bool (*f)(void); unsigned ctl[8]; bool (*other)(void); unsigned dctl[4]; } tests[] = {
 	{ "one at a time, in order, one end each", t_order, .ctl = { PKG_QCTL_ORDER } },
 	{ "the states and their bytes", t_states, .ctl = { PKG_QCTL_PHASE } },
 	{ "cancel: waiting, running, not finishing", t_cancel, .ctl = { PKG_QCTL_FINISH, PKG_QCTL_QUIET, PKG_QCTL_DEAF } },
@@ -796,6 +1025,17 @@ static const struct { const char *what; bool (*f)(void); unsigned ctl[8]; bool (
 	{ "real: the internal SSD, and another in its place", r_ssd, .ctl = { PKG_QCTL_TARGET } },
 	{ "real: cut after the title is in its place", r_placed, .ctl = { PKG_QCTL_WINDOW } },
 	{ "real: cancelled as it starts", r_early, .other = r_early_lost },
+	{ "deletion: before the installs that wait, alone", d_order, .ctl = { PKG_QCTL_HOLD }, .dctl = { PKG_DCTL_LAST, PKG_DCTL_MARK } },
+	{ "deletion: refused before a job", d_refusals, .dctl = { PKG_DCTL_NTFS, PKG_DCTL_SOURCE, PKG_DCTL_ID } },
+	{ "deletion: a file of the queue, or one runs", d_busy, .ctl = { PKG_QCTL_FILE }, .dctl = { PKG_DCTL_FILE, PKG_DCTL_WORKER } },
+	{ "deletion: Storage works", d_storage, .dctl = { PKG_DCTL_WORKER } },
+	{ "deletion: a full queue", d_full, .dctl = { PKG_DCTL_FULL } },
+	{ "deletion: cancelled, and its drive pulled, as it waits", d_cancel, .ctl = { PKG_QCTL_SOURCE }, .dctl = { PKG_DCTL_CANCEL } },
+	{ "deletion: its ends", d_ends, .ctl = { PKG_QCTL_WINDOW } },
+	{ "deletion: the list has the file open", d_look, .dctl = { PKG_DCTL_LOOK, PKG_DCTL_LEAVE } },
+	{ "real: a package's file deleted, its title stays", r_delete, .other = r_delete_not },
+	{ "real: another file there since the question", r_changed, .other = r_changed_any },
+	{ "real: deleted, and its drive not closed", r_gone, .ctl = { PKG_QCTL_WINDOW } },
 };
 
 static unsigned descriptors(void)
@@ -858,13 +1098,15 @@ int main(int argc, char **argv)
 		printf("%s %s%s%s\n", ok ? "[ok]   " : "[FAIL] ", tests[i].what, ok ? "" : ": ", ok ? "" : why);
 		fails += !ok;
 		fails += !clean(tests[i].what, fds);
-		for (unsigned k = 0; k < 9; k++) {
-			if (k < 8 ? !tests[i].ctl[k] : !tests[i].other)
+		for (unsigned k = 0; k < 13; k++) {
+			if (k < 8 ? !tests[i].ctl[k] : k == 8 ? !tests[i].other : !tests[i].dctl[k - 9])
 				continue;
 			why[0] = 0, controls++;
+			dctl = k > 8 ? tests[i].dctl[k - 9] : 0;
 			begin(k < 8 ? tests[i].ctl[k] : 0);
-			const bool blind = k < 8 ? tests[i].f() : tests[i].other();
-			printf("%s control %#x: %s\n", blind ? "[FAIL] " : "[ok]   ", k < 8 ? tests[i].ctl[k] : 0, blind ? "NOT SEEN" : why);
+			const bool blind = k != 8 ? tests[i].f() : tests[i].other();
+			printf("%s control %#x%s: %s\n", blind ? "[FAIL] " : "[ok]   ", k < 8 ? tests[i].ctl[k] : dctl, k > 8 ? " of a deletion" : "", blind ? "NOT SEEN" : why);
+			dctl = 0;
 			fails += blind;
 			bad = 0;                /* a control's own */
 			fails += !clean("the control", fds);

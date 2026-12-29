@@ -17,7 +17,7 @@ Names, sizes and titles in the examples are invented.
 | The list, `launcher/pkg_list.h` | written, reviewed and corrected, tested on the PC; not wired in the launcher |
 | The queue, `launcher/pkg_queue.h` | written, reviewed, tested on the PC; not wired in the launcher |
 | The Installation Location setting, `launcher/pkg_place.h` | written, tested on the PC; in review; not wired in the launcher |
-| Deleting a package's file | **not written**: what is below is the plan. The UI can start from them with a stand-in; a change is told to the UI track before it is made |
+| Deleting a package's file, `ariel_copy delete-package` and `pkg_queue_delete` | written, tested on the PC; not reviewed; not wired in the launcher; never run on the board |
 | Add-ons, then updates | after the first version |
 
 ## 1. The screens, as facts
@@ -113,6 +113,30 @@ A drive that stops answering keeps its rows, and the source says so (`not-answer
 - **The package file stays** after the install, always: nothing deletes it by itself (the author, 2026-12-29). Deleting it is an action of its own on the row, with a confirmation that names the file and
   says that the installed title stays. Not possible on NTFS.
 
+**Deleting a package's file.** Asked for on a row of any state, after its question; it answers at once, accepted or a reason.
+
+- It is a job of the same queue, with `remove`: `queued`, then `deleting` (no share, no cancel, a moment long; `paused` while a title runs, no cancel either), then `done`,
+  `cancelled` (while it waited, or the console was turned off) or `failed`. It goes before the installs that wait, and nothing else starts meanwhile. Its row keeps its state until the list is read again.
+- `busy`: a job runs, Storage copies, moves or deletes, the file is in the queue, or the queue is full. `source-gone`: the source is not there or does not answer. `read-only`:
+  NTFS, or a drive that takes no writes.
+- What goes is the file the row showed. Another one put there under its name since, or none: `changed`, and nothing is deleted.
+- `failed` with `maybe`: cut in its middle, the file may be gone.
+- A drive marked as damaged, or busy with another write, does not open: `io 0`, nothing deleted.
+
+The texts, **new, to be shown to the author** (`<file>`: the file's name; `<source>`: as section 2 names it):
+
+| When | Text |
+|---|---|
+| the question | Delete <file> from <source>? A title installed from it stays. |
+| `done` | <file> deleted from <source> |
+| `cancelled` | <file> was not deleted. |
+| `changed` | <file> was not deleted: it was removed or changed. |
+| `read-only` | <file> was not deleted: <source> cannot be written. |
+| `source-gone` | <file> was not deleted: <source> is not connected or does not answer. |
+| `busy` | <file> was not deleted: another task is running. Try again when it ends. |
+| `io <number>` | <file> was not deleted: a read or write error (io <number>). |
+| `io <number>` with `maybe` | Deleting <file> did not finish. Look in the list: it may still be there. |
+
 ## 6. The reasons, with their texts
 
 The texts are approved by the author (2026-12-29); the UI track may shorten them to fit, without changing what they say. `<name>` is the row's name.
@@ -201,7 +225,7 @@ is good until the next `pkg_list_turn`, `pkg_list_show` or `pkg_list_stop`. A ro
 
 The queue is in `shell/launcher/pkg_queue.h`, which is the truth for its fields: `struct pkg_queue_job` (its row's source and file, its name, the name of the
 location it was given, its state, bytes done and total, needed and free with `no-space`, the reason, `io`, `maybe`), `pkg_queue_add`, `pkg_queue_cancel` (no: it is
-finishing), `pkg_queue_mark` (gives a row of the list its job's state and place), and one end per job from `pkg_queue_turn`, for the notification.
+finishing), `pkg_queue_delete` (a row's file deleted: section 5; the job has `remove`, no location, and the state `PKG_JOB_DELETING`), `pkg_queue_mark` (gives a row of the list its job's state and place), and one end per job from `pkg_queue_turn`, for the notification.
 
 The setting is in `shell/launcher/pkg_place.h`, which is the truth for its fields: the choices, each a `struct pkg_place` (its name, its file system, its
 free bytes, `can`: yes, read-only, not-answering, missing; its `id`, which the queue needs and the screen does not show), the one chosen, `known` (false: the
@@ -212,7 +236,7 @@ The jobs are handed over as an array in the queue's order: the running one first
 Two rows can have the same name: a job is matched to its row by `source` and `file`. (These fields: the UI track's reading of 2026-12-29.)
 
 What the person can ask: show a source, install a row, cancel a job (running or queued), delete a package's file, set the location. Each
-answers at once with accepted or a reason of section 6.
+answers at once with accepted or a reason of section 6; a deletion's end can also be `changed` (section 5).
 
 ## 10. Decided by the author, 2026-12-29
 

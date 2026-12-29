@@ -8,6 +8,7 @@
  *   ariel_copy [--root R] [--usb-write P] [--ext1-write E] delete <title folder>
  *   ariel_copy [--root R] nested <title folder>
  *   ariel_copy [--root R] [--usb-write P] [--ext1-write E] [--image-mount M] [--pkg-check C] [--passcode W] install <image or package file> console|usb<N>|ext1
+ *   ariel_copy [--root R] [--usb-write P] [--image-mount M] --is <mount>:<inode>:<size>:<seconds>.<nanoseconds> delete-package <file>
  *   ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
  *   delete and move also take --with-nested N (below, "Other games inside")
  *   copy, move, delete and nested also take --at <mount>:<inode> (below, "The folder that was asked about")
@@ -118,6 +119,20 @@
  * too. With --to the path must also still lead to it once the drive is open and right before the swap. Else, and when an "io"
  * failure finds it so, "target-gone": nothing is left on the drive that was held, and nothing was written on another.
  *
+ * "delete-package" (sdk/CONTRACT-package-installer.md section 5) deletes the file a package or a disk image was installed from; what
+ * was installed from it is a copy and stays. The file is one the Package Installer lists (launcher/pkg_list.h): <root>/mnt/usb<N>/<name>
+ * or <root>/data/pkg/<name>, named *.pkg or *.exfat in any case, no dot name. The path is taken by its text, so ".." and a folder below
+ * are refused, and it must be a regular file: anything else is "usage". Its content is never read. --is, which it needs, is the file the
+ * question was on, as the list read it: the mount of its folder and the inode as --at's (0: not compared, FAT and exFAT), its size and its
+ * time of change. Its folder is opened without following a link and held, the file too (O_PATH: its inode number is then good on FAT and
+ * exFAT, "The same place" below); they are compared before the drive is opened, and again once it is, right before unlinkat on the folder's
+ * descriptor. Another file, or none: "changed", nothing deleted. unlinkat takes a name: a file swapped for another between that last look
+ * and the call, by a program that writes the same folder, is not seen. A folder that is not there or is on another mount: "source-gone".
+ * An NTFS drive, or one whose device is read-only (BLKROGET), is "read-only" and not opened. A run cut in the middle leaves nothing for a
+ * sweep: the file is whole or gone. A drive it left open is closed by usb-write's next begin, for any drive, or as the console is turned
+ * off. A source is mounted only while its install reads it, under the lock; what an install that was killed left mounted is unmounted
+ * first, as the next install does.
+ *
  * "sweep" finishes what an interrupted run left, and takes only what is known to be ours: what a record
  * names (a delete's folder and its links; a staging folder with its mark beside it; a move's source, once its
  * copy is seen whole and, onto ext1, the library's link to it is made, else it is put back under its name and
@@ -144,7 +159,8 @@
  *                                            file is gone; what is left is the links, the sync and the drive's
  *                                            window, which may take seconds. None after a removal that failed.
  *                                            An install's: the title is in its place and that is on the disk, so
- *                                            whatever comes after it, or nothing, the title is installed
+ *                                            whatever comes after it, or nothing, the title is installed.
+ *                                            A delete-package's: the file is gone, and that is on the disk
  *   progress <bytes done> <bytes total> <file being written, relative to the title folder>
  *                                            at most one each 100 ms, and one at the end
  *   removed <files gone> <files>             after "state deleting" (a kind added to version 1, as "why": "progress"
@@ -171,13 +187,13 @@
  *   outside             the folder is not on console storage nor on a drive of R (nor, for a delete,
  *                       in a title's place under R/data); a delete's or a move's detail "holds <path>": a
  *                       registration root or a title of the library; "system <path>": one the console keeps
- *   changed             the folder is not the one --at names
+ *   changed             the folder is not the one --at names; the file is not the one --is names, or is gone
  *   target-gone         install: the storage --to names is not there any more, or another is in its place
  *   nested <path>       a delete or a move: a game inside that --with-nested did not count
  *   scan-root <path>    a delete or a move without --with-nested: the folder is a registration root
  *   same-storage        source and target are the same storage
  *   exists              the target name is taken; detail the path
- *   read-only <fs>      the storage to write is NTFS (never written)
+ *   read-only <fs>      the storage to write is NTFS (never written); delete-package: or its device is read-only
  *   too-large-for-fat32 <file>   a file of 4 GiB or more for a FAT target (the kernel's limit,
  *                       fs/fat/inode.c:1663, s_maxbytes 0xffffffff, Linux 6.18.62)
  *   no-space <needed> <free> [console]   on the target; "console": on console storage, for the record
@@ -189,7 +205,7 @@
  *   encrypted-store, encrypted-image, incomplete-split, update-not-supported, add-on-not-supported
  *                       install: a package Ariel does not install (sdk/PROPOSAL-pkg-install.md, "The state contract"); the
  *                       reason in "why"
- *   source-gone         the source stopped answering (a drive pulled)
+ *   source-gone         the source stopped answering (a drive pulled); delete-package: its folder is not the one --is names
  *   cancelled           SIGTERM, SIGINT or SIGHUP; the staging folder removed
  *   io <errno> <what>   anything else (ext1's helper refusing: "io 0 ext1-write begin: exit 1",
  *                       its reason on stderr)
@@ -233,11 +249,14 @@
  * place, a save's too), "no-link-place" (a link in R/user/app makes no place), "follow" (links followed and inodes not compared in a removal),
  * "all-open" (a removal holds every level open), "aside-name" (the folder set aside under its own name),
  * "links-first" (the links dropped before the rename), "no-relink" (the sweep leaves a delete's links),
- * "any-at" (--at not compared), "any-to" (--to neither), "loose-sweep" (any ".copy-*" taken), "no-mark" (a staging record's name taken with no mark), "stop-on-fail"
+ * "any-at" (--at not compared), "any-to" (--to neither), "any-is" (nor --is), "loose-sweep" (any ".copy-*" taken), "no-mark" (a staging record's name taken with no mark), "stop-on-fail"
  * (the sweep ends at its first failure), "raw-lines" (names printed as they are). Its events:
  * "stop-aside" and "stop-in=<name>" stop the program (SIGSTOP) before a delete opens its folders and before
  * a removal opens a folder of that name, "other-mount=<name>" makes that folder another mount's,
- * "fail-rm=<name>" fails that leftover's removal with EIO, "full-rec" a record's making with ENOSPC.
+ * "fail-rm=<name>" fails that leftover's removal with EIO, "full-rec" a record's making with ENOSPC. delete-package's: "ro-device" (its
+ * drive's device is read-only), "any-type" (NTFS and that not looked at), "any-kind" (a link too), "keep-image" (an install's mount left there), "stop-open"
+ * (SIGSTOP once the drive is open, before the last look), "kill-open" and "kill-gone" (SIGKILL there, and right after the file is gone),
+ * "fail-gone" (the folder's fsync after it fails with EIO).
  */
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -245,6 +264,7 @@
 #include <fcntl.h>
 #include <ftw.h>
 #include <limits.h>
+#include <linux/fs.h>
 #include <mntent.h>
 #include <poll.h>
 #include <signal.h>
@@ -256,6 +276,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/file.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/random.h>
@@ -301,6 +322,11 @@ static unsigned long long g_flush = FLUSH_BYTES; /* the budget; ctl "sync-every=
 static unsigned g_syncs, g_fsyncs;         /* syncfs / a drive's fsync calls that succeeded (ctl "count-sync") */
 static long g_with_nested = -1;             /* --with-nested: the games inside the user was told of; -1: not given */
 static unsigned long long g_at_mnt, g_at_ino;  /* --at: the folder's mount (0: not given) and inode (0: not compared) */
+static struct {                             /* --is: the file (mnt 0: not given; ino 0: not compared) */
+	unsigned long long mnt, ino, size;
+	long long s;
+	unsigned long ns;
+} g_is;
 static unsigned long long g_to_mnt, g_to_fs;   /* --to: the target's mount and file system (0: not compared) */
 static char g_link_id[64];                  /* step 2b: the id to point R/user/app at ext1 for */
 
@@ -2914,7 +2940,148 @@ static int delete_title(const char *real, int st, unsigned long long total, unsi
 	return finish("ok %llu %llu", total, files);
 }
 
-#define USAGE "copy|move <title folder> console|usb<N>|ext1, install <image or package file> console|usb<N>|ext1, delete|nested <title folder>, sweep"
+/* ---- a package's file deleted (the program's comment, "delete-package") ---- */
+
+/* the source a file is in and one of whose files it is, by the path's text: ST_CONSOLE, a drive, or ST_NONE. The names are those of
+ * launcher/pkg_list.h pkg_named. root: as it was given, the launcher's paths begin with that one */
+static int package_source(const char *file, const char *root)
+{
+	const char *const name = strrchr(file, '/'), *const dot = strrchr(file, '.');
+	if (!name || name[1] == '.' || !dot || dot < name || (strcasecmp(dot, ".pkg") && strcasecmp(dot, ".exfat")))
+		return ST_NONE;
+	for (int k = 0; k < 2; k++) {
+		const char *const r = k ? g_root : root;
+		size_t l = strlen(r);
+		while (l && r[l - 1] == '/')
+			l--;
+		const char *const s = file + l;
+		if (strncmp(file, r, l) || name - s != 9)       /* both folders' length: nothing below them */
+			continue;
+		if (!strncmp(s, "/data/pkg", 9))
+			return ST_CONSOLE;
+		if (!strncmp(s, "/mnt/usb", 8) && s[8] >= '0' && s[8] < '0' + USB_DRIVES)
+			return s[8] - '0';
+	}
+	return ST_NONE;
+}
+
+/* that source's folder, itself no link */
+static int source_open(int st)
+{
+	char up[P], name[8] = "pkg";
+	snprintf(up, sizeof(up), "%s/%s", g_root, st == ST_CONSOLE ? "data" : "mnt");
+	if (st != ST_CONSOLE)
+		snprintf(name, sizeof(name), "usb%d", st);
+	const int at = open_real(up), fd = at < 0 ? -1 : openat(at, name, DIR_FLAGS), e = errno;
+	if (at >= 0)
+		close(at);
+	errno = e;
+	return fd;
+}
+
+/* the descriptor is on the mount --is names */
+static bool is_mount(int fd)
+{
+	struct statx x;
+	return ctl("any-is") || (place_id(fd, &x) && x.stx_mnt_id == g_is.mnt);
+}
+
+/* the source is still that one, whatever is held */
+static bool source_there(int st)
+{
+	const int fd = source_open(st);
+	const bool there = fd >= 0 && is_mount(fd);
+	if (fd >= 0)
+		close(fd);
+	return there;
+}
+
+static bool is_file(const struct stat *st)
+{
+	return ctl("any-is") || ((!g_is.ino || st->st_ino == g_is.ino) && (unsigned long long)st->st_size == g_is.size &&
+	                         st->st_mtim.tv_sec == g_is.s && (unsigned long)st->st_mtim.tv_nsec == g_is.ns);
+}
+
+/* the drive's device takes no writes (BLKROGET, include/uapi/linux/fs.h), as launcher/pkg_place.h asks it */
+static bool device_locked(int st)
+{
+	char dir[P], rd[P], dev[P] = "";
+	int ro = 0;
+	storage_dir(st, dir);
+	FILE *m = realpath(dir, rd) ? setmntent("/proc/self/mounts", "r") : NULL;
+	for (const struct mntent *e; m && (e = getmntent(m));)
+		if (!strcmp(e->mnt_dir, rd))
+			snprintf(dev, sizeof(dev), "%s", e->mnt_fsname);
+	if (m)
+		endmntent(m);
+	const int fd = dev[0] == '/' ? open(dev, O_RDONLY | O_NONBLOCK | O_CLOEXEC) : -1;
+	if (fd >= 0 && ioctl(fd, BLKROGET, &ro))
+		ro = 0;                     /* not a device */
+	if (fd >= 0)
+		close(fd);
+	return ro || ctl("ro-device");
+}
+
+static int delete_package(const char *file, int st)
+{
+	const char *const name = strrchr(file, '/') + 1;
+	char lock[P + 32], type[32];
+	struct stat was, now;
+	say("ariel-copy 1 delete-package - %s", file);
+	snprintf(lock, sizeof(lock), "%s/.copy.lock", g_app);
+	const int lfd = open(lock, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+	if (lfd < 0)
+		return finish("io %d %s", errno, lock);
+	if (flock(lfd, LOCK_EX | LOCK_NB))
+		return finish("busy");
+	fs_type(st, type, sizeof(type));
+	if (st != ST_CONSOLE && (is_ntfs(type) || device_locked(st)) && !ctl("any-type"))
+		return finish("read-only %s", type);
+	const int dir = hold(source_open(st));
+	if (dir < 0 && errno != ENOENT && errno != ENOTDIR && errno != ELOOP)
+		return finish("io %d open the folder of %s", errno, name);
+	if (dir < 0 || !is_mount(dir))
+		return finish("source-gone");
+	const int fd = hold(openat(dir, name, O_PATH | O_NOFOLLOW | O_CLOEXEC));
+	if (fd < 0 || fstat(fd, &was))
+		return errno == ENOENT ? finish("changed") : finish("io %d open %s", errno, name);
+	if (!S_ISREG(was.st_mode) && !ctl("any-kind"))
+		return finish("usage not a regular file: %s", name);
+	if (!is_file(&was) || !is_mount(fd))
+		return finish("changed");
+	say("total %llu 1", (unsigned long long)was.st_size);
+	snprintf(g_img_at, sizeof(g_img_at), "%s/mnt/sandbox/pfsmnt/" INSTALL_NAME "-app0", g_root);
+	if (access(g_img_at, F_OK) || ctl("keep-image"))
+		g_img_at[0] = 0;
+	image_down();                       /* a killed install's: it may be this file */
+	if (st != ST_CONSOLE && open_drive(st))
+		return 1;
+	if (ctl("stop-open"))
+		raise(SIGSTOP);
+	if (ctl("kill-open"))
+		raise(SIGKILL);
+	if (g_cancel)
+		return finish("cancelled");
+	if (!source_there(st))
+		return finish("source-gone");
+	if (fstatat(dir, name, &now, AT_SYMLINK_NOFOLLOW))
+		return errno == ENOENT ? finish("changed") : finish("io %d look at %s", errno, name);
+	if (!ctl("any-is") && (!same_inode(&now, &was) || !is_file(&now)))
+		return finish("changed");
+	say("state deleting");
+	if (unlinkat(dir, name, 0)) {
+		const int e = errno;
+		return source_there(st) ? finish("io %d remove %s", e, name) : finish("source-gone");
+	}
+	if (ctl("kill-gone"))
+		raise(SIGKILL);
+	if (ctl("fail-gone") ? (errno = EIO, 1) : fsync(dir))
+		return finish("io %d fsync the folder of %s", errno, name);
+	say("state closing");
+	return finish("ok %llu 1", (unsigned long long)was.st_size);
+}
+
+#define USAGE "copy|move <title folder> console|usb<N>|ext1, install <image or package file> console|usb<N>|ext1, delete|nested <title folder>, --is <file> delete-package <file>, sweep"
 
 static int usage(const char *why)
 {
@@ -2955,6 +3122,10 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[a], "--to") && sscanf(argv[a + 1], "%llu:%llu%n", &g_to_mnt, &g_to_fs, &used) == 2 &&
 		         (g_to_mnt || g_to_fs) && !argv[a + 1][used])
 			continue;
+		else if (!strcmp(argv[a], "--is") &&
+		         sscanf(argv[a + 1], "%llu:%llu:%llu:%lld.%lu%n", &g_is.mnt, &g_is.ino, &g_is.size, &g_is.s, &g_is.ns, &used) == 5 &&
+		         g_is.mnt && !argv[a + 1][used])
+			continue;
 		else
 			return usage("unknown option");
 	}
@@ -2964,8 +3135,8 @@ int main(int argc, char **argv)
 	/* "nested" is a delete's checks and its walk, with nothing done */
 	const bool copy = !strcmp(op, "copy"), move = !strcmp(op, "move"), list = !strcmp(op, "nested"),
 	           del = list || !strcmp(op, "delete"), sweep = !strcmp(op, "sweep"),
-	           inst = !strcmp(op, "install");
-	if (!(copy || move || del || sweep || inst) || argc - a != (sweep ? 0 : del ? 1 : 2))
+	           inst = !strcmp(op, "install"), file = !strcmp(op, "delete-package");
+	if (!(copy || move || del || sweep || inst || file) || argc - a != (sweep ? 0 : del || file ? 1 : 2))
 		return usage(USAGE);
 	if (!root || !root[0])
 		root = "/";
@@ -3003,6 +3174,12 @@ int main(int argc, char **argv)
 		form = (unsigned char)*c < 0x80;
 	if (!form)
 		return usage("--passcode is install's: 32 ASCII characters");
+	if (file != (g_is.mnt != 0) || (file && (g_at_mnt || g_with_nested >= 0)))
+		return usage("--is is delete-package's, which needs it and no other of its kind");
+	if (file) {
+		const int st = package_source(argv[a], root);
+		return st == ST_NONE ? usage("not a .pkg or .exfat file of a drive's top folder or of /data/pkg") : delete_package(argv[a], st);
+	}
 	int pkg = 0, pkg_rc = 0;
 	if (inst) {
 		/* the lock first: the id is in the image, and its mount is one for every run */

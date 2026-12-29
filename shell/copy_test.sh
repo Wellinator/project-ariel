@@ -11,7 +11,8 @@
 # every title folder deleted whatever it holds, wherever it is registered from and with no valid
 # param.json, and what is never deleted (8d);
 # ext1 and step 2b's link (Amendment 2; a move links before it deletes); the flush each 64 MiB
-# and a syncfs error (Amendment 1); a delete's count and its closing state (11); a disk image installed (12); a package (13).
+# and a syncfs error (Amendment 1); a delete's count and its closing state (11); a disk image installed (12); a package (13);
+# a package's file deleted (14).
 # The same folder by another spelling on a drive that ignores case (8i, casefold.c), a move cut after its
 # rename (9b), a pipe where a file is read (before 8f).
 # The other games inside a title and a scan root that is itself one (8d, 8j), with --with-nested as their control.
@@ -1636,6 +1637,126 @@ for phase in look copy second; do
 done
 unset CHECKER SLOW_AT
 pinst "$X" usb1; check "control: the same package installs when it is let" "$([ $rc = 0 ] && cmp -s "$X" "$R/mnt/usb1/PPSA00080/app.pkg" && echo ok)" "$out"
+
+# 14. delete-package (sdk/CONTRACT-package-installer.md section 5): the file goes, and it alone. --is as launcher/pkg_list.h reads it.
+cat > "$T/isof.py" <<'EOF'
+import ctypes, os, sys
+b = ctypes.create_string_buffer(256)
+for want in (0x4000, 0x1000):           # STATX_MNT_ID_UNIQUE, STATX_MNT_ID: ariel_copy's place_id; 332: statx on x86-64
+    if not ctypes.CDLL(None).syscall(332, -100, os.path.dirname(sys.argv[1]).encode(), 0, want, b) and int.from_bytes(b[0:4], "little") & want:
+        break
+s = os.lstat(sys.argv[1])
+print("%d:%d:%d:%d.%09d" % (int.from_bytes(b[144:152], "little"), 0 if sys.argv[2:] else s.st_ino, s.st_size, *divmod(s.st_mtime_ns, 10**9)))
+EOF
+isof() { python3 -I "$T/isof.py" "$@"; }
+# its "end" says "held" while ariel_copy holds anything of the drive: a deleted file still open keeps the real remount busy
+cat > "$T/usb-del" <<EOF
+#!/bin/sh
+held=""
+for f in /proc/\$PPID/fd/*; do case "\$(readlink "\$f")" in "$R"/mnt/usb*) held=" held";; esac; done
+echo "\$1 \$2\$held" >> "$log"
+[ "\$2" = end ] || eval "\$AT_BEGIN"
+EOF
+chmod 0755 "$T/usb-del"
+U1="$R/mnt/usb1"; rm -rf "$U1"; mkdir -p "$U1/sub"; G="$U1/a game.pkg"; opened="1 begin held 1 end "
+fill() { rm -rf "$G"; echo "the package" > "$G"; echo "another one" > "$U1/b.pkg"; : > "$log"; }
+del() { "$bin" --root "$R" --usb-write "$T/usb-del" --image-mount "$T/image-mount" --is "$@" > "$T/out" 2>&1; rc=$?; out="$(cat "$T/out")"; last="$(tail -1 "$T/out")"; }
+asked() { del "$(isof "$1")" delete-package "$1"; }
+logged() { [ "$(tr '\n' ' ' < "$log")" = "$1" ]; }
+kept() { [ "$last" = "end $1" ] && [ -e "$G" ] && logged "${2-}"; }
+control() { if [ -n "$2" ]; then pass; else fail "control: $1 (rc $rc, '$last')"; echo "$out" | tail -4; ctl_bad=1; fi; nctl=$((nctl + 1)); }
+
+fill; asked "$G"
+check "delete-package: the file alone, its lines, the drive opened and closed with nothing of it held" \
+    "$([ $rc = 0 ] && [ ! -e "$G" ] && [ -f "$U1/b.pkg" ] && logged "$opened" && [ "$(tr '\n' '|' < "$T/out")" = "ariel-copy 1 delete-package - $G|total 12 1|state deleting|state closing|end ok 12 1|" ] && nostage && echo ok)" "$out$(cat "$log")"
+fill; is="$(isof "$G" fat)"; del "$is" delete-package "$G"; check "an inode of 0 is not compared (FAT, exFAT)" "$([ $rc = 0 ] && [ ! -e "$G" ] && echo ok)" "$is: $out"
+for f in "$U1/B.PKG" "$U1/c.ExFat" "$R/data/pkg/d.pkg" "$R/mnt/usb3/e.exfat"; do
+    echo x > "$f"; : > "$log"; asked "$f"
+    check "deleted: ${f#"$R"}" "$([ $rc = 0 ] && [ ! -e "$f" ] && { [ "$(wc -l < "$log")" = 2 ] || { [ ! -s "$log" ] && [ "${f%/*}" = "$R/data/pkg" ]; }; } && echo ok)" "$out"
+done
+echo x > "$R/data/pkg/d.pkg"; is="$(isof "$R/data/pkg/d.pkg")"; (cd "$R" && "$bin" --root . --is "$is" delete-package ./data/pkg/d.pkg > "$T/out" 2>&1)
+check "the root as it was given" "$([ ! -e "$R/data/pkg/d.pkg" ] && echo ok)" "$(cat "$T/out")"
+
+# another file of that name: told apart by its inode, its size or its time alone
+other_ino() { mv "$G" "$G.was"; echo "the pakcage" > "$G"; touch -r "$G.was" "$G"; }
+other_size() { cp -p "$G" "$T/was"; echo more >> "$G"; touch -r "$T/was" "$G"; }
+other_time() { touch -d "2001-01-01" "$G"; }
+export G T; export -f other_ino other_size other_time
+for how in other_ino other_size other_time; do
+    fill; is="$(isof "$G")"; $how; del "$is" delete-package "$G"
+    check "another file ($how): 'end changed', it stays, the drive not opened" "$(kept changed && echo ok)" "$out"
+    fill; is="$(isof "$G")"; AT_BEGIN="bash -c $how" del "$is" delete-package "$G"
+    check "the same as the drive is opened ($how): 'end changed', it stays, the drive closed" "$(kept changed "$opened" && echo ok)" "$out$(cat "$log")"
+    fill; is="$(isof "$G")"; $how; ARIEL_COPY_CTL=any-is del "$is" delete-package "$G"
+    control "--is not compared, and the other file stays" "$([ $rc = 0 ] && [ ! -e "$G" ] && echo ok)"
+    fill; is="$(isof "$G")"; ARIEL_COPY_CTL=any-is AT_BEGIN="bash -c $how" del "$is" delete-package "$G"
+    control "--is not compared again, and the other file stays" "$([ $rc = 0 ] && [ ! -e "$G" ] && echo ok)"
+done
+rm -f "$G.was"; export -n G T
+fill; is="$(isof "$G")"; rm "$G"; del "$is" delete-package "$G"; check "no such file: 'end changed'" "$([ "$last" = "end changed" ] && [ ! -s "$log" ] && echo ok)" "$out"
+fill; is="$(isof "$G")"; AT_BEGIN="rm '$G'" del "$is" delete-package "$G"; check "gone as the drive is opened: 'end changed', closed" "$([ "$last" = "end changed" ] && logged "$opened" && echo ok)" "$out"
+
+# the drive pulled, or another there
+fill; is="$(isof "$G")"; del "1:${is#*:}" delete-package "$G"; check "its folder on another mount: 'end source-gone', not opened" "$(kept source-gone && echo ok)" "$out"
+ARIEL_COPY_CTL=any-is del "1:${is#*:}" delete-package "$G"; control "the mount not compared, and it stays" "$([ $rc = 0 ] && [ ! -e "$G" ] && echo ok)"
+fill; is="$(isof "$G")"; mv "$U1" "$R/was"; del "$is" delete-package "$G"; check "no such drive: 'end source-gone'" "$([ "$last" = "end source-gone" ] && [ -f "$R/was/a game.pkg" ] && [ ! -s "$log" ] && echo ok)" "$out"
+ln -s ../was "$U1"; del "$is" delete-package "$G"; check "the source's folder a link: 'end source-gone'" "$(kept source-gone && echo ok)" "$out"; rm "$U1"; mv "$R/was" "$U1"
+fill; is="$(isof "$G")"; AT_BEGIN="mv '$U1' '$R/was'" del "$is" delete-package "$G"
+check "pulled as it is opened: 'end source-gone', nothing deleted by the folder held" "$([ "$last" = "end source-gone" ] && [ -f "$R/was/a game.pkg" ] && echo ok)" "$out"; mv "$R/was" "$U1"
+
+# not a source's file: refused by the path, the file whole; the same file in its place goes (the control)
+usage() { [ $rc != 0 ] && [[ "$last" = "end usage "* ]] && [ ! -s "$log" ]; }
+fill; mkdir -p "$R/data/pkg/sub" "$R/mnt/usb8" "$R/mnt/ext1"
+for f in "$U1/sub/in.pkg" "$U1/sub/../a game.pkg" "$U1/./a game.pkg" "$U1//a game.pkg" "$R/mnt/usb0/../usb1/a game.pkg" "$U1/note.txt" "$U1/pkg" "$U1/.hid.pkg" "$U1/x.pkg.d" \
+    "$R/data/x.pkg" "$R/data/pkg/sub/x.pkg" "$R/user/app/x.pkg" "$R/mnt/ext1/x.pkg" "$R/mnt/usb8/x.pkg" "$R/x.pkg" "$T/x.pkg"; do
+    [ -e "$f" ] || echo x > "$f"; asked "$f"
+    check "not a source's file, ${f#"$R"}: 'end usage'" "$(usage && [ $rc = 2 ] && [ -e "$f" ] && echo ok)" "$out"
+done
+rm -rf "$R/mnt/usb8" "$R/data/x.pkg" "$R/data/pkg/sub" "$A/x.pkg" "$R/mnt/ext1/x.pkg" "$R/x.pkg" "$U1"/{note.txt,pkg,.hid.pkg,x.pkg.d}
+asked "$G"; control "a file in its place is refused too" "$(! usage && [ ! -e "$G" ] && echo ok)"
+ln -s "b.pkg" "$U1/l.pkg"; mkdir "$U1/d.pkg"; mkfifo "$U1/p.pkg"
+for f in l d p; do
+    : > "$log"; asked "$U1/$f.pkg"; check "a link, a folder, a pipe ($f.pkg): 'end usage', not opened" "$(usage && { [ -L "$U1/$f.pkg" ] || [ -e "$U1/$f.pkg" ]; } && [ -f "$U1/b.pkg" ] && echo ok)" "$out"
+done
+ARIEL_COPY_CTL=any-kind asked "$U1/l.pkg"; control "a link taken, and it stays" "$([ ! -L "$U1/l.pkg" ] && [ -f "$U1/b.pkg" ] && echo ok)"; rm -rf "$U1"/{l,d,p}.pkg
+fill; is="$(isof "$G")"
+for o in "" "--is 5" "--is 0:${is#*:}" "--is ${is}x" "--at 1:0 --is $is" "--with-nested 0 --is $is" "--to 1:0 --is $is"; do
+    run $o delete-package "$G"; check "delete-package with '${o%%:*}': 'end usage'" "$(usage && [ -f "$G" ] && echo ok)" "$out"
+done
+run --is "$is" delete "$G"; check "--is is delete-package's alone" "$(usage && [ -f "$G" ] && echo ok)" "$out"
+
+# another run; NTFS; a device that takes no writes
+exec 8> "$A/.copy.lock"; flock -n 8; asked "$G"; check "another run works: 'end busy'" "$(kept busy && echo ok)" "$out"
+exec 8>&-; asked "$G"; control "the lock free, and it is busy" "$([ $rc = 0 ] && [ ! -e "$G" ] && echo ok)"
+N="$R/mnt/usb2/n.pkg"; echo x > "$N"; : > "$log"; asked "$N"; check "NTFS: 'end read-only ntfs3', never opened" "$([ "$last" = "end read-only ntfs3" ] && [ -f "$N" ] && [ ! -s "$log" ] && echo ok)" "$out"
+ARIEL_COPY_CTL=any-type asked "$N"; control "NTFS not looked at, and it stays" "$([ ! -e "$N" ] && echo ok)"
+fill; ARIEL_COPY_CTL=ro-device asked "$G"; check "a read-only drive: 'end read-only exfat', never opened" "$(kept "read-only exfat" && echo ok)" "$out"
+ARIEL_COPY_CTL=ro-device,any-type asked "$G"; control "its device not looked at, and it stays" "$([ ! -e "$G" ] && echo ok)"
+
+# the drive refuses to open, and to close
+fill; is="$(isof "$G")"; echo begin > "$T/refuse"; rrun --is "$is" delete-package "$G"
+check "a refused begin: nothing deleted, its reason" "$([ "$last" = "end io 0 usb-write 1 begin: exit 1" ] && grep -qx "why usb-write: begin refused here" "$T/out" && ! grep -q ^state "$T/out" && [ -f "$G" ] && echo ok)" "$out"
+echo end > "$T/refuse"; rrun --is "$is" delete-package "$G"
+check "a refused end: the file gone and said so, the drive not closed" "$([ $rc = 1 ] && [ "$last" = "end io 0 usb-write end: exit 1" ] && grep -qx "state closing" "$T/out" && grep -qx "why usb-write: end refused here" "$T/out" && [ ! -e "$G" ] && echo ok)" "$out"
+fill; ARIEL_COPY_CTL=fail-gone asked "$G"; check "gone, and not known to be on the disk: 'end io 5 fsync', no 'state closing'" "$([[ "$last" = "end io 5 fsync "* ]] && ! grep -q "^state closing" "$T/out" && [ ! -e "$G" ] && logged "$opened" && echo ok)" "$out"
+
+# cut between begin and end: the file is whole or gone, a sweep has nothing to do, and the next run opens and closes as ever
+for at in kill-open kill-gone; do
+    fill; ARIEL_COPY_CTL=$at asked "$G" 2>/dev/null; was="$([ -e "$G" ] && echo whole || echo gone)"; cut="$(cat "$log")"; before="$(cd "$R" && find mnt data | sort)"
+    run sweep; swept="$out"
+    check "$at, then the sweep: the file $was, nothing else touched" "$([ "$cut" = "1 begin held" ] && [ $was = "$([ $at = kill-open ] && echo whole || echo gone)" ] && ! grep -q "^swept" <<<"$swept" && [ $rc = 0 ] && [ "$(cd "$R" && find mnt data | sort)" = "$before" ] && [ -f "$U1/b.pkg" ] && nostage && echo ok)" "$cut / $swept"
+    : > "$log"; asked "$U1/b.pkg"; check "$at: the next deletion goes" "$([ $rc = 0 ] && logged "$opened" && echo ok)" "$out"
+done
+fill; is="$(isof "$G")"; usb_int --is "$is" delete-package "$G"
+check "Ctrl-C while the drive is opened: 'end cancelled', the file whole, the drive closed" "$([ "$last" = "end cancelled" ] && [ -f "$G" ] && logged "1 begin 1 begin done 1 end 1 end done " && echo ok)" "$(cat "$T/out" "$log")"
+
+# an install that was killed left its image mounted: unmounted before the drive is opened
+for c in "" keep-image; do
+    fill; mkdir -p "$IM/install-app0"; : > "$IMLOG"; AT_BEGIN="[ ! -e '$IM/install-app0' ] || echo mounted >> '$log'" ARIEL_COPY_CTL=$c asked "$G"
+    if [ -z "$c" ]; then check "a killed install's mount: taken away first" "$([ $rc = 0 ] && [ ! -e "$G" ] && unmounted && [ "$(cat "$IMLOG")" = "-u install" ] && logged "$opened" && echo ok)" "$out$(cat "$log")"
+    else control "it is left there, and not seen" "$(! unmounted && grep -q mounted "$log" && echo ok)"; fi
+done
+rm -rf "$IM/install-app0" "$U1"; mkdir "$U1"
 
 # The words launcher/copy_run.h copy_window_of looks for are still the image's usb-write's: a refusal worded anew would
 # lose its reason on the screen.

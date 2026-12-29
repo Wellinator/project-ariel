@@ -9,7 +9,7 @@
  *   turn      pkg_list_turn, once a turn of the menu's loop while the page is open, after slow_turn. It touches no file: one
  *             job at a time (slow_io.h) reads the shown source's folder, every PKG_EVERY_NS, or looks at one file
  *             (pkg_look.h), the first in the list that was not. A file already looked at is looked at again only when its
- *             size or its time is another, and then, as a file that comes while the page is open, once they stand still between two reads
+ *             size, its time or its inode is another, and then, as a file that comes while the page is open, once they stand still between two reads
  *             of the folder: one being copied is `reading`
  *   failed    a file that could not be read (PKG_R_IO), or whose look slow_io.h left behind, or whose icon could not be read again: looked
  *             at once more each time the page opens (the first turn after pkg_list_stop), after the files that did not fail
@@ -19,6 +19,8 @@
  *             there is not used. One that does not answer keeps its rows (slow_silent says so); nothing is started there
  *   another   source shown: its first job waits for the one under way, which is told to end. One stuck in the kernel is waited for
  *             until slow_io.h leaves it behind, SLOW_LIMIT_NS (15 s): `known` is false meanwhile, or the rows are those of last time
+ *   deletion  each row says which file it is (pkg_was), read with the folder: a deletion takes that one alone. The file of one that runs is
+ *             not looked at (pkg_list_leave, which pkg_queue.h calls): a file deleted while it is open keeps its drive from being closed
  *   held      the rows of every source, also with the page closed (pkg_list_stop), so that it opens as it was, until pkg_list_free:
  *             before a title starts. The icons (side^2 x 4 bytes each, 64 MiB at most) of the shown source alone, and none once the page
  *             is closed; shown again, each package is looked at again for its icon, and its row stays as it is
@@ -28,6 +30,7 @@
 
 #include <sys/stat.h>
 #include "pkg_look.h"
+#include "place.h"
 #include "slow_io.h"
 
 #define PKG_ROWS     256u
@@ -41,6 +44,9 @@ _Static_assert(PKG_LOOK_MS * 1000000ull < SLOW_LIMIT_NS, "a package's time ends 
 
 enum pkg_state { PKG_ST_READING, PKG_ST_READY, PKG_ST_REFUSED, PKG_ST_INSTALLED, PKG_ST_QUEUED, PKG_ST_INSTALLING };
 
+struct pkg_stamp { unsigned long long size; long long s, ns; };
+/* a file as the folder's read found it: its folder's mount (place.h; 0: not known), its inode (0: not compared, FAT and exFAT), its stamp */
+struct pkg_was { uint64_t mnt, ino; struct pkg_stamp st; };
 struct pkg_row {
 	char file[PKG_FILE], name[PARAM_STR], title_id[16], version[16];
 	unsigned long long size;
@@ -49,6 +55,7 @@ struct pkg_row {
 	int io;                         /* PKG_R_IO: errno; 0: pkg-check failed, or the look did not end */
 	int icon;                       /* the picture's number (pkg_list_icon), never given twice; -1: none (yet), or not now */
 	unsigned place;                 /* PKG_ST_QUEUED: 1 is the next */
+	struct pkg_was was;             /* for pkg_queue_delete */
 };
 /* what is drawn; good until the next call that is not pkg_list_icon */
 struct pkg_view {
@@ -62,8 +69,7 @@ struct pkg_view {
 	bool more;                      /* it has more than PKG_ROWS packages, the rest is not shown */
 };
 
-struct pkg_stamp { unsigned long long size; long long s, ns; };
-struct pkg_file { char file[PKG_FILE]; struct pkg_stamp st; bool bad; };       /* bad: its fstatat failed, no st */
+struct pkg_file { char file[PKG_FILE]; struct pkg_stamp st; uint64_t ino; bool bad; };         /* bad: its fstatat failed, no st */
 struct pkg_ent {
 	struct pkg_row r;
 	struct pkg_stamp st;
@@ -85,6 +91,7 @@ struct pkg_job {
 	bool moved;                     /* look: it is not as it was listed */
 	bool failed;                    /* the folder: it, or every file in it, could not be read */
 	bool more;
+	uint64_t mnt;                   /* the folder's mount */
 	unsigned n;
 	struct pkg_file *f;             /* the folder's files; look: the one, as it was listed */
 	struct pkg_looked o;
@@ -98,6 +105,8 @@ struct pkg_list {
 	struct slow_task task;
 	char under[PKG_FILE];           /* the file the last job looks at, in source under_k; "": it reads a folder. The job left behind is not ours to ask */
 	int under_k;
+	char leave[PKG_FILE];           /* this file of source leave_k is not to be looked at; "": none */
+	int leave_k;
 	bool closed;                    /* pkg_list_stop was called, and no turn since */
 	int icons;                      /* the pictures' numbers given */
 	struct pkg_row row[PKG_ROWS];
@@ -132,6 +141,9 @@ static inline void pkg_folder_run(struct pkg_job *o, const char *dir)
 		o->failed = slow_failed(errno);
 		return;
 	}
+	struct statfs fs;
+	const bool ino = !fstatfs(fd, &fs) && !COPY_PLACE_NO_INO(fs.f_type);
+	o->mnt = copy_mount_at(fd, "", AT_EMPTY_PATH);
 	int bad = 0;                    /* the errno of a file's fstatat */
 	bool good = false;              /* another's did not fail */
 	for (;;) {
@@ -160,7 +172,7 @@ static inline void pkg_folder_run(struct pkg_job *o, const char *dir)
 		struct pkg_file *const f = &o->f[o->n++];
 		memcpy(f->file, name, l + 1);
 		if (!(f->bad = fails))
-			f->st = pkg_stamp_of(&st);
+			f->st = pkg_stamp_of(&st), f->ino = ino ? st.st_ino : 0;
 	}
 	const int end = errno;
 	o->failed = slow_failed(end ? end : good && !(pkg_ctl & PKG_CTL_BAD) ? 0 : bad);
@@ -240,13 +252,14 @@ static inline void pkg_source_sort(struct pkg_source *s)
 	if (s->n)
 		qsort(s->e, s->n, sizeof *s->e, pkg_ent_cmp);
 }
-static inline void pkg_ent_new(struct pkg_ent *e, const struct pkg_file *f, bool still)
+static inline void pkg_ent_new(struct pkg_ent *e, const struct pkg_file *f, uint64_t mnt, bool still)
 {
 	free(e->icon);
 	*e = (struct pkg_ent){ .st = f->st, .still = still, .here = true };
 	memcpy(e->r.file, f->file, sizeof e->r.file);
 	pkg_text(e->r.name, sizeof e->r.name, f->file);
 	e->r.size = f->st.size;
+	e->r.was = (struct pkg_was){ mnt, f->ino, f->st };
 	e->r.icon = -1;
 }
 
@@ -266,9 +279,9 @@ static inline void pkg_folder_take(struct pkg_source *s, const struct pkg_job *o
 				continue;
 			x = &e[s->n++];
 			memset(x, 0, sizeof *x);
-			pkg_ent_new(x, &o->f[i], !s->known || pkg_ctl & PKG_CTL_GROWING);
-		} else if (!o->f[i].bad && (!pkg_same(x->st, o->f[i].st) || pkg_ctl & PKG_CTL_AGAIN)) {
-			pkg_ent_new(x, &o->f[i], pkg_ctl & (PKG_CTL_GROWING | PKG_CTL_AGAIN));
+			pkg_ent_new(x, &o->f[i], o->mnt, !s->known || pkg_ctl & PKG_CTL_GROWING);
+		} else if (!o->f[i].bad && (!pkg_same(x->st, o->f[i].st) || (x->r.was.ino != o->f[i].ino && !(pkg_ctl & PKG_CTL_INODE)) || pkg_ctl & PKG_CTL_AGAIN)) {
+			pkg_ent_new(x, &o->f[i], o->mnt, pkg_ctl & (PKG_CTL_GROWING | PKG_CTL_AGAIN));
 		} else {
 			x->here = x->still = true;
 		}
@@ -364,6 +377,19 @@ static inline void pkg_job_stop(struct pkg_list *l)
 {
 	if (l->task.j)
 		atomic_store(&l->task.j->stop, true);
+}
+/* a look at that file goes, so it is open */
+static inline bool pkg_list_reads(const struct pkg_list *l, int k, const char *file)
+{
+	return l->task.j && atomic_load(&l->task.j->state) == SLOW_RUN && l->under_k == k && !strcmp(l->under, file);
+}
+/* no look at that file begins until file is NULL; its source's folder is then read at once */
+static inline void pkg_list_leave(struct pkg_list *l, int k, const char *file)
+{
+	if (!file && l->leave[0])
+		l->s[l->leave_k].at = 0;
+	snprintf(l->leave, sizeof l->leave, "%s", file ? file : "");
+	l->leave_k = k;
 }
 /* the page was closed: the job ends as soon as it can (what it made stays in it until the next turn), the rows are kept */
 static inline void pkg_list_stop(struct pkg_list *l)
@@ -470,7 +496,8 @@ static inline const struct pkg_view *pkg_list_turn(struct pkg_list *l, struct sl
 	for (unsigned i = 0, best = 4; i < s->n; i++) {
 		const struct pkg_ent *const x = &s->e[i];
 		const unsigned rank = (x->failed && !(pkg_ctl & PKG_CTL_FIRST) ? 2 : 0) + x->looked;
-		if (x->still && (!x->looked || x->again) && rank < best)
+		const bool leave = l->leave_k == l->k && !strcmp(x->r.file, l->leave) && !(pkg_ctl & PKG_CTL_LEAVE);
+		if (x->still && (!x->looked || x->again) && rank < best && !leave)
 			e = x, best = rank;
 	}
 	if (e)

@@ -187,7 +187,7 @@ can reach a drive. 9 look whether a process ended: each `waitpid` has `WNOHANG` 
 | `copy_nested.h` | `copy_quest_turn` | `copy_place_of` | the tests only: the launcher gives `copy_quest_step` what `place_look.h` found |
 | `copy_nested.h` | `copy_quest_same` | `copy_place_of` | the tests only: the same, `copy_quest_is` |
 | `copy_nested.h` | `copy_nest_reap` | `waitpid` | menu, never waits: `WNOHANG` |
-| `copy_run.h` | `copy_start_to` | `access open` | menu, console or system files: `ariel_copy`'s program |
+| `copy_run.h` | `copy_start_is` | `access open` | menu, console or system files: `ariel_copy`'s program |
 | `copy_run.h` | `copy_poll` | `waitpid` | menu, never waits: `WNOHANG` |
 | `copy_run.h` | `copy_shutdown_finish` | `waitpid` | menu, never waits: `WNOHANG` |
 | `copy_wait.h` | `copy_target_mount` | `copy_mount_of` | the tests only: the launcher compares `slow_store.gen` |
