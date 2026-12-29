@@ -1178,12 +1178,10 @@ its contract live in `.impeccable/surfaces/`.
   with the title still open (its card leads the row, "Open"; confirm or a Home press resumes
   it; another title waits until it is closed); the title is closed from the menu after a
   question, Keep playing focused. The menu is Settings' three columns over the title (the
-  author's choice of three structures): This title (Resume focused, Go to Home, Settings,
-  Close title), Sound (the volume, the output), Controller (the pad, the Home button), Power
-  (illustrative). The launcher does none of this yet: it cannot draw over a title, and
-  holding Home ends the title; every panel says so ("Illustrative: no system overlay yet").
+  author's choice of three structures); since 2026-12-29 the prototype has the groups the launcher
+  draws ("The Home menu's groups" below): Game, Performance, HUD, Patches.
   The running screen now stands in with the title's art, drifting slowly. Hooks:
-  `?run=1&hmenu=1` (`hplay`, `hcat`, `hrow`, `hzone=rail`, `hask=1|switch|logout&hsel`, `hadj=1`; the hook logs the first user in),
+  `?run=1&hmenu=1` (`hcat`, `hrow`, `hzone=rail`, `hask=1&hsel`, `hlite=1` no frame rate cap; `tune=16` for patches; the hook logs the first user in),
   `?run=1&hhome=1`.
 - A title's message dialog (D1, 2026-11-15; `DESIGN.md`, "Message dialog"): libSceMsgDialog's
   user message over the running title, under the Home menu, in the column at x 96; illustrative
@@ -2361,7 +2359,8 @@ step (1b).
 
 The stand-in in `launcher/home_menu_draw.h` (the UI track's file; `DESIGN.md` "Home menu") is replaced by the
 prototype's `.hmenu` (`design/home.html ?run=1&hmenu=1`, `hmLayout()`). The rules, the HUD's thread and the
-overlay are the system track's and do not change. The menu is still drawn on the CPU (`launcher/canvas.h`), into
+overlay are the system track's and do not change. The head, the rail and the panel's source line below are
+2026-11-19's: "The Home menu's groups" (2026-12-29) has what is drawn now. The menu is still drawn on the CPU (`launcher/canvas.h`), into
 the overlay plane over the title's own picture: the title keeps running under the veil.
 
 - **The layout**: Settings' three columns at Settings' own sizes. The `SET_*` constants moved from
@@ -3477,7 +3476,7 @@ and resume it").
   stopped, as the prototype keeps them), Home's card chip "Paused". During play the launcher draws neither (the title
   is on the screen; the Home menu over it is the HUD thread's): they are seen on Home with the title kept open. A
   paused delete says it on its line and has no chip (none for a delete in step 2). **The Home menu has no storage line**
-  in DESIGN.md or the prototype (`HM`: This title, Sound, Controller, User, Power): none is drawn. Settings > Storage's
+  in DESIGN.md or the prototype (`HM`: Game, Performance, HUD, Patches): none is drawn. Settings > Storage's
   preview note "Paused while playing." (`slPreview`) belongs to the next step's Settings > Storage work.
 - **Cancel while paused** (the page on Home with a title kept open): the cancel's SIGTERM comes with SIGCONT, so the
   helper runs to remove its staging folder while the title stays open (a decision DESIGN.md does not fix: the user asked
@@ -4573,7 +4572,8 @@ row, so the primary menus do not grow). The rules in `DESIGN/screens.md` "The no
   not drawn under it. No motion there (the menu has none yet).
 - **pad_ctl** (`pad_ctl.h`): the bar's `focus=4 item="Notifications"` on the bell (the power button keeps 3); the
   layers `notif-list|notif-open|notif-options|notif-delete-all` while the panel is open, with the focused row and its
-  name; over a title `menu=menu:bell` and `menu=notif-<list|open|options|delete-all>:<focus>`.
+  name; over a title `menu=menu:bell`, `menu=rail:<group>` (the focus on a group's name:
+  `game`, `performance`, `hud`, `patches`; 2026-12-29) and `menu=notif-<list|open|options|delete-all>:<focus>`.
 
 Check: `notif_list_test` (run from the repository root), 15 checks with 15 controls, rc 0 (the list in its header):
 Do Not Disturb, newest first, the focus by id, Square deletes one, a deleted pop-up ends, Delete All asks first,
@@ -4707,7 +4707,26 @@ closes the page's screen, and that turn's input does nothing. In the Home menu a
 the loss was found, or pressed in that turn, is pressed again to count: it was meant for the old focus. On the page a change always counts
 from the next start, also for a patch that the Home menu can change at once.
 
-`patches_test` (from `shell/`): 20 checks, 20 controls; `--png DIR` writes the Home menu's previews.
+`patches_test` (from `shell/`): 26 checks, 26 controls; `--png DIR` writes the Home menu's previews.
 `make -C shell check-patches-tune`: the screen over the real functions, option file and choices' file, 10 controls. Its
 launcher hooks (the page's look, the pop-ups) are only compiled, not judged by a test. Not run on the board:
 the stick's speed and the drawing's cost over a running title.
+
+### The Home menu's groups (2026-12-29, the look approved by the author)
+
+The rows of the Home menu over a title stand in groups, named in the rail: Game (Resume, Close title), Performance (the
+frame rate cap), HUD (level, opacity, size, position), Patches. A group with no row is not there. The look is
+`DESIGN/overlays.md` "Home menu"; the prototype's own menu (`design/home.html`) is the approved one.
+
+- **The rules** (`launcher/home_menu.h`): `group`, `rail` (the focus on the group's name), `HM_GROUP_OF`, `hm_group_on`.
+  Every opening is on Resume in Game. With one category of patches they are the Patches group's rows; with more, each
+  category is a row (`patches.h` `patch_view.g`) that opens the Patches screen on it.
+- **The drawing** (`launcher/home_menu_draw.h`): the title's name in Headline at (276, 46), cut 24 px before the bell; the
+  rail's fill quiet or focused; the rows' glass at 70 % while the focus is in the rail; the bell's text in the panel in
+  every group. No source line in any panel. `patch_view.headed`: the heading "Patches" and its room, on the Patches
+  screens only, so the one category's rows start at the column's top and scroll from there (`pt_row_y`, `pt_window`).
+  A still menu asks for no drawing (`home_menu_draw` returns 0).
+- **Pad control**: `menu=rail:<group>` while the focus is in the rail, `menu=menu:<row>` in the rows.
+- **Checks**: `menu_test` (the head, the rail's three states, the hints, no source line; the prototype measured again,
+  `design/measure/hmenu-1920.txt`) and `patches_test` (the categories' rows, one category's rows, the panels), a control
+  each. Not judged: the board.

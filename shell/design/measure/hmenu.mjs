@@ -3,7 +3,7 @@
 // for shell/menu_test: in four states (the rows with Resume focused, the rows with Close title focused, the question
 // with Keep playing focused, then with Close title focused) the boxes on the 1920 x 1080 stage of the wordmark, the
 // title's name, the rail's current category, each row and its two texts, the question's line, the panel and its
-// heading, its first note line, the source's dot and text, and each hint's prompt and verb. Every box is the
+// heading, its first note line, and each hint's prompt and verb. Every box is the
 // element's border box, or a text's line box (a Range over its text: left, top, width, height); a hint's verb also
 // its width with font-kerning: none (the launcher's atlas does not kern). The menu's columns
 // at rest (the 260 ms rise finished). Also a screenshot of the first and third states for the author's comparison.
@@ -36,6 +36,7 @@ for (let i = 0; i < 40; i++) {
   if (await ev(`document.getElementById('hmenu').classList.contains('on') && document.querySelector('#hmenu .stage').getBoundingClientRect().width === 1920`)) break;
   await sleep(250);
 }
+await ev(`st.open.name = "Lantern of the Quiet Coast"; 0`);     // an invented name
 await sleep(500);
 
 const measure = (setup) => ev(`(async () => {
@@ -65,8 +66,6 @@ const measure = (setup) => ev(`(async () => {
   L.push('heading ' + text(document.getElementById('hp-h')));
   const note = document.getElementById('hp-note'), nn = [...note.childNodes].find((c) => c.nodeType === 3);
   if (nn) { const rg = document.createRange(); rg.selectNodeContents(nn); L.push('note1 ' + box(rg.getClientRects()[0])); }
-  L.push('srcdot ' + box(document.querySelector('#hp-src i').getBoundingClientRect()));
-  L.push('srctext ' + text(document.querySelector('#hp-src span')));
   document.querySelectorAll('#hmenu .hints .hint').forEach((h) => {
     if (getComputedStyle(h).display === 'none') return;
     const v = h.lastElementChild, k0 = v.getBoundingClientRect().width;
@@ -82,9 +81,9 @@ const lines = ["# " + version + ", shell/design/home.html?input=pad&run=1&hmenu=
 const shots = [];
 const states = [
   ["rows-resume", "hm.cat = 0; hm.row = 0; hm.zone = 'rows'; hm.ask = false;", "hmenu-1920.png"],
-  ["rows-close", "hm.cat = 0; hm.row = 3; hm.zone = 'rows'; hm.ask = false;", null],
-  ["ask-keep", "hm.cat = 0; hm.row = 3; hm.ask = 'close'; hm.askSel = 0;", "hmenu-ask-1920.png"],
-  ["ask-close", "hm.cat = 0; hm.row = 3; hm.ask = 'close'; hm.askSel = 1;", null],
+  ["rows-close", "hm.cat = 0; hm.row = 1; hm.zone = 'rows'; hm.ask = false;", null],
+  ["ask-keep", "hm.cat = 0; hm.row = 1; hm.ask = 'close'; hm.askSel = 0;", "hmenu-ask-1920.png"],
+  ["ask-close", "hm.cat = 0; hm.row = 1; hm.ask = 'close'; hm.askSel = 1;", null],
 ];
 for (const [name, setup, shot] of states) {
   lines.push("state " + name);

@@ -553,6 +553,7 @@ static inline void pc_status_text(char *o, size_t n, const struct pad_ctl_view *
 	if (v->menu && v->menu->view != HM_CLOSED) {
 		static const char *const rows[HM_ROWS] = { "resume", "hud", "hud-opacity", "hud-size", "hud-position",
 		                                           "rate-cap", "patches", "close" };
+		static const char *const groups[HM_GROUPS] = { "game", "performance", "hud", "patches" };
 		static const char *const answers[HM_ANSWERS] = { "keep", "close" };
 		static const char *const lists[4] = { "list", "open", "options", "delete-all" };
 		if (v->menu->view == HM_LIST && PC_BELL_NAMED)   /* the bell's panel (launcher/notif_list.h): its place and focused row */
@@ -562,6 +563,8 @@ static inline void pc_status_text(char *o, size_t n, const struct pad_ctl_view *
 			snprintf(menu, sizeof menu, "menu:bell");
 		else if (v->menu->view == HM_PATCHES)
 			snprintf(menu, sizeof menu, "patches%s", v->menu->ptv.rail ? "-categories" : "");
+		else if (v->menu->view == HM_MENU && v->menu->rail)
+			snprintf(menu, sizeof menu, "rail:%s", v->menu->group < HM_GROUPS ? groups[v->menu->group] : "?");
 		else if (v->menu->view == HM_MENU)
 			snprintf(menu, sizeof menu, "menu:%s", v->menu->focus < HM_ROWS ? rows[v->menu->focus] : "?");
 		else

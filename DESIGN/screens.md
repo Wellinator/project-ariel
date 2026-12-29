@@ -277,7 +277,8 @@ titles and `dirsize`).
 - **Layout:** Settings' three columns. On the page the crumb is the title's name, the logo, facts
   and actions are not drawn, and the picture behind is blurred as in the sections. With two
   categories or more they take the rail, each with its count; with one, the rail's place shows the
-  title's cover (the Home menu keeps "This title") and the rows are focused at once.
+  title's cover and the rows are focused at once (in the Home menu they are the Patches
+  group's own rows, under no heading: `DESIGN/overlays.md` "Home menu").
 - **Categories:** the file's own word for each patch ("Shadows"); without one, Speed or Picture by
   its kind. They stand in the order they first appear in the file, their patches in its order.
 - **Keys:** the categories are focused on opening; right or confirm enters the rows; Back returns to

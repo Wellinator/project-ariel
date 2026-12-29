@@ -233,9 +233,9 @@ the prototype measured in Edge, `shell/design/measure/`).
   dust only. (The first version was a centred glass card; the author found it generic and
   out of line with the other screens, 2026-11-06.)
 - **Home menu over a title:** Settings' three columns again, laid over the running title: the
-  wordmark at x 96 with the title's name (Body) and "playing N min" (dim) beside it at x 268,
-  the status pill right; the rail (This title, Sound, Controller, User, Power) at x 96, y 176; the
-  rows at x 520; the preview panel at x 1288; the art note right-aligned at y 872; hints at
+  wordmark at x 96 with the title's name (Headline) beside it at x 276, the bell at the right; the rail
+  (Game, Performance, HUD, Patches: the groups that have a row) at x 96, y 176; the current group's
+  rows at x 520; the panel at x 1288; hints at
   y 964. The ground is the title's own picture under a `deep-trench` veil at 72 %, unblurred;
   no shafts or dust over a title (they belong to the system's own screens).
 

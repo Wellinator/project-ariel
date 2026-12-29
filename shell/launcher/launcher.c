@@ -337,20 +337,17 @@ static void *gclk_watcher(void *arg)
 }
 
 /* --auto-home in the menu's mode: once the menu is open, Close title through its own rules (the
- * presses a user makes), each held AUTO_PRESS_S, at these times after the opening. The first
- * HM_ROW_CLOSE presses are Downs from Resume to Close title, the k-th pressed only while k is under the
- * rows between them that exist (home_menu.h hm_rows_between: the frame-rate cap's and Patches' rows may be absent), so
- * the script reaches Close title whatever the rows (2026-12-19; before, two fixed Downs, written when
- * the menu had three rows). */
+ * presses a user makes), each held AUTO_PRESS_S, at these times after the opening. The menu opens on Resume in the Game
+ * group and Close title is that group's other row, whatever the other groups have: AUTO_DOWNS Down, then the question. */
 #define AUTO_PRESS_S 0.1
+enum { AUTO_DOWNS = 1 };
 static const struct { double at; uint32_t b; } auto_menu[] = {
-	{ 0.5, ARIEL_PAD_BUTTON_DOWN }, { 0.75, ARIEL_PAD_BUTTON_DOWN }, { 1.0, ARIEL_PAD_BUTTON_DOWN },
-	{ 1.25, ARIEL_PAD_BUTTON_DOWN }, { 1.5, ARIEL_PAD_BUTTON_DOWN }, { 1.75, ARIEL_PAD_BUTTON_DOWN },
-	{ 2.0, ARIEL_PAD_BUTTON_DOWN },
+	{ 0.5, ARIEL_PAD_BUTTON_DOWN },                                 /* Close title */
 	{ 2.5, ARIEL_PAD_BUTTON_CROSS },                                /* the question, Keep playing focused */
 	{ 3.0, ARIEL_PAD_BUTTON_DOWN }, { 3.5, ARIEL_PAD_BUTTON_CROSS }, /* Close title */
 };
-_Static_assert(HM_ROW_CLOSE == 7, "auto_menu: one Down entry for each row before Close title");
+_Static_assert(HM_GROUP_GAME == 0 && HM_IN_GAME_(HM_ROW_RESUME) && HM_IN_GAME_(HM_ROW_CLOSE) && HM_ROW_RESUME < HM_ROW_CLOSE &&
+               HM_GAME_ROWS == AUTO_DOWNS + 1, "auto_menu: Close title is AUTO_DOWNS Down from Resume, in the group the menu opens in");
 static char g_audio_dev[16];   /* titles.conf "audio = C,D" (the system's audio device) */
 static char g_game_cmd[192];   /* titles.conf "game = <command>": what a folder of --games runs */
 static struct home_notice g_note;      /* the last abnormal end, shown while st.note points here */
@@ -2957,8 +2954,7 @@ static int title_loop(struct ariel_display *ds, struct ariel_pad *pad, const str
 		if (o->r.menu && o->auto_open)
 			for (size_t i = 0; i < sizeof auto_menu / sizeof auto_menu[0]; i++)
 				if (now - o->auto_open >= (uint64_t)(auto_menu[i].at * 1e9) &&
-				    now - o->auto_open < (uint64_t)((auto_menu[i].at + AUTO_PRESS_S) * 1e9) &&
-				    (i >= HM_ROW_CLOSE || i < hm_rows_between(&o->menu, HM_ROW_RESUME, HM_ROW_CLOSE)))
+				    now - o->auto_open < (uint64_t)((auto_menu[i].at + AUTO_PRESS_S) * 1e9))
 					auto_b |= auto_menu[i].b;
 		enum hm_event mev = HM_EV_NONE;
 		bool cap_ev = false;            /* an HM_EV_RATE_CAP among this turn's events (mev keeps the last) */
@@ -3063,7 +3059,7 @@ static int title_loop(struct ariel_display *ds, struct ariel_pad *pad, const str
 		if (o->menu.view != HM_CLOSED && hm_patches_load(&o->menu, &g_menu_pt, g_patch_src, o->id) && mev == HM_EV_NONE)
 			mev = HM_EV_FOCUS;      /* its rows became known, or went, under the open menu */
 		patches_log(&g_menu_pt);
-		patches_save_turn(NULL, o->menu.view == HM_PATCHES);
+		patches_save_turn(NULL, hm_patches_up(&o->menu));
 		if (cap_ev || mev == HM_EV_RATE_CAP)
 			menu_rate_cap(&o->menu, o, "over the title");
 		if (mev == HM_EV_NOTIF) {       /* the list changed the store: the banner told (notif_title_turn hands it) */
@@ -4594,7 +4590,7 @@ int main(int argc, char **argv)
 		    patches_stick(&g_page_pt, nav.right_y, nav.dead, now))
 			st.pt_gen = g_page_pt.gen;      /* drawn again */
 		patches_updated_turn(&st, titles, nt);
-		patches_save_turn(&st, st.ptop || (g_open.active && g_open.on_home && g_open.menu.view == HM_PATCHES));
+		patches_save_turn(&st, st.ptop || (g_open.active && g_open.on_home && hm_patches_up(&g_open.menu)));
 		bool play = false;
 		if (menu_busy) {
 			/* the menu or the question over Home holds the pad */

@@ -13,7 +13,7 @@
  *           launcher's atlas. The HUD's thread draws it and writes the layer into the buffer the
  *           overlay plane scans out, the HUD composed under the menu (launcher/hud_live.h; no
  *           commit while a title runs)
- *     m     the menu's state (launcher/home_menu.h): view, focus, answer, hud, opacity, size, corner, rate_cap
+ *     m     the menu's state (launcher/home_menu.h): view, group, rail, focus, answer, hud, opacity, size, corner, rate_cap
  *           and cap_row (the frame-rate cap's row exists), title, since_ns;
  *           where (HM_OVER_TITLE, or HM_OVER_HOME: the launcher's Home under it, the title kept
  *           open behind; then the launcher writes the layer into its own overlay, riding on its
@@ -35,28 +35,28 @@
  * sizes (launcher/layout.h SET_*, the same constants launcher/home.h settings_scene draws with):
  *   - the veil: deep at 72 % over the whole screen (.hmenu .veil);
  *   - the wordmark at (96, 52) (.brand; launcher/brand.h, baked on the CPU with the atlas's 4 x 4
- *     samples) and the title's name at (268, 56) in Body, ink, cut to 1180 px
- *     (.hm-name);
- *   - the rail with one category, "This title", current (the line token, ink): the system has the
- *     M3 actions only, so Sound, Controller, User and Power are not shown (the author, 2026-11-19);
- *   - the rows from (520, 176), 720 x 72, radius 18, glass, 8 apart, Close title 24 further
- *     (.srow.apart): Resume, Performance HUD (its level as the value), HUD opacity (its step, "80 %";
+ *     samples) and the title's name at (276, 46) in Headline, ink, on the wordmark's line, cut 24 px before the bell
+ *     (.hm-name; the look of the head, the rail and the groups: the author, 2026-12-29);
+ *   - the rail with the menu's groups that exist (hm_group_names, 8 apart; the author, 2026-12-28): the current one in
+ *     the line token and ink, in the focus colour when the focus is on it, the others in dim; the rows' glass at 70 %
+ *     while the focus is in the rail (.srows.unfocused);
+ *   - the current group's rows from (520, 176), 720 x 72, radius 18, glass, 8 apart, Close title 24 further
+ *     (.srow.apart), of: Resume, Performance HUD (its level as the value), HUD opacity (its step, "80 %";
  *     added 2026-12-18, the author), HUD size ("Medium") and HUD position ("Top left"; both added
  *     2026-12-19, the author), Frame rate cap ("Off", "30 fps", "20 fps" at 60 Hz: launcher/rate_cap_text.h
- *     from the mode's refresh, mode_hz; added 2026-12-19, the author; only when the row exists, hm_row_on, the
- *     rows under it moving up into its place), Close title ("Asks first");
+ *     from the mode's refresh, mode_hz; added 2026-12-19, the author; only when the row exists, hm_row_on), Close title ("Asks first");
  *     the focused row in the focus colour with the ground's ink and the ring (outline 4 px, 6 px
  *     out: radius 28 outside, 24 inside);
  *   - the question in place of the rows (.hm-q: Title at (548, 182)), then Keep playing and Close
  *     title from y 244;
  *   - the panel at (1288, 176), 536 x 640, radius 28, glass with a 1 px line edge: the focused
- *     row's name in Title, what it does in Label dim, the source line at its foot;
+ *     row's name in Title (the group's first row while the focus is in the rail), what it does in Label dim. No source
+ *     line (the approved look, 2026-12-29);
  *   - the hint row at y 964, right-aligned at 1824: Back, then the confirm action, in the
  *     launcher's prompts (a 48 px disc in glass-strong with a 1 px line ring, the button's shape).
  *   The frame-rate cap's labels need the mode's refresh: home_menu_draw_hz() (the launcher's, set before the
  *   drawing thread starts; 0 not known: 60 Hz's labels). Its panel says what the row does, not the Options menu's
- *   warning (the author, 2026-12-19: the note is the Options foot's only), and has no source line (a launcher value,
- *   as the HUD opacity's).
+ *   warning (the author, 2026-12-19: the note is the Options foot's only).
  * The bell (sdk/PROPOSAL-notifications.md 6A, step 5; the author, 2026-12-23: the list behind a bell with a counter,
  * not a row; only with the launcher's store, m->nstore not NULL): this menu has no power button, so the bell takes
  * the place the launcher's screens give it, the top right (layout.h UI_BELL_X, UI_STATUS_Y; Ariel's choice): the 48 px
@@ -70,9 +70,10 @@
  * rows and the side panel are not drawn under it (the CPU's flat glass would let them show through; Ariel's choice),
  * the head, the rail and the bell stay. The hints: Delete (Square) on a notification and on the opened one, Back, the
  * confirm's verb. It opens at once, as the rest of this menu.
- * Patches (the author, 2026-12-27; launcher/patches.h, DESIGN/screens.md "Patches"): its row opens a screen, so it has
- * a chevron and no value. HM_PATCHES draws m->ptv: the categories in the rail's place (one category: "This title"
- * stays), the rows under "Patches", the panel; the strings and places are the ones launcher/patches_draw.h draws.
+ * Patches (the author, 2026-12-27; launcher/patches.h, DESIGN/screens.md "Patches"): its group's rows are the categories
+ * (m->ptv.g: the count and a chevron, each opening the screen), or with one category its patches, from the column's top
+ * with no heading (m->ptv.headed false). HM_PATCHES draws m->ptv: the categories in the rail's place, the rows under
+ * "Patches", the panel; the strings and places are the ones launcher/patches_draw.h draws.
  * Not drawn yet (said in shell/README.md, step (i)): the status pill, the time played, the
  * panel's picture of the title (the HUD's thread has no title art), the Home hint (no Home glyph
  * in the launcher yet), the glass's blur, and the 260 ms opening (the veil's fade, the columns'
@@ -96,18 +97,18 @@
 #include "prompt.h"
 #include "rate_cap_text.h"
 
-#define HMD_NAME_X      268     /* .hmenu .hm-name: left 268px, top 56px, max-width 1180px, Body */
-#define HMD_NAME_Y      56
-#define HMD_NAME_W      1180
+#define HMD_NAME_X      276     /* .hmenu .hm-name: left 276px, top 46px, max-width 1420px, Headline (t48) */
+#define HMD_NAME_Y      46
+#define HMD_NAME_W      (UI_BELL_X - UI_GUTTER - HMD_NAME_X)
 #define HMD_APART       24      /* .hmenu .srow.apart: margin-top 24px */
 #define HMD_Q_PAD_TOP   6       /* .hmenu .hm-q: padding 6px 28px 14px, Title */
 #define HMD_Q_PAD_BOT   14
 #define HMD_RING_OUT_R  28.0f   /* .srow.focused: radius 18 + outline-offset 6 + outline 4 */
 #define HMD_ROW_R       18.0f   /* .srow, .scat: border-radius 18px */
 #define HMD_PREV_R      28.0f   /* .sprev: border-radius var(--r-ring) 28px */
+#define HMD_VAL_GAP     12      /* .srow .v: gap 12px, a category's count and its chevron */
 #define HMD_NOTE_MAX    8
 
-static const char HMD_CAT[] = "This title";
 static const char HMD_ASKS[] = "Asks first";
 
 /* What each row does (the panel's Label text; home.html HM[0] for Resume and Close title). */
@@ -138,7 +139,6 @@ static const char *const hmd_row_names[HM_ROWS] = { "Resume", "Performance HUD",
 static double hmd_mode_hz;
 static inline void home_menu_draw_hz(double hz) { hmd_mode_hz = hz; }
 static const char *const hmd_answers[HM_ANSWERS] = { "Keep playing", "Close title" };
-static const char HMD_SRC[] = "Set by the SDK and the launcher";   /* launcher/settings.h set_src_text[SET_SRC_SDK] */
 
 static inline struct cv_rgba hmd_tok(struct ui_tok t, float a)
 {
@@ -273,19 +273,12 @@ static inline void hmd_row(struct canvas *c, const struct hmd_grid *g, int y, co
 	}
 }
 
-/* The rows' grid tops (the menu, every row there): 8 apart, Close title 24 further. */
-static inline int hmd_row_y(unsigned i)
-{
-	const int row_h = 2 * SET_ROW_PAD_Y + (int)ui_styles[UI_BODY].line;
-	return SET_ROWS_Y + (int)i * (row_h + SET_GAP) + (i == HM_ROW_CLOSE ? HMD_APART : 0);
-}
-
-/* Row i's grid top in this menu: the place of the i-th row that exists (a row that does not exist takes no place). */
+/* Row i's grid top in this menu: its place among its group's rows that exist (a row that does not exist takes no place). */
 static inline int hmd_row_top(const struct home_menu *m, unsigned i)
 {
 	unsigned k = 0;
 	for (unsigned r = 0; r < i; r++)
-		k += hm_row_on(m, r);
+		k += HM_GROUP_OF(r) == HM_GROUP_OF(i) && hm_row_on(m, r);
 	const int row_h = 2 * SET_ROW_PAD_Y + (int)ui_styles[UI_BODY].line;
 	return SET_ROWS_Y + (int)k * (row_h + SET_GAP) + (i == HM_ROW_CLOSE ? HMD_APART : 0);
 }
@@ -354,13 +347,14 @@ static inline void hmd_hint_verbs(const struct home_menu *m, struct hmd_hint hs[
 		return;
 	}
 	const unsigned fr = m->focus < HM_ROWS ? m->focus : 0;
-	hs[0].verb = home ? "Back" : "Back to the title";
-	if (m->bell) {
+	if (home || m->bell || m->rail || m->group == HM_GROUP_GAME)
+		hs[0].verb = home ? "Back" : "Back to the title";
+	if (m->bell || m->rail) {
 		hs[1].verb = "Select";
 		return;
 	}
 	hs[1].verb = fr == HM_ROW_RESUME ? "Resume" : fr == HM_ROW_HUD || fr == HM_ROW_HUD_OPACITY || fr == HM_ROW_HUD_SIZE ||
-	            fr == HM_ROW_HUD_POSITION || fr == HM_ROW_RATE_CAP ? "Change" : "Select";
+	            fr == HM_ROW_HUD_POSITION || fr == HM_ROW_RATE_CAP || (fr == HM_ROW_PATCHES && !m->ptv.many) ? "Change" : "Select";
 }
 
 /* The notification list's hints (HM_LIST; launcher/notif_list_draw.h nld_hints has the same): Delete (Square) on a
@@ -410,10 +404,9 @@ static inline void hmd_hints(struct canvas *c, const struct hmd_grid *g, const s
 	}
 }
 
-/* The panel: a heading, what it does, the source line (none for HUD opacity, size and position: launcher-only values,
- * shown without a source in Settings too; the author, 2026-12-18; none for the frame-rate cap, the same). */
+/* The panel: a heading, what it does. */
 static inline void hmd_panel(struct canvas *c, const struct hmd_grid *g, const char *head, const char *note,
-                             const struct ui_theme *th, bool src)
+                             const struct ui_theme *th)
 {
 	const struct ui_font *f = c->font;
 	const struct cv_rgba glass = hmd_tok(th->glass, 1.0f), line = hmd_tok(th->line, 1.0f),
@@ -428,14 +421,6 @@ static inline void hmd_panel(struct canvas *c, const struct hmd_grid *g, const c
 	for (unsigned k = 0; k < n; k++)
 		cv_text(c, UI_LABEL, hmd_x(g, text_x),
 		        hmd_s(g, ui_baseline(f, UI_LABEL, note_top + (int)k * (int)ui_styles[UI_LABEL].line)), lines[k], &dim);
-	if (!src)
-		return;
-	/* the source: the SDK's, a dot in ink (.src-sdk i) */
-	const int src_top = SET_PREV_Y + SET_PREV_H - SET_PREV_BORDER - SET_SRC_BOT - (int)ui_styles[UI_LABEL].line;
-	hmd_box(c, g, text_x, src_top + ((int)ui_styles[UI_LABEL].line - PS_DOT_D) / 2, PS_DOT_D, PS_DOT_D, PS_DOT_D / 2.0f,
-	        &ink, NULL);
-	cv_text(c, UI_LABEL, hmd_x(g, text_x + PS_DOT_D + SET_SRC_GAP), hmd_s(g, ui_baseline(f, UI_LABEL, src_top)),
-	        HMD_SRC, &dim);
 }
 
 /* A shape of launcher/page_shapes.h in the px square box at screen (x, y), 4 x 4 samples a pixel as the atlas bakes it */
@@ -497,35 +482,12 @@ static inline void hmd_list_fade(struct canvas *c, const struct hmd_grid *g, int
 	free(k);
 }
 
-static inline void hmd_patches(struct canvas *c, const struct hmd_grid *g, const struct patch_view *v, const struct ui_theme *th)
+/* The panel of what is focused in v: a patch, or a category. */
+static inline void hmd_pt_panel(struct canvas *c, const struct hmd_grid *g, const struct patch_view *v, const struct ui_theme *th)
 {
 	const struct ui_font *f = c->font;
-	const struct cv_rgba glass = hmd_tok(th->glass, 1.0f), rest = hmd_tok(th->glass, v->rail ? SET_UNFOCUSED / 100.0f : 1.0f),
-	                     line = hmd_tok(th->line, 1.0f), ink = hmd_tok(th->ink, 1.0f), dim = hmd_tok(th->dim, 1.0f),
-	                     ground = hmd_tok(th->ground, 1.0f), focus = hmd_tok(th->has_focus ? th->focus : th->ink, 1.0f);
-	const int bx = SET_RAIL_X - PTG_BOX_PAD, bw = SET_RAIL_W + 2 * PTG_BOX_PAD;
-	if (v->many) {
-		uint32_t *k0 = hmd_list_keep(c, g, bx, bw);
-		for (unsigned k = 0; k < v->nc; k++) {
-			const int y = pt_cat_y(v, k), base = hmd_s(g, ui_baseline(f, UI_BODY, y + SET_CAT_PAD_Y));
-			const bool cur = v->c[k].cur, on = cur && v->rail;
-			const struct cv_rgba *col = on ? &ground : cur ? &ink : &dim;
-			if (cur)
-				hmd_box(c, g, SET_RAIL_X, y, SET_RAIL_W, pt_cat_h(), HMD_ROW_R, on ? &focus : &line, NULL);
-			cv_text(c, UI_BODY, hmd_x(g, SET_RAIL_X + SET_CAT_PAD_X), base, v->c[k].name, col);
-			cv_text(c, UI_BODY, hmd_x(g, SET_RAIL_X + SET_RAIL_W - SET_CAT_PAD_X) - cv_tw(f, UI_BODY, v->c[k].num), base,
-			        v->c[k].num, col);
-		}
-		hmd_list_fade(c, g, bx, bw, k0, v->cless, v->cmore);
-	}
-	const int rx = SET_ROWS_X - PTG_BOX_PAD, rw = SET_ROW_W + 2 * PTG_BOX_PAD;
-	uint32_t *k1 = hmd_list_keep(c, g, rx, rw);
-	cv_text(c, UI_TITLE, hmd_x(g, SET_ROWS_X + SET_ROW_PAD_X),
-	        hmd_s(g, ui_baseline(f, UI_TITLE, SET_ROWS_Y + PTG_HEAD_PAD - v->scroll)), PATCH_LABEL, &ink);
-	for (unsigned k = 0; k < v->nr; k++)
-		hmd_row(c, g, pt_row_y(v, k), v->r[k].name, v->r[k].val, v->r[k].on, &rest, &focus, &ink, &dim, &ground);
-	hmd_list_fade(c, g, rx, rw, k1, v->less, v->more);
-	/* the panel */
+	const struct cv_rgba glass = hmd_tok(th->glass, 1.0f), line = hmd_tok(th->line, 1.0f), ink = hmd_tok(th->ink, 1.0f),
+	                     dim = hmd_tok(th->dim, 1.0f);
 	hmd_box(c, g, SET_PREV_X, SET_PREV_Y, SET_PREV_W, SET_PREV_H, HMD_PREV_R, &glass, &line);
 	const int tx = hmd_x(g, pt_text_x()), right = hmd_x(g, pt_text_x() + pt_text_w()), lh = (int)ui_styles[UI_LABEL].line;
 	const int one = hmd_s(g, 1) ? hmd_s(g, 1) : 1;
@@ -548,6 +510,43 @@ static inline void hmd_patches(struct canvas *c, const struct hmd_grid *g, const
 	}
 	for (unsigned k = 0; k < v->nsay; k++)
 		cv_text(c, UI_LABEL, tx, hmd_s(g, ui_baseline(f, UI_LABEL, v->say_y + (int)k * lh)), v->say[k], &ink);
+}
+
+/* HM_PATCHES, or the menu's group with one category (its patches the rows). off: the menu's focus is in its rail or on
+ * its bell, so no row is focused, the panel and the hints the caller's; rail: it is in the rail. */
+static inline void hmd_patches(struct canvas *c, const struct hmd_grid *g, const struct patch_view *v, const struct ui_theme *th,
+                               bool off, bool rail)
+{
+	const struct ui_font *f = c->font;
+	const struct cv_rgba rest = hmd_tok(th->glass, v->rail || rail ? SET_UNFOCUSED / 100.0f : 1.0f),
+	                     line = hmd_tok(th->line, 1.0f), ink = hmd_tok(th->ink, 1.0f), dim = hmd_tok(th->dim, 1.0f),
+	                     ground = hmd_tok(th->ground, 1.0f), focus = hmd_tok(th->has_focus ? th->focus : th->ink, 1.0f);
+	const int bx = SET_RAIL_X - PTG_BOX_PAD, bw = SET_RAIL_W + 2 * PTG_BOX_PAD;
+	if (v->many) {
+		uint32_t *k0 = hmd_list_keep(c, g, bx, bw);
+		for (unsigned k = 0; k < v->nc; k++) {
+			const int y = pt_cat_y(v, k), base = hmd_s(g, ui_baseline(f, UI_BODY, y + SET_CAT_PAD_Y));
+			const bool cur = v->c[k].cur, on = cur && v->rail;
+			const struct cv_rgba *col = on ? &ground : cur ? &ink : &dim;
+			if (cur)
+				hmd_box(c, g, SET_RAIL_X, y, SET_RAIL_W, pt_cat_h(), HMD_ROW_R, on ? &focus : &line, NULL);
+			cv_text(c, UI_BODY, hmd_x(g, SET_RAIL_X + SET_CAT_PAD_X), base, v->c[k].name, col);
+			cv_text(c, UI_BODY, hmd_x(g, SET_RAIL_X + SET_RAIL_W - SET_CAT_PAD_X) - cv_tw(f, UI_BODY, v->c[k].num), base,
+			        v->c[k].num, col);
+		}
+		hmd_list_fade(c, g, bx, bw, k0, v->cless, v->cmore);
+	}
+	const int rx = SET_ROWS_X - PTG_BOX_PAD, rw = SET_ROW_W + 2 * PTG_BOX_PAD;
+	uint32_t *k1 = hmd_list_keep(c, g, rx, rw);
+	if (v->headed)
+		cv_text(c, UI_TITLE, hmd_x(g, SET_ROWS_X + SET_ROW_PAD_X),
+		        hmd_s(g, ui_baseline(f, UI_TITLE, SET_ROWS_Y + PTG_HEAD_PAD - v->scroll)), PATCH_LABEL, &ink);
+	for (unsigned k = 0; k < v->nr; k++)
+		hmd_row(c, g, pt_row_y(v, k), v->r[k].name, v->r[k].val, v->r[k].on && !off, &rest, &focus, &ink, &dim, &ground);
+	hmd_list_fade(c, g, rx, rw, k1, v->less, v->more);
+	if (off)
+		return;
+	hmd_pt_panel(c, g, v, th);
 	struct hmd_hint hs[HMD_NHINTS] = { { PROMPT_BACK, "Back" }, { PROMPT_OK, patches_verb(v) } };
 	hmd_hints(c, g, hs, HMD_NHINTS, th);
 	if (v->last) {                  /* the right stick, left of the row */
@@ -564,6 +563,32 @@ static inline void hmd_patches(struct canvas *c, const struct hmd_grid *g, const
 		cv_text(c, UI_LABEL, sx, base, "R", &ink);
 		cv_text(c, UI_LABEL, mx, base, PATCH_MORE, &ink);
 	}
+}
+
+/* The categories as the rows of the menu's Patches group (v->g); off, rail as hmd_patches. */
+static inline void hmd_pt_cats(struct canvas *c, const struct hmd_grid *g, const struct patch_view *v, const struct ui_theme *th,
+                               bool off, bool rail)
+{
+	const struct cv_rgba glass = hmd_tok(th->glass, rail ? SET_UNFOCUSED / 100.0f : 1.0f), ink = hmd_tok(th->ink, 1.0f),
+	                     dim = hmd_tok(th->dim, 1.0f), ground = hmd_tok(th->ground, 1.0f),
+	                     focus = hmd_tok(th->has_focus ? th->focus : th->ink, 1.0f);
+	const int rx = SET_ROWS_X - PTG_BOX_PAD, rw = SET_ROW_W + 2 * PTG_BOX_PAD, chev = PS_CHEV_R_PX + HMD_VAL_GAP;
+	const int right = hmd_x(g, SET_ROWS_X + SET_ROW_W - SET_ROW_PAD_X);
+	uint32_t *k0 = hmd_list_keep(c, g, rx, rw);
+	for (unsigned k = 0; k < v->ng; k++) {
+		const int y = pt_grow_y(v, k), base = hmd_s(g, ui_baseline(c->font, UI_BODY, y + SET_ROW_PAD_Y));
+		const bool on = v->g[k].cur && !off;
+		char num[16], name[256];
+		snprintf(num, sizeof num, "%u", v->g[k].n);
+		const int nx = right - hmd_s(g, chev) - cv_tw(c->font, UI_BODY, num);
+		hmd_fit(c->font, UI_BODY, v->g[k].name, nx - hmd_x(g, SET_ROWS_X + SET_ROW_PAD_X) - hmd_s(g, SET_ROW_VGAP), name,
+		        sizeof name);
+		hmd_row(c, g, y, name, NULL, on, &glass, &focus, &ink, &dim, &ground);
+		cv_text(c, UI_BODY, nx, base, num, on ? &ground : &dim);
+		hmd_ps(c, g, PS_CHEV_R, right - hmd_s(g, PS_CHEV_R_PX), hmd_s(g, y + (pt_row_h() - PS_CHEV_R_PX) / 2),
+		       on ? &ground : &dim);
+	}
+	hmd_list_fade(c, g, rx, rw, k0, v->gless, v->gmore);
 }
 
 /* ---- the bell and its panel (HM_LIST; launcher/notif_panel.h) ---- */
@@ -670,22 +695,27 @@ static inline uint64_t home_menu_draw(struct canvas *c, const struct home_menu *
 	const int oy0 = c->oy;
 	c->oy = oy0 + ui_grid_oy(c->w, c->h);   /* the rest in the grid, at its place on the screen (layout.h) */
 
-	/* the head: the wordmark, the title's name */
+	/* the head: the wordmark, the title's name beside it */
 	hmd_brand(c, &g, &ink, &focus);
 	char s[256];
-	hmd_fit(f, UI_BODY, m->title, hmd_s(&g, HMD_NAME_W), s, sizeof s);
-	cv_text(c, UI_BODY, hmd_x(&g, HMD_NAME_X), hmd_s(&g, ui_baseline(f, UI_BODY, HMD_NAME_Y)), s, &ink);
+	hmd_fit(f, UI_HEADLINE, m->title, hmd_s(&g, HMD_NAME_W), s, sizeof s);
+	cv_text(c, UI_HEADLINE, hmd_x(&g, HMD_NAME_X), hmd_s(&g, ui_baseline(f, UI_HEADLINE, HMD_NAME_Y)), s, &ink);
 
-	/* the rail: this title's category, current (its Patches' categories take its place) */
+	/* the rail: the groups that exist (on the Patches' screen its categories take their place) */
 	const int cat_h = 2 * SET_CAT_PAD_Y + (int)ui_styles[UI_BODY].line;
-	if (m->view != HM_PATCHES || !m->ptv.many) {
-		hmd_box(c, &g, SET_RAIL_X, SET_RAIL_Y, SET_RAIL_W, cat_h, HMD_ROW_R, &line, NULL);
-		cv_text(c, UI_BODY, hmd_x(&g, SET_RAIL_X + SET_CAT_PAD_X),
-		        hmd_s(&g, ui_baseline(f, UI_BODY, SET_RAIL_Y + SET_CAT_PAD_Y)), HMD_CAT, &ink);
+	for (unsigned k = 0, y = SET_RAIL_Y; m->view != HM_PATCHES && k < HM_GROUPS; k++) {
+		if (!hm_group_on(m, k))
+			continue;
+		const bool cur = k == m->group, on = cur && m->rail && !m->bell && m->view == HM_MENU;
+		if (cur)
+			hmd_box(c, &g, SET_RAIL_X, (int)y, SET_RAIL_W, cat_h, HMD_ROW_R, on ? &focus : &line, NULL);
+		cv_text(c, UI_BODY, hmd_x(&g, SET_RAIL_X + SET_CAT_PAD_X), hmd_s(&g, ui_baseline(f, UI_BODY, (int)y + SET_CAT_PAD_Y)),
+		        hm_group_names[k], on ? &ground : cur ? &ink : &dim);
+		y += (unsigned)(cat_h + SET_GAP);
 	}
 
 	/* the bell (with the launcher's store), the panel it opens */
-	const bool bell = m->nstore != NULL && m->view != HM_ASK;
+	const bool bell = m->nstore != NULL;
 	if (bell)
 		hmd_bell(c, &g, m->bell || m->view == HM_LIST, m->nlv.unseen, th);
 	if (m->view == HM_LIST) {
@@ -695,12 +725,18 @@ static inline uint64_t home_menu_draw(struct canvas *c, const struct home_menu *
 		c->oy = oy0;
 		return 0;
 	}
-	if (m->view == HM_PATCHES) {
-		hmd_patches(c, &g, &m->ptv, th);
-		c->oy = oy0;
-		return 0;
-	}
-	if (m->view == HM_ASK) {
+	const bool menu = m->view == HM_MENU, on_bell = menu && bell && m->bell, on_rail = menu && m->rail && !on_bell;
+	const bool rows_on = !on_bell && !on_rail;      /* the focus is in the rows */
+	const bool pt = m->view == HM_PATCHES || (menu && m->group == HM_GROUP_PATCHES);
+	if (pt && (m->view == HM_PATCHES || !m->ptv.many)) {
+		hmd_patches(c, &g, &m->ptv, th, !rows_on, on_rail);
+		if (rows_on) {                  /* its panel and hints drawn too */
+			c->oy = oy0;
+			return 0;
+		}
+	} else if (pt)
+		hmd_pt_cats(c, &g, &m->ptv, th, !rows_on, on_rail);
+	else if (m->view == HM_ASK) {
 		snprintf(s, sizeof s, "Close %s?", m->title);
 		char q[256];
 		hmd_fit(f, UI_TITLE, s, hmd_s(&g, SET_ROW_W - 2 * SET_ROW_PAD_X), q, sizeof q);
@@ -708,32 +744,31 @@ static inline uint64_t home_menu_draw(struct canvas *c, const struct home_menu *
 		        &ink);
 		for (unsigned i = 0; i < HM_ANSWERS; i++)
 			hmd_row(c, &g, hmd_answer_y(i), hmd_answers[i], NULL, i == m->answer, &glass, &focus, &ink, &dim, &ground);
-		const bool keep = m->answer == HM_ANS_KEEP;
-		hmd_panel(c, &g, hmd_answers[keep ? HM_ANS_KEEP : HM_ANS_CLOSE],
-		          keep ? (home ? "The title stays open behind Home, nothing closed." : "Back to the title, nothing closed.")
-		               : hmd_notes[HM_ROW_CLOSE],
-		          th, true);
 	} else {
+		const struct cv_rgba rest = hmd_tok(th->glass, on_rail ? SET_UNFOCUSED / 100.0f : 1.0f);
 		for (unsigned i = 0; i < HM_ROWS; i++) {
-			if (!hm_row_on(m, i))
+			if (HM_GROUP_OF(i) != m->group || !hm_row_on(m, i))
 				continue;
 			char v[32];
 			hmd_row(c, &g, hmd_row_top(m, i), hmd_row_names[i], hmd_row_value(m, i, v, sizeof v),
-			        i == m->focus && !(bell && m->bell), &glass, &focus, &ink, &dim, &ground);
-			if (i == HM_ROW_PATCHES)        /* opens a screen */
-				hmd_ps(c, &g, PS_CHEV_R, hmd_x(&g, SET_ROWS_X + SET_ROW_W - SET_ROW_PAD_X - PS_CHEV_R_PX),
-				       hmd_s(&g, hmd_row_top(m, i) + (2 * SET_ROW_PAD_Y + (int)ui_styles[UI_BODY].line - PS_CHEV_R_PX) / 2),
-				       i == m->focus && !(bell && m->bell) ? &ground : &dim);
+			        i == m->focus && rows_on, &rest, &focus, &ink, &dim, &ground);
 		}
+	}
+	/* the panel: what has the focus; the rail's, the first row */
+	if (on_bell)
+		hmd_panel(c, &g, NLP_BELL_NAME, HMD_BELL_NOTE, th);
+	else if (pt)
+		hmd_pt_panel(c, &g, &m->ptv, th);
+	else if (m->view == HM_ASK) {
+		const bool keep = m->answer == HM_ANS_KEEP;
+		hmd_panel(c, &g, hmd_answers[keep ? HM_ANS_KEEP : HM_ANS_CLOSE],
+		          keep ? (home ? "The title stays open behind Home, nothing closed." : "Back to the title, nothing closed.")
+		               : hmd_notes[HM_ROW_CLOSE], th);
+	} else {
 		const unsigned fr = m->focus < HM_ROWS && hm_row_on(m, m->focus) ? m->focus : 0;
-		if (bell && m->bell)
-			hmd_panel(c, &g, NLP_BELL_NAME, HMD_BELL_NOTE, th, false);
-		else
-			hmd_panel(c, &g, hmd_row_names[fr],
-			          fr == HM_ROW_RESUME && home ? "Back to the title where it was. It stayed open behind Home."
-			                                      : hmd_notes[fr],
-			          th, fr != HM_ROW_HUD_OPACITY && fr != HM_ROW_HUD_SIZE && fr != HM_ROW_HUD_POSITION &&
-			              fr != HM_ROW_RATE_CAP && fr != HM_ROW_PATCHES);
+		hmd_panel(c, &g, hmd_row_names[fr],
+		          fr == HM_ROW_RESUME && home ? "Back to the title where it was. It stayed open behind Home."
+		                                      : hmd_notes[fr], th);
 	}
 	struct hmd_hint hs[HMD_NHINTS];
 	hmd_hint_verbs(m, hs);

@@ -12,7 +12,12 @@
  * 4. A name of 63 bytes and a note of 1023: every string inside its place, every word of the note reached with the right
  *    stick; its speed by the tilt, its still zone, its ends; over a title only on the screen; the shoulders nothing.
  * 5. The entry: none in either menu for a title without patches; in both with some; gone when the rows go. The Home
- *    menu's screen opens and closes back on its row, a direction held there repeats, over Home too.
+ *    menu's screen opens and closes back on its category's row, a direction held there repeats, over Home too.
+ * 5b. The Home menu's Patches group (the author, 2026-12-28): the categories as rows, each opening the screen on itself;
+ *    one category's patches in the group with no screen; one category become several, and back, under the focus.
+ * 5c. The group's approved look (the author, 2026-12-29), one check and one control each: the categories' rows (name cut
+ *    before the count, chevron) and their panel; one category's rows from the column's top with no heading, scrolled right;
+ *    the panel with the focus on the bell or in the rail.
  * 6. The two drawings show the same strings at the same places, and the Home menu's list leaves the rest untouched
  *    outside its box.
  * 7. Two screens over one source, the page's and the Home menu's: a step in one shows in the other at its next turn, with
@@ -328,6 +333,16 @@ static enum hm_event press(struct home_menu *m, uint32_t b, uint64_t *t)
 	return e;
 }
 
+/* The menu open on Resume: the focus into the Patches group's rows, by the rail (the last group). */
+static bool goto_patches(struct home_menu *m, uint64_t *t)
+{
+	press(m, ARIEL_PAD_BUTTON_LEFT, t);
+	while (press(m, ARIEL_PAD_BUTTON_DOWN, t) == HM_EV_FOCUS)
+		;
+	press(m, ARIEL_PAD_BUTTON_RIGHT, t);
+	return m->view == HM_MENU && m->group == HM_GROUP_PATCHES && !m->rail && m->focus == HM_ROW_PATCHES;
+}
+
 static bool entry_menu(bool forced)
 {
 	struct kit k, none;
@@ -340,8 +355,7 @@ static bool entry_menu(bool forced)
 	hm_patches_load(&m, &none.p, &none.src, "SAMPLE");
 	ok &= hm_row_on(&m, HM_ROW_PATCHES) == forced;
 	ok &= hm_patches_load(&m, &k.p, &k.src, "SAMPLE") && hm_row_on(&m, HM_ROW_PATCHES);
-	while (m.focus != HM_ROW_PATCHES && press(&m, ARIEL_PAD_BUTTON_DOWN, &t) == HM_EV_FOCUS)
-		;
+	ok &= goto_patches(&m, &t);
 	ok &= press(&m, ARIEL_PAD_BUTTON_CROSS, &t) == HM_EV_FOCUS && m.view == HM_PATCHES && m.ptv.rail;
 	ok &= press(&m, ARIEL_PAD_BUTTON_RIGHT, &t) == HM_EV_FOCUS && !m.ptv.rail && m.ptv.r[0].on;
 	/* down held 1 s: the press, one after 400 ms, then every 120 ms (400, 520 .. 1000): 7 rows */
@@ -370,6 +384,294 @@ static bool entry_menu(bool forced)
 	      m.focus == HM_ROW_RESUME;
 	kit_free(&k);
 	kit_free(&none);
+	return ok;
+}
+
+static void group_open(struct home_menu *m, struct kit *k, unsigned ctl, uint64_t *t)
+{
+	static struct notif_store store;
+	hm_init(m, "Sample", 0);
+	m->ctl = ctl;
+	m->nstore = &store;
+	hm_home(m, false, *t += MS);
+	hm_patches_load(m, &k->p, &k->src, "SAMPLE");
+}
+
+/* Several categories: their rows in the menu's own copy (name, count, changed), in patches.h's order; Left the rail;
+ * Cross the screen on that category; back, the row of the category it was left on; Up on the first the bell
+ * (HM_CTL_CAT_FIRST). */
+static bool group_cats(unsigned ctl)
+{
+	struct kit k;
+	struct home_menu m;
+	uint64_t t = 0;
+	bool ok = kit_make(&k, 40, false, 0);
+	group_open(&m, &k, ctl, &t);
+	ok &= goto_patches(&m, &t) && m.ptv.many && m.ptv.ng == 4 && m.ptv.g[0].cur;
+	for (unsigned c = 0; c < m.ptv.ng; c++) {
+		unsigned ch = 0;
+		for (unsigned i = 12 * c; i < 12 * c + 12 && i < 40; i++)
+			ch += k.s.r[i].v != k.s.r[i].def;
+		ok &= !strcmp(m.ptv.g[c].name, psm_cats[c]) && m.ptv.g[c].n == (c < 3 ? 12u : 4u) && m.ptv.g[c].changed == ch;
+	}
+	ok &= press(&m, ARIEL_PAD_BUTTON_LEFT, &t) == HM_EV_FOCUS && m.rail && m.group == HM_GROUP_PATCHES;
+	press(&m, ARIEL_PAD_BUTTON_RIGHT, &t);
+	ok &= press(&m, ARIEL_PAD_BUTTON_UP, &t) == HM_EV_FOCUS && m.bell && press(&m, ARIEL_PAD_BUTTON_DOWN, &t) == HM_EV_FOCUS && !m.bell;
+	ok &= press(&m, ARIEL_PAD_BUTTON_DOWN, &t) == HM_EV_FOCUS && m.ptv.g[1].cur && press(&m, ARIEL_PAD_BUTTON_RIGHT, &t) == HM_EV_NONE;
+	ok &= press(&m, ARIEL_PAD_BUTTON_CROSS, &t) == HM_EV_FOCUS && m.view == HM_PATCHES && m.ptv.rail && m.ptv.c[1].cur;
+	press(&m, ARIEL_PAD_BUTTON_DOWN, &t);
+	ok &= press(&m, ARIEL_PAD_BUTTON_CIRCLE, &t) == HM_EV_FOCUS && m.view == HM_MENU && m.group == HM_GROUP_PATCHES;
+	ok &= !m.rail && m.ptv.g[2].cur && !m.ptv.g[0].cur;
+	kit_free(&k);
+	return ok;
+}
+
+/* One category: its patches in HM_MENU; Cross and Left / Right the values, stopping at the first; a direction held repeats
+ * and stops at the top, a press there is the bell; the right stick the note; Circle the rail (HM_CTL_ONE_SCREEN). */
+static bool group_one(unsigned ctl)
+{
+	struct kit k;
+	struct home_menu m;
+	uint64_t t = 0;
+	bool ok = kit_make(&k, 12, false, 0);
+	group_open(&m, &k, ctl, &t);
+	ok &= goto_patches(&m, &t) && !m.ptv.many && m.ptv.r[0].on && k.s.r[0].v == 0;
+	ok &= press(&m, ARIEL_PAD_BUTTON_CROSS, &t) == HM_EV_FOCUS && m.view == HM_MENU && k.s.r[0].v == 1;
+	ok &= press(&m, ARIEL_PAD_BUTTON_LEFT, &t) == HM_EV_FOCUS && k.s.r[0].v == 0;
+	ok &= press(&m, ARIEL_PAD_BUTTON_LEFT, &t) == HM_EV_NONE && !m.rail;
+	press(&m, ARIEL_PAD_BUTTON_DOWN, &t);
+	press(&m, ARIEL_PAD_BUTTON_DOWN, &t);
+	ok &= k.p.at == 2 && hm_stick(&m, 255, 0, t += 10 * MS) && m.ptv.line == 1;
+	for (const uint64_t t0 = t += 10 * MS; t <= t0 + 1000 * MS; t += 10 * MS)
+		hm_buttons(&m, ARIEL_PAD_BUTTON_UP, t);
+	ok &= k.p.at == 0 && !m.bell;
+	hm_buttons(&m, 0, t);
+	ok &= press(&m, ARIEL_PAD_BUTTON_UP, &t) == HM_EV_FOCUS && m.bell;
+	press(&m, ARIEL_PAD_BUTTON_DOWN, &t);
+	ok &= press(&m, ARIEL_PAD_BUTTON_CIRCLE, &t) == HM_EV_FOCUS && m.view == HM_MENU && m.rail && m.group == HM_GROUP_PATCHES;
+	ok &= !hm_stick(&m, 255, 0, t += 10 * MS);
+	kit_free(&k);
+	return ok;
+}
+
+/* The focus on the third patch of one category, and the patches become two categories, seen by the press meant for it: no
+ * value steps, no screen opens; the focus is on that patch's category. One again under the screen: the group's rows. All
+ * gone with the focus in the rail: Resume, and that press does nothing (HM_CTL_NOT_LOST). */
+static bool group_changes(unsigned ctl)
+{
+	struct kit k;
+	struct home_menu m;
+	uint64_t t = 0;
+	unsigned v[12], moved = 0;
+	bool ok = kit_make(&k, 12, false, 0);
+	group_open(&m, &k, ctl, &t);
+	ok &= goto_patches(&m, &t);
+	press(&m, ARIEL_PAD_BUTTON_DOWN, &t);
+	press(&m, ARIEL_PAD_BUTTON_DOWN, &t);
+	for (unsigned i = 2; i < 12; i++)
+		snprintf(k.s.r[i].cat, sizeof k.s.r[i].cat, "Shadows");
+	k.s.gen++;
+	for (unsigned i = 0; i < 12; i++)
+		v[i] = k.s.r[i].v;
+	press(&m, ARIEL_PAD_BUTTON_CROSS, &t);
+	for (unsigned i = 0; i < 12; i++)
+		moved += v[i] != k.s.r[i].v;
+	ok &= !moved && m.view == HM_MENU && m.group == HM_GROUP_PATCHES && !m.rail && m.ptv.many && m.ptv.g[1].cur;
+	patches_turn(&k.p);
+	ok &= press(&m, ARIEL_PAD_BUTTON_CROSS, &t) == HM_EV_FOCUS && m.view == HM_PATCHES;    /* drawn: it acts again */
+	press(&m, ARIEL_PAD_BUTTON_RIGHT, &t);
+	for (unsigned i = 0; i < 2; i++)
+		snprintf(k.s.r[i].cat, sizeof k.s.r[i].cat, "Shadows");
+	k.s.gen++;
+	ok &= hm_patches_load(&m, &k.p, &k.src, "SAMPLE") && m.view == HM_MENU && m.group == HM_GROUP_PATCHES;
+	ok &= !m.rail && !m.ptv.many && m.ptv.r[2].on;
+	press(&m, ARIEL_PAD_BUTTON_CIRCLE, &t);
+	k.s.n = 0;
+	k.s.gen++;
+	ok &= m.rail && hm_patches_load(&m, &k.p, &k.src, "SAMPLE") && m.group == HM_GROUP_GAME && !m.rail && m.focus == HM_ROW_RESUME;
+	ok &= press(&m, ARIEL_PAD_BUTTON_CROSS, &t) == HM_EV_NONE && m.view == HM_MENU;
+	kit_free(&k);
+	return ok;
+}
+
+/* ---- the Patches group's look (the author, 2026-12-29) ---- */
+
+enum { LW = 1920, LH = 1080 };
+static uint32_t look_a[LW * LH], look_b[LW * LH];        /* the drawing judged, what is expected over the veil */
+static struct canvas look_canvas(uint32_t *px) { return (struct canvas){ .px8 = px, .pitch8 = LW, .w = LW, .h = LH, .font = &font }; }
+static const struct hmd_grid look_g = { 0, LH };
+static struct cv_rgba look_tok(struct ui_tok t) { return hmd_tok(t, 1.0f); }
+static void look_draw(const struct home_menu *m)
+{
+	struct canvas c = look_canvas(look_a);
+	memset(look_a, 0, sizeof look_a);
+	cv_text_reset(&c);
+	home_menu_draw(&c, m, &ui_themes[UI_AURORA], 0);
+}
+static struct canvas look_veil(void)
+{
+	struct canvas c = look_canvas(look_b);
+	const struct cv_rgba veil = hmd_tok(ui_themes[UI_AURORA].deep, 0.72f);
+	memset(look_b, 0, sizeof look_b);
+	cv_text_reset(&c);
+	cv_fill(&c, 0, 0, LW, LH, &veil);
+	return c;
+}
+static bool look_same(int x0, int y0, int x1, int y1)
+{
+	for (int y = y0; y < y1; y++)
+		if (memcmp(&look_a[y * LW + x0], &look_b[y * LW + x0], (size_t)(x1 - x0) * 4))
+			return false;
+	return true;
+}
+static bool look_panel(const char *head, const char *note)
+{
+	struct canvas c = look_veil();
+	hmd_panel(&c, &look_g, head, note, &ui_themes[UI_AURORA]);
+	return look_same(SET_PREV_X - 10, SET_PREV_Y - 10, LW, SET_PREV_Y + SET_PREV_H + 10);
+}
+static bool look_hints(const char *back, const char *ok)
+{
+	struct canvas c = look_veil();
+	const struct hmd_hint hs[2] = { { PROMPT_BACK, back }, { PROMPT_OK, ok } };
+	hmd_hints(&c, &look_g, hs, 2, &ui_themes[UI_AURORA]);
+	return look_same(900, UI_HINT_Y - 10, LW, LH);
+}
+
+/* Three categories of 10, 1 and 1: each row's name (the second's cut before its count), count and chevron; the panel's
+ * sentence. ctl: the count expected where a chevron 12 px further would put it. */
+static bool look_cats(unsigned ctl)
+{
+	static const char wide[] = "Shadows of small plants, rocks and everything far away";
+	static const char *const note[3] = { "10 patches, 2 changed.", "1 patch, at its default.", "1 patch, 1 changed." };
+	const struct ui_theme *th = &ui_themes[UI_AURORA];
+	const struct cv_rgba glass = look_tok(th->glass), focus = look_tok(th->focus), ink = look_tok(th->ink), dim = look_tok(th->dim),
+	                     ground = look_tok(th->ground);
+	struct kit k;
+	struct home_menu m;
+	uint64_t t = 0;
+	bool ok = kit_make(&k, 12, false, 0);
+	for (unsigned i = 0; i < 12; i++) {
+		k.s.r[i].v = k.s.r[i].def + (i == 0 || i == 4 || i == 11 ? 1 : 0);
+		k.s.r[i].why = PATCH_APPLIED;
+		snprintf(k.s.r[i].cat, sizeof k.s.r[i].cat, "%s", i < 10 ? "Speed" : i == 10 ? wide : "Picture");
+	}
+	k.s.r[4].def = 0;
+	k.s.r[4].v = 1;
+	k.s.gen++;
+	group_open(&m, &k, 0, &t);
+	patches_turn(&k.p);
+	ok &= goto_patches(&m, &t) && m.ptv.ng == 3;
+	for (unsigned c = 0; c < 3; c++) {
+		look_draw(&m);
+		struct canvas e = look_veil();
+		for (unsigned r = 0; r < 3; r++) {
+			const char *const num = r ? "1" : "10";
+			const int y = SET_ROWS_Y + (int)r * 80, right = SET_ROWS_X + SET_ROW_W - 28, nx = right - 22 - (ctl ? 24 : 12) - cv_tw(&font, UI_BODY, num);
+			char name[128];
+			size_t n = strlen(wide);
+			snprintf(name, sizeof name, "%s", r == 0 ? "Speed" : r == 1 ? wide : "Picture");
+			while (r == 1 && SET_ROWS_X + 28 + cv_tw(&font, UI_BODY, name) > nx - 24)
+				snprintf(name, sizeof name, "%.*s...", (int)--n, wide);
+			ok &= r != 1 || n < strlen(wide);
+			hmd_row(&e, &look_g, y, name, NULL, r == c, &glass, &focus, &ink, &dim, &ground);
+			cv_text(&e, UI_BODY, nx, ui_baseline(&font, UI_BODY, y + 16), num, r == c ? &ground : &dim);
+			hmd_ps(&e, &look_g, PS_CHEV_R, right - 22, y + 25, r == c ? &ground : &dim);
+		}
+		ok &= look_same(SET_ROWS_X - 10, PTG_BOX_Y, SET_ROWS_X + SET_ROW_W + 10, 900) && look_hints("Back", "Select");
+		struct canvas p = look_veil();          /* the long name wraps in the panel, whole */
+		if (c == 1) {
+			hmd_pt_panel(&p, &look_g, &m.ptv, th);
+			char whole[256] = "";
+			for (unsigned h = 0; h < m.ptv.nhead; h++)
+				snprintf(whole + strlen(whole), sizeof whole - strlen(whole), "%s%s", h ? " " : "", m.ptv.head[h]);
+			ok &= m.ptv.nhead > 1 && !strcmp(whole, wide) && m.ptv.nnote == 1 && !strcmp(m.ptv.note[0], note[1]) &&
+			      look_same(SET_PREV_X - 10, SET_PREV_Y - 10, LW, SET_PREV_Y + SET_PREV_H + 10);
+		} else
+			ok &= look_panel(c ? "Picture" : "Speed", note[c]);
+		press(&m, ARIEL_PAD_BUTTON_DOWN, &t);
+	}
+	kit_free(&k);
+	return ok;
+}
+
+/* One category of 40: the first patch at the column's top, no heading; every row reached in its list's box with the next
+ * one showing, no more scrolled than that needs; the page's screen and one of several categories keep the heading.
+ * ctl: the heading's room kept in the menu. */
+static bool look_one(unsigned ctl)
+{
+	const struct cv_rgba focus = look_tok(ui_themes[UI_AURORA].focus);
+	struct kit k;
+	struct home_menu m;
+	uint64_t t = 0;
+	bool ok = kit_make(&k, 40, false, 0);
+	for (unsigned i = 0; i < 40; i++)
+		snprintf(k.s.r[i].cat, sizeof k.s.r[i].cat, "Speed");
+	k.s.gen++;
+	k.p.from_page = ctl;
+	group_open(&m, &k, 0, &t);
+	patches_turn(&k.p);
+	ok &= goto_patches(&m, &t) && !m.ptv.many && pt_row_y(&m.ptv, 0) == SET_ROWS_Y;
+	look_draw(&m);
+	struct canvas e = look_veil();
+	hmd_row(&e, &look_g, SET_ROWS_Y, k.s.r[0].name, m.ptv.r[0].val, true, &focus, &focus, &focus, &focus, &(struct cv_rgba){ 7 / 255.0f, 20 / 255.0f, 28 / 255.0f, 1 });
+	ok &= look_same(SET_ROWS_X - 10, PTG_BOX_Y, SET_ROWS_X + SET_ROW_W + 10, SET_ROWS_Y + 72) && look_hints("Back", "Change");
+	for (unsigned i = 0; i < 40; i++) {
+		const struct patch_view *v = &m.ptv;
+		const int y = pt_row_y(v, i - v->r0), foot = 10 + (int)i * 80 + 72 + 10 + (i < 39 ? PTG_PEEK : 0);
+		ok &= k.p.at == i && v->r[i - v->r0].on && y >= PTG_BOX_Y && y + 72 + (i < 39 ? PTG_PEEK : 0) <= PTG_BOX_Y + PTG_BOX_H;
+		ok &= v->scroll == (foot > PTG_BOX_H ? foot - PTG_BOX_H : 0) && v->less == (v->scroll > 0) && v->more == (i < 38);
+		press(&m, ARIEL_PAD_BUTTON_DOWN, &t);
+	}
+	k.p.from_page = true;
+	patches_open(&k.p);
+	ok &= pt_row_y(&k.p.v, 0) == SET_ROWS_Y + PTG_HEAD_H + SET_GAP;
+	kit_free(&k);
+	return ok;
+}
+
+/* The bell focused: its text in every group, the Patches' too, with one category and with several. The rail focused: the
+ * group's first row's. ctl: the bell's focus not known to the drawing. */
+static bool look_panels(unsigned ctl)
+{
+	bool ok = true;
+	for (unsigned many = 0; many < 2; many++)
+		for (unsigned g = 0; g < HM_GROUPS; g++) {
+			static const unsigned first[HM_GROUPS] = { HM_ROW_RESUME, HM_ROW_RATE_CAP, HM_ROW_HUD, HM_ROW_PATCHES };
+			struct kit k;
+			struct home_menu m;
+			uint64_t t = 0;
+			ok &= kit_make(&k, many ? 40 : 12, false, 0);
+			for (unsigned i = 0; i < k.s.n; i++) {   /* one short sentence for a category */
+				k.s.r[i].v = k.s.r[i].def;
+				k.s.r[i].why = PATCH_APPLIED;
+			}
+			k.s.gen++;
+			group_open(&m, &k, 0, &t);
+			m.cap_row = true;
+			press(&m, ARIEL_PAD_BUTTON_LEFT, &t);
+			for (unsigned i = 0; i < g; i++)
+				press(&m, ARIEL_PAD_BUTTON_DOWN, &t);
+			ok &= m.rail && m.group == g;
+			look_draw(&m);
+			if (g != HM_GROUP_PATCHES)
+				ok &= look_panel(hmd_row_names[first[g]], hmd_notes[first[g]]);
+			else if (many)
+				ok &= look_panel("Speed", "12 patches, all at their default.");
+			else {
+				struct canvas c = look_veil();
+				hmd_pt_panel(&c, &look_g, &m.ptv, &ui_themes[UI_AURORA]);
+				ok &= !strcmp(m.ptv.head[0], k.s.r[0].name) && look_same(SET_PREV_X, SET_PREV_Y, LW, SET_PREV_Y + SET_PREV_H);
+			}
+			ok &= look_hints("Back to the title", "Select");
+			press(&m, ARIEL_PAD_BUTTON_RIGHT, &t);
+			press(&m, ARIEL_PAD_BUTTON_UP, &t);
+			ok &= m.bell && m.group == g;
+			m.bell = !ctl;
+			look_draw(&m);
+			ok &= look_panel(NLP_BELL_NAME, HMD_BELL_NOTE) && look_hints("Back to the title", "Select");
+			kit_free(&k);
+		}
 	return ok;
 }
 
@@ -841,9 +1143,10 @@ static void previews(const char *dir)
 		hm_home(&m, false, t);
 		m.cap_row = true;
 		hm_patches_load(&m, &k.p, &k.src, "SAMPLE");
-		m.focus = HM_ROW_PATCHES;
+		goto_patches(&m, &t);
 		if (pv[i].at >= 0) {
-			press(&m, ARIEL_PAD_BUTTON_CROSS, &t);
+			if (k.p.ncat > 1)
+				press(&m, ARIEL_PAD_BUTTON_CROSS, &t);
 			patches_focus(&k.p, pv[i].rail, (unsigned)pv[i].at);
 			m.ptv = k.p.v;
 		}
@@ -873,6 +1176,12 @@ int main(int argc, char **argv)
 	expect(longest(0), "a 63-byte name and a 1023-byte note: in their places, every word reached");
 	expect(reading(0), "the right stick: a line at once, then by the tilt; still at rest and at the ends");
 	expect(entry_menu(false), "the Home menu: the row only with patches, its screen, a held direction, the rows gone");
+	expect(group_cats(0), "the Patches group, several categories: a row for each with its counts, Cross the screen on it, back on the one left");
+	expect(group_one(0), "one category: its patches are the group's rows, values, repeat and the note as on the screen; Circle the rail");
+	expect(group_changes(0), "one category become several, and back, and all gone: the focus lands, the press meant for what went does nothing");
+	expect(look_cats(0), "the categories' rows: the name cut before the count, the chevron; the panel's name and sentence, one patch in the singular");
+	expect(look_one(0), "one category's patches from the column's top with no heading, each reached in view; the page keeps its heading");
+	expect(look_panels(0), "the panel: the bell's text in every group with the bell focused, the first row's with the rail focused");
 	expect(entry_page(), "the title page: the item only for that title's patches, its screen, back on the item");
 	expect(page_rests(0), "the page at rest, the backdrop's plan made each turn: every value of every row stays, the last one too");
 	expect(two_screens(0), "two screens over one source: a step, a late failed save, another order");
@@ -907,6 +1216,12 @@ int main(int argc, char **argv)
 	expect(!page_rests(PTC_NEIGH), "control: the backdrop's plan stepping the real choice is seen");
 	expect(!said(PTC_LIVE), "control: the page saying a change counts at once is seen");
 	expect(!entry_menu(true), "control: the row wanted for a title without patches fails");
+	expect(!group_cats(HM_CTL_CAT_FIRST), "control: back from the screen on the first category is seen");
+	expect(!group_one(HM_CTL_ONE_SCREEN), "control: a screen opened for one category is seen");
+	expect(!group_changes(HM_CTL_NOT_LOST), "control: a press meant for a patch opening its new category is seen");
+	expect(!look_cats(1), "control: the counts 12 px off are seen");
+	expect(!look_one(1), "control: the heading's room kept over the menu's rows is seen");
+	expect(!look_panels(1), "control: a row's text in the panel with the bell focused is seen");
 	expect(!same_places(3), "control: the strings 3 px off are seen");
 	if (argc == 3 && !strcmp(argv[1], "--png"))
 		previews(argv[2]);
