@@ -71,7 +71,7 @@ reading, commits not recorded except amithm3's; ps5upload's FAQ was read again a
 
 | Point | PS5 | Level |
 |---|---|---|
-| Way in | Settings > Debug Settings > Game > Package Installer (ps5upload `FAQ.md` at `dcecf33`); amithm3 puts Debug Settings inside System. **The sources differ** | 4: both |
+| Way in | Settings > Debug Settings > Game > Package Installer (ps5upload `FAQ.md` at `dcecf33`), or Settings > System > Debug Settings > Game (amithm3 README section 5; ps5upload `CHANGELOG.md:8514`, same commit). **The sources differ, one of them with itself** | 4: both |
 | Sources | USB. Network only through homebrew (etaHEN: port 9090, web page on 12800, both off by default). An internal `/data/pkg` is documented for the PS4 (GoldHEN) | 4. Folders scanned on USB: **not known** |
 | Destination | The drive of Settings > Storage > Installation Location | 4: ps5upload FAQ |
 | Installed as | `/user/app/<id>/app.pkg`, updates in `/user/patch/<id>/`, add-ons in `/user/addcont/<id>` | 4: ps5upload FAQ; PS5-Cleanup (add-ons: a comment only). **Sources differ on updates**: amithm3 says a changed-blocks (`\x7FLIH`) update is merged into the installed `app.pkg`, with no `/user/patch` folder |
@@ -103,8 +103,8 @@ reading, commits not recorded except amithm3's; ps5upload's FAQ was read again a
   nothing could be tested except on a package made for the test.
 - **1C (decided): 1A plus P3**, opening images packed by the community's tools. Never store packages: no Sony
   key is used, searched for or accepted. A PS5 store package is refused by its header byte; a PS4 one because
-  its image does not open. `PROJECT.md` "Limits" ("does not obtain, decrypt or distribute games") says so
-  since 2026-12-28, in words the author approved. The owner's-own-copies rule does not change.
+  its image does not open. `PROJECT.md` "Limits" ("does not obtain, decrypt or distribute games") has
+  a "Packages" item saying this since 2026-12-28, translated from the text the author approved. The owner's-own-copies rule does not change.
 
 ### 2. How a title is installed
 
@@ -142,7 +142,8 @@ from the source drive, which is what ShadowMountPlus does, not the PS5's install
 
 - **5A (decided, corrected by the author 2026-12-28: "O debug settings deve ser um item parecido com o desbloqueio do
   PS5, não um menu escondido"): Settings > Debug Settings > Game > Package Installer.** Debug Settings is an item of its
-  own in the first Settings list, as on an unlocked PS5, not inside System; nothing has to be enabled.
+  own that is always there; nothing has to be enabled. The exact place, the first Settings list and not System, is our
+  reading of his words: the sources differ on the PS5's.
 - 5B: hidden until enabled. The PS5 shows it only on enabled consoles, but Ariel has no locked state.
 
 Only Package Installer is in the first version. The other stock entries of the PS5's page are not known.
