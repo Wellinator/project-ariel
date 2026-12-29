@@ -12,8 +12,10 @@
 
 #include "pkg_image.h"
 
-#define PKG_ENTRIES_MAX   128u           /* files listed; the next ones are left out. This and the next two: Ariel's own bounds */
+#define PKG_ENTRIES_MAX   128u           /* files listed; the next ones are left out. This and the next three: Ariel's own bounds */
 #define PKG_ENTRY_LARGEST (32u << 20)    /* a larger one refuses the package: each is read whole once, for its digest */
+#define PKG_ENTRIES_BYTES (96u << 20)    /* all the listed ones together: they are read while the title waits to start. The largest
+                                          * seen in a real game's package: 46 MiB, 15 files */
 #define PKG_ENTRIES_ROWS  4096u
 
 struct pkg_entry {

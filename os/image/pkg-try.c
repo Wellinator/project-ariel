@@ -6,6 +6,8 @@
  *   pkg-try readers <folder> <source> <n> <reads>    n threads, reads of any place and length in any file
  *   pkg-try bad <file> <source file>          4 KiB at a time: "<right> <EIO> <wrong>", counted in pages
  *   pkg-try speed <file> <n> seq|rand         n readers, a part of the file each: MB/s, or reads a second of 4 KiB
+ *   pkg-try calls <pid>                       makes that process try system calls, as if its code had been taken over: which of
+ *                                             them the kernel did not refuse with EPERM; getpid must work
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -17,8 +19,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/ptrace.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/user.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -56,6 +62,49 @@ static void *reader(void *arg)
 		}
 	}
 	return NULL;
+}
+/* The process stands in a system call: its instruction is run again with another number, then with its own. Bad arguments
+ * where they do not matter, so that a call the filter lets through gives another error, or changes nothing. */
+static long call(pid_t p, const struct user_regs_struct *was, long nr, long a, long b, long c, long d)
+{
+	struct user_regs_struct r = *was;
+	int how;
+	r.rip -= 2, r.orig_rax = -1ull, r.rax = (unsigned long long)nr;
+	r.rdi = (unsigned long long)a, r.rsi = (unsigned long long)b, r.rdx = (unsigned long long)c, r.r10 = (unsigned long long)d;
+	r.r8 = -1ull, r.r9 = 0;
+	if (ptrace(PTRACE_SETREGS, p, 0, &r))
+		return -1000;
+	for (int i = 0; i < 2; i++)             /* its entry, its end */
+		if (ptrace(PTRACE_SYSCALL, p, 0, 0) || waitpid(p, &how, __WALL) != p || !WIFSTOPPED(how))
+			return -1001;
+	return ptrace(PTRACE_GETREGS, p, 0, &r) ? -1002 : (long)r.rax;
+}
+static int calls(pid_t p)
+{
+	const struct { const char *name; long nr, a, b, c, d; } t[] = {
+		{ "open", SYS_open, 0, 0, 0, 0 }, { "openat", SYS_openat, AT_FDCWD, 0, 0, 0 }, { "openat2", SYS_openat2, AT_FDCWD, 0, 0, 0 },
+		{ "execve", SYS_execve, 0, 0, 0, 0 }, { "execveat", SYS_execveat, -1, 0, 0, 0 }, { "clone3", SYS_clone3, 0, 0, 0, 0 },
+		{ "socket", SYS_socket, -1, 0, 0, 0 }, { "kill", SYS_kill, p, 0, 0, 0 }, { "ptrace", SYS_ptrace, -1, 0, 0, 0 },
+		{ "unlinkat", SYS_unlinkat, AT_FDCWD, 0, 0, 0 }, { "memfd_create", SYS_memfd_create, 0, 0, 0, 0 },
+		{ "ftruncate", SYS_ftruncate, 100, 0, 0, 0 }, { "ioctl", SYS_ioctl, -1, 0, 0, 0 },
+		{ "mmap executable", SYS_mmap, 0, 4096, PROT_READ | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS },
+		{ "mprotect executable", SYS_mprotect, 0, 0, PROT_READ | PROT_EXEC, 0 },
+	};
+	struct user_regs_struct was;
+	int how, bad = 0;
+	if (ptrace(PTRACE_SEIZE, p, 0, PTRACE_O_TRACESYSGOOD) || ptrace(PTRACE_INTERRUPT, p, 0, 0) || waitpid(p, &how, __WALL) != p ||
+	    ptrace(PTRACE_GETREGS, p, 0, &was) || (ptrace(PTRACE_PEEKTEXT, p, was.rip - 2, 0) & 0xFFFF) != 0x050F)
+		return printf("the process cannot be driven: %s\n", strerror(errno)), 1;
+	if (call(p, &was, SYS_getpid, 0, 0, 0, 0) != p)
+		bad = printf("getpid does not work\n");
+	for (unsigned i = 0; i < sizeof t / sizeof *t; i++) {
+		const long got = call(p, &was, t[i].nr, t[i].a, t[i].b, t[i].c, t[i].d);
+		if (got != -EPERM)
+			bad = printf("%s: %ld\n", t[i].name, got);
+	}
+	was.rip -= 2, was.rax = was.orig_rax;   /* the call it was in, from its start */
+	ptrace(PTRACE_SETREGS, p, 0, &was), ptrace(PTRACE_DETACH, p, 0, 0);
+	return bad != 0;
 }
 static double now(void)
 {
@@ -126,6 +175,8 @@ int main(int argc, char **argv)
 			pthread_join(t[i], &r), bad |= r != NULL;
 		return bad;
 	}
+	if (argc == 3 && !strcmp(argv[1], "calls"))
+		return calls(atoi(argv[2]));
 	if (argc == 5 && !strcmp(argv[1], "speed")) {
 		struct stat st;
 		f[0].a = open(argv[2], O_RDONLY), readers = atoi(argv[3]), rnd = !strcmp(argv[4], "rand"), reads = 2000 / readers;

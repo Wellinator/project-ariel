@@ -10,13 +10,15 @@
 # pkg-mount is built here from this tree with the build's own compiler and libraries. Judged, for a PS4 and a PS5 package:
 #   mounted at the PS5's place, ro,nosuid,nodev; every file's hash, the lists, a name in the wrong case absent; private maps;
 #   8 readers at once; a write refused; the container's files in sce_sys, the image's own winning;
-#   the server: its own user, no capability, no new privileges, a system call filter; gone after the unmount;
+#   the server: its own user, no capability, no new privileges, a system call filter that refuses what it is made to try, its lock's file read only
+#     for it (root kills the pid written there); gone after the unmount;
 #   a damaged block: EIO there alone, one log line, the rest right; an unmount while in use refused; the server killed: reads
 #   fail, the next mount and -u undo it; image-mount killed at any moment: nothing mounted, or a whole mount;
 #   refused, with the reason and the exit code: store, changed blocks, another passcode, cut, a wrong digest, half a header;
 #   the launcher's start and end of a title kept as a package (launcher/title_image.h); PID 1's shutdown (init.c
 #   unmount_images): the file system the package is on can be unmounted after it, the server stopped or dead included.
-# Controls: the digests' check left out gives wrong bytes where the real one gives EIO; the shutdown without its wait leaves
+#   the container: an encrypted file of it not shown; files of 96 MiB together accepted, more refused.
+# Controls: a process without the filter fails its check; the digests' check left out gives wrong bytes where the real one gives EIO; the shutdown without its wait leaves
 # the file system busy; a changed source is seen.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"; tree="$(cd "$here/.." && pwd)"
@@ -44,7 +46,7 @@ cat > "$w/ends.c" <<'C'
 int main(int argc, char **argv)
 {
 	char failed[512] = "", run[512], why[256] = "", cmd[1200];
-	struct title_image m = { 0 };
+	struct title_image m = { .wait_ms = 60000 };   /* the launcher's 10 s are the board's: judged here is the order */
 	if (argc == 5 && !strcmp(argv[1], "title")) {
 		if (!title_image_up(&m, argv[2], argv[3], run, sizeof run, why, sizeof why))
 			return printf("refused: %s\n", why), 2;
@@ -87,6 +89,7 @@ at5="$("$w/pkg-make" 5 "$s" "$r/p/5" entries="$w/ent" block=data/mixed.bin)"
 at4="$("$w/pkg-make" 4 "$s" "$r/p/4" block=eboot.bin)"
 "$w/pkg-make" 5 "$w/small" "$r/p/pass" pass
 "$w/pkg-make" 5 "$w/small" "$r/p/digest" entries="$w/ent" wrong-digest
+"$w/pkg-make" 5 "$w/small" "$r/p/named" entries="$w/ent" no-digests
 "$w/pkg-make" 5 "$w/small" "$r/p/plain" entries="$w/ent" no-names no-digests
 cp -r "$w/ent" "$r/ent"
 echo "at5=$at5 at4=$at4" > "$r/at"
@@ -124,6 +127,8 @@ for k in 5 4; do
     ! touch $M/new 2>/dev/null && ! rm -f $M/eboot.bin 2>/dev/null && [ "$h" = "$(sha256sum < /p/$k)" ]; ck $? "PS$k: a write refused, the package unchanged"
     s=/proc/$(cat $K/$N)/status
     grep -q "^Uid:.990.990.990.990" $s && grep -q "^CapPrm:.0*$" $s && grep -q "^CapBnd:.0*$" $s && grep -q "^NoNewPrivs:.1" $s && grep -q "^Seccomp:.2" $s; ck $? "PS$k: the server has its own user and no right ($(grep VmHWM $s | tr -d '\t'))"
+    s=$(cat $K/$N); grep -q "^flags:.*0$" /proc/$s/fdinfo/100 && [ "$(readlink /proc/$s/fd/100)" = $K/$N ] && ! ls -l /proc/$s/fd | grep "^l.w.*$K"; ck $? "PS$k: the server cannot write the pid root would kill"
+    pkg-try calls $s > /tmp/err && cmp $M/eboot.bin /src/eboot.bin; ck $? "PS$k: no file, process, socket or executable memory for the server's code, made to try"
     [ "$(cat /sys/class/bdi/$(stat -c %d $M 2>/dev/null | sed 's/^/0:/')/read_ahead_kb 2>/dev/null || cat /sys/class/bdi/0:*/read_ahead_kb | sort -n | tail -1)" = 2048 ]; ck $? "PS$k: its readahead set"
     im /p/$k $N; rc=$?; [ $rc = 1 ] && grep -q "already mounted" /tmp/err; ck $? "PS$k: the same name again refused"
     sleep 100 < $M/eboot.bin & s=$!
@@ -133,6 +138,17 @@ for k in 5 4; do
 done
 im /p/5 one && im /p/4 two && cmp $P/one-app0/eboot.bin $P/two-app0/eboot.bin && im -u one && cmp $P/two-app0/eboot.bin /src/eboot.bin && im -u two && clean; ck $? "two packages at once"
 im /p/plain $N; rc=$?; [ $rc = 0 ] && cmp $M/sce_sys/param.json /ent/param.json && cmp $M/sce_sys/icon0.png /ent/icon0.png && [ "$(ls $M/sce_sys | wc -l)" = 2 ] && im -u $N; ck $? "a container without a name table: param.json and icon0.png, sce_sys made for them"
+
+row() { echo $(($(od -A n -t u8 -j 88 -N 8 $1) + 8192 + 32 * $2)); }      # the place of a row of the container's table
+cp /p/plain /t/x; i=0; while [ $i -lt 8 ] && [ "$(od -A n -t x1 -j $(row /t/x $i) -N 4 /t/x)" != " 00 00 12 00" ]; do i=$((i + 1)); done
+put /t/x $(($(row /t/x $i) + 8)) '\200'; im /t/x $N; rc=$?; ls $M/sce_sys > /t/got; im -u $N; [ $rc = 0 ] && [ "$(cat /t/got)" = param.json ]; ck $? "an encrypted file of the container is not shown"
+cp /p/named /t/x; dd if=/dev/zero bs=1M count=33 >> /t/x 2>/dev/null; for i in 3 4 5; do put /t/x $(($(row /t/x $i) + 20)) '\2\0\0\0'; done
+b=$(($(row /t/x 0) - 8192)); v=$(($(wc -c < /t/x) - b - 8192)); for i in 0 1 2 3; do put /t/x $((b + 44 + i)) "\\$(printf %o $((v >> (24 - 8 * i) & 255)))"; done      # the body's length
+im /t/x $N; rc=$?; [ $rc = 0 ] && [ "$(wc -c < $M/sce_sys/icon0.png)" = 33554432 ] && im -u $N; ck $? "files of the container of 96 MiB together"
+dd if=/t/x of=/t/row bs=1 skip=$(row /t/x 5) count=32 2>/dev/null; dd if=/t/row of=/t/x bs=1 seek=$(row /t/x 7) conv=notrunc 2>/dev/null
+put /t/x $(($(row /t/x 7) + 7)) "\\$(printf %o $(($(od -A n -t u1 -j 7 -N 1 /t/row) + 1)))"; put /t/x $((b + 19)) '\10'; put /t/x $((b + 23)) '\10'
+no "files of the container of 128 MiB together" 3 "damaged: a file of the container is not valid" /t/x
+sleep 100 & s=$!; sleep 1; ! pkg-try calls $s > /t/got; rc=$?; kill $s; [ $rc = 0 ] && [ "$(wc -l < /t/got)" = 15 ]; ck $? "control: a process without the filter fails the same check"
 
 cp /p/5 /t/bad5; flip /t/bad5 $at5; cp /p/4 /t/bad4; flip /t/bad4 $at4
 for k in 5 4; do
@@ -185,12 +201,14 @@ poweroff -f
 G
 chmod +x "$r/init" "$r"/usr/lib/arielos/* "$r"/ctl/*
 (cd "$r" && find . | cpio -o -H newc 2>/dev/null) > "$w/i.cpio"
+# tsc=reliable: without KVM on a busy PC the kernel finds the emulated clock unstable and rewrites its own scheduler code for
+# it while it runs, which the emulator does not survive (int3 in sched_clock_cpu, seen twice on 2026-12-29)
 kvm=(); [ -w /dev/kvm ] && kvm=(-enable-kvm)
 timeout "${ARIEL_PKG_TEST_TIMEOUT:-1200}" qemu-system-x86_64 "${kvm[@]}" -m 1024 -smp 4 -cpu max -nographic -no-reboot -nic none \
-    -kernel "${IMAGE_KERNEL:-$out/images/bzImage}" -initrd "$w/i.cpio" -append "console=ttyS0 quiet panic=-1" < /dev/null > "$w/log" 2>&1 || true
+    -kernel "${IMAGE_KERNEL:-$out/images/bzImage}" -initrd "$w/i.cpio" -append "console=ttyS0 quiet panic=-1 tsc=reliable" < /dev/null > "$w/log" 2>&1 || true
 tr -d '\r' < "$w/log" | grep -aoE "(PASS|FAIL|END) pkg-mount.*" > "$w/res" || true
 cat "$w/res"
-want=46
+want=54
 if ! grep -q "^END" "$w/res"; then tail -30 "$w/log"; echo "FAIL pkg-mount: the guest did not finish"; exit 1; fi
 n="$(grep -c "^PASS" "$w/res" || true)"
 [ "$n" = "$want" ] && ! grep -q "^FAIL" "$w/res" || { echo "pkg-mount-test: $n of $want passed"; exit 1; }

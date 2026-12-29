@@ -88,7 +88,11 @@ so the numbers are low and spread; one file of 373 MB of libraries packed by the
 Round by round the mount is about as fast as the library alone. A small read costs a whole block, up to 256 KiB on PS5. To be measured
 again on a quiet PC and on the board.
 
-Test: `os/image/pkg-mount-test.sh`, 46 checks in QEMU, three of them controls, run by `os/build.sh test`. By hand, 2026-12-29: the two
+**The pid root kills** (when a server does not end after an unmount) is in the lock's file; the server's descriptor of it only reads, so a
+server taken over by a hostile package cannot name another process (found by the review of 2026-12-29, fixed the same day). The container's
+files are 96 MiB together at most: they are read while the title waits to start.
+
+Test: `os/image/pkg-mount-test.sh`, 54 checks in QEMU, four of them controls, run by `os/build.sh test`. By hand, 2026-12-29: the two
 public packages of `research/pkg-image-format.md` mount, and every file has the size the reader lists and reads to its end.
 **Not tested:** a real title, the board, a drive pulled while its package is mounted, a package on a drive that does not answer, the
 whole image built with it (the kernel, `pkg-mount` and `init.c`'s unmount were built and run by the test alone).

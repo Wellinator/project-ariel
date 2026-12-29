@@ -66,7 +66,7 @@ bool pkg_entries_read(const struct pkg_image *im, struct pkg_entry *list, uint32
 {
 	uint8_t h[0x20], *rows = NULL, *digests = NULL, *b = malloc(PIECE);
 	char *names = NULL;
-	uint64_t base = 0;
+	uint64_t base = 0, all = 0;
 	uint32_t names_size = 0;
 	bool ok = false;
 	*n = 0;
@@ -122,7 +122,7 @@ bool pkg_entries_read(const struct pkg_image *im, struct pkg_entry *list, uint32
 		struct pkg_entry *const t = &list[*n];
 		*t = (struct pkg_entry){ .at = base + be32(r + 0x10), .size = be32(r + 0x14) };
 		memcpy(t->name, s, len + 1);
-		if (t->size > PKG_ENTRY_LARGEST) {
+		if (t->size > PKG_ENTRY_LARGEST || (all += t->size) > PKG_ENTRIES_BYTES) {
 			no(e, PKG_CONTAINER, id);
 			goto out;
 		}

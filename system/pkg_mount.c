@@ -17,7 +17,8 @@
  *           holds open and answer the kernel, nothing else. It ends when the file system is unmounted
  * Killed before move_mount, the parent takes the file system with it, and the server ends: nothing is left. After it, the mount
  * is complete. The server holds a lock on /run/ariel/pkg-mount/<name>, its pid inside, until it ends: who unmounts waits for
- * that lock (image-mount, PID 1), and a mount whose lock is free has lost its server.
+ * that lock (image-mount, PID 1), and a mount whose lock is free has lost its server. Root kills the pid it reads there, so
+ * the server's descriptor of that file only reads: it cannot name another process.
  *
  * Exit 0: mounted and answering. Else one line on stderr, "image-mount: <verdict>: <reason>", nothing mounted: 2 not a package
  * Ariel knows, 3 cut or damaged, 1 the rest. The verdicts: the proposal's state contract.
@@ -599,7 +600,9 @@ int main(int argc, char **argv)
 	S.src = (struct pkg_src){ pkg_fd_read, &S.package, (uint64_t)st.st_size };
 	S.mtime = (uint64_t)st.st_mtime;
 	mkdir("/run/ariel", 0755), mkdir(RUN, 0755);
-	const int lock = open(lock_at, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+	const int pid_file = open(lock_at, O_RDWR | O_CREAT | O_CLOEXEC, 0600);      /* this program's alone */
+	snprintf(b, sizeof b, "/proc/self/fd/%d", pid_file);
+	const int lock = pid_file < 0 ? -1 : open(b, O_RDONLY | O_CLOEXEC);      /* the same file: what the server keeps */
 	if (lock < 0)
 		fail(1, "io: no lock: %s", strerror(errno));
 	for (int i = 0; flock(lock, LOCK_EX | LOCK_NB); i++) {
@@ -618,6 +621,7 @@ int main(int argc, char **argv)
 	if (p < 0)
 		fail(1, "io: %s", strerror(errno));
 	if (!p) {
+		close(pid_file);
 		/* only what it needs, whatever the caller left open (image-mount's own lock); no terminal, no pipe of the caller's */
 		int *const keep[] = { &S.package, &S.fuse, &S.log, &S.tell, &S.go }, mine = fcntl(lock, F_DUPFD, 100);
 		S.log = log_fd, S.tell = tell[1], S.go = go[0];
@@ -631,7 +635,7 @@ int main(int argc, char **argv)
 	}
 	close(tell[1]), close(go[0]);
 	const int n = snprintf(b, sizeof b, "%d\n", (int)p);
-	if (ftruncate(lock, 0) || pwrite(lock, b, (size_t)n, 0) != n)      /* who unmounts ends a server that does not end */
+	if (ftruncate(pid_file, 0) || pwrite(pid_file, b, (size_t)n, 0) != n)      /* who unmounts ends a server that does not end */
 		fail(1, "io: the lock: %s", strerror(errno));
 	struct verdict v;
 	ssize_t got;
