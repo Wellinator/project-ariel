@@ -278,5 +278,6 @@ unchanged.
   (exFAT, mounted read only by the image): all open with the default passcode, in 0.01 to 0.41 s each (nine PS5, 1 MiB to 101 GiB, three
   of them games in clear and six add-ons encrypted; two PS4). Read whole, every block's digest checked, none bad, the package already in memory, **one
   thread**: a PS5 game nearly all Kraken (5.7 GB, 28.7 GB of files) 48.5 s, 591 MB/s of files; one mostly stored (6.9 GB) 18.0 s,
-  383 MB/s. The disk itself gives 111 MB/s. One run each. Not measured: the mount (this image's kernel has no FUSE), several
+  383 MB/s. The disk itself gives 111 MB/s. The largest one (over 100 GB, 272.6 GB of files, read from the disk with the reader of
+  `4325669`): 1582 s, 172 MB/s of files, 277 files, none bad. One run each. Not measured: the mount (this image's kernel has no FUSE), several
   threads, small reads, the SSD.
