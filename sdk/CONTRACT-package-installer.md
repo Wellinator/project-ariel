@@ -109,7 +109,7 @@ A drive that stops answering keeps its rows, and the source says so (`not-answer
 - **The same file, or another file of the same title, asked for again while its job is in the queue**: `busy`, and the job there stays as it was. So is a full queue (64 jobs).
 - A location that does not answer is refused as `location-missing`; a source that does not answer when its job's turn comes ends it as `source-gone`.
 - Copy, move and delete in Storage and an install share one worker: while one runs, the other waits or says why, as today.
-- **The package file stays** after the install. Deleting it is an action of its own on the row, with a confirmation that names the file and
+- **The package file stays** after the install, always: nothing deletes it by itself (the author, 2026-12-29). Deleting it is an action of its own on the row, with a confirmation that names the file and
   says that the installed title stays. Not possible on NTFS.
 
 ## 6. The reasons, with their texts
