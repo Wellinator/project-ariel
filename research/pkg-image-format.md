@@ -70,7 +70,19 @@ A throwaway Python script, on two files that are public and not the author's. Ne
 | Inner image | 11 folders, 82 files, all in range; 73 start with the PNG signature and 4 with the SELF magic | block table read; its walk ends exactly at the declared size (13,238,272); later the same day unpacked whole by `pkg_files.c`: 5 folders, 7 files, all read, and the whole image's digest is that of `kraken-spec.md` 9.1 |
 
 Not exercised by these files: zlib blocks (all 199 blocks of F4 are stored), the "new crypt" variant,
-double indirect blocks, folders over one block, a clear PS5 image, gaps, repeated blocks without a size (8.7 step 6).
+double indirect blocks, folders over one block, repeated blocks without a size (8.7 step 6). A clear PS5 image and gaps: G6, below.
+
+**G6, a PS5 game the author holds** (2026-12-29, with the author's leave; it is not named here), 6.9 GB, read by `pkg_files.c`:
+
+| What it proves | Seen |
+|---|---|
+| A clear PS5 image with the marker (section 7) opens with no decryption | 301 folders and 1,096 files; every file read whole, 6,894,654,552 bytes, each outer block against its digest. 25,367 stored blocks, 2,056 Kraken, 16 of one byte |
+| Gaps (8.7 step 8) | 28, each of exactly 256 KiB and none beginning at a unit's edge. In the table of starts the gap's beginning is marked `0x40`, and the file after it is a start with mark 0. No start inside a gap, no file with a byte in one |
+| When its writer leaves one | after 29 or 30 starts in one unit; at most 30 blocks and 32 records begin in a unit |
+| One-byte blocks (step 5) | 16, all zeros: fifteen of 262,144 bytes packed in 16, one of 39,128 packed in 8 |
+| A block at an earlier one's place | one, stored, by a position record and with its own sizes: not the form of step 6, which it does not prove |
+| Zeros after the table | 12: 4 up to a multiple of 8, then 8 |
+| Bit 19 | in the last record, and in no other |
 
 ## 4. PS4: from the passcode to the clear image (question 1)
 
@@ -306,7 +318,7 @@ LE numbers.
 | Bits | Content |
 |---|---|
 | first, 0-23 | number of starts − 1 |
-| first, 24-25 | codec: 2 = Kraken |
+| first, 24-25 | codec: 2 = Kraken. PPT writes 0 when it stores every block; Ariel refuses that (`layout-form`), no such file was held |
 | first, 26-27 | number of keys − 1 |
 | first, 28-31 | number of shuffle patterns |
 | first, 32-55 | number of 256 KiB units of the unpacked image |
@@ -314,16 +326,17 @@ LE numbers.
 | second, 24-47 | number of records − 2 |
 
 **Then, in order:** 8 bytes per packed block (empty in LP's files); 8 per shuffle pattern; 6 per start (u40 place
-in the unpacked image, u8 mark: `0x40` = gap, or the end); 10 per group of 8 units, `(units + 8) >> 3` groups (u24 number of the
+in the unpacked image, u8 mark: `0x40` = a gap begins, or the end); 10 per group of 8 units, `(units + 8) >> 3` groups (u24 number of the
 first record, 7 × u8 distances from it); padding to 8; 9 per record.
 
-**Observed in F5 and in six add-ons the author holds (2026-12-29), in no source** (`pkg_files.c` accepts this and refuses other values):
+**Observed in F5, G6 and six add-ons the author holds (2026-12-29); PPT documents the same** (`pkg_files.c` accepts this and refuses other values):
 
-- Zeros after the last record: 14 bytes in F5, 11 in the add-ons. Both fit "up to a multiple of 8, then 8 more"; the
-  reader takes any number under 16.
-- The group table's record for a unit is the first block that **starts** in it; for units past the end, the last record.
+- Zeros after the last record: up to a multiple of 8, then 8 more in every file here (14 bytes in F5, 11 in the add-ons, 12 in G6). PPT
+  reports 0, 8 or 12 more, so the reader takes any number up to 12 past that multiple.
+- The group table's record for a unit is the first block that **starts** in it or later; for units past the end, the last record.
 - The first record is a position. The one before the last record has 0 as its 64 KiB block number, not its place.
 - Bit 19 is set in the last record and in no other.
+- The zeros between the last file and the superblock are blocks of step 5 too, all at one packed place `[PPT]`.
 
 **Record, 72 bits.** Bit 18 tells the kind:
 
@@ -346,14 +359,23 @@ first record, 7 × u8 distances from it); padding to 8; 9 per record.
 4. Stored: the packed size equals the unpacked one, first kind 1, second kind 1 if over 128 KiB (else 0). A full
    256 KiB block gives a packed size of **0** here; advance by 256 KiB. Leaving this out put the walk on wrong
    bytes in the test.
-5. First kind 1, packed size 16 (8 without a second half), first size 8: a block of **one byte repeated**, zero or not. The sizes
-   do not say which byte: the 8 bytes are a Kraken array of one symbol, so a block of `0xFF` has the same sizes. All 36 of F5 are
-   zeros. Decode it as any other block; "a block of zeros", as this step said until 2026-12-29, gives wrong data silently.
-6. Packed size 0 that is not stored: the same data as the earlier block at that packed place `[PPT]`, not tested.
+5. First kind 1, packed size 16 (8 without a second half), first size 8: a block of **zeros**. All 52 seen (36 in F5, 16 in G6) are.
+   The 8 bytes are a Kraken array of one symbol, so by the format they could name another byte; PPT says native readers give
+   zeros for this shape whatever it names, and its writer packs any other byte as matches. The two readings differ only for a
+   byte that is not zero, and nothing here can tell which is right: Ariel decodes the block and **refuses** such a byte (`fill-byte`).
+6. Packed size 0 that is not stored: the same data as an earlier block at that packed place, the **latest** one `[PPT]`. That block's kinds
+   and first size are used; the repeat's own may differ (PPT's test has one that does) and are not looked at. PPT also takes a shorter
+   repeat, as the beginning of the block; Ariel refuses another unpacked size (`repeat`). No real file with this form was held.
 7. Else Kraken. Kind bits: `4` = matches present, `2` = literals stored as differences `[2]`.
-8. The unpacked sizes must add up to the last start. If they fall short by whole 256 KiB units, gaps were left
-   out: place blocks by the group table, check against the starts `[PPT]`, not tested. Refuse if they still
-   do not agree.
+8. The unpacked sizes must add up to the last start. Where they fall short, whole units of 256 KiB were left out: a **gap**, counted
+   from the end of the block before it, not from a unit's edge `[G6, PPT]`. The group table tells where the blocks go on, and
+   that place must be a start. The gap's own beginning is a start marked `0x40` in G6; PPT's writer names no start there, so
+   neither the start nor its mark is required. A start inside a gap must be marked and at a whole unit from its beginning (PPT reads such tables). **A gap reads as zeros**, as
+   in PPT's reader; the package has no bytes for it. Anything else that does not add up is refused (`gap`).
+
+**How many blocks begin in a unit:** PPT's writer leaves a gap after 28 files in the first unit and 30 in later ones, G6's after 29 or 30.
+Ariel refuses 256 records or more in a unit (`unit-blocks`): one read then has bounded work. A distance in the group table is a u8, so
+no writer can put more than 255 in the first seven units of a group together.
 
 PPT keeps four readings of this table for different writers and picks the one that fits. A shuffled block
 (bits 68-71 not 0) is refused by PPT; LP can undo it. Ariel: refuse, with its own reason.
@@ -361,7 +383,7 @@ PPT keeps four readings of this table for different writers and picks the one th
 **The unpacked PS5 image** (PPT, LP; `[T]` on F5): PFS version 2, mode `0x18` in F5 (bit `0x10` has no source); its superblock is not at the
 start but at the next-to-last start of the table (`0xC00000` in F5); the inode table is the block after it (F5: `0xD8` says so too); inodes
 of `0xA8` bytes whose u64 at `0x60` is the file's **place in bytes** in the unpacked image, not a block count; the
-same folder rows. Files are contiguous. `param.json` and the icons are container entries.
+same folder rows. PPT writes the rows of a folder over 64 KiB without a break at each block; Ariel reads each block as LP's and PS4's, and refuses that form (`inner-row`). Files are contiguous. `param.json` and the icons are container entries.
 
 ## 9. How a reader proves it opened an image
 
@@ -447,16 +469,17 @@ were Kraken-packed too, so a reader without it opens only packages stored throug
 
 | Point | State | The test that proves it |
 |---|---|---|
-| An unpacked PS5 image larger than F5's: over 390 inodes, a folder over one block | as PS4's, our own reading; the reader passes on images our test writes | a real package with more files |
-| A gap's bytes, and the group table beside a gap | no source says; the reader takes the gap only where the starts name it, and refuses a read inside it | a real package with a gap |
+| A PS5 folder over one block | as PS4's, our own reading; the reader passes on images our test writes. Over 390 inodes: G6 has 1,397 | a real package with one |
+| What a console gives for a gap's bytes | the reader gives zeros, as PPT's; no file of G6 has a byte in one | a title that reads there: none expected |
+| A one-byte block that names a byte other than zero | PPT: zeros; the format: that byte; refused | a real package with one |
 | Whether real packages use array types PPT's decoder refuses | not known | count unsupported blocks over a whole package |
 | PS4 zlib blocks | 2 sources; the reader passes on our own, and refuses bytes left after a stream | a PFSC of our own with stored, zlib and zero blocks |
 | "New crypt" on PS4 | 1 source, 1 real package by AL | a package with the flag: checks 2 and 3; then the same with the step left out |
 | Double indirect blocks | 2 sources; the reader passes on an image our own test writes, from this same document | an outer file over 114 MiB: check 4 on every block |
 | Superblock's place of an inode table over one block | LOP writes these pointers 36 bytes apart, the 64-bit form is 40; PPT reads other places | an outer image with over 92 inodes. Not expected with 4 or 5 inodes |
-| Folder over 64 KiB | sources differ | an inner image with 3,000 files in a folder: all listed |
-| Clear PS5 image | LP, KS, PU, AL | an Alembic or LP 3 package: check 5 with no decryption |
-| Left-out gaps, repeated and shuffled blocks in the block table | PPT, LP | one package of each; until then refuse what does not add up |
+| Folder over 64 KiB | sources differ, PPT's PS5 rows cross blocks (8.7) | an inner image with 3,000 files in a folder: all listed |
+| A block table with codec 0 (all stored) | PPT writes it; refused | a package PPT made that way |
+| Repeated blocks without a size, shuffled blocks | PPT, LP; the first are read (8.7 step 6), the second refused | one package of each |
 | Images made by Sony's debug tool | PPT's and PI5's claims | a homebrew package made with it, if one is ever held |
 | The author's ten packages: the tool that made them | not known (the passcode is the default one, section 7) | not needed |
 | First publication of the "fake" PS4 key | not found | not needed: the reader never uses it |

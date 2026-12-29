@@ -38,9 +38,10 @@
 	X(SHUFFLED, "shuffled", "unknown-format", "a shuffled block") \
 	X(BLOCK_SIZES, "block-sizes", "damaged", "a block's sizes and kinds are of no known sort of block") \
 	X(REPEAT, "repeat", "damaged", "a repeated block without the earlier block it repeats") \
-	X(GAP, "gap", "damaged", "the blocks leave a hole that the table of starts does not name") \
+	X(GAP, "gap", "damaged", "the blocks leave a hole that the table of starts does not bound") \
 	X(TOTAL, "total", "damaged", "the blocks do not end at the unpacked image's size") \
-	X(IN_GAP, "in-gap", "damaged", "a read inside a gap: no block holds these bytes") \
+	X(UNIT_BLOCKS, "unit-blocks", "damaged", "more blocks start in one 256 KiB unit than a writer can count there") \
+	X(FILL_BYTE, "fill-byte", "unknown-format", "a block of one byte repeated, not zero: the sources do not agree on it") \
 	X(PFSC_FORM, "pfsc-form", "unknown-format", "pfs_image.dat is not a PFSC file of a known form") \
 	X(PFSC_TABLE, "pfsc-table", "damaged", "the PFSC file's block offsets are not valid") \
 	X(ZLIB, "zlib", "damaged", "a zlib block does not unpack to exactly one block") \
@@ -91,7 +92,7 @@ struct pkg_files_counts {
 
 struct pkg_files;
 /* The whole block table is checked, then the inner image's inodes and folders are read. NULL and *err on a refusal.
- * The work is bounded by the image's size (pkg_files.c, WORK). */
+ * The work is bounded (pkg_files.c, WORK_FREE). */
 struct pkg_files *pkg_files_open(const struct pkg_image *im, struct pkgf_err *err);
 void pkg_files_close(struct pkg_files *f);
 const struct pkg_files_counts *pkg_files_count(const struct pkg_files *f);
@@ -122,7 +123,8 @@ int64_t pkg_files_read(struct pkg_files_reader *rd, uint32_t e, uint64_t off, vo
 
 #ifdef PKGF_CONTROLS
 /* The test's switches, never in a program of the image: one rule of the format broken or one check left out. */
-enum { PKGF_C_FILL_ZERO = 1, PKGF_C_FULL_0 = 2, PKGF_C_FOLDER_END = 4, PKGF_C_NO_CLAIM = 8, PKGF_C_CROSS = 16 };
+enum { PKGF_C_FILL_ANY = 1, PKGF_C_FULL_0 = 2, PKGF_C_FOLDER_END = 4, PKGF_C_NO_CLAIM = 8, PKGF_C_CROSS = 16 };
 extern unsigned pkgf_controls;
+extern uint64_t pkgf_work, pkgf_outer;     /* not 0: the open's bounds, in bytes and in outer blocks, in place of its own */
 #endif
 #endif

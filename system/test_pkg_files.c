@@ -10,11 +10,16 @@
  * 1. good:    every file of both kinds of package, whole and by ranges; the lists; the paths; the counts.
  * 2. deep:    a PS4 file past the first indirect block (1 GiB of zeros and a few blocks that are not).
  * 3. threads: four readers at once over one index.
- * 4. hostile: one thing wrong, the digests right, so only the check under test can refuse it; each has its own reason,
+ * 4. gaps:    units left out as a public builder leaves them, by every way its starts can name them.
+ * 5. blocks:  packed bytes shared by blocks that read them in different ways, repeats, the zeros after the table.
+ * 6. failed:  a read that fails leaves nothing behind that a later one takes for good (PS4's pointer blocks).
+ * 7. work:    what the open counts, to the byte, and that folders in any order cost their size once.
+ * 8. names:   200,000 long names equal but for case at their beginning: found, and sorted in the time others take, or little more.
+ * 9. hostile: one thing wrong, the digests right, so only the check under test can refuse it; each has its own reason,
  *             and every reason of pkg_files.h but MEMORY must have been met.
- * 5. control: a rule broken by a switch (PKGF_CONTROLS), seen failing.
- * 6. noise:   seeded random damage (a crash or a sanitizer report is the failure).
- * 7. program: ./pkg_outer --files, --names, --read.
+ * 10. control: a rule broken by a switch (PKGF_CONTROLS), seen failing.
+ * 11. noise:   seeded random damage (a crash or a sanitizer report is the failure).
+ * 12. program: ./pkg_outer --files, --names, --read.
  *
  *   test_pkg_files [GROUP]     one group alone, by its name above
  */
@@ -65,19 +70,26 @@ enum bad {
 	OK,
 	/* the block table of PS5 */
 	L_NONE, L_ZEROS, L_CODEC, L_KEYS, L_PACKED, L_COUNT, L_TAIL, L_TAIL_32, L_ORDER, L_FIRST, L_EDGE, L_MARK, L_GROUP, L_GROUP_BACK, L_GROUP_END, L_NO_POSITION,
-	L_TWO, L_BLOCK, L_FAR, L_KEY, L_SHUFFLED, L_PREDICTOR, L_BIT19, L_MARK_KRAKEN, L_KIND, L_SPLIT, L_REPEAT, L_REPEAT_OTHER, L_GAP, L_GAP_PART,
-	L_LAST, L_INODE, L_IN_GAP, L_OK_STORED, L_OK_NO_TAIL, L_OK_TAIL_8, L_OK_TAIL_15, K_BYTE,
+	L_TWO, L_BLOCK, L_FAR, L_KEY, L_SHUFFLED, L_PREDICTOR, L_BIT19, L_MARK_KRAKEN, L_KIND, L_SPLIT, L_REPEAT, L_REPEAT_EARLY, L_REPEAT_SIZE, L_OK_REPEAT_FIRST, L_OK_REPEAT_KIND,
+	L_GAP, L_GAP_PART, L_GAP_BEGIN, L_GAP_INSIDE, L_GAP_INSIDE_PART, L_OK_GAP_INSIDE, L_OK_GAP_MARK, L_OK_GAP_START, L_OK_IN_GAP, L_OK_OVER_GAP,
+	L_LAST, L_LAST_POSITION, L_INODE, L_OK_STORED, L_OK_NO_TAIL, L_PREDICTOR_LOW, L_STORED_FIRST, L_SPLIT_ALL, L_PAST_PACKED, L_PAST_TOTAL, L_UNIT, L_OK_UNIT,
+	K_BYTE, K_FILL, K_FILL_HALF,
 	/* PFSC */
-	Z_MAGIC, Z_VERSION, Z_HALF, Z_PLACE, Z_LENGTH, Z_COUNT, Z_FALL, Z_LAST, Z_BYTE, Z_SHORT, Z_LONG,
+	Z_MAGIC, Z_VERSION, Z_HALF, Z_PLACE, Z_LENGTH, Z_COUNT, Z_FALL, Z_FIRST, Z_LAST, Z_BYTE, Z_SHORT, Z_LONG,
 	/* the inner image of both */
-	I_MAGIC, I_VERSION, I_MODE, I_ROOT, I_NONE, I_COUNT, I_TABLE, I_TABLE_PLACE, I_PAST, I_KIND, I_PACKED, I_SIZE, I_PLACE, I_CLAIM, I_ROW, I_ROW_TYPE, I_ROW_WRAP, I_NAME,
-	I_DOTS, I_NUL, I_SAME, I_TWICE, I_LOOP, I_PATH, I_NO_ROOT, I_INDIRECT, I_WORK
+	I_MAGIC, I_VERSION, I_MODE, I_ROOT, I_NONE, I_COUNT, I_COUNT_FEW, I_TABLE, I_TABLE_PLACE, I_PAST, I_KIND, I_PACKED, I_SIZE, I_PLACE, I_CLAIM, I_ROW, I_ROW_TAIL, I_OK_ROW_TAIL, I_ROW_TYPE, I_ROW_WRAP, I_NAME,
+	I_DOTS, I_NUL, I_SAME, I_TWICE, I_LOOP, I_PATH, I_OK_PATH, I_NO_ROOT, I_INDIRECT, I_WORK, I_ROWS
 };
 struct item { uint64_t from, place; uint32_t size, packed, first; uint8_t a, b; char sort; uint32_t rec; };   /* sort: s, k, f, or r */
 struct title {
 	bool ps5, small;
 	enum bad bad;
 	uint64_t gap;                     /* PS5: bytes left out of the block table, before the superblock */
+	int slots;                        /* PS5: a gap of one unit after 28 files in the first unit, 30 in a later one; SLOT_ below */
+	bool each;                        /* PS5: every file starts a block */
+	bool apart;                       /* the folders lie in another order than their inodes */
+	int stored;                       /* 1: nothing packed; 2: PS4, only its first block, so no other lies at a block's edge */
+	uint32_t foot;                    /* PS5: zeros after the table, past a multiple of 8, + 1; 0: up to a multiple of 16 */
 	uint32_t nfile, room;
 	struct file *file;
 	uint32_t seen_sort[5];            /* blocks: stored, packed, one byte, zeros, repeated */
@@ -86,6 +98,9 @@ struct title {
 	uint64_t total, super, gap_at;
 	uint8_t *packed, *table;
 	uint64_t npacked, cap;
+	uint64_t *start;                  /* the table of starts; MARK: its mark is 0x40 */
+	struct { uint64_t at, size; } hole[64];
+	uint32_t nhole;
 	uint32_t ntable, at_starts, at_groups, at_recs, nrec, nstart, nitem;
 	struct item *item;
 	struct w w;
@@ -94,6 +109,9 @@ struct title {
 	uint64_t flip;                    /* a byte of pkg changed when it is read; 0 is none */
 	int fail_at, reads;
 };
+
+#define MARK (UINT64_C(1) << 63)
+enum { SLOT_NONE = 1, SLOT_MARKED, SLOT_PLAIN };      /* the gap's own start: not in the table (ProsperoPkgTool), marked, with mark 0 */
 
 static uint32_t new_file(struct title *t, uint32_t parent, bool folder, const char *name, uint64_t size, enum style style)
 {
@@ -168,7 +186,8 @@ static uint8_t *row_at(struct title *t, uint32_t i)         /* the row that name
 static void image(struct title *t)
 {
 	const uint32_t tables = (t->nfile + 389) / 390;
-	uint64_t at = 0, folders = 0;
+	uint64_t at = 0, folders = 0, unit = 0;
+	uint32_t in_unit = 0;
 	for (uint32_t i = 0; i < t->nfile; i++)
 		if (t->file[i].folder)
 			folders += t->file[i].size = up(rows_of(t, i, NULL), B);
@@ -178,6 +197,15 @@ static void image(struct title *t)
 		struct file *const f = &t->file[i];
 		if (f->folder)
 			continue;
+		if (t->slots && f->size) {
+			if (at / U != unit)
+				unit = at / U, in_unit = 0;
+			if (in_unit == (unit ? 30 : 28)) {
+				t->hole[t->nhole].at = at, t->hole[t->nhole++].size = U;
+				at += U, unit = at / U, in_unit = 0;
+			}
+			in_unit++;
+		}
 		f->at = at;
 		f->blocks = (uint32_t)(up(f->size, B) / B);
 		at += t->ps5 ? f->size : (uint64_t)f->blocks * B;
@@ -185,6 +213,8 @@ static void image(struct title *t)
 			at += B * (1 + (f->blocks > 12 + 16384 ? 1 + (f->blocks - 12 - 16384 + 16383) / 16384 : 0));
 	}
 	t->gap_at = at;
+	if (t->gap)
+		t->hole[t->nhole].at = at, t->hole[t->nhole++].size = t->gap;
 	if (t->ps5)
 		at = up(at + t->gap, B), t->super = at, at += (1 + tables) * B;
 	t->total = t->ps5 ? at + folders : at;
@@ -192,7 +222,9 @@ static void image(struct title *t)
 	if (t->img == MAP_FAILED)
 		abort();
 	at = t->super + (1 + tables) * B;
-	for (uint32_t i = 0; i < t->nfile; i++)
+	if (t->gap)        /* between the gap and the superblock */
+		content(t->img + t->gap_at + t->gap, t->super - t->gap_at - t->gap, NOISE, 4);
+	for (uint32_t k = 0, i = 0; k < t->nfile; k++, i = t->apart ? (uint32_t)((uint64_t)k * 389 % t->nfile) : k)
 		if (t->file[i].folder) {
 			t->file[i].at = at, t->file[i].blocks = (uint32_t)(t->file[i].size / B);
 			rows_of(t, i, t->img + at);
@@ -269,6 +301,12 @@ static void pack_ps4(struct title *t)
 		uLongf len = 2 * B;
 		off[k] = t->npacked;
 		uint8_t *const to = room(t, 2 * B);
+		if (t->stored && (k || t->stored == 1)) {
+			memcpy(to, p, B);
+			t->npacked += B;
+			t->seen_sort[0]++;
+			continue;
+		}
 		if (zeros && k % 5 == 2 && !t->small && n < 5000) {     /* larger than a block: a block of zeros. What lies there must not matter */
 			memset(to, 0xEE, B + 16);
 			t->npacked += B + 16;
@@ -309,6 +347,7 @@ static void pack_ps4(struct title *t)
 	case Z_LENGTH: p64(h + 0x28, t->total + 1); break;
 	case Z_COUNT: p64(h + 0x28, UINT64_MAX - 0xFFFF); break;
 	case Z_FALL: off[2] = off[1]; break;
+	case Z_FIRST: p64(h + 0x20, data - 8); break;
 	case Z_LAST: off[n] = UINT64_MAX; break;
 	case Z_BYTE: h[off[file3] + 20] ^= 0x55; break;
 	default: break;
@@ -328,40 +367,56 @@ static void one_byte(uint8_t *p, uint32_t size, uint8_t v)      /* research/krak
 	p[5] = 0, p[6] = (uint8_t)(0x40 | v >> 2), p[7] = (uint8_t)(v << 6);
 }
 
-static void pack_ps5(struct title *t)
+static int by_value(const void *a, const void *b)
 {
-	uint64_t *const start = malloc((t->nfile + 6) * sizeof *start);
+	const uint64_t x = *(const uint64_t *)a & ~MARK, y = *(const uint64_t *)b & ~MARK;
+	return x < y ? -1 : x > y;
+}
+static void plan_ps5(struct title *t)        /* the starts, the blocks and their packed bytes */
+{
+	uint64_t *const start = t->start = malloc((t->nfile + 2 * t->nhole + 6) * sizeof *start);
 	const uint64_t gap_end = t->gap_at + t->gap;
 	uint32_t ns = 0;
 	start[ns++] = 0;
 	for (uint32_t i = 0; i < t->nfile; i++) {       /* a block starts with some of the files */
 		const struct file *const f = &t->file[i];
-		if (!f->folder && f->at && f->size && (i % 12 == 3 || f->size > U) && f->at > start[ns - 1])
+		if (!f->folder && f->at && f->size && (t->each || t->slots || i % 12 == 3 || f->size > U) && f->at > start[ns - 1])
 			start[ns++] = f->at;
 	}
 	if (t->gap) {
-		start[ns++] = t->gap_at;
+		start[ns++] = t->gap_at | MARK;
 		if (gap_end < t->super)
 			start[ns++] = gap_end;
 	}
-	start[ns++] = t->super, start[ns++] = t->total;
+	for (uint32_t i = 0; t->slots > SLOT_NONE && i < t->nhole; i++)
+		start[ns++] = t->hole[i].at | (t->slots == SLOT_MARKED ? MARK : 0);
+	start[ns++] = t->super, start[ns++] = t->total | MARK;
+	qsort(start, ns, sizeof *start, by_value);
 	t->nstart = ns;
-	t->item = malloc((t->total / U + ns + 1) * sizeof *t->item);
+	t->item = malloc((t->total / U + ns + t->nhole + 1) * sizeof *t->item);
 	room(t, 1);
 	for (uint32_t i = 0; i + 1 < ns; i++)
-		for (uint64_t at = start[i]; at < start[i + 1]; at += U) {
-			if (t->gap && at >= t->gap_at && at < gap_end)
+		for (uint64_t at = start[i] & ~MARK, size; at < (start[i + 1] & ~MARK); at += size) {
+			size = (start[i + 1] & ~MARK) - at;
+			bool gap = false;
+			for (uint32_t h = 0; h < t->nhole; h++) {
+				gap = gap || (at >= t->hole[h].at && at - t->hole[h].at < t->hole[h].size);
+				if (at < t->hole[h].at && t->hole[h].at - at < size)
+					size = t->hole[h].at - at;
+			}
+			if (gap)
 				continue;
+			size = size < U ? size : U;
 			const uint8_t *const p = t->img + at;
 			struct item *const m = &t->item[t->nitem];
-			*m = (struct item){ .from = at, .size = (uint32_t)(start[i + 1] - at < U ? start[i + 1] - at : U), .place = t->npacked };
+			*m = (struct item){ .from = at, .size = (uint32_t)size, .place = t->npacked };
 			const bool two = m->size > U / 2;
 			uint32_t j = t->nitem > 300 ? t->nitem - 300 : 0;
-			const bool one = m->size > 16 && same_bytes(p, m->size);
-			for (; !one && j < t->nitem; j++)
+			const bool one = !t->stored && m->size > 16 && !p[0] && same_bytes(p, m->size);      /* any other byte: matches, as ProsperoPkgTool's */
+			for (; !t->stored && !one && j < t->nitem; j++)
 				if (t->item[j].size == m->size && t->item[j].sort != 'r' && !memcmp(t->img + t->item[j].from, p, m->size))
 					break;
-			if (!one && j < t->nitem) {                /* the same as an earlier block: at its place, with its sizes or, every other one, none */
+			if (!t->stored && !one && j < t->nitem) {                /* the same as an earlier block: at its place, with its sizes or, every other one, none */
 				const uint64_t from = m->from;
 				*m = t->item[j];
 				m->from = from;
@@ -377,7 +432,7 @@ static void pack_ps5(struct title *t)
 					if (two)
 						one_byte(to + 8, m->size - h, p[0]);
 					n = two ? 16 : 8, m->first = 8, m->sort = 'f', t->seen_sort[2]++;
-				} else if (m->size >= 64 && (n = test_kraken_pack(p, m->size, to, &m->first, k))) {
+				} else if (!t->stored && m->size >= 64 && (n = test_kraken_pack(p, m->size, to, &m->first, k))) {
 					m->sort = 'k', t->seen_sort[1]++;
 				} else {
 					memcpy(to, p, n = m->size);
@@ -391,8 +446,12 @@ static void pack_ps5(struct title *t)
 			}
 			t->nitem++;
 		}
+}
 
-	/* the table */
+static void table_ps5(struct title *t)       /* the block table of t->item[] and t->start[] */
+{
+	uint64_t *const start = t->start;
+	const uint32_t ns = t->nstart;
 	const uint32_t units = (uint32_t)(up(t->total, U) / U), ng = (units + 8) >> 3, blocks = (uint32_t)(up(t->npacked, B) / B);
 	t->at_starts = 16 + 8 * blocks, t->at_groups = t->at_starts + 6 * ns, t->at_recs = (uint32_t)up(t->at_groups + 10 * ng, 8);
 	t->table = calloc(1, t->at_recs + 9 * (2 * (size_t)t->nitem + 2) + 64);
@@ -414,7 +473,7 @@ static void pack_ps5(struct title *t)
 	for (uint32_t i = 0; i < ns; i++) {
 		uint8_t *const s = t->table + t->at_starts + 6 * i;
 		memcpy(s, &start[i], 5);
-		s[5] = i == ns - 1 || (t->gap && start[i] == t->gap_at) ? 0x40 : 0;
+		s[5] = start[i] & MARK ? 0x40 : 0;
 	}
 	for (uint32_t u = 0, i = 0, first = 0; u < 8 * ng; u++) {
 		while (i < t->nitem && t->item[i].from < (uint64_t)u * U)
@@ -428,8 +487,7 @@ static void pack_ps5(struct title *t)
 		else
 			g[2 + u % 8] = (uint8_t)(v - first);
 	}
-	t->ntable = (uint32_t)up(t->at_recs + 9 * n, 16);
-	free(start);
+	t->ntable = t->foot ? (uint32_t)up(t->at_recs + 9 * n, 8) + t->foot - 1 : (uint32_t)up(t->at_recs + 9 * n, 16);
 }
 
 static struct item *item_of(struct title *t, char sort, uint32_t size)      /* the first of a sort, of this size or any (0) */
@@ -438,6 +496,65 @@ static struct item *item_of(struct title *t, char sort, uint32_t size)      /* t
 		if (t->item[i].sort == sort && (!size || t->item[i].size == size))
 			return &t->item[i];
 	abort();
+}
+/* the block that holds byte `from` becomes two, the second from there; both stored, as the block was */
+static void cut(struct title *t, uint64_t from)
+{
+	uint32_t i = 0;
+	while (from - t->item[i].from >= t->item[i].size)
+		i++;
+	if (t->item[i].sort != 's' || t->item[i].from >= from)
+		abort();
+	t->item = realloc(t->item, (t->nitem + 1) * sizeof *t->item);
+	memmove(&t->item[i + 1], &t->item[i], (t->nitem++ - i) * sizeof *t->item);
+	struct item *const a = &t->item[i], *const b = a + 1;
+	const uint32_t n = (uint32_t)(from - a->from);
+	b->from += n, b->place += n, b->size -= n, a->size = n;
+	for (struct item *m = a; m <= b; m++)
+		m->packed = m->size, m->b = m->size > U / 2, m->first = m->b ? U / 2 : m->size;
+}
+/* before the table is made of them */
+static void hurt_items(struct title *t)
+{
+	struct item *m;
+	switch (t->bad) {
+	case L_REPEAT_EARLY: {      /* the block and its repeat change places in the table */
+		m = item_of(t, 'r', 0);
+		uint32_t i = 0;
+		while (t->item[i].place != m->place)
+			i++;
+		m->sort = 'k', t->item[i].sort = 'r';
+		break;
+	}
+	case L_REPEAT_SIZE:
+		m = item_of(t, 'r', 0);
+		for (uint32_t i = 0; i < t->nitem && &t->item[i] < m; i++)
+			if (t->item[i].sort == 'k' && t->item[i].size != m->size)
+				m->place = t->item[i].place;
+		break;
+	case L_PAST_PACKED:
+		m = item_of(t, 's', 0);
+		m->place = up(t->npacked, B) - m->size + 1;
+		break;
+	case L_PAST_TOTAL: cut(t, t->total / U * U + 8), cut(t, t->total / U * U + 16); break;
+	case L_UNIT: case L_OK_UNIT:     /* 256 or 255 blocks start in unit 7, whose number the group table does not bound; one does already */
+		for (uint32_t i = 0; i < (t->bad == L_UNIT ? 255 : 254); i++)
+			cut(t, 7 * U + 1 + i);
+		break;
+	case K_FILL: case K_FILL_HALF:
+		m = item_of(t, 'f', U);
+		one_byte(t->packed + m->place + 8, U / 2, 0xA5);
+		if (t->bad == K_FILL)
+			one_byte(t->packed + m->place, U / 2, 0xA5);
+		break;
+	default: break;
+	}
+}
+static void pack_ps5(struct title *t)
+{
+	plan_ps5(t);
+	hurt_items(t);
+	table_ps5(t);
 }
 static void hurt_table(struct title *t)
 {
@@ -476,12 +593,40 @@ static void hurt_table(struct title *t)
 		memcpy(p + 9, p, 2), p[9 + 2] = (uint8_t)((p[9 + 2] & ~3) | (p[2] & 3));
 		break;
 	}
-	case L_REPEAT_OTHER: REC(item_of(t, 'r', 0)->rec)[5] ^= 0x10; break;
-	case L_GAP: for (uint32_t i = 0; i < t->nstart - 1; i++) s[6 * i + 5] = 0; break;
+	case L_OK_REPEAT_FIRST: REC(item_of(t, 'r', 0)->rec)[5] ^= 0x10; break;
+	case L_OK_REPEAT_KIND: REC(item_of(t, 'r', 0)->rec)[7] ^= 4; break;
+	/* the starts of `gap`: its own, at nstart - 4, and where the blocks go on, at nstart - 3 */
+	case L_GAP: memcpy(s + 6 * (t->nstart - 3), s + 6 * (t->nstart - 4), 5); break;
+	case L_OK_GAP_MARK: s[6 * (t->nstart - 4) + 5] = 0; break;
+	case L_OK_GAP_START: memcpy(s + 6 * (t->nstart - 4), s + 6 * (t->nstart - 5), 6); break;
+	case L_OK_GAP_INSIDE: case L_GAP_INSIDE: case L_GAP_INSIDE_PART: {
+		uint8_t *const p = s + 6 * (t->nstart - 4);
+		p32(p, (uint32_t)t->gap_at + U + (t->bad == L_GAP_INSIDE_PART ? 8 : 0));
+		p[5] = t->bad == L_GAP_INSIDE ? 0 : 0x40;
+		break;
+	}
+	case L_GAP_BEGIN: REC(1)[2] |= 0x80, p32(s + 6, 8); break;       /* the first block 8 bytes later, and a start there */
+	case L_LAST_POSITION: {      /* the last position becomes a block, the last record a position: the table ends inside the last block */
+		uint8_t *const p = REC(last - 1);
+		p64(p, (get64(p) & 0x3FFFF) | (get64(p + 9) & (uint64_t)0x3FFFF << 20) | (uint64_t)1 << 55), p[8] = 0;
+		p[9 + 2] |= 4;
+		break;
+	}
+	case L_PREDICTOR_LOW: REC(1)[7] |= 0x20; break;
+	case L_STORED_FIRST: REC(item_of(t, 's', 0)->rec)[4] ^= 0x40; break;
+	case L_SPLIT_ALL: {          /* the first half has all the packed bytes */
+		const struct item *const m = item_of(t, 'k', U);
+		uint8_t *const p = REC(m->rec);
+		p64(p, (get64(p) & ~((uint64_t)0x1FFFF << 38)) | (uint64_t)(m->packed - 1) << 38);
+		break;
+	}
+	case L_PAST_TOTAL: {         /* the last block starts past the end, and so the one before ends there */
+		uint8_t *const p = REC(t->item[t->nitem - 1].rec);
+		p64(p, (get64(p) & ~((uint64_t)0x3FFFF << 20)) | (t->total % U + 8) << 20);
+		break;
+	}
 	case L_LAST: REC(last)[2] ^= 0x10; break;
 	case L_OK_NO_TAIL: t->ntable = t->at_recs + 9 * t->nrec; break;
-	case L_OK_TAIL_8: t->ntable = (uint32_t)up(t->at_recs + 9 * t->nrec, 8) + 8; break;
-	case L_OK_TAIL_15: t->ntable = t->at_recs + 9 * t->nrec + 15; break;
 	case K_BYTE: t->packed[item_of(t, 'k', 0)->place + 9] ^= 0x60, t->packed[item_of(t, 'k', 0)->place + 8] ^= 0x60; break;
 	default: break;
 	}
@@ -498,6 +643,12 @@ static void hurt_image(struct title *t)
 	case I_ROOT: s[0x48] = 1; break;
 	case I_NONE: p64(s + 0x30, 0); break;
 	case I_COUNT: p64(s + 0x30, 391); break;
+	case I_COUNT_FEW: p64(s + 0x40, 2); break;
+	case I_ROWS:       /* the rest of the table's inodes, which nothing names, each a folder with uroot's rows */
+		p64(s + 0x30, 390);
+		for (uint32_t i = t->nfile; i < 390; i++)
+			memcpy(inode_at(t, i), inode_at(t, 2), 0xA8);
+		break;
 	case I_TABLE: p64(s + 0x40, UINT64_MAX), p64(s + 0x30, UINT64_MAX); break;
 	case I_TABLE_PLACE: s[0xD8]++; break;
 	case I_PAST: p32(row_at(t, 3), t->nfile); break;
@@ -516,6 +667,7 @@ static void hurt_image(struct title *t)
 		}
 		break;
 	case I_ROW: row_at(t, 3)[12] += 8; break;
+	case I_ROW_TAIL: t->img[t->file[t->file[t->nfile - 1].parent].at + B - 3] = 1; break;
 	case I_ROW_TYPE: row_at(t, 3)[4] = 6; break;
 	case I_ROW_WRAP: p32(row_at(t, 3) + 8, 0xFFFFFFF0), p32(row_at(t, 3) + 12, 8); break;
 	case I_NAME: row_at(t, 3)[17] = '/'; break;
@@ -525,7 +677,16 @@ static void hurt_image(struct title *t)
 	case I_TWICE: p32(row_at(t, 4), 3); break;
 	case I_LOOP: p32(row_at(t, 5), 2); break;
 	case I_NO_ROOT: row_at(t, 2)[16] = 'x'; break;
-	case L_IN_GAP: p64(inode_at(t, 3) + 0x60, t->gap_at + 10); break;
+	case L_OK_IN_GAP: case L_OK_OVER_GAP: {      /* a file inside the gap; one that begins before it and ends after it */
+		struct file *const f = &t->file[3];
+		const uint64_t before = t->bad == L_OK_OVER_GAP ? 1000 : 0;
+		if (before)
+			f->size = t->gap + 2 * before;
+		p64(inode_at(t, 3) + 0x60, t->gap_at + 10 - before), p64(inode_at(t, 3) + 8, f->size);
+		free(f->right);
+		memcpy(f->right = malloc(f->size), t->img + t->gap_at + 10 - before, f->size);
+		break;
+	}
 	case I_INDIRECT: p32(t->img + t->file[4].at + (uint64_t)t->file[4].blocks * B + 4, (uint32_t)(t->total / B)); break;
 	case I_WORK: p64(inode_at(t, 5) + 0x60, t->file[3].at), p64(inode_at(t, 5) + 8, t->file[3].size), p64(inode_at(t, 3) + 8, 1); break;
 	default: break;
@@ -549,9 +710,10 @@ static void wrap(struct title *t)        /* pfs_image.dat and the block table in
 }
 static void finish(struct title *t)      /* from the inner image to the package */
 {
-	t->ps5 ? pack_ps5(t) : pack_ps4(t);
 	if (t->ps5)
-		hurt_table(t);
+		pack_ps5(t), hurt_table(t);
+	else
+		pack_ps4(t);
 	wrap(t);
 }
 static void make(struct title *t)
@@ -566,7 +728,7 @@ static void unmake(struct title *t)
 		if (!t->file[i].given || t->file[i].style != NIL)
 			free(t->file[i].right);
 	munmap(t->img, t->total);
-	free(t->file), free(t->packed), free(t->table), free(t->item), free(t->pkg);
+	free(t->file), free(t->packed), free(t->table), free(t->item), free(t->start), free(t->pkg);
 	*t = (struct title){ 0 };
 }
 static int t_read(void *ctx, uint64_t at, void *buf, size_t n)       /* from several threads when fail_at is 0 */
@@ -856,19 +1018,32 @@ static void small(struct title *t, bool ps5, enum bad bad)
 {
 	*t = (struct title){ .ps5 = ps5, .bad = bad };
 	small_title(t);
-	if (bad == L_GAP || bad == L_IN_GAP)
+	if (bad == L_GAP || (bad >= L_GAP_INSIDE && bad <= L_OK_OVER_GAP))
 		t->gap = 2 * U;
 	else if (bad == L_GAP_PART)
 		t->gap = 2 * U + 100;
-	if (bad == I_PATH) {
+	if (bad == I_PATH || bad == I_OK_PATH) {
 		char name[256];
 		uint32_t d = 2;
 		memset(name, 'p', 255), name[255] = 0;
-		for (int i = 0; i < 4; i++)      /* 4 names of 255 and their /: 1024 bytes */
-			d = new_file(t, d, true, name, 0, NIL);
+		for (int i = 0; i < 4; i++) {    /* 4 names of 255 and their /: 1024 bytes; or one byte less */
+			name[i == 3 && bad == I_OK_PATH ? 254 : 255] = 0;
+			d = new_file(t, d, i < 3, name, i < 3 ? 0 : 50, TEXT);
+		}
 	}
-	if (bad == I_WORK)          /* a folder of over 1 GiB of zeros: a few KiB in the package */
-		t->file[3].size = UINT64_C(5) << 28, t->file[3].style = NIL, t->file[3].given = true;
+	if (bad == I_ROW_TAIL || bad == I_OK_ROW_TAIL) {     /* a folder whose rows leave 8 bytes of its block: 2 of 24, 255 of 256, one of 200 */
+		char name[256];
+		const uint32_t d = new_file(t, 2, true, "full", 0, NIL);
+		for (int i = 0; i < 256; i++) {
+			snprintf(name, sizeof name, "%03d%0*d", i, i < 255 ? 236 : 173, 0);
+			new_file(t, d, false, name, 0, NIL);
+		}
+	}
+	if (bad == L_UNIT || bad == L_OK_UNIT)
+		new_file(t, 2, false, "large", 9 * U, NOISE);
+	t->stored = bad == L_UNIT || bad == L_OK_UNIT || bad == L_PAST_TOTAL;
+	if (bad == I_WORK)          /* a folder of over 2 GiB of zeros: some 200 KiB in the package */
+		t->file[3].size = UINT64_C(9) << 28, t->file[3].style = NIL, t->file[3].given = true;
 	make(t);
 }
 /* opens the package and reads every file: the first reason met, OK if every byte is right; *files: how many are not */
@@ -896,14 +1071,271 @@ static double seconds(void)
 	return (double)t.tv_sec + 1e-9 * (double)t.tv_nsec;
 }
 
+/* ---- the layouts a public builder writes, and what the open counts ---- */
+
+/* 400 small files, a gap of one unit after every 28 or 30 that start in one; every third is empty or over a block */
+static void gaps(void)
+{
+	for (int slots = SLOT_NONE; slots <= SLOT_PLAIN; slots++) {
+		struct title t = { .ps5 = true, .slots = slots };
+		char name[32];
+		int files;
+		base(&t);
+		for (int i = 0; i < 400; i++) {
+			snprintf(name, sizeof name, "small-%03d", i);
+			new_file(&t, 2, false, name, i % 50 == 7 ? 0 : i % 90 == 11 ? 3 * U + 5 : 200 + (uint64_t)i, i % 3 ? TEXT : NOISE);
+		}
+		make(&t);
+		const struct pkgf_err e = outcome(&t, &files);
+		expect("gaps", t.nhole >= 8 && !e.why && !files, "%u gaps, starts of kind %d: %s at %llu, %d files wrong", t.nhole, slots, pkgf_why_code(e.why), (unsigned long long)e.at, files);
+		unmake(&t);
+	}
+}
+
+static void blocks(void)
+{
+	/* three files of the same bytes, one block each, at one place: the second read as differences (kind bit 2), the third a repeat, of the
+	 * last block there and not of the first. Each asked for after another, so a cache that knows them by their place alone gives the wrong one.
+	 * A fourth says its first half is a byte longer, which it is not: refused, whatever the cache has */
+	struct title t = { .ps5 = true, .each = true };
+	struct pkg_image *im;
+	struct pkgf_err e;
+	base(&t);
+	for (int i = 0; i < 4; i++) {
+		const uint32_t n = new_file(&t, 2, false, (const char *[]){ "one", "two", "three", "four" }[i], U, TEXT);
+		t.file[n].given = true;
+		content(t.file[n].right = malloc(U), U, TEXT, 5);
+	}
+	image(&t);
+	plan_ps5(&t);
+	struct item *m[4];
+	for (uint32_t i = 0, n = 0; i < t.nitem; i++)
+		if (n < 4 && t.item[i].from == t.file[3 + n].at)
+			m[n++] = &t.item[i];
+	m[1]->sort = 'k', m[1]->a |= 2, m[1]->b |= 2, m[2]->sort = 'r', m[3]->sort = 'k', m[3]->first++;
+	struct kraken_scratch *const s = malloc(sizeof *s);
+	const struct kraken_block k = { t.packed + m[1]->place, m[1]->packed, U, m[1]->first, { m[1]->a, m[1]->b } };
+	expect("blocks", m[1]->place == m[0]->place && m[2]->place == m[0]->place && !kraken_unpack(s, &k, t.file[4].right, U) && memcmp(t.file[3].right, t.file[4].right, U),
+	       "the bytes do not read as two different blocks");
+	free(s);
+	memcpy(t.file[5].right, t.file[4].right, U);
+	table_ps5(&t);
+	wrap(&t);
+	struct pkg_files *const f = open_t(&t, &im, &e);
+	struct pkg_files_reader *const rd = f ? pkg_files_reader_new(f) : NULL;
+	uint8_t *const b = malloc(U);
+	expect("blocks", rd, "blocks at one place: %s", pkgf_why_code(e.why));
+	static const uint8_t order[] = { 3, 4, 3, 5, 3, 5, 4 };
+	for (size_t i = 0; rd && i < COUNT(order); i++)
+		expect("blocks", pkg_files_read(rd, find_file(f, &t, order[i]), 0, b, U, &e) == U && !memcmp(b, t.file[order[i]].right, U), "read %zu, file %u, is another block's", i, order[i]);
+	expect("blocks", rd && pkg_files_read(rd, find_file(f, &t, 3), 0, b, U, &e) == U && pkg_files_read(rd, find_file(f, &t, 6), 0, b, U, &e) < 0 && e.why == PKGF_KRAKEN,
+	       "a wrong first size, after the same bytes with the right one: %s", pkgf_why_code(e.why));
+	free(b);
+	pkg_files_reader_free(rd), pkg_files_close(f), pkg_close(im), unmake(&t);
+
+	/* the zeros after the table: up to a multiple of 8, then the footer. Seven tables, so that each way to that multiple is met */
+	unsigned pads = 0;
+	for (uint32_t extra = 0; extra < 8; extra++)
+		for (int i = 0; i < 4; i++) {
+			static const uint32_t foot[] = { 0, 8, 12, 13 };
+			int files;
+			t = (struct title){ .ps5 = true, .small = true, .stored = 1, .foot = foot[i] + 1 };
+			base(&t);
+			new_file(&t, 2, false, "text", 5 + extra * U, TEXT);
+			make(&t);
+			pads |= 1u << -(9 * t.nrec) % 8;
+			e = outcome(&t, &files);
+			expect("blocks", foot[i] < 13 ? !e.why && !files : e.why == PKGF_LAYOUT_SIZE, "%u zeros, then %u: %s", -(9 * t.nrec) % 8, foot[i], pkgf_why_code(e.why));
+			unmake(&t);
+		}
+	expect("blocks", pads == 0xFF, "the ends met: %#x", pads);
+}
+
+static void failed(void)
+{
+	struct title t = { .stored = 2 };
+	struct pkg_image *im;
+	struct pkgf_err e;
+	uint8_t b[64];
+	int refused = 0, bad = 0;
+	base(&t);
+	new_file(&t, 2, false, "one", 20 * B, NOISE), new_file(&t, 2, false, "two", 20 * B, NOISE);
+	t.file[3].form = t.file[4].form = DIRECT;
+	make(&t);
+	struct pkg_files *const f = open_t(&t, &im, &e);
+	expect("failed", f, "does not open: %s", pkgf_why_code(e.why));
+	for (int n = 1; f && n < 20; n++) {
+		struct pkg_files_reader *const rd = pkg_files_reader_new(f);
+		for (int i = 0; i < 3; i++) {       /* one, two with a read that fails, one again */
+			const uint32_t k = i == 1 ? 4 : 3;
+			t.fail_at = i == 1 ? n : 0, t.reads = 0;
+			const int64_t got = pkg_files_read(rd, find_file(f, &t, k), 19 * B + 7, b, sizeof b, &e);
+			i == 1 && got < 0 ? refused++ : (bad += got != sizeof b || memcmp(b, t.file[k].right + 19 * B + 7, sizeof b));
+		}
+		pkg_files_reader_free(rd);
+	}
+	expect("failed", refused >= 3 && !bad, "%d reads failed, %d after or without a failure are wrong", refused, bad);
+	t.fail_at = 0;
+	pkg_files_close(f), pkg_close(im), unmake(&t);
+}
+
+/* the least value of one of the open's two bounds that opens a package, found by halves */
+static uint64_t least(struct title *t, uint64_t *bound)
+{
+	struct pkg_image *im;
+	struct pkgf_err e;
+	uint64_t a = 1, b = UINT64_C(1) << 32;
+	while (a < b) {
+		*bound = a + (b - a) / 2;
+		struct pkg_files *const f = open_t(t, &im, &e);
+		expect("work", f || e.why == PKGF_WORK, "%s", pkgf_why_code(e.why));
+		f ? (b = *bound) : (a = *bound + 1);
+		pkg_files_close(f), pkg_close(im);
+	}
+	*bound = 0;
+	return a;
+}
+/* folder `sub` (5) of small_title moved over other bytes, all zeros */
+static uint64_t least_with(uint64_t *bound, int stored, bool in_gap, uint64_t size)
+{
+	struct title t = { .ps5 = true, .gap = 2 * U, .stored = stored, .each = true };
+	small_title(&t);
+	image(&t);
+	p64(inode_at(&t, 5) + 0x60, in_gap ? t.gap_at : t.file[6].at), p64(inode_at(&t, 5) + 8, size);
+	finish(&t);
+	const uint64_t n = least(&t, bound);
+	unmake(&t);
+	return n;
+}
+static void work(void)
+{
+	const uint64_t one = least_with(&pkgf_work, 0, true, B), four = least_with(&pkgf_work, 0, true, 4 * B), packed = least_with(&pkgf_work, 0, false, B),
+	               plain = least_with(&pkgf_outer, 1, true, B), stored = least_with(&pkgf_outer, 1, false, B),
+	               plain_k = least_with(&pkgf_outer, 0, true, B), packed_k = least_with(&pkgf_outer, 0, false, B);
+	expect("work", four - one == 3 * B, "3 blocks more of a gap count %llu bytes", (unsigned long long)(four - one));
+	expect("work", packed - one == U, "a block of 256 KiB unpacked for 64 KiB of it counts %llu bytes more than a gap", (unsigned long long)(packed - one));
+	expect("work", stored - plain >= 1 && stored - plain <= 3, "64 KiB of a stored block count %llu outer blocks", (unsigned long long)(stored - plain));
+	expect("work", packed_k - plain_k >= 1 && packed_k - plain_k <= 2, "a packed block of 16 bytes counts %llu outer blocks", (unsigned long long)(packed_k - plain_k));
+
+	/* folders in no order of the tree or of the inodes, four in each packed block: read in one of those, each block would be unpacked for each */
+	struct title t = { .ps5 = true, .small = true, .apart = true };
+	struct pkg_image *im;
+	struct pkgf_err e;
+	uint32_t top = 2, mid = 2;
+	base(&t);
+	for (int i = 0; i < 640; i++) {
+		char name[32];
+		snprintf(name, sizeof name, "d%03d", i);
+		const uint32_t n = new_file(&t, i % 32 ? i % 8 ? mid : top : 2, true, name, 0, NIL);
+		top = i % 32 ? top : n, mid = i % 8 ? mid : n;
+		new_file(&t, n, false, "f", 300, TEXT);
+	}
+	if (t.nfile % 389 == 0)
+		abort();                /* then not every folder has a place */
+	make(&t);
+	const uint64_t need = least(&t, &pkgf_work), outer = least(&t, &pkgf_outer), lists = t.total - t.super;
+	expect("work", need + B >= 2 * lists && need < 2 * lists + 4 * U, "lists of %llu bytes, each given and unpacked once, count %llu", (unsigned long long)lists, (unsigned long long)need);
+	expect("work", outer <= t.w.n, "%llu outer blocks read, of %u", (unsigned long long)outer, t.w.n);
+	pkgf_work = U + 0xE0 + 2 * B;        /* the superblock, and 2 blocks: the table has 4, refused before its memory is asked for */
+	struct pkg_files *const f = open_t(&t, &im, &e);
+	expect("work", !f && e.why == PKGF_WORK && e.at == (t.nfile + 389) / 390, "a table over the bound: %s at %llu", pkgf_why_code(e.why), (unsigned long long)e.at);
+	pkgf_work = 0;
+	pkg_files_close(f), pkg_close(im), unmake(&t);
+}
+
+/* one folder of names that differ at their end alone (alike), or at once: the seconds of processor time its open took */
+static double long_names(bool alike)
+{
+	enum { N = 200000 };
+	struct title t = { .ps5 = true, .small = true, .stored = 1 };
+	struct pkg_image *im;
+	struct pkgf_err e;
+	uint64_t seed = 77;
+	char name[256];
+	const uint32_t inodes = (N + 3 + 389) / 390;
+	base(&t);
+	/* the superblock, a table with room and the rows are written here: image() is for names by the thousand */
+	const uint32_t d = new_file(&t, 2, true, "names", 0, NIL), per = (B - 48) / 272;
+	image(&t);
+	const uint64_t size = (uint64_t)(N / per + 3) * B, place = up(t.total, U) + (uint64_t)inodes * B;
+	uint8_t *const img = mmap(NULL, place + size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+	munmap(t.img, t.total);
+	t.img = img, t.super = up(t.gap_at, B), t.total = place + size;
+	uint8_t *const s = img + t.super;
+	p64(s, 2), p64(s + 8, 0x01332A0B), p16(s + 0x1C, 0x18), p32(s + 0x20, B), p64(s + 0x30, N + 4), p64(s + 0x40, (N + 4 + 389) / 390), p64(s + 0xD8, t.super / B + 1);
+	uint64_t at = place;
+	for (uint32_t i = 0; i < 4; i++) {
+		uint8_t *const n = inode_at(&t, i);
+		p16(n, i == 1 ? 0x816D : 0x416D);
+		if (i != 1)
+			p64(n + 8, i == d ? size - 2 * B : B), p64(n + 0x60, at), at += i == d ? 0 : B;
+	}
+	row(img + place, 0, 1, 2, "inode_flat_path_table"), row(img + place, 40, 2, 3, "uroot"), row(img + place + B, 0, d, 3, "names");
+	for (uint32_t i = 0; i < N; i++) {
+		memset(name, 'a', 255), name[255] = 0;
+		for (int k = 0; k < 240; k += 5)
+			name[k] = rnd(&seed, 2) ? 'A' : 'a';
+		const unsigned long long own = i * UINT64_C(2654435761) % 0xFFFFFFFF;
+		if (alike)
+			snprintf(name + 240, 16, "%015llx", own);
+		else
+			snprintf(name, 9, "%08llx", own), name[8] = 'a';
+		p16(inode_at(&t, 4 + i), 0x816D);
+		row(img + at + (uint64_t)(i / per) * B, i % per * 272, 4 + i, 2, name);
+	}
+	finish(&t);
+	im = NULL;
+	const clock_t from = clock();
+	struct pkg_files *const f = open_t(&t, &im, &e);
+	const double took = (double)(clock() - from) / CLOCKS_PER_SEC;
+	expect("names", f, "does not open: %s at %llu", pkgf_why_code(e.why), (unsigned long long)e.at);
+	struct pkg_files_stat st = { 0 };
+	const uint32_t dir = f ? pkg_files_find(f, "names", NULL) : 0;
+	int bad = 0;
+	if (f)
+		pkg_files_stat(f, dir, &st);
+	for (uint32_t i = 0; f && alike && i < N; i += 7) {
+		char path[300];
+		bool folded;
+		const char *const n = pkg_files_name(f, st.first + i);
+		snprintf(path, sizeof path, "names/%s", n);
+		bad += pkg_files_find(f, path, &folded) != st.first + i || folded;
+		path[6] ^= 0x20;
+		bad += pkg_files_find(f, path, &folded) != st.first + i || !folded;
+	}
+	expect("names", st.count == N && !bad, "%u names, %d not found", st.count, bad);
+	printf("[pkg_files] %d names of 255 bytes in one folder, %s: opened in %.2f s of processor time\n", N, alike ? "alike in 240" : "each its own from the start", took);
+	pkg_files_close(f), pkg_close(im);
+	unmake(&t);
+	return took;
+}
+static void names(void)
+{
+	/* against each other, not against the clock: the machine may be slow or busy. 5 times as long when each comparison read whole names */
+	const double apart = long_names(false), alike = long_names(true);
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+	expect("names", alike < 3 * apart, "names alike take %.2f s, others %.2f", alike, apart);
+#else
+	(void)apart, (void)alike;
+#endif
+}
+
 static void hostile(void)
 {
 	static const struct { enum bad bad; int only; enum pkgf_why want; const char *what; } c[] = {      /* only: 4 PS4, 5 PS5 */
 		{ OK, 0, PKGF_OK, "nothing wrong" },
 		{ L_OK_STORED, 5, PKGF_OK, "the stored mark on a stored block" },
 		{ L_OK_NO_TAIL, 5, PKGF_OK, "a table that ends at its last record" },
-		{ L_OK_TAIL_8, 5, PKGF_OK, "zeros after it to a multiple of 8, then 8 more" },
-		{ L_OK_TAIL_15, 5, PKGF_OK, "15 zeros after it" },
+		{ L_OK_REPEAT_FIRST, 5, PKGF_OK, "a repeat with another first size: the block it repeats has the right one" },
+		{ L_OK_REPEAT_KIND, 5, PKGF_OK, "a repeat with other kinds" },
+		{ L_OK_GAP_MARK, 5, PKGF_OK, "a gap whose start has mark 0" },
+		{ L_OK_GAP_START, 5, PKGF_OK, "a gap whose own start is not in the table" },
+		{ L_OK_GAP_INSIDE, 5, PKGF_OK, "a marked start one unit inside a gap" },
+		{ L_OK_IN_GAP, 5, PKGF_OK, "a file inside a gap" },
+		{ L_OK_OVER_GAP, 5, PKGF_OK, "a file from before a gap to after it" },
+		{ L_OK_UNIT, 5, PKGF_OK, "255 blocks in one unit" },
+		{ I_OK_PATH, 0, PKGF_OK, "a path of 1023 bytes" },
+		{ I_OK_ROW_TAIL, 0, PKGF_OK, "a folder with 8 zeros after its last row, to its block's end" },
 		{ L_NONE, 5, PKGF_NO_LAYOUT, "no block table" },
 		{ L_ZEROS, 5, PKGF_LAYOUT_FORM, "a block table of zeros" },
 		{ L_CODEC, 5, PKGF_LAYOUT_FORM, "another codec" },
@@ -931,12 +1363,24 @@ static void hostile(void)
 		{ L_KIND, 5, PKGF_BLOCK_SIZES, "kind 0" },
 		{ L_SPLIT, 5, PKGF_BLOCK_SIZES, "a first half larger than the block" },
 		{ L_REPEAT, 5, PKGF_REPEAT, "a repeat of no block" },
-		{ L_REPEAT_OTHER, 5, PKGF_REPEAT, "a repeat with another first half" },
-		{ L_GAP, 5, PKGF_GAP, "a gap no start names" },
+		{ L_REPEAT_EARLY, 5, PKGF_REPEAT, "a repeat before the block it repeats" },
+		{ L_REPEAT_SIZE, 5, PKGF_REPEAT, "a repeat of a block of another size" },
+		{ L_GAP, 5, PKGF_GAP, "a gap with no start where it ends" },
+		{ L_GAP_INSIDE, 5, PKGF_GAP, "a start inside a gap, not marked" },
+		{ L_GAP_INSIDE_PART, 5, PKGF_GAP, "a marked start inside a gap, not at a whole unit" },
+		{ L_GAP_BEGIN, 5, PKGF_GAP, "a first block 8 bytes late" },
+		{ L_LAST_POSITION, 5, PKGF_RECORD_ORDER, "a position as the last record" },
+		{ L_PREDICTOR_LOW, 5, PKGF_RECORD_FORM, "a predictor, its lowest bit" },
+		{ L_STORED_FIRST, 5, PKGF_BLOCK_SIZES, "a stored block with another first size" },
+		{ L_SPLIT_ALL, 5, PKGF_BLOCK_SIZES, "a first half with all the packed bytes" },
+		{ L_PAST_PACKED, 5, PKGF_RECORD_PLACE, "a block one byte past the packed image" },
+		{ L_PAST_TOTAL, 5, PKGF_TOTAL, "a block past the unpacked image's end" },
+		{ L_UNIT, 5, PKGF_UNIT_BLOCKS, "256 blocks in one unit" },
+		{ K_FILL, 5, PKGF_FILL_BYTE, "a block of one byte repeated that is not zero" },
+		{ K_FILL_HALF, 5, PKGF_FILL_BYTE, "the same, its second half alone" },
 		{ L_GAP_PART, 5, PKGF_GAP, "a gap that is not whole units" },
 		{ L_LAST, 5, PKGF_TOTAL, "a last record at another place" },
 		{ L_INODE, 0, PKGF_TOTAL, "another unpacked size in the outer inode" },
-		{ L_IN_GAP, 5, PKGF_IN_GAP, "a file inside a gap" },
 		{ K_BYTE, 5, PKGF_KRAKEN, "a damaged Kraken block with a right digest" },
 		{ Z_MAGIC, 4, PKGF_PFSC_FORM, "no PFSC magic" },
 		{ Z_VERSION, 4, PKGF_PFSC_FORM, "PFSC version 3" },
@@ -945,6 +1389,7 @@ static void hostile(void)
 		{ Z_LENGTH, 4, PKGF_PFSC_TABLE, "a length that is not whole blocks" },
 		{ Z_COUNT, 4, PKGF_PFSC_TABLE, "2^48 blocks" },
 		{ Z_FALL, 4, PKGF_PFSC_TABLE, "a block of 0 bytes" },
+		{ Z_FIRST, 4, PKGF_PFSC_TABLE, "a first block that is not where the header says" },
 		{ Z_LAST, 4, PKGF_PFSC_TABLE, "an offset past the packed image" },
 		{ Z_BYTE, 4, PKGF_ZLIB, "a damaged zlib block with a right digest" },
 		{ Z_SHORT, 4, PKGF_ZLIB, "a zlib block one byte short" },
@@ -956,6 +1401,7 @@ static void hostile(void)
 		{ I_TABLE_PLACE, 5, PKGF_SUPER_FORM, "the inode table elsewhere" },
 		{ I_NONE, 0, PKGF_INODE_COUNT, "no inodes" },
 		{ I_COUNT, 0, PKGF_INODE_COUNT, "more inodes than the table holds" },
+		{ I_COUNT_FEW, 0, PKGF_INODE_COUNT, "a table one block longer than its inodes need" },
 		{ I_TABLE, 0, PKGF_INODE_COUNT, "2^64 - 1 blocks of inodes" },
 		{ I_PAST, 0, PKGF_INODE_NUMBER, "a row's inode is the count" },
 		{ I_KIND, 0, PKGF_INODE_MODE, "a file's inode in a folder's row" },
@@ -966,6 +1412,7 @@ static void hostile(void)
 		{ I_INDIRECT, 4, PKGF_BLOCK_NUMBER, "an indirect block's pointer past the image" },
 		{ I_CLAIM, 0, PKGF_CLAIM, "two files that are each nearly the whole image" },
 		{ I_ROW, 0, PKGF_ROW, "a row size that is not its name's" },
+		{ I_ROW_TAIL, 0, PKGF_ROW, "a byte after the last row that has room" },
 		{ I_ROW_TYPE, 0, PKGF_ROW, "a row type 6" },
 		{ I_ROW_WRAP, 0, PKGF_ROW, "a name length that wraps the row size" },
 		{ I_NAME, 0, PKGF_ROW_NAME, "a name with /" },
@@ -974,9 +1421,10 @@ static void hostile(void)
 		{ I_SAME, 0, PKGF_SAME_NAME, "two files of one name" },
 		{ I_TWICE, 0, PKGF_TWICE, "a file's inode twice" },
 		{ I_LOOP, 0, PKGF_TWICE, "a folder inside itself" },
+		{ I_ROWS, 0, PKGF_TWICE, "more names than inodes, in folders nothing names" },
 		{ I_PATH, 0, PKGF_PATH, "a path of 1024 bytes" },
 		{ I_NO_ROOT, 0, PKGF_NO_ROOT, "no uroot" },
-		{ I_WORK, 5, PKGF_WORK, "a folder of 1.25 GiB" },
+		{ I_WORK, 5, PKGF_WORK, "a folder of 2.25 GiB" },
 	};
 	struct title t;
 	int files;
@@ -1053,12 +1501,15 @@ static void control(void)
 		pkgf_controls = PKGF_C_CROSS;
 		e = outcome(&t, &files);
 		expect("control", e.why || files > 0, "inodes that cross blocks: not seen");
-		pkgf_controls = PKGF_C_FILL_ZERO;
-		(void)outcome(&t, &files);
-		expect("control", ps5 ? files == 2 : !files, "blocks of one byte read as zeros: %d files wrong", files);
 		pkgf_controls = 0;
 		unmake(&t);
 	}
+	small(&t, true, K_FILL);
+	pkgf_controls = PKGF_C_FILL_ANY;
+	e = outcome(&t, &files);
+	expect("control", !e.why && files == 1, "a block of one byte that is not zero, taken: %s, %d files wrong", pkgf_why_code(e.why), files);
+	pkgf_controls = 0;
+	unmake(&t);
 }
 
 /* random damage with the digests made again: to the block table, the packed bytes, the inner image's tables */
@@ -1159,7 +1610,7 @@ static void program(void)
 int main(int argc, char **argv)
 {
 	static const struct { const char *name; void (*run)(void); } g[] = {
-		{ "good", good }, { "deep", deep }, { "threads", threads }, { "hostile", hostile }, { "control", control }, { "noise", noisy }, { "program", program },
+		{ "good", good }, { "deep", deep }, { "threads", threads }, { "gaps", gaps }, { "blocks", blocks }, { "failed", failed }, { "work", work }, { "names", names }, { "hostile", hostile }, { "control", control }, { "noise", noisy }, { "program", program },
 	};
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	for (size_t i = 0; i < COUNT(g); i++)
