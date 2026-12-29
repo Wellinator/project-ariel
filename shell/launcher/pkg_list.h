@@ -59,7 +59,8 @@ struct pkg_row {
 	int io;                         /* PKG_R_IO: errno; 0: pkg-check failed, or the look did not end */
 	int icon;                       /* the picture's number (pkg_list_icon), never given twice; -1: none (yet), or not now */
 	unsigned place;                 /* PKG_ST_QUEUED: 1 is the next */
-	struct pkg_last { unsigned char reason; bool maybe, remove; int io; } last;     /* how its last job failed (pkg_queue_mark); reason 0: none did */
+	/* how its last job failed (pkg_queue_mark); reason 0: none did. location: the job's; needed, free: PKG_R_NO_SPACE's */
+	struct pkg_last { unsigned char reason; bool maybe, remove; int io; char location[48]; unsigned long long needed, free; } last;
 	struct pkg_was was;             /* for pkg_queue_delete */
 };
 /* what is drawn; good until the next call that is not pkg_list_icon */

@@ -125,11 +125,11 @@ A drive that stops answering keeps its rows, and the source says so (`not-answer
 - `failed` with `maybe`: cut in its middle, the file may be gone.
 - A drive marked as damaged, or busy with another write, does not open: `io 0`, nothing deleted.
 
-The texts. The question is **approved by the author**; the others, the ends and the refusals, are **not approved yet** (`<file>`: the file's name; `<source>`: as section 2 names it; `<name>`: the title's):
+The texts. **Approved by the author, 2026-12-29**: the question with the previews, the others as they are here, both as told by the UI track (its `docs/DECISIONS.md`) (`<file>`: the file's name; `<source>`: as section 2 names it; `<name>`: the title's):
 
 | When | Text |
 |---|---|
-| the question (approved) | Delete <file>? Answers: Keep, Delete. Its panel: Deletes this file from <source> and frees <size>. The installed game, <name>, stays. This cannot be undone. |
+| the question | Delete <file>? Answers: Keep, Delete. Its panel: Deletes this file from <source> and frees <size>. The installed game, <name>, stays. This cannot be undone. |
 | `done` | <file> deleted from <source> |
 | `cancelled` | <file> was not deleted. |
 | `changed` | <file> was not deleted: it was removed or changed. |
@@ -139,8 +139,8 @@ The texts. The question is **approved by the author**; the others, the ends and 
 | `io <number>` | <file> was not deleted: a read or write error (io <number>). |
 | `io <number>` with `maybe` | Deleting <file> did not finish. Look in the list: it may still be there. |
 
-Also **not approved yet**, both in the launcher now: Storage's refusal while an install runs, "<name> is installing: one at a time", and the one of a title kept on the internal SSD
-while a package is installed there, "<name> is installing on the internal SSD: try again when it ends" (with a title kept open: "close the open title first").
+**Approved by the author, 2026-12-29**, both in the launcher: Storage's refusal while an install runs, "<name> is installing: one at a time", and the one of a title kept on the internal SSD
+while a package is installed there, "<name> is installing on the internal SSD: try again when it ends" (with a title kept open: "close the open game first").
 
 ## 6. The reasons, with their texts
 
@@ -241,12 +241,13 @@ Added on 2026-12-29 for the UI track's drawing:
 
 - `pkg_view.count`, one for each source as `at`: `known`, how many packages, and `more` (there are more than the list takes). A source not shown is
   counted once each time the page opens, and with the page closed once from when its drive is there (`pkg_list_closed_turn`), by its files' names, refused ones included; draw no number while it is not `known`.
-- `pkg_row.last`: how the last job of that file failed (the reason, `io`, `maybe`, and `remove` when it was its deletion); reason 0: it did not. The row's `state` stays
+- `pkg_row.last`: how the last job of that file failed (the reason, `io`, `maybe`, its `location`, `needed` and `free` with `no-space`, and `remove` when it was its deletion); reason 0: it did not. The row's `state` stays
   what it is, so it can be asked for again. It goes when that is done, when the file is another, and when the page closes (`pkg_queue_forget`); a job that fails while it is closed shows when it opens.
 - `pkg_queue_needed`: the bytes the queue still takes of a location. A package that does not fit in what is left is refused at once, `no-space`: needed are
   its size and that sum, `free` is the location's. A job can still end in `no-space`: something else may fill the drive.
 - `win` of a job that ended `done`, an install or a deletion: `at` is not 0 when the drive was not closed after the work. `copy_run.h copy_window_text` makes the line, as for
   a copy in Storage ("... is still open: turn the console off before removing it"): shown in place of the end that went well.
+- `unread` of the location's view: the setting is there and could not be read, so no place is chosen; else a place that is not there is a drive that is missing.
 - `target` of a job and of a location says which kind of place it is: `console`, `ext1` (the internal SSD), `usb0` to `usb7`; empty when there is none.
 
 The jobs are handed over as an array in the queue's order: the running one first, then the `queued` ones; a job's index among the `queued` is its place.

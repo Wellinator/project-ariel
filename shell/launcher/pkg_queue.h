@@ -189,7 +189,8 @@ static inline void pkg_failed_add(struct pkg_queue *q, const struct pkg_queue_jo
 	if (q->nfailed == PKG_QUEUE_MAX)
 		memmove(&q->failed[0], &q->failed[1], --q->nfailed * sizeof *q->failed);
 	struct pkg_failed *const f = &q->failed[q->nfailed++];
-	*f = (struct pkg_failed){ .source = j->source, .was = j->was, .last = { j->reason, j->maybe, j->remove, j->io } };
+	*f = (struct pkg_failed){ .source = j->source, .was = j->was, .last = { j->reason, j->maybe, j->remove, j->io, .needed = j->needed, .free = j->free } };
+	memcpy(f->last.location, j->location, sizeof f->last.location);
 	memcpy(f->file, j->file, sizeof f->file);
 }
 /* the page was closed: no row says how its last job failed */

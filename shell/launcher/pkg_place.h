@@ -87,6 +87,7 @@ struct pkg_loc_view {
 	struct pkg_place choice[PKG_LOC_MAX];
 	int at, games;                  /* the location's and ARIEL-GAMES' number in choice; -1: not there */
 	struct pkg_place now;           /* the location, for pkg_queue_add */
+	bool unread;                    /* the setting is there and could not be read: no place is chosen, and no drive is missing */
 };
 struct pkg_loc_of {                     /* a storage as it was read */
 	unsigned gen;                   /* its mount (slow_store.gen) */
@@ -390,6 +391,7 @@ static inline bool pkg_loc_make(struct pkg_loc *l, const struct slow_io *io)
 	l->ssd = io->s[SLOW_SSD].mounted || (works && l->ssd);
 	memset(v, 0, sizeof *v);
 	v->known = l->s[SLOW_N].read;
+	v->unread = l->want.kind == PKG_LOC_NOT_READ;
 	v->at = v->games = -1;
 	pkg_loc_add(l, io, SLOW_NONE);
 	if (pkg_loc_read(l, io, SLOW_SSD))
