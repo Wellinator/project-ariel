@@ -73,8 +73,9 @@ unmodified (Ariel's own loader and libraries, no conversion).
     title track). **Before implementing a missing import, on any track, claim its library**
     (`python -I tools/claims.py check|claim|release`, `docs/WORKFLOW/parallel-tracks.md` "Parallel tracks",
     "Claims"): a library another track holds is not touched until it lands. The system image track (`os`) landed and closed on 2026-11-19: image
-    work (`os/`) is done on `main`. The system UI track works in `D:\BC-250\Project Ariel-ui` on
-    `ui` (hand-off `next_prompt-ui.md` there): it landed on `main` on 2026-11-22 and was reopened
+    work (`os/`) is done on `main`. The system UI track works in `D:\BC-250\Project Ariel-track-ui` on
+    `track/ui` (hand-off `next_prompt-ui.md` there; opened 2026-12-29 on the public history, its folder before,
+    `Project Ariel-ui`, is a record): it landed on `main` on 2026-11-22 and was reopened
     the same day, so a UI session and a system session can run at once; the design (`DESIGN.md`,
     `PRODUCT.md`, the look of the launcher's drawing) follows the UI's rules. It is only the visual
     implementation's track: its work reaches users through `main` alone, it never pushes or

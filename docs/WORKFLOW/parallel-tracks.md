@@ -12,7 +12,7 @@ added 2026-11-10.)
 | Track | Folder | Branch | Hand-off (local, PT-BR) |
 |---|---|---|---|
 | SDK, system software, the system image (`os/`), board | `D:\BC-250\Project Ariel` | `main` | `next_prompt.md` |
-| System UI (`impeccable`, `shell/design/`, the launcher's screens) | `D:\BC-250\Project Ariel-ui` | `ui` | `next_prompt-ui.md` |
+| System UI (`impeccable`, `shell/design/`, the launcher's screens), and the screens the other tracks ask for: on the public history since 2026-12-29 (the folder before, `D:\BC-250\Project Ariel-ui` on `ui`, is a record: no work there) | `D:\BC-250\Project Ariel-track-ui` | `track/ui` | `next_prompt-ui.md` |
 | Project website (`site/`, GitHub Pages) | `D:\BC-250\Project Ariel-site` | `site` | `next_prompt-site.md` |
 | Title E's missing imports (Part III, `system/libs/`): **closed 2026-12-07**, landed on `main`; open items to `main`, the UI track and the author (`TODO/part3-storage-coverage-title-e.md`) | `D:\BC-250\Project Ariel-title-e` | `title-e` | (none) |
 | Title D's missing imports and its board runs (Part III; since 2026-11-24) | `D:\BC-250\Project Ariel-title-d` | `title-d` | `next_prompt-title-d.md` |
