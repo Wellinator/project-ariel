@@ -387,21 +387,23 @@ test_job_manager: $(JOBMGR_SRC) libs/process.h
 # the controls: font.c with FONT_MUTATION 1 (a field moved by 8), 2 (malloc in place of the title's interface) and
 # 3 (a write at +0x30 of the descriptor); font_open.c, font_set.c and font_files.c with FONT_OPEN_MUTATION 1 (the Arabic
 # flag ignored), 2 (a file's hash not judged), 3 (the count of external fonts not kept), 4 (a system face kept
-# after its last set closes) and 5 (a JG2 set in the wrong weight); font_metrics.c with FONT_METRICS_MUTATION 1 (points for pixels), 2 (the top bearing's
+# after its last set closes), 5 (a JG2 set in the wrong weight) and 6 (the system's writing of the CJK files not waited for); font_metrics.c with FONT_METRICS_MUTATION 1 (points for pixels), 2 (the top bearing's
 # sign), 3 (ascent and descent exchanged), 4 (width and height exchanged), 5 (the font's scale in place of the
 # drawing's) and 6 (the lock given back before the glyph is read); font_draw.c with FONT_DRAW_MUTATION 1 (one pixel lower), 2 (one
 # pixel past the right edge), 3 (w and h exchanged), 4 (coverage written, not added), 5 (the lock given back before the outline is
 # drawn) and 6 (the pen's fraction dropped)
-FONT_MUTANTS := test_font_m1 test_font_m2 test_font_m3 test_font_open_m1 test_font_open_m2 test_font_open_m3 test_font_open_m4 test_font_open_m5 \
+FONT_MUTANTS := test_font_m1 test_font_m2 test_font_m3 test_font_open_m1 test_font_open_m2 test_font_open_m3 test_font_open_m4 test_font_open_m5 test_font_open_m6 \
 	test_font_metrics_m1 test_font_metrics_m2 test_font_metrics_m3 test_font_metrics_m4 test_font_metrics_m5 test_font_metrics_m6 \
 	test_font_draw_m1 test_font_draw_m2 test_font_draw_m3 test_font_draw_m4 test_font_draw_m5 test_font_draw_m6
 test_font: test_font.c libs/font.c libs/font.h libs/process.h
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ test_font.c
 	for m in 1 2 3; do $(CC) $(CFLAGS) -DFONT_MUTATION=$$m $(LDFLAGS) -o test_font_m$$m test_font.c || exit 1; done
+# where boot-fonts leaves its lock and its copies: a folder of the test's
+FONT_OPEN_RUN := '-DFONT_RUN_DIR="$(FONT_DIR)/run"'
 FONT_OPEN := test_font_open.c libs/font.c libs/font_open.c libs/font_set.c libs/font_files.c
 test_font_open: $(FONT_OPEN) libs/font.h libs/font_state.h libs/font_files.h libs/process.h $(FT_LIB)
-	$(CC) $(CFLAGS) $(FT_CPPFLAGS) $(LDFLAGS) -o $@ $(FONT_OPEN) $(FT_LDLIBS) $(SSLLIBS)
-	for m in 1 2 3 4 5; do $(CC) $(CFLAGS) $(FT_CPPFLAGS) -DFONT_OPEN_MUTATION=$$m $(LDFLAGS) -o test_font_open_m$$m $(FONT_OPEN) $(FT_LDLIBS) $(SSLLIBS) || exit 1; done
+	$(CC) $(CFLAGS) $(FT_CPPFLAGS) $(FONT_OPEN_RUN) $(LDFLAGS) -o $@ $(FONT_OPEN) $(FT_LDLIBS) $(SSLLIBS)
+	for m in 1 2 3 4 5 6; do $(CC) $(CFLAGS) $(FT_CPPFLAGS) $(FONT_OPEN_RUN) -DFONT_OPEN_MUTATION=$$m $(LDFLAGS) -o test_font_open_m$$m $(FONT_OPEN) $(FT_LDLIBS) $(SSLLIBS) || exit 1; done
 FONT_METRICS := test_font_metrics.c libs/font_metrics.c $(filter libs/%,$(FONT_OPEN))
 test_font_metrics: $(FONT_METRICS) test_font_tables.h libs/font.h libs/font_state.h libs/font_files.h libs/process.h $(FT_LIB)
 	$(CC) $(CFLAGS) $(FT_CPPFLAGS) $(LDFLAGS) -o $@ $(FONT_METRICS) $(FT_LDLIBS) $(SSLLIBS) -lm
@@ -2116,7 +2118,7 @@ CASE_ONLY = $(4) ./$(1) $(2) > $(3); status=$$?; for g in $(2); do [ "$$(grep -c
 .check/font-open.ok:
 	@$(check_begin)
 	ARIEL_FONTS=$(FONT_DIR) ./test_font_open > test_font_open.log; status=$$?; grep -v '^\[call\]' test_font_open.log; exit $$status
-	@for c in '1:8:the Arabic letter alef' '2:1:a system font with one byte changed stops' '3:1:a 17th external font stops' '4:1:the closed sets are freed, their faces too' '5:10:the weight of'; do m=$${c%%:*}; c=$${c#*:}; n=$${c%%:*}; \
+	@for c in '1:8:the Arabic letter alef' '2:1:a system font with one byte changed stops' '3:1:a 17th external font stops' '4:1:the closed sets are freed, their faces too' '5:10:the weight of' '6:1:a CJK font asked for while the system writes its fonts is waited for'; do m=$${c%%:*}; c=$${c#*:}; n=$${c%%:*}; \
 	ARIEL_FONTS=$(FONT_DIR) ./test_font_open_m$$m > test_font_open_m.log; status=$$?; \
 	if [ $$status -ne 1 ] || [ "$$(grep -c '^\[bad\]' test_font_open_m.log)" -ne $$n ] || [ "$$(grep '^\[bad\]' test_font_open_m.log | grep -cF "$${c#*:}")" -ne $$n ]; then echo "[bad] font open mutation $$m: not seen by its own check alone"; exit 1; fi; \
 	echo "[font] open mutation $$m ($${c#*:}): failed as it must"; done

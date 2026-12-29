@@ -396,11 +396,10 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part I, Phase 6: the mini syste
       - [ ] The titles' option files and the system's fonts in the image, the CJK fonts on the boot partition, both with their
             update (`sdk/PROPOSAL-font.md`, Amendment 1; `os/README/packages.md`). Built 2026-12-28, checked in QEMU. Reviewed.
             Left: a QEMU case for the launcher's log not saved while an update holds the boot partition (`os/init/init.c`,
-            `UPDATE_LOCK`); on the board, a title that opens a CJK set, and `ariel sync` on a disk without the fonts.
-            Joined with 0.1.1's two systems the same day (`os/README/boot-fonts.md`): `boot-fonts-test.sh` adapted, not run
-      - [ ] The CJK fonts for a console updated over the network: the release and the updater carry only the `.efi`, so such a console
-            lacks them and a title that opens one stops (`sdk/PROPOSAL-font.md`, "What the update from GitHub must carry"). The
-            author decides before the next version is published
+            `UPDATE_LOCK`); on the board, a title that opens a CJK set.
+      - [ ] The CJK fonts inside the `.efi`, so that every update brings them (`sdk/PROPOSAL-font.md`, Amendment 2; `os/README/boot-fonts.md`).
+            Built 2026-12-28, checked in QEMU, from 0.1.1 too. Left: its review; on the board, before a release: the
+            firmware starts the bigger file, the start's time beside 0.1.1's, the time to write the fonts, an update from 0.1.1
       - [ ] The first launcher run over SSH, the author at the board: the clock state known first, then the
             launcher; `reboot` over SSH returns to Bazzite (seen 2026-11-13, 20 s). **The session's plan ready 2026-11-13** (`os/board-plan.sh`, `os/README/board.md` "The board session"): Bazzite baseline and B1's check, the 4th image boot judged (1-11), A5 with its R / 2 control, the launcher, the watchdog hook (control reboot 0, hook 32), B3's `--probe`; smoke test 16/16 with controls; waiting for the author
     - [x] Audio through the screen: the image has `SND_HDA_INTEL` but not the AMD HDMI/DP codec

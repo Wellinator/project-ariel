@@ -15,7 +15,7 @@
 #endif
 
 #ifndef FONT_OPEN_MUTATION
-#define FONT_OPEN_MUTATION 0    /* test_font_open's: 1 the Arabic flag ignored; 2 a file's hash not judged; 3 the count of external fonts not kept; 4 a system face kept after its last set closes; 5 a JG2 set in the regular weight */
+#define FONT_OPEN_MUTATION 0    /* test_font_open's: 1 the Arabic flag ignored; 2 a file's hash not judged; 3 the count of external fonts not kept; 4 a system face kept after its last set closes; 5 a JG2 set in the regular weight; 6 the system's writing of the CJK files not waited for */
 #endif
 
 #ifndef FONT_METRICS_MUTATION

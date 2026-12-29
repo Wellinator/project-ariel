@@ -160,7 +160,7 @@ and not to Bazzite.
   `os/out/arielos-*.efi` (by its write time) of this folder and of the repository's other
   worktrees (`git worktree list`), since the image is built in one folder and the command may run
   in another. It builds nothing, and prints the file's path, size, write time, SHA-256 and commit
-  before sending. `ariel sync <file>` sends that file as it is (after the forward check). Fonts the boot partition lacks go with it (`arielos-<version>.fonts`).
+  before sending. `ariel sync <file>` sends that file as it is (after the forward check). The CJK fonts are inside it.
 - **`ariel update`** runs `os/build.sh build` on this folder (Docker; Git Bash on Windows), then
   syncs `os/out/arielos-<version>.efi` of this folder; a `-dirty` folder is refused before the
   build. It takes no file. A failed build exits 1 and the board is not touched.

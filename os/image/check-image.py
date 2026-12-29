@@ -12,6 +12,7 @@ dumpe2fs, the initramfs listing with cpio. Prints PASS/FAIL per check; exit 1 on
 Reads only; never writes the image.
 """
 import hashlib
+import lzma
 import os
 import re
 import struct
@@ -209,8 +210,8 @@ SYSTEM_FILES = ["system/libs/nid_names.tsv",
 
 
 # The titles' option files beside ariel-run (docs/TITLE-PATCHES.md) and the system's fonts
-# (sdk/PROPOSAL-font.md 1A and Amendment 1): the small ones in the initramfs, the CJK ones on the boot
-# partition with 8 digits of their hash in their names. The expected ones are read from the tree
+# (sdk/PROPOSAL-font.md 1A, Amendments 1 and 2): the small ones in the initramfs, the CJK ones on the boot
+# partition with 8 digits of their hash in their names, and the same ones compressed after the kernel in the system file. The expected ones are read from the tree
 # itself: every .json of system/title-options, and system/libs/font_files.h. The selftest's
 # controls: ARIEL_OPTIONS_EXTRA adds a file's name; ARIEL_FONT_LIST names another list.
 TREE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tree")
@@ -256,6 +257,33 @@ def check_boot_fonts(image, esp_first):
     with tempfile.TemporaryDirectory() as tmp:
         run("mcopy", "-n", "-s", "-i", f"{image}@@{esp_first * SECTOR}", "::ARIEL/fonts", tmp)
         check_same("boot partition: the CJK fonts in ARIEL/fonts", folder_hashes(os.path.join(tmp, "fonts")), font_rows()[1])
+
+
+def check_carried_fonts(efi, cpio):
+    """The system file: the kernel, whose length its header gives (Documentation/arch/x86/boot.rst: setup_sects at 0x1f1,
+    syssize at 0x1f4), then the CJK fonts, each an xz stream on a multiple of 4096 bytes, and nothing after them; the list
+    in the initramfs, by which the running system finds them, says the same names, sizes and hashes."""
+    with open(efi, "rb") as f:
+        data = f.read()
+    at = (data[0x1F1] + 1) * 512 + struct.unpack_from("<I", data, 0x1F4)[0] * 16
+    kernel, got, rows, names = at, {}, [], list(font_rows()[1])
+    while at < len(data):
+        at = -(-at // 4096) * 4096
+        x = lzma.LZMADecompressor(format=lzma.FORMAT_XZ)
+        try:
+            font = x.decompress(data[at:])
+        except lzma.LZMAError:
+            break
+        packed = len(data) - at - len(x.unused_data)
+        digest = hashlib.sha256(font).hexdigest()
+        name = names.pop(0) if names else digest[:12]
+        got[name] = digest
+        rows.append([digest, name, str(len(font)), str(packed)])
+        at += packed
+    check_same(f"the system file: the CJK fonts after the kernel's {kernel} bytes, {len(data) - kernel} bytes compressed", got, font_rows()[1])
+    out = run("cpio", "-i", "--quiet", "--to-stdout", "-F", cpio, "usr/lib/arielos/boot-fonts.list").stdout
+    result(at == len(data) and bool(rows) and [l.split() for l in out.splitlines()] == rows,
+           "the system file ends with the last of them, and usr/lib/arielos/boot-fonts.list says the same names, sizes and hashes, in order")
 
 
 def resolve_path(listing, path, hops=16):
@@ -502,7 +530,7 @@ def check_boot_files(image, esp_first, images, tmp):
         return
     name = files[0][:-4]
     data = take(f"ARIEL/SYSTEM/{files[0]}")
-    result(data == kernel, "the system file is the built bzImage, byte for byte")
+    result(data == kernel, "the system file is the built one (bzImage and the fonts after it), byte for byte")
     result(is_pe(data) and is_kernel(data), "the system file has the MZ and PE headers of an EFI application, and HdrS")
     entries = names("loader/entries")
     want = [f"title ArielOS {name[:-13]}", "sort-key arielos", "version 1", f"efi /ARIEL/SYSTEM/{name}.efi",
@@ -583,6 +611,7 @@ def main():
         result(r.returncode == 0 and "README.TXT" in r.stdout.upper(), "ARIEL/README.txt on the ESP")
         result("AUTHORIZED_KEYS" not in r.stdout.upper(), "no authorized_keys in the image (the user adds it)")
         check_boot_fonts(image, f1)
+        check_carried_fonts(os.path.join(images, "bzImage"), os.path.join(images, "rootfs.cpio"))
         check_esp_room(image, f1, os.path.getsize(os.path.join(images, "bzImage")))
 
         # 4. The data partition: ext4 labelled ARIEL-DATA.

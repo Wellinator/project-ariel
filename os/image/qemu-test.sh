@@ -155,9 +155,9 @@
 # 27) a USB drive that does not answer (shell/docs/slow-drives.md): os/image/stuck-drive-test.sh, three
 # boots of its own: a restart with /user busy keeps what was written there, with and without a stuck
 # drive; ext1-write's end does not wait for one.
-# 28) the system's fonts and the titles' option files (sdk/PROPOSAL-font.md, Amendment 1): os/image/boot-fonts-test.sh,
-# two boots of its own: a boot partition with the CJK fonts missing or damaged, an update that brings
-# them, every font opened as libSceFont does, the partition held by a title while it is written.
+# 28) the system's fonts and the titles' option files (sdk/PROPOSAL-font.md, Amendment 2): os/image/boot-fonts-test.sh,
+# seven boots of its own: the CJK fonts written from the system's own file at the start, cut, with no room, on a drive
+# that takes no write; every font opened as libSceFont does; the partition held by a title or another program.
 # Controls, each must fail to boot: no disk; BOOTX64.EFI with its MZ zeroed; SSH with a key not
 # in authorized_keys; and two of the boot-log checker (the board's GPU judgements, a missing
 # amdgpu firmware).

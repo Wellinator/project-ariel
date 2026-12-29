@@ -119,6 +119,8 @@ send() { g "cat > /tmp/$2" < "$1"; }      # a file into the guest's RAM
 restart() { mark; g reboot > /dev/null 2>&1; }
 update() {   # $1 file, $2 its version, $3 "--reboot" or empty: prints ariel-update's lines
     send "$1" "arielos-$2.efi" || return 1
+    # a system's first start on a disk without the CJK fonts writes them (usr/lib/arielos/boot-fonts), and an update is refused meanwhile
+    g '[ ! -e /run/ariel/fonts.lock ] || flock /run/ariel/fonts.lock true'
     mark
     g "ariel-update $3 /tmp/arielos-$2.efi $(sum "$1")" 2>&1 | tee update.out | sed 's/^/     guest: /'
     grep -q '^ARIEL-UPDATE: done: ' update.out

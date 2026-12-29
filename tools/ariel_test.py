@@ -1104,111 +1104,6 @@ def test_update_script_sh():
           and ariel.board_commit_said(["x"]) == (True, None), "update: the board's commit line parsed")
 
 
-def test_update_fonts():
-    """ariel sync with a list of fonts beside the system file: what is sent, and the board's script run by a
-    real sh with the image's own boot-fonts, on a fake board whose mount is a link to a folder."""
-    sha256 = lambda b: hashlib.sha256(b).hexdigest()
-    sh = shutil.which("sh")
-    with tempfile.TemporaryDirectory() as d:
-        root = Path(d)
-        out, etc, run, tmp, lib, fake, esp = (root / n for n in ("out", "etc", "run", "tmp", "lib", "bin", "esp"))
-        for p in (out / "fonts", etc, run, tmp, lib, fake, esp / "ARIEL" / "fonts"):
-            p.mkdir(parents=True)
-        efi = out / "arielos-9.efi"
-        efi.write_bytes(b"MZ new system")
-        check(ariel.boot_fonts(efi) == [], "fonts: a system file with no list beside it has none")
-        fonts = {"A-Light-11111111.ttc": b"light" * 99, "A-Bold-22222222.ttc": b"bold" * 99}
-        for n, b in fonts.items():
-            (out / "fonts" / n).write_bytes(b)
-        lst = out / "arielos-9.fonts"
-        lst.write_text("".join(f"{sha256(b)}  {n}\n" for n, b in fonts.items()), newline="\n")
-        rows = ariel.boot_fonts(efi)
-        check(rows == [(n, sha256(b)) for n, b in fonts.items()], "fonts: the list beside the system file read")
-        names = lambda said: tarfile.open(fileobj=io.BytesIO(ariel.update_tar(efi, rows, said))).getnames()
-        always = ["arielos-9.efi", "arielos-9.fonts", "boot-fonts"]
-        say = lambda n, b: f"{ariel.BOOT_FONT_LINE} {sha256(b)} {n}"
-        check(names([]) == always + [f"fonts/{n}" for n in fonts], "fonts: a board that says none gets all")
-        check(names([say(n, b) for n, b in fonts.items()]) == always, "fonts: a board that has them gets none again")
-        check(names([say("A-Light-11111111.ttc", fonts["A-Light-11111111.ttc"]), say("A-Bold-22222222.ttc", b"damaged")])
-              == always + ["fonts/A-Bold-22222222.ttc"], "fonts: one with another hash on the board is sent (control)")
-        (out / "fonts" / "A-Bold-22222222.ttc").write_bytes(b"x")
-        check(fails(ariel.update_tar, efi, rows, []) is not None, "fonts: a file that is not the one listed is refused here (control)")
-        (out / "fonts" / "A-Bold-22222222.ttc").write_bytes(fonts["A-Bold-22222222.ttc"])
-        script = ariel.update_remote_script("arielos-9.efi", sha256(efi.read_bytes()), False, efi.stat().st_size)
-        check('"' not in script and "'" not in script, "fonts: no quote character in the board's script")
-        if not sh or not shutil.which("sha256sum") or not shutil.which("tar"):
-            print("SKIP fonts: no sh, sha256sum or tar here (the script's run is not judged)")
-            return
-        (run / "esp-dev").write_text("/dev/fake\n", newline="\n")
-        prog = {"mount": f'eval "m=\\${{$#}}"; [ -e {root.as_posix()}/busy ] && exit 1; rmdir "$m"; cp -r {esp.as_posix()} "$m"\n',
-                "umount": f'rm -rf {esp.as_posix()}; cp -r "$1" {esp.as_posix()}; rm -rf "$1"; mkdir "$1"\n',
-                "ariel-update": f'cp "$1" {root.as_posix()}/got; echo ARIEL-UPDATE: done: $2\n', "sync": "exit 0\n"}
-        for n, body in prog.items():
-            (fake / n).write_text("#!/bin/sh\n" + body, newline="\n")
-            (fake / n).chmod(0o755)
-        places = {k: v.as_posix() + "/" for k, v in (("/etc/", etc), ("/run/ariel/", run), ("/tmp/", tmp), ("/usr/lib/arielos/", lib))}
-        script = on_fake_tree(script, places)
-        # the program sent, moved to the fake tree; a file is no block device here
-        board_bf = on_fake_tree(ariel.BOOT_FONTS.read_text(encoding="utf-8"), places).replace("[ -b ", "[ -n ")
-        envp = dict(os.environ, PATH=fake.as_posix() + os.pathsep + os.environ.get("PATH", ""))
-        real_bf, ariel.BOOT_FONTS = ariel.BOOT_FONTS, root / "boot-fonts"
-        ariel.BOOT_FONTS.write_text(board_bf, encoding="utf-8", newline="\n")
-        try:
-            def go(said=()):
-                (root / "got").unlink(missing_ok=True)
-                r = subprocess.run([sh, "-c", script], input=b"go\n" + ariel.update_tar(efi, rows, said), capture_output=True, env=envp)
-                return r.returncode, r.stdout.decode().splitlines()
-            on_esp = lambda: {f.name: f.read_bytes() for f in (esp / "ARIEL" / "fonts").iterdir()}
-            (esp / "ARIEL" / "fonts" / "A-Bold-22222222.ttc").write_bytes(b"damaged")
-            rc, said = go()
-            check(rc == 0 and on_esp() == fonts and (root / "got").read_bytes() == efi.read_bytes()
-                  and not (tmp / "ariel-update.d").exists(),
-                  "fonts: a board older than boot-fonts: the one sent writes them, then its own ariel-update runs")
-            check(say("A-Bold-22222222.ttc", b"damaged") in said and said.index(say("A-Bold-22222222.ttc", b"damaged"))
-                  < next(i for i, l in enumerate(said) if l.startswith("ARIEL-UPDATE: the running system is")),
-                  "fonts: the board says what it holds before the ready line")
-            rc, said = go([say(n, b) for n, b in fonts.items()])
-            check(rc == 0 and (root / "got").exists() and any("all 2 are on the boot partition" in l for l in said),
-                  "fonts: nothing sent for a board that has them, the system replaced")
-            if shutil.which("flock"):       # a board of 0.1.1: the two systems' lock is a file that stays
-                (lib / "system-slots").write_text("")
-                (run / "update.lock").write_text("")
-                (esp / "ARIEL" / "fonts" / "A-Bold-22222222.ttc").unlink()
-                rc, said = go()
-                check(rc == 0 and on_esp() == fonts and (root / "got").exists() and (run / "update.lock").is_file(),
-                      "fonts: a board of 0.1.1, its lock file there: written, not refused by it")
-                (lib / "system-slots").unlink()
-                (run / "update.lock").unlink()
-            else:
-                print("SKIP fonts: no flock here (a board of 0.1.1 is not judged)")
-            (esp / "ARIEL" / "fonts" / "A-Light-11111111.ttc").unlink()
-            rc, said = go([say(n, b) for n, b in fonts.items()])
-            check(rc == 1 and not (root / "got").exists() and not (tmp / "ariel-update.d").exists(),
-                  "fonts: a font missing and not sent: refused, the system not replaced (control)")
-            # the session dropped while the board reads its fonts: the last hash ends with the signal of a closed pipe
-            real_sum = Path(shutil.which("sha256sum")).as_posix()
-            (fake / "sha256sum").write_text(f'#!/bin/sh\n"{real_sum}" "$@"\n[ -e {root.as_posix()}/drop ] && kill -PIPE $(cat {root.as_posix()}/drop)\nexit 0\n',
-                                            newline="\n")
-            (fake / "sha256sum").chmod(0o755)
-            look = run / "fonts-look"
-            def dropped(text):
-                r = subprocess.run([sh, "-c", f"echo $$ > {root.as_posix()}/drop; {text}"], input=b"", capture_output=True, env=envp)
-                (root / "drop").unlink()
-                left = (look / "ARIEL").exists()
-                shutil.rmtree(look, ignore_errors=True)
-                return r.returncode, left
-            traps = [p for p in script.split("; ") if p.startswith("trap look_end")]
-            check(dropped(script) == (1, False), "fonts: the session dropped while the board looks: its mount is removed")
-            rc, left = dropped(script.replace(traps[0], "true"))
-            check(len(traps) == 1 and rc != 0 and left, "fonts: without the trap the mount stays (control)")
-            (fake / "sha256sum").unlink()
-            (root / "busy").write_text("")
-            check(go()[0] == 1 and not (root / "got").exists(),
-                  "fonts: a boot partition that does not mount: refused, the system not replaced (control)")
-        finally:
-            ariel.BOOT_FONTS = real_bf
-
-
 def test_progress():
     P = ariel.Progress
     check(P.bar_text(0, 30_500_000, 0) == "[..........]   0%  0.0 / 30.5 MB  0.0 MB/s", "progress: the bar at 0 %")
@@ -1700,7 +1595,7 @@ def test_frames():
 
 def main():
     for t in (test_frame, test_frames, test_env, test_target, test_plan_classes, test_tables, test_junit, test_args, test_arielos,
-              test_update, test_update_script_sh, test_update_fonts, test_on_fake_tree, test_hot, test_status_stamps, test_hot_launcher, test_os_volume, test_log, test_off, test_progress, test_build_runner):
+              test_update, test_update_script_sh, test_on_fake_tree, test_hot, test_status_stamps, test_hot_launcher, test_os_volume, test_log, test_off, test_progress, test_build_runner):
         t()
     if FAILED:
         print(f"[FAIL] ariel_test: {len(FAILED)} check(s) failed")
