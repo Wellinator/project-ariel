@@ -392,12 +392,23 @@ kinds and sizes coming from the block table.
 | PPT, `Compression/KrakenDecoder.cs` | MIT, says clean-room | fits this block form. Only raw and Huffman-coded arrays; others return "unsupported". The origin claim cannot be checked from the repository |
 | KD | MIT, says clean-room | decodes **Mermaid**, not Kraken: not enough |
 | crate `oozextract` 0.5.8 (`f787688`) | MIT on crates.io | its README says it is ported from a fork of `ooz`: do not use |
-| `powzix/ooz` | no licence file found | no permission to use |
+| `powzix/ooz` | GPL-3.0-or-later (the header of `kraken.cpp`; no licence file) | GPL: not usable in the MIT code |
 | LP, and PW after it | GPL-3.0 | translated from `ooz`: not even as a reference for code |
 
 So: **one permissive candidate, origin unproven.** Given the project's clean-room rule (`docs/DECISIONS.md`,
 2026-12-08), using it is a decision for the author. The alternative is our own decoder, from a written
 description of the format; no complete permissive one was found.
+
+**Added the same day, after the author pointed at existing converters:**
+
+- A written description exists: `danzig666/far-ps5pkg` `301b052`, `docs/kraken.md` and `docs/naps-kraken.md` (GPL
+  project, facts only; its author says the format knowledge goes back to `ooz`, so the description is not
+  independent). It reports that no block of the packages it decoded used the array types PPT refuses.
+- A read-only server of a package's files, in place, as a program of its own: `computerguy526/nps5-pkgfsd` `b2e6a04`
+  (GPL-3.0-or-later, decoder vendored from another GPL project; clear PS5 images only). A GPL program beside the
+  MIT code, talked to through a pipe and shipped with its source, is the other way to have a decoder.
+- `desstannsoftware/ps5-pkg-folderizer` is not open source: "All Rights Reserved", and its licence forbids reverse
+  engineering. Only its public notes were read.
 
 A PS5 package with only stored blocks and zero blocks needs no Kraken for its files, but F5's file-system tables
 were Kraken-packed too, so a reader without it opens only packages stored throughout (AL makes such ones).
