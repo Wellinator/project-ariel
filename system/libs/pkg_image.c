@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /* Project Ariel - the outer image of a community package (pkg_image.h). "S n" below: research/pkg-image-format.md,
  * section n. The whole file is hostile input: each place is checked against the size of what holds it before it is
- * used, sums are written as differences so that they cannot wrap, and no loop or stack is driven by the file alone. */
+ * used, sums are written as differences so that they cannot wrap, and no loop or stack is driven by the file alone:
+ * an open reads at most FOLDER_BLOCKS of each folder, and all the inodes together claim at most the image's blocks. */
 #include "pkg_image.h"
 
 #include <errno.h>
@@ -24,6 +25,7 @@ unsigned pkg_controls;
 #define PFS_MAGIC   0x01332A0Bu
 #define PER_BLOCK   (PKG_BLOCK / 36u)    /* pointers in an indirect block: (digest, u32), 1820 (S 8.3) */
 #define NO_BLOCK    UINT32_MAX
+#define FOLDER_BLOCKS 16u                /* Ariel's own bound: the names of a whole inode table fit in one block */
 enum { MODE_SIGNED = 1, MODE_64 = 2, MODE_ENCRYPTED = 4, MODE_ALWAYS = 8 };
 
 static const struct { const char *code, *verdict, *text; } whys[PKG_WHYS] = {
@@ -445,6 +447,8 @@ static bool node(const struct pkg_image *im, uint32_t n, struct node *o, struct 
 		return no(e, PKG_INODE_SIZE_BAD, n);
 	if (o->blocks > 12u + PER_BLOCK + PER_BLOCK * PER_BLOCK)
 		return no(e, PKG_DEEP, n);
+	if (o->folder && o->blocks > FOLDER_BLOCKS)
+		return no(e, PKG_INODE_SIZE_BAD, n);
 	if (o->blocks > 1 && le32(o->i + 0x64 + 36 + 32) == NO_BLOCK)
 		return no(e, PKG_NO_DIGEST, n);       /* S 8.3 rule 1: only the first block would have a digest */
 	return true;
@@ -480,6 +484,7 @@ static bool add(struct pkg_image *im, uint32_t parent, uint32_t inode, bool fold
 		struct pkg_err *e)
 {
 	struct node o;
+	uint64_t claimed = 0;
 	if (!node(im, inode, &o, e))
 		return false;
 	if (o.folder != folder)
@@ -489,6 +494,12 @@ static bool add(struct pkg_image *im, uint32_t parent, uint32_t inode, bool fold
 	for (uint32_t i = 0; i < im->nent; i++)
 		if (im->ent[i].inode == inode)
 			return no(e, PKG_TWICE, inode);
+	/* a block belongs to one inode: more blocks than the image has means pointers that repeat, which would let a
+	 * small file ask for hours of reading (pkg_verify) */
+	for (uint32_t i = 0; i < im->nent; i++)
+		claimed += im->ent[i].blocks;
+	if (claimed + o.blocks > im->nblocks)
+		return no(e, PKG_INODE_SIZE_BAD, inode);
 	struct pkg_ent *const t = &im->ent[im->nent++];
 	*t = (struct pkg_ent){ .inode = inode, .blocks = o.blocks, .size = o.size, .parent = (uint8_t)parent, .folder = folder };
 	memcpy(t->name, name, len);

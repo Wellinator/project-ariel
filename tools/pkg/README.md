@@ -41,7 +41,8 @@ make -C system check-pkg-image        # test_pkg_image: packages it builds itsel
   every block (PS4: every block a file or folder uses).
 - **Refused with a reason of its own, because no source settles it:** an inode table of more than one block (over 92
   inodes), 64-bit inodes, an unsigned outer image, a super root other than inode 0, a run of blocks with no digest each,
-  a file past double indirect blocks (about 202 GiB). A name over 255 bytes and an inode named twice: Ariel's own bounds.
+  a file past double indirect blocks (about 202 GiB). A name over 255 bytes, an inode named twice, a folder over
+  16 blocks and inodes that together claim more blocks than the image has: Ariel's own bounds.
 - **Two public packages** (F4 and F5 of the document's section 3), by hand on 2026-12-29: both open with the default
   passcode and are refused with one character changed. `--verify`: F4 205 of 207 blocks (the other two are the superblock, which has
   its own digest, and the zero block no inode uses), F5 28 of 28.

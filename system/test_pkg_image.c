@@ -45,7 +45,7 @@ enum hurt {   /* what is changed before the digests above it are made */
 	H_NAME_NUL, H_NAME_DOTS, H_NAME_EMPTY, H_NAME_LONG, H_TWICE, H_LOOP, H_KIND, H_MODE, H_BLOCK_PAST, H_BLOCK_SUPER,
 	H_IND_PAST, H_L2_PAST, H_SIZE_MAX, H_SIZE_OVER, H_BLOCKS_MAX, H_DEEP, H_RUN, H_NO_DATA, H_COUNT_0,
 	H_COUNT_MAX, H_TABLE_PAST, H_TABLE_2, H_SUPER_ROOT, H_BLOCK_SIZE, H_MODE_64, H_VERSION, H_PFS_MAGIC, H_ENTRY_40A,
-	H_40A_SHORT, H_40A_GONE, H_KEYS_GONE, H_KEYS_FLAG, H_KEYS_TWICE, H_KEYS_ID, H_NOISE,
+	H_40A_SHORT, H_40A_GONE, H_FOLDER_LONG, H_CLAIM, H_SAME_BLOCK, H_OTHER_TWEAK, H_KEYS_SHORT, H_KEYS_GONE, H_KEYS_FLAG, H_KEYS_TWICE, H_KEYS_ID, H_NOISE,
 	H_OK_FULL, H_OK_FULL8, H_OK_TWO      /* unusual and right: these must open */
 };
 struct w {
@@ -206,7 +206,7 @@ static void entries(struct w *w)
 	memcpy(h + 0x40, ID, 36);
 	b64(h + 0x408, w->new_crypt ? 0xA0000000000003CCull : 0x80000000000003CCull);
 	b64(h + 0x410, w->base), b64(h + 0x418, (uint64_t)w->n * B), b64(h + 0x430, w->size);
-	b32(t, w->hurt == H_KEYS_GONE ? 0x11 : 0x10), b32(t + 8, w->hurt == H_KEYS_FLAG ? 1u << 31 : 0), b32(t + 16, 0x2100), b32(t + 20, 0x800);
+	b32(t, w->hurt == H_KEYS_GONE ? 0x11 : 0x10), b32(t + 8, w->hurt == H_KEYS_FLAG ? 1u << 31 : 0), b32(t + 16, 0x2100), b32(t + 20, w->hurt == H_KEYS_SHORT ? 0xFF : 0x800);
 	b32(t + 32, w->hurt == H_KEYS_TWICE ? 0x10 : 0x1000), b32(t + 48, 0x2100), b32(t + 52, 0x800);
 	b32(t + 64, w->hurt == H_40A_GONE ? 0x40B : 0x40A), b32(t + 80, 0x2A00), b32(t + 84, size40a);
 	b32(h + 0x10, count), h[0x17] = (uint8_t)count;
@@ -328,7 +328,7 @@ static void build(struct w *w)
 	case H_OK_FULL: fill(u, at, B); break;
 	case H_OK_FULL8: fill(u, at, B - 8); break;
 	case H_ROW_SIZE: p32(u + img + 12, 40); break;
-	case H_ROW_LEN: p32(u + img + 8, 0xFFFFFFF0); break;      /* + 17 wraps to 1: a row of 8 */
+	case H_ROW_LEN: p32(u + img + 8, 0xFFFFFFF0), p32(u + img + 12, 8); break;      /* + 17 wraps to 1: a row of 8 */
 	case H_ROW_TYPE: p32(u + img + 4, 6); break;
 	case H_ROW_TAIL: fill(u, at, B - 8), u[B - 1] = 1; break;
 	case H_NAME_SLASH: u[img + 16 + 3] = '/'; break;
@@ -354,6 +354,10 @@ static void build(struct w *w)
 		point(w, inode(w, 4, 0x8000 | 0555, 1120, 1) + 0x64, w->layout);
 	switch (x) {
 	case H_OK_TWO: point(w, inode(w, 2, 0x4000 | 0555, 2 * B, 2) + 0x64 + 36, second); break;
+	case H_FOLDER_LONG: p32(i0 + 2 * 0x2C8 + 0x60, 17); break;
+	case H_CLAIM: p32(i0 + 0x2C8 + 0x60, w->n - 5); break;
+	case H_SAME_BLOCK: p32(f + 0x64 + 36 + 32, data_at(w, 0)); break;      /* block 0 again, with block 1's digest */
+	case H_OTHER_TWEAK: memcpy(i0 + 0x2C8 + 0x64, f + 0x64, 36); break;    /* the path table names a block of the data */
 	case H_DEEP: p32(f + 0x60, 12 + PB + PB * PB + 1); break;
 	case H_MODE: p16(i0 + 2 * 0x2C8, 0xA000); break;
 	case H_BLOCK_PAST: p32(i0 + 2 * 0x2C8 + 0x64 + 32, w->n); break;
@@ -615,6 +619,8 @@ static void hostile(void)
 		{ H_MODE_64, PKG_FORM, "64-bit inodes", 0 },
 		{ H_VERSION, PKG_VERSION, "image version 3", 0 },
 		{ H_PFS_MAGIC, PKG_NO_SUPER, "no superblock magic", 0 },
+		{ H_CLAIM, PKG_INODE_SIZE_BAD, "inodes that claim more blocks than the image has", 0 },
+		{ H_KEYS_SHORT, PKG_ENTRY_KEYS, "entry 0x10 too short for its digests", 0 },
 		{ H_KEYS_GONE, PKG_ENTRY_KEYS, "no entry 0x10", 0 },
 		{ H_KEYS_FLAG, PKG_ENTRY_KEYS, "entry 0x10 marked encrypted", 0 },
 		{ H_KEYS_TWICE, PKG_ENTRY_KEYS, "entry 0x10 twice", 0 },
@@ -645,6 +651,22 @@ static void hostile(void)
 	build(&deep);
 	refuses("hostile", &deep, NULL, PKG_DEEP, "more blocks than double indirect reaches");
 	unbuild(&deep);
+	struct w folder = { .ndata = 14, .hurt = H_FOLDER_LONG, .extra = 40 };     /* so that the claim alone would pass */
+	build(&folder);
+	refuses("hostile", &folder, NULL, PKG_INODE_SIZE_BAD, "a folder of 17 blocks");
+	unbuild(&folder);
+	/* the block just read, asked for again with another digest, or as a block of the other kind (PS5: another tweak) */
+	for (int i = 0; i < 3; i++) {
+		struct w v = { .ps5 = i > 0, .ndata = 14, .hurt = i < 2 ? H_SAME_BLOCK : H_OTHER_TWEAK };
+		struct pkg_err x;
+		uint8_t c[8];
+		build(&v);
+		struct pkg_image *vi = open_w(&v, NULL, &x);
+		struct pkg_reader *vr = vi ? pkg_reader_new(vi) : NULL;
+		expect("hostile", vr && pkg_read(vr, vi->data, 0, c, 8, &x) == 8 && pkg_read(vr, i < 2 ? vi->data : 1, i < 2 ? B : 0, c, 8, &x) < 0 &&
+		       x.why == PKG_BLOCK_DIGEST, "%s: the cached block given %s", label(&v), i < 2 ? "for another digest" : "for another tweak");
+		pkg_reader_free(vr), pkg_close(vi), unbuild(&v);
+	}
 	/* a pointer inside an indirect block: seen when it is read */
 	struct w w = { .ndata = 14, .hurt = H_IND_PAST };
 	struct pkg_err e;
