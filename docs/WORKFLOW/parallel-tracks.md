@@ -26,6 +26,7 @@ added 2026-11-10.)
 | The screen of that update, the UI track's work in a folder of its own on the public history (since 2026-12-29, from `main`; the contract: `shell/UPDATE-USB-UI.md`) | `D:\BC-250\Project Ariel-usb-update-ui` | `track/usb-update-ui` | `next_prompt-usb-update-ui.md` |
 | The release build on GitHub, faster and smaller: the compiler made once, caches from `main`, KVM, no leftovers (since 2026-12-29; approved by the author 2026-12-28) | `D:\BC-250\Project Ariel-release-build` | `track/release-build` | `next_prompt-release-build.md` |
 | Frame generation: what it needs on this board and whether to do it, up to a proposal; nothing implemented in the product before the author approves it (since 2026-12-29, `TODO/frame-gen.md`) | `D:\BC-250\Project Ariel-frame-gen` | `track/frame-gen` | `next_prompt-frame-gen.md` |
+| PS4 compatibility: what title P, a PS4 title, needs to run on this board and whether the PS5's way exists on gfx1013, up to a proposal; nothing implemented in the product before the author approves it (since 2026-12-29, `TODO/ps4-compat.md`) | `D:\BC-250\Project Ariel-ps4-compat` | `track/ps4-compat` | `next_prompt-ps4-compat.md` |
 
 ### Rules for every track
 

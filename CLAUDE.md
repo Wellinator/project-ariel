@@ -65,6 +65,8 @@ unmodified (Ariel's own loader and libraries, no conversion).
     `D:\BC-250\Project Ariel-frame-gen` on `track/frame-gen` (hand-off `next_prompt-frame-gen.md` there).
     The title J track (the first title installed from a package, opened 2026-12-29) works in
     `D:\BC-250\Project Ariel-title-j` on `track/title-j` (hand-off `next_prompt-title-j.md` there).
+    The PS4 compatibility track (title P, a PS4 title: an analysis up to a proposal, no product code before its approval, opened 2026-12-29) works in
+    `D:\BC-250\Project Ariel-ps4-compat` on `track/ps4-compat` (hand-off `next_prompt-ps4-compat.md` there).
     **Nothing is implemented on `main`** (the author, 2026-12-28): each feature has its own folder and
     branch; `main` receives landings, the release's steps and records of decisions.
     **Every track, present or future**
