@@ -43,14 +43,14 @@ unmodified (Ariel's own loader and libraries, no conversion).
     `next_prompt-site.md`); the title E track (opened 2026-11-22 in
     `D:\BC-250\Project Ariel-title-e` on `title-e`) landed and closed on 2026-12-07: its open
     items went to `main`, the UI track and the author
-    (`TODO/part3-storage-coverage-title-e.md`); the title D track (opened 2026-11-24) works in `D:\BC-250\Project Ariel-title-d` on
-    `title-d` (hand-off `next_prompt-title-d.md` there); the title F track (opened 2026-11-24)
+    (`TODO/part3-storage-coverage-title-e.md`); the title D track (opened 2026-11-24) landed and was closed by the author on 2026-12-29
+    (`TODO/part3-title-d.md`), its folder deleted; the title F track (opened 2026-11-24)
     works in `D:\BC-250\Project Ariel-title-f` on `title-f` (hand-off `next_prompt-title-f.md`
     there; paused 2026-12-16, resumed 2026-12-18, libSceAgcDriver claimed again);
     the title G track (opened 2026-12-16, paused the same day) was closed by the author on 2026-12-28, none of
     its library code landed: the branch is kept as a record only (`TODO/part3-title-g-closed.md`);
-    the title I track (hardware ray tracing, opened 2026-12-23) works in
-    `D:\BC-250\Project Ariel-title-i` on `title-i` (hand-off `next_prompt-title-i.md` there);
+    the title I track (hardware ray tracing, opened 2026-12-23) landed and was closed on 2026-12-29
+    (`TODO/part3-title-i.md`), its folder deleted; what is open in either gets a new folder from `main`;
     the power track (the GPU clock the PS5's way, opened 2026-11-26) works in
     `D:\BC-250\Project Ariel-power` on `power` (hand-off `next_prompt-power.md` there); its sub-track for the automatic
     clock (S9, opened 2026-12-14) works in
@@ -62,6 +62,10 @@ unmodified (Ariel's own loader and libraries, no conversion).
     **All graphical interface work, of any track, is done and reviewed on the UI track** (the author, 2026-12-29); each track keeps its logic.
     The release build track (GitHub's build faster and smaller, opened 2026-12-29) works in
     `D:\BC-250\Project Ariel-release-build` on `track/release-build` (hand-off `next_prompt-release-build.md` there).
+    The frame generation track (an investigation up to a proposal, no product code before its approval, opened 2026-12-29) works in
+    `D:\BC-250\Project Ariel-frame-gen` on `track/frame-gen` (hand-off `next_prompt-frame-gen.md` there).
+    The title J track (the first title installed from a package, opened 2026-12-29) works in
+    `D:\BC-250\Project Ariel-title-j` on `track/title-j` (hand-off `next_prompt-title-j.md` there).
     **Nothing is implemented on `main`** (the author, 2026-12-28): each feature has its own folder and
     branch; `main` receives landings, the release's steps and records of decisions.
     **Every track, present or future**

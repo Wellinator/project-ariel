@@ -110,11 +110,11 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part III, title D (a large open
               above a size threshold of its sound engine and reads the result back as the
               bus's sound; smaller mixes are mixed on the CPU. Accepted by the author 2026-12-28 as a
               recorded deviation (`docs/DECISIONS.md`)
-        - [ ] The panner's jobs computed on a system thread (2026-12-28): in play the title
+        - [x] The panner's jobs computed on a system thread (2026-12-28): in play the title
               stopped after 927 s at its first mix over the threshold (168 sources to 8
               channels). The arithmetic is the title's own CPU mix's
-              (`research/libSceAcm-spec.md`, "What the panner computes"). Reviewed; full system check 88 of 88. Open: the author's
-              play past that point, and a PS5 measurement by a collaborator
+              (`research/libSceAcm-spec.md`, "What the panner computes"). Reviewed; full system check 88 of 88. The
+              author played 2623 s with no trap (2026-12-29). Still welcome: a PS5 measurement by a collaborator
               (`research/libSceAcm-console-check.md`)
         - [x] With that (2026-11-22, headless, 240 s, no `refused` line, no kernel message): its
               sound engine's threads start and the first import nothing provides is
