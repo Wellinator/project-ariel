@@ -323,6 +323,9 @@ __pycache__/
 /system/test_gpu_clock*.log
 /system/test_build_stamp
 /system/test_build_stamp*.log
+/system/pkg_outer
+/system/test_pkg_image
+/system/test_pkg_image.log
 /system/test_kmem
 /system/test_kmem.log
 /system/test_trap

@@ -1,7 +1,8 @@
 # The encrypted image (PFS) of community packages: how to open it
 
 What a reader needs to open the image inside a package made by the community's tools: PS4 "FPKG", and PS5
-fake-signed and debug packages. Research of 2026-12-29; no product code exists yet. The container around the
+fake-signed and debug packages. Research of 2026-12-29. The outer image's reader is `system/libs/pkg_image.c` (step P3,
+same day; use and limits in `tools/pkg/README.md`); nothing reads the inner image yet. The container around the
 image (header, entry table) is in `research/pkg-install.md`, section 3. All offsets are bytes.
 
 ## 1. The short answer
@@ -190,7 +191,8 @@ Which tool made them and with which passcode: **not known**, and not tried.
 
 1. First block: byte `0x05` is `0x80` → refuse, store package. Magic `\x7FLIH` → refuse, update of changed blocks.
 2. PS5 and the marker at superblock `+0x370` → read in clear.
-3. Mode without bit `0x4` → read in clear.
+3. Mode without bit `0x4` → read in clear. On PS4 the passcode is still needed, for the digests: they are HMACs with
+   the sign key (section 5). The reader refuses such an image when digest 1 does not match.
 4. Digest 1 matches the default passcode → decrypt.
 5. Otherwise ask for a passcode, check digest 1 → decrypt; if none is given or it fails → refuse
    (`encrypted-image`).
@@ -222,7 +224,8 @@ All numbers are LE. Block size is `0x10000` in every file seen; a reader checks 
 **ICV:** over superblock bytes `0x000` to `0x5A0`, with `0x380` to `0x3A0` set to zero. PS4: HMAC-SHA256 with the sign
 key. PS5: SHA3-256, no key `[T]` for both.
 
-**Super root:** inode 0 in both test files. OR reads its number from `0x48`; LOP writes zero there.
+**Super root:** inode 0 in both test files. OR reads its number from `0x48`; LOP writes zero there, and F4 and F5 have
+zero `[T]`. Ariel's reader refuses another value.
 
 ### 8.2 Inodes
 
@@ -360,7 +363,7 @@ Run in this order; each one stops the open with its own reason.
 | 2 | ICV | the superblock is whole; on PS4 also the sign key | yes | integrity only |
 | 3 | digest of the inode table's block, superblock `0xB8` | cipher, key order, tweak rule | yes | yes |
 | 4 | digest of each block when it is read (inode or indirect block) | that block | yes | yes |
-| 5 | entry `0x40A`: SHA3-256 of each 64 KiB block of the clear image, each digest with its **bytes reversed** | every block, no inode needed | no | yes |
+| 5 | entry `0x40A`: SHA3-256 of each 64 KiB block of the clear image, each digest with its **bytes reversed**; one per block, from the entry's start, in block order, the superblock's included | every block, no inode needed | no | yes |
 | 6 | block walk ends at the declared size; every unpacked block has its exact length | the unpacking | PFSC, zlib checksum | block table |
 | 7 | inner superblock's magic; `uroot` found; every file in range | the inner image | yes | yes |
 | 8 | test packages only: SHA-256 of each file against its source | everything | yes | yes |
@@ -373,7 +376,7 @@ PS4 also has key-free digests: container `0x440` = SHA-256 of the whole stored i
 
 | Change | Must fail at |
 |---|---|
-| one passcode character `T` | 1; if forced past it, 3 |
+| one passcode character `T` | 1; if forced past it, 2 on PS4 (the sign key is wrong too), 3 on PS5 |
 | tweak and data keys swapped (PS5 `T`) | 3 |
 | PS5: bit 47 left out `T` | 3 |
 | PS4: the "new crypt" step applied when its bit is clear `T` | 2, 3 |
@@ -438,7 +441,7 @@ were Kraken-packed too, so a reader without it opens only packages stored throug
 | Whether real packages use array types PPT's decoder refuses | not known | count unsupported blocks over a whole package |
 | PS4 zlib blocks | 2 sources | a PFSC of our own with stored, zlib and zero blocks |
 | "New crypt" on PS4 | 1 source, 1 real package by AL | a package with the flag: checks 2 and 3; then the same with the step left out |
-| Double indirect blocks | 2 sources | an outer file over 114 MiB: check 4 on every block |
+| Double indirect blocks | 2 sources; the reader passes on an image our own test writes, from this same document | an outer file over 114 MiB: check 4 on every block |
 | Superblock's place of an inode table over one block | LOP writes these pointers 36 bytes apart, the 64-bit form is 40; PPT reads other places | an outer image with over 92 inodes. Not expected with 4 or 5 inodes |
 | Folder over 64 KiB | sources differ | an inner image with 3,000 files in a folder: all listed |
 | Clear PS5 image | LP, KS, PU, AL | an Alembic or LP 3 package: check 5 with no decryption |

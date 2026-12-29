@@ -183,7 +183,7 @@ Only Package Installer is in the first version. The other stock entries of the P
 | P0 | Worktree, branch `track/pkg`, hand-off, table row | done 2026-12-28 |
 | P1 | Cite the formats, licences included; list the files of one disk image, read only | every field used has a source or is marked observed |
 | P2 | The reader on the PC (`tools/pkg/`): header, kind, name, icon, verdict | the ten files give the table above; controls: wrong magic, cut table, entry past the end, each refused |
-| P3 | Open the image of a community package, PS4 and PS5 | the opened image has a valid file table; controls: a wrong key and a store-marked header, each refused |
+| P3 | (the outer image: `system/libs/pkg_image.c`, 2026-12-29, `tools/pkg/README.md`; open: what `pfs_image.dat` holds) Open the image of a community package, PS4 and PS5 | the opened image has a valid file table; controls: a wrong key and a store-marked header, each refused |
 | P4a | (P4a-1, `image-mount`, P4a-2, the shutdown unmounts them, and P4a-3, `ariel_copy install` and the title's start and end: 2026-12-28; open: the screen, the Installation Location setting and the board; `os/README/storage/disk-images.md`) An exFAT disk image: copied whole, mounted read only when the title runs (loop device) | an image made for the test: the mounted tree equals its listing and sizes; control: a cut image refused |
 | P4b | The package image (clear, or opened by P3): walk and read in place, under `/app0` | a package made for the test; control: a damaged inode refused |
 | P5 | This proposal approved | the author |
