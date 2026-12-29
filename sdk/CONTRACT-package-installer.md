@@ -14,7 +14,7 @@ Names, sizes and titles in the examples are invented.
 | `ariel_copy install <file> <storage>` for an exFAT image | done, reviewed; never run on the board |
 | The same for a `.pkg` | being tested; then its review |
 | The mount when the title starts | done; the review's fix is being tested; needs an image with FUSE |
-| The list, `launcher/pkg_list.h` | written and tested on the PC; in review; not wired in the launcher |
+| The list, `launcher/pkg_list.h` | written, reviewed and corrected, tested on the PC; not wired in the launcher |
 | `launcher/pkg_queue.h` (the queue), the Installation Location setting | **not written**: the names and fields below are the plan. The UI can start from them with a stand-in; a change is told to the UI track before it is made |
 | Add-ons, then updates | after the first version |
 
@@ -184,7 +184,8 @@ Other states of the page to draw:
 
 The list is in `shell/launcher/pkg_list.h` and `pkg_look.h`, which are the truth for its fields: `struct pkg_view` (the sources, the one shown, the rows
 in order, how many are still `reading`), one `struct pkg_row` per file, the icon's picture on request at the side the drawing asks for, and the focus that
-follows its file. No drive is touched on the menu's thread.
+follows its file. No drive is touched on the menu's thread. What a view points at
+is good until the next `pkg_list_turn`, `pkg_list_show` or `pkg_list_stop`. A row's `io` is the number of the `io` text; a file's name can take 765 bytes.
 
 **Not written yet**, for the queue and the setting:
 
