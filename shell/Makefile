@@ -325,8 +325,15 @@ about_data_test: about_data_test.c launcher/about.h
 	for c in $(ABOUT_CTLS); do $(CC) $(CFLAGS) -Wno-format-truncation -DABOUT_DATA_CTL=$$c -o about_data_test_c$$c $< || exit 1; done
 
 # -Wno-format-truncation: its paths are bounded at its start (the root and the title folder, main())
-ariel_copy: ariel_copy.c launcher/register.h launcher/slow_at.h launcher/title_exe.h launcher/place.h launcher/param.h
+ariel_copy: ariel_copy.c ../system/libs/pkg_check.h launcher/register.h launcher/slow_at.h launcher/title_exe.h launcher/place.h launcher/param.h
 	$(CC) $(CFLAGS) -Wno-format-truncation -o $@ $<
+
+# copy_test.sh section 13: the packages it installs (os/image/pkg-make.c), and pkg-check, which ariel_copy runs
+PKG_MAKE_SRC := ../os/image/pkg-make.c ../system/test_kraken.c ../system/libs/pkg_files.c ../system/libs/pkg_image.c ../system/libs/kraken.c
+pkg-make: $(PKG_MAKE_SRC) ../system/test_pkg_files.c ../system/test_pkg_writer.h $(wildcard ../system/libs/pkg_*.h) ../system/libs/kraken.h
+	$(CC) -O2 -std=gnu11 -DPKGF_CONTROLS -DKRAKEN_CONTROLS -DTEST_KRAKEN_ENCODER -I../system -I../system/libs -o $@ $(PKG_MAKE_SRC) $(shell pkg-config --libs libcrypto) -lz -lpthread
+../system/pkg-check: FORCE
+	$(MAKE) --no-print-directory -C ../system pkg-check
 
 # The error report (sdk/PROPOSAL-error-reports.md step 1): the program, and its test build with the
 # controls of report_test.sh compiled in (ARIEL_REPORT_TEST_FAULT, never in the image's program).
@@ -386,7 +393,7 @@ reg_sched_test: reg_sched_test.c launcher/register.h launcher/slow_at.h launcher
 	for m in 1 2 3 4 5 6; do $(CC) $(CFLAGS) -DREG_SCHED_MUTATION=$$m -o reg_sched_test_m$$m $< || exit 1; done
 
 # The programs read their files relative to the repository root, as on the board.
-check: all
+check: all pkg-make ../system/pkg-check
 	./pad_test
 	./pad_sony_test
 	$(MAKE) --no-print-directory check-pad-sdl
@@ -573,7 +580,7 @@ menu_test: menu_test.c hint_judge.h launcher/home_menu.h launcher/notif_list.h l
 	$(CC) $(CFLAGS) -o $@ $< -lz -lm
 
 clean:
-	$(RM) $(PROGS) reg_sched_test_m1 reg_sched_test_m2 reg_sched_test_m3 reg_sched_test_m4 reg_sched_test_m5 reg_sched_test_m6 about_data_test_c1 about_data_test_c2 about_data_test_c4 about_data_test_c8 about_data_test_c16 about_data_test_c32 about_data_test_c64 about_data_test_c128 about_data_test_c256 about_data_test_c512 about_data_test_c1024 pad_ctl_test_m1 pad_ctl_test_m2 pad_ctl_test_m3 pad_ctl_test_m4 pad_ctl_test_m6 pad_ctl_test_m7 pad_ctl_test_m8 pad_ctl_test_m9 pad_sdl_test_m1 pad_sdl_test_m2 pad_sdl_test_m3 pad_sdl_test_m4 pad_sdl_test_m5 pad_sdl_test_m6 pad_sdl_test_m7 pad_sdl_test_m8 pad_sdl_test_m9 pad_sdl_test_m10 $(BLOBS) font/ui.r8 font/hud.r8
+	$(RM) $(PROGS) pkg-make reg_sched_test_m1 reg_sched_test_m2 reg_sched_test_m3 reg_sched_test_m4 reg_sched_test_m5 reg_sched_test_m6 about_data_test_c1 about_data_test_c2 about_data_test_c4 about_data_test_c8 about_data_test_c16 about_data_test_c32 about_data_test_c64 about_data_test_c128 about_data_test_c256 about_data_test_c512 about_data_test_c1024 pad_ctl_test_m1 pad_ctl_test_m2 pad_ctl_test_m3 pad_ctl_test_m4 pad_ctl_test_m6 pad_ctl_test_m7 pad_ctl_test_m8 pad_ctl_test_m9 pad_sdl_test_m1 pad_sdl_test_m2 pad_sdl_test_m3 pad_sdl_test_m4 pad_sdl_test_m5 pad_sdl_test_m6 pad_sdl_test_m7 pad_sdl_test_m8 pad_sdl_test_m9 pad_sdl_test_m10 $(BLOBS) font/ui.r8 font/hud.r8
 
 FORCE:
 

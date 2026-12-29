@@ -2967,7 +2967,7 @@ ariel_copy [--root R] [--usb-write P] [--ext1-write E] copy   <title folder> con
 ariel_copy [--root R] [--usb-write P] [--ext1-write E] move   <title folder> console|usb<N>|ext1
 ariel_copy [--root R] [--usb-write P] [--ext1-write E] delete <title folder>
 ariel_copy [--root R] nested <title folder>
-ariel_copy [--root R] [--usb-write P] [--ext1-write E] [--image-mount M] install <image file> console|usb<N>|ext1
+ariel_copy [--root R] [--usb-write P] [--ext1-write E] [--image-mount M] [--pkg-check C] [--passcode W] install <image or package file> console|usb<N>|ext1
 ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
 ```
 
@@ -2981,6 +2981,17 @@ ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
   `sce_sys`. Same staging, checks, flushes, cancel and end as a copy; the source is kept, and may be on the target's own
   storage. `app.exfat` stands for `eboot.bin` wherever this program and the launcher look for one
   (`launcher/title_exe.h`). What is around it: `os/README/storage/disk-images.md`.
+- **`install` of a package** (since 2026-12-29, P4c): the same with a community `.pkg`, PS4 or PS5, kept whole as `app.pkg`.
+  In a folder with more than one of them the order is `eboot.bin`, `app.pkg`, `app.exfat`. This program is root and
+  never looks inside a package: `pkg-check` (`system/pkg_check.c`) does, with no rights. It opens both of the package's images before
+  anything is written, gives the files directly in `sce_sys` (the image's, then the container's; a PS4 title gets a
+  `param.json` made from its `param.sfo`), checks each 64 KiB block of the image against its digest from the memory the copy
+  goes through, and at the end opens the copy, which must have the same digests and metadata. A PS4 image's superblock (it
+  has its own digest) and the blocks no file uses have none and are not checked, nor are bytes outside the image that no one reads.
+  A PS4 title is listed with `lib_title.ps4` set and its start is refused with "Ariel cannot run PS4 titles yet", in the launcher's notice.
+- **`--passcode`** (32 ASCII characters, `install` only): tried when the community's own does not open the package, and then
+  kept beside it as `app.passcode`, mode 0600 (a FAT or exFAT drive keeps no modes). **`pkg-mount` does not read it yet**,
+  so such a title is installed and its start is refused (`encrypted-image`).
 - **How it copies:** into `.copy-<titleId>` on the target (the library and the scanner skip names
   starting with `.`), each file's length compared with the source's right after it is written
   (`fstat`), then one `rename` to the final name. On console storage a link of that name (the title
@@ -3127,7 +3138,7 @@ ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
 | `progress <bytes done> <bytes total> <file, relative to the title folder>` | at most one each 100 ms while copying, and `progress <total> <total> -` at its end |
 | `swept <path>` | a leftover removed |
 | `root <path>`, `nested <titleId or -> <path>` | `nested` only: the folder is a registration root; a game inside |
-| `why <text>` | the drive's helper (`usb-write`, `ext1-write`) refused: its last stderr line, before the end line (since 2026-12-23) |
+| `why <text>` | a helper (`usb-write`, `ext1-write`, `image-mount`, `pkg-check`) refused: its last stderr line, before the end line (since 2026-12-23) |
 | `end <status> [detail]` | last, always |
 
 | Status | Exit | Meaning |
@@ -3147,8 +3158,9 @@ ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
 | `too-large-for-fat32 <file>` | 1 | a file of 4 GiB or more for a FAT target (`fs/fat/inode.c:1663`, `s_maxbytes = 0xffffffff`, Linux 6.18.62) |
 | `no-space <needed> <free> [console]` | 1 | bytes, the files rounded up to the target's block size; with `console`, it is console storage that has no room for the record, whatever the target (the launcher's toast names it) |
 | `unsupported <file>` | 1 | a copy or a move: not a regular file or a directory (a link, a device); a delete or a move: a mount point at or inside the folder |
-| `unknown-format` | 1 | `install`: not an exFAT image |
-| `damaged` | 1 | `install`: the image is cut, or the kernel refuses its file system (the reason in `why`) |
+| `unknown-format` | 1 | `install`: neither an exFAT image nor a package Ariel knows |
+| `damaged` | 1 | `install`: the image or package is cut, the kernel refuses its file system, or a block of the package is not what its digest says, before the copy or in its middle (the reason in `why`) |
+| `encrypted-store`, `encrypted-image`, `incomplete-split`, `update-not-supported`, `add-on-not-supported` | 1 | `install`: a package Ariel does not install, before anything is written (`sdk/PROPOSAL-pkg-install.md`, "The state contract") |
 | `source-gone` | 1 | `install`: no such file; a read failed and the title's `eboot.bin` is no longer there (a drive pulled) |
 | `cancelled` | 1 | a signal |
 | `io <errno> <what>` | 1 | anything else |

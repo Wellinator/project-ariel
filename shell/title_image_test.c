@@ -2,6 +2,9 @@
 /*
  * Project Ariel - a title installed as a disk image, on the CPU (sdk/PROPOSAL-pkg-install.md step P4a-3).
  *
+ * A package, app.pkg (step P4c), is judged beside the image: the order when a folder has more than one of the three, and a PS4
+ * one, listed with its state "cannot run yet" and refused at the start before any program is called.
+ *
  * 1. launcher/title_exe.h and its readers: a folder with app.exfat and sce_sys is a title for the library (lib_scan), the
  *    registration (reg_app) and Storage's list (dmg_why: nothing wrong); the library's signature changes with the image.
  *    Controls: the same folder with neither file is none of these; an eboot.bin beside the image wins; a folder of that
@@ -98,6 +101,28 @@ int main(void)
 	expect(s0 != s1 && s1 != s2 && s0 != s2, "the library's signature changes with the image, and when it is gone");
 	put("app/PPSA00001/app.exfat", "image", 0644);
 
+	/* a package: the same readers; a PS4 one's state */
+	put("pk/PPSA00011/app.pkg", "\x7f" "FIH, a package", 0644);
+	put("pk/PPSA00011/sce_sys/param.json", PARAM("PPSA00011"), 0644);
+	put("pk/CUSA00012/app.pkg", "\x7f" "CNT, a package", 0644);
+	put("pk/CUSA00012/sce_sys/param.json", PARAM("CUSA00012"), 0644);
+	put("pk/CUSA00012/sce_sys/param.sfo", "sfo", 0644);
+	put("pk/PPSA00013/app.pkg", "\x7f" "CNT", 0644);
+	put("pk/PPSA00013/eboot.bin", "code", 0644);
+	put("pk/PPSA00013/sce_sys/param.json", PARAM("PPSA00013"), 0644);
+	static struct lib_title pk[8];
+	expect(lib_scan(at("pk"), &g, pk, 8) == 3 && !strcmp(pk[0].id, "CUSA00012") && pk[0].ps4 && !strcmp(pk[1].id, "PPSA00011") && !pk[1].ps4 && !pk[2].ps4,
+	       "packages listed; \"cannot run yet\" is the PS4 one's alone, not a folder's with an eboot.bin beside it");
+	expect(reg_app(at("pk/PPSA00011"), id, sizeof id) == 1 && reg_app(at("pk/CUSA00012"), id, sizeof id) == 1 && !strcmp(id, "CUSA00012") &&
+	       !dmg_why(at("pk/PPSA00011"), true) && !dmg_why(at("pk/CUSA00012"), true), "registered, and not damaged");
+	expect(!strcmp(title_exe_name(at("pk/PPSA00013")), TITLE_EXE), "an eboot.bin beside a package wins");
+	put("pk/PPSA00011/app.exfat", "image", 0644);
+	expect(!strcmp(title_exe_name(at("pk/PPSA00011")), TITLE_PACKAGE), "a package beside an image wins");
+	const uint64_t p0 = lib_signature(at("pk"));
+	put("pk/PPSA00011/app.pkg", "\x7f" "FIH, another package", 0644);
+	expect(p0 != lib_signature(at("pk")), "the library's signature changes with the package");
+	unlink(at("pk/PPSA00011/app.exfat"));
+
 	/* the stand-in: $busy unmounts say "in use" first; the image's text "bad": refused; "stuck": never ends */
 	char prog[2048];
 	snprintf(prog, sizeof prog, "#!/bin/sh\nT=%s\necho \"$*\" >> $T/calls\n"
@@ -126,6 +151,13 @@ int main(void)
 	unlink(at("calls"));
 	up = title_image_up(&m, at("app/PPSA00003"), "PPSA00003", run, sizeof run, why, sizeof why);
 	expect(up && !strcmp(run, at("app/PPSA00003")) && !m.name[0] && calls(""), "control: a plain folder runs from itself, nothing called");
+	up = title_image_up(&m, at("pk/PPSA00011"), "PPSA00011", run, sizeof run, why, sizeof why);
+	snprintf(want, sizeof want, "%s/pk/PPSA00011/app.pkg PPSA00011\n", top);
+	expect(up && calls(want), "a package's start mounts app.pkg");
+	title_image_down(&m);
+	expect(calls("-u PPSA00011\n"), "and its end unmounts it");
+	up = title_image_up(&m, at("pk/CUSA00012"), "CUSA00012", run, sizeof run, why, sizeof why);
+	expect(!up && !m.name[0] && !strcmp(why, TITLE_PS4_WHY) && calls(""), "a PS4 title: refused with its reason, nothing called");
 	put("app/PPSA00001/app.exfat", "bad", 0644);
 	up = title_image_up(&m, at("app/PPSA00001"), "PPSA00001", run, sizeof run, why, sizeof why);
 	expect(!up && !m.name[0] && !strcmp(why, "the image is cut"), "a refused image: no start, its reason");

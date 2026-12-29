@@ -93,6 +93,19 @@ int64_t pkg_read(struct pkg_reader *rd, uint32_t e, uint64_t off, void *buf, siz
  * (check 4); PS4, every block a file or folder uses (check 4). *checked: how many different blocks. */
 bool pkg_verify(const struct pkg_image *im, uint32_t *checked, struct pkg_err *err);
 
+/* For a copy that checks each block of the image as its bytes pass, in any order: every block's digest, read once from the
+ * package (32 bytes a block kept), so that nothing is read twice. One thread. The pkg_image must outlive it. */
+struct pkg_map;
+struct pkg_map *pkg_map_new(const struct pkg_image *im, struct pkg_err *err);
+void pkg_map_free(struct pkg_map *m);
+/* Block n's PKG_BLOCK bytes as they are in the file, which are overwritten. false: not what the package says. A block
+ * no digest covers (pkg_map_has false) is let pass: PS4 only, the superblock, which has its own, and a block that no file or
+ * folder uses. */
+bool pkg_map_block(struct pkg_map *m, uint32_t n, uint8_t *b, struct pkg_err *err);
+bool pkg_map_has(const struct pkg_map *m, uint32_t n);
+/* one value for all the digests: two packages with the same one have the same image */
+bool pkg_map_print(const struct pkg_map *m, uint8_t out[32]);
+
 #ifdef PKG_CONTROLS
 /* The test's switches, never in a program of the image: one rule of the format broken or one check left out. */
 enum { PKG_C_NO_CHECK1 = 1, PKG_C_NO_CHECK2 = 2, PKG_C_SWAP_KEYS = 4, PKG_C_NO_BIT47 = 8, PKG_C_NEW_CRYPT = 16,

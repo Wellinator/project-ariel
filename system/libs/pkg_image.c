@@ -454,8 +454,9 @@ static bool node(const struct pkg_image *im, uint32_t n, struct node *o, struct 
 	return true;
 }
 
-/* Block k of an inode, k < blocks (S 8.3): 12 direct, one indirect block, one double indirect */
-static const uint8_t *node_block(struct pkg_reader *rd, const struct node *o, uint32_t k, struct pkg_err *e)
+/* The pointer (digest, number) of block k of an inode, k < blocks (S 8.3): 12 direct, one indirect block, one double
+ * indirect. It lies in the inode table or in slot 1 */
+static const uint8_t *node_pointer(struct pkg_reader *rd, const struct node *o, uint32_t k, struct pkg_err *e)
 {
 	const uint8_t *p = o->i + 0x64;
 	if (k < 12) {
@@ -475,7 +476,12 @@ static const uint8_t *node_block(struct pkg_reader *rd, const struct node *o, ui
 			return NULL;
 		p += k % PER_BLOCK * 36;
 	}
-	return block(rd, 0, le32(p + 32), o->meta, p, PKG_BLOCK_DIGEST, e);
+	return p;
+}
+static const uint8_t *node_block(struct pkg_reader *rd, const struct node *o, uint32_t k, struct pkg_err *e)
+{
+	const uint8_t *const p = node_pointer(rd, o, k, e);
+	return p ? block(rd, 0, le32(p + 32), o->meta, p, PKG_BLOCK_DIGEST, e) : NULL;
 }
 
 /* ---- folders ---- */
@@ -682,5 +688,111 @@ bool pkg_verify(const struct pkg_image *im, uint32_t *checked, struct pkg_err *e
 out:
 	pkg_reader_free(rd);
 	free(seen);
+	return ok;
+}
+
+/* ---- a copy checked as its blocks pass ---- */
+
+struct pkg_map {
+	const struct pkg_image *im;
+	EVP_CIPHER_CTX *cx;
+	uint8_t *how, *digest;          /* for each block: enum how, and its digest's 32 bytes */
+};
+enum how { HOW_NONE, HOW_META, HOW_DATA, HOW_CLEAR };
+
+void pkg_map_free(struct pkg_map *m)
+{
+	if (!m)
+		return;
+	EVP_CIPHER_CTX_free(m->cx);
+	free(m->how), free(m->digest);
+	free(m);
+}
+
+struct pkg_map *pkg_map_new(const struct pkg_image *im, struct pkg_err *e)
+{
+	struct pkg_reader *const rd = pkg_reader_new(im);
+	struct pkg_map *const m = calloc(1, sizeof *m);
+	no(e, PKG_MEMORY, 0);
+	if (!rd || !m || !(m->how = calloc(im->nblocks, 1)) || !(m->digest = calloc(im->nblocks, 32)) || !(m->cx = EVP_CIPHER_CTX_new()) ||
+	    EVP_DecryptInit_ex(m->cx, EVP_aes_128_xts(), NULL, im->xts, NULL) != 1)
+		goto fail;
+	EVP_CIPHER_CTX_set_padding(m->cx, 0);
+	m->im = im;
+	if (im->ps5) {                  /* check 5's digests: every block has one, its bytes reversed (S 9) */
+		if (!get(&im->src, im->digests, m->digest, (size_t)im->nblocks * 32, e))
+			goto fail;
+		for (uint32_t n = 0; n < im->nblocks; n++) {
+			uint8_t *const d = m->digest + (size_t)n * 32;
+			for (int i = 0; i < 16; i++) {
+				const uint8_t t = d[i];
+				d[i] = d[31 - i], d[31 - i] = t;
+			}
+			m->how[n] = HOW_META;
+		}
+		m->how[im->super] = HOW_CLEAR;
+	} else {
+		m->how[im->table] = HOW_META;
+		memcpy(m->digest + (size_t)im->table * 32, im->table_digest, 32);
+	}
+	for (uint32_t i = 0; i < im->nent; i++) {
+		struct node o;
+		if (!open_node(im, i, &o, e))
+			goto fail;
+		/* its own indirect blocks too: they are read through slots 1 and 2, whose pointers are noted below */
+		for (uint32_t k = 0; k < o.blocks; k++) {
+			const uint8_t *const p = node_pointer(rd, &o, k, e);
+			if (!p)
+				goto fail;
+			for (int s = 0; s < 3; s++) {
+				const uint8_t *const want = s ? rd->slot[s].digest : p;
+				const uint32_t n = s ? rd->slot[s].block : le32(p + 32);
+				if (s && (k < 12 || n == NO_BLOCK || (s == 2 && k < 12 + PER_BLOCK)))
+					continue;
+				if (n >= im->nblocks || n == im->super) {
+					no(e, PKG_BLOCK_NUMBER, n);
+					goto fail;
+				}
+				uint8_t *const d = m->digest + (size_t)n * 32;
+				if (m->how[n] != HOW_NONE && memcmp(d, want, 32)) {
+					no(e, PKG_BLOCK_DIGEST, n);
+					goto fail;
+				}
+				memcpy(d, want, 32);
+				m->how[n] = s || o.meta ? HOW_META : HOW_DATA;
+			}
+		}
+	}
+	pkg_reader_free(rd);
+	no(e, PKG_OK, 0);
+	return m;
+fail:
+	pkg_reader_free(rd);
+	pkg_map_free(m);
+	return NULL;
+}
+
+bool pkg_map_has(const struct pkg_map *m, uint32_t n) { return n < m->im->nblocks && m->how[n] != HOW_NONE; }
+
+bool pkg_map_block(struct pkg_map *m, uint32_t n, uint8_t *b, struct pkg_err *e)
+{
+	uint8_t d[32];
+	no(e, PKG_OK, 0);
+	if (n >= m->im->nblocks)
+		return no(e, PKG_BLOCK_NUMBER, n);
+	if (!pkg_map_has(m, n))
+		return true;
+	if ((m->im->encrypted && m->how[n] != HOW_CLEAR && !decrypt(m->im, m->cx, b, n, m->how[n] == HOW_META)) ||
+	    !block_hash(m->im, b, PKG_BLOCK, d))
+		return no(e, PKG_CRYPTO, n);
+	return !memcmp(d, m->digest + (size_t)n * 32, 32) || CONTROL(PKG_C_NO_CHECK4) || no(e, m->im->ps5 ? PKG_IMAGE_DIGEST : PKG_BLOCK_DIGEST, n);
+}
+
+bool pkg_map_print(const struct pkg_map *m, uint8_t out[32])
+{
+	EVP_MD_CTX *const cx = EVP_MD_CTX_new();
+	const bool ok = cx && EVP_DigestInit_ex(cx, EVP_sha256(), NULL) == 1 && EVP_DigestUpdate(cx, m->how, m->im->nblocks) == 1 &&
+	                EVP_DigestUpdate(cx, m->digest, (size_t)m->im->nblocks * 32) == 1 && EVP_DigestFinal_ex(cx, out, NULL) == 1;
+	EVP_MD_CTX_free(cx);
 	return ok;
 }

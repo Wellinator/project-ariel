@@ -165,6 +165,7 @@ Only Package Installer is in the first version. The other stock entries of the P
   disk image), verdict (`ready`, or a reason below).
   `ariel_copy install` ends with `unknown-format`, `damaged`, `no-space`, `source-gone`, `cancelled`, `io`, and `exists` for
   `already-installed`; also `not-a-title`, `busy`, `outside`, `read-only`, `too-large-for-fat32` (`shell/README.md`).
+  Since P4c also the five of a package below. A file that changes while it is copied: `io 116`.
   In the PC reader a disk image has its own verdict `contents-not-read`.
 - **Locked** (decided 2026-12-29): a row whose verdict is `encrypted-store` or `encrypted-image` carries `locked`; the UI
   draws a padlock in the corner of its icon. The row stays in the list, with its name and icon when they can be read, and gives its
@@ -189,7 +190,7 @@ Only Package Installer is in the first version. The other stock entries of the P
 | P2 | The reader on the PC (`tools/pkg/`): header, kind, name, icon, verdict | the ten files give the table above; controls: wrong magic, cut table, entry past the end, each refused |
 | P3 | (the outer image: `system/libs/pkg_image.c`, 2026-12-29, `tools/pkg/README.md`; open: what `pfs_image.dat` holds) Open the image of a community package, PS4 and PS5 | the opened image has a valid file table; controls: a wrong key and a store-marked header, each refused |
 | P4a | (P4a-1, `image-mount`, P4a-2, the shutdown unmounts them, and P4a-3, `ariel_copy install` and the title's start and end: 2026-12-28; open: the screen, the Installation Location setting and the board; `os/README/storage/disk-images.md`) An exFAT disk image: copied whole, mounted read only when the title runs (loop device) | an image made for the test: the mounted tree equals its listing and sizes; control: a cut image refused |
-| P4b | (the files listed and read, `system/libs/pkg_files.c`, and mounted while the title runs, `system/pkg_mount.c`: 2026-12-29; open: `ariel_copy install` of a package, the board, a real title) The package image (clear, or opened by P3): walk and read in place, under `/app0` | a package made for the test; control: a damaged inode refused |
+| P4b | (the files listed and read, `system/libs/pkg_files.c`, and mounted while the title runs, `system/pkg_mount.c`, and installed, `ariel_copy install`, P4c: 2026-12-29; open: `pkg-mount` with a passcode of the package's own, the board, a real title) The package image (clear, or opened by P3): walk and read in place, under `/app0` | a package made for the test; control: a damaged inode refused |
 | P5 | This proposal approved | the author |
 | P6 | The board: install, list, start, cancel, delete, pulled drive | the author, one test at a time |
 | later | updates; add-ons; mounting on the source drive (2B); network | own proposals |
@@ -197,7 +198,7 @@ Only Package Installer is in the first version. The other stock entries of the P
 ## Deviations to record
 
 Ariel's own error reasons; disk images accepted; the package image mounted by a program of Ariel's own, its blocks
-unpacked by the CPU; the container's files shown in `sce_sys`; the folders scanned.
+unpacked by the CPU; the container's files shown in `sce_sys`; a PS4 title's `param.json`, made from its `param.sfo`; the folders scanned.
 
 ## To decide (all decided)
 

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The packages of pkg-mount-test.sh, written by system/test_pkg_files.c's own writer. Never in the image.
+ * The packages of pkg-mount-test.sh, image-install-test.sh and shell/copy_test.sh, written by system/test_pkg_files.c's own writer. Never in the image.
  *
  *   pkg-make <4|5> <folder> <package> [what]
  *
@@ -10,6 +10,10 @@
  *   block=<path>      prints the place in the package of the packed block with that file's middle
  *   wrong-digest      with entries: the first one's digest is not its own
  *   no-digests, no-names   with entries: the container has no such table
+ *   update, add-on, odd    the header's kind of a PS5 package (else a base title); a PS4 one's is in its param.sfo
+ *   shift                  PS4: the image starts 4 KiB further, not at a 64 KiB edge of the file
+ *
+ *   pkg-make sfo <file> <CATEGORY> <TITLE_ID> <TITLE> <VERSION>   a PS4 title's param.sfo, for the entries' folder
  */
 #define main test_main
 #define test_kraken_pack pack       /* below */
@@ -73,13 +77,16 @@ static void folder(struct title *t, uint32_t to, const char *at, const char *blo
 	closedir(d);
 }
 
-/* entries added to a whole package: the container's table has room for eight rows, three are used */
+/* entries added to a whole package: the container's table has room for eight rows, three are used. PS5: after the package's
+ * end; PS4: before the image, where the first block has 52 KiB left */
 static void add(struct title *t, const char *from, bool wrong, bool digests, bool names)
 {
 	const uint64_t base = t->ps5 ? get64(t->pkg + 0x58) : 0, room = 80u << 20;
-	uint64_t at = t->size;
-	t->pkg = realloc(t->pkg, t->size + room);
-	memset(t->pkg + t->size, 0, room);
+	uint64_t at = t->ps5 ? t->size : 0x3000;
+	if (t->ps5) {
+		t->pkg = realloc(t->pkg, t->size + room);
+		memset(t->pkg + t->size, 0, room);
+	}
 	uint8_t *const c = t->pkg + base, *const rows = c + 0x2000;
 	uint32_t n = c[0x17], nn = 1, first = n;
 	char name[4096] = "";
@@ -92,8 +99,12 @@ static void add(struct title *t, const char *from, bool wrong, bool digests, boo
 		snprintf(p, sizeof p, "%s/%s", from, e->d_name);
 		char *const b = slurp(p, &size);
 		uint8_t *const r = rows + 32 * n++;
+		if (!t->ps5 && at + size > B - 0x1000)
+			fprintf(stderr, "%s: no room before a PS4 image\n", p), exit(2);
 		memcpy(t->pkg + at, b, size);
-		b32(r, !strcmp(e->d_name, "param.json") ? 0x2000 : !strcmp(e->d_name, "icon0.png") ? 0x1200 : 0x1010 + n);
+		if (!strcmp(e->d_name, "param.sfo"))
+			b32(rows + 32, 0x1001);           /* the writer's own row of that id, of no file */
+		b32(r, !strcmp(e->d_name, "param.sfo") ? 0x1000 : !strcmp(e->d_name, "param.json") ? 0x2000 : !strcmp(e->d_name, "icon0.png") ? 0x1200 : 0x1010 + n);
 		if (names)
 			b32(r + 4, nn);
 		b32(r + 16, (uint32_t)(at - base)), b32(r + 20, (uint32_t)size);
@@ -120,15 +131,37 @@ static void add(struct title *t, const char *from, bool wrong, bool digests, boo
 		at += 32 * count;
 	}
 	b32(c + 0x10, n), c[0x17] = (uint8_t)n;
-	b64(c + 0x28, at - base - 0x2000), b64(c + 0x430, at);
-	t->size = at;
+	b64(c + 0x28, at - base - 0x2000);
+	if (t->ps5)
+		b64(c + 0x430, at), t->size = at;
+}
+
+/* research/pkg-install.md section 3: a header, 16-byte rows, the keys, the values */
+static int sfo(char **v)
+{
+	static const char *const key[] = { "APP_VER", "CATEGORY", "TITLE", "TITLE_ID" };
+	const char *const value[] = { v[6], v[3], v[5], v[4] };
+	uint8_t b[4096] = "\0PSF";
+	uint32_t k = 0, at = 0;
+	b[4] = b[5] = 1, p32(b + 8, 84), p32(b + 12, 120), p32(b + 16, 4);
+	for (int i = 0; i < 4; i++) {
+		const uint32_t n = (uint32_t)strlen(value[i]) + 1;
+		uint8_t *const row = b + 20 + 16 * i;
+		p16(row, (uint16_t)k), p16(row + 2, 0x0204), p32(row + 4, n), p32(row + 8, n), p32(row + 12, at);
+		memcpy(b + 84 + k, key[i], strlen(key[i]) + 1), memcpy(b + 120 + at, value[i], n);
+		k += (uint32_t)strlen(key[i]) + 1, at += n;
+	}
+	FILE *const f = fopen(v[2], "wb");
+	return !f || fwrite(b, 1, 120 + at, f) != 120 + at || fclose(f) ? 2 : 0;
 }
 
 int main(int argc, char **argv)
 {
 	const char *entries = NULL, *block = NULL;
 	bool pass = false, wrong = false, digests = true, names = true;
-	uint32_t found = 0;
+	uint32_t found = 0, type = 0x20, flags = 0, shift = 0;
+	if (argc == 7 && !strcmp(argv[1], "sfo"))
+		return sfo(argv);
 	if (argc < 4)
 		return 2;
 	for (int i = 4; i < argc; i++) {
@@ -138,6 +171,10 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "wrong-digest")) wrong = true;
 		else if (!strcmp(argv[i], "no-digests")) digests = false;
 		else if (!strcmp(argv[i], "no-names")) names = false;
+		else if (!strcmp(argv[i], "update")) flags = 0x40000000;
+		else if (!strcmp(argv[i], "add-on")) type = 0x21;
+		else if (!strcmp(argv[i], "odd")) type = 0x33;
+		else if (!strcmp(argv[i], "shift")) shift = 0x1000;
 		else return 2;
 	}
 	struct title t = { .ps5 = argv[1][0] == '5' };
@@ -153,6 +190,17 @@ int main(int argc, char **argv)
 	}
 	if (entries)
 		add(&t, entries, wrong, digests, names);
+	if (t.ps5)
+		b32(t.pkg + get64(t.pkg + 0x58) + 0x74, type), b32(t.pkg + get64(t.pkg + 0x58) + 0x78, flags);
+	if (shift && !t.ps5) {
+		t.pkg = realloc(t.pkg, t.size + shift);
+		memmove(t.pkg + B + shift, t.pkg + B, t.size - B);
+		memset(t.pkg + B, 0, shift);
+		t.size += shift;
+		b64(t.pkg + 0x410, B + shift), b64(t.pkg + 0x430, t.size);
+	} else {
+		shift = 0;
+	}
 	if (block) {     /* PS4: the packed block of the file's middle; PS5: the same, through the list of blocks */
 		const uint64_t mid = t.file[found].at + t.file[found].size / 2;
 		uint64_t packed = 0;
@@ -163,7 +211,7 @@ int main(int argc, char **argv)
 			}
 		else
 			packed = get64(t.packed + 0x400 + 8 * (mid / B));
-		printf("%llu\n", (unsigned long long)(t.w.base + (uint64_t)data_at(&t.w, (uint32_t)(packed / B)) * B + packed % B));
+		printf("%llu\n", (unsigned long long)(shift + t.w.base + (uint64_t)data_at(&t.w, (uint32_t)(packed / B)) * B + packed % B));
 	}
 	const int fd = open(argv[3], O_WRONLY | O_CREAT | O_TRUNC, 0644);
 	for (uint64_t at = 0; at < t.size;) {

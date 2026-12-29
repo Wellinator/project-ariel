@@ -22,8 +22,8 @@ Location setting and the Package Installer's state for both formats; the landing
 - [~] **P4**: P4a, an exFAT image copied whole and mounted (P4a-1, the mount program `image-mount`: done,
       2026-12-28; P4a-2, PID 1's shutdown unmounts it: done, 2026-12-28; P4a-3, `ariel_copy install`, the library and the title's start and end: done, 2026-12-28; next: the Installation Location setting and the Package Installer's state for the UI track; open: a real title on the board); P4b, the PFS file system of a package, read in place:
       the Kraken decoder (`system/libs/kraken.c`, reviewed) and the game's files (`system/libs/pkg_files.c`) done 2026-12-29;
-      a real PS5 game package reads whole and mounts on the PC; the mount (`system/pkg_mount.c`, FUSE) done, in review;
-      next: `ariel_copy install` of a `.pkg`; then the UI contract, the package list, the Installation Location and the queue.
+      a real PS5 game package reads whole and mounts on the PC; the mount (`system/pkg_mount.c`, FUSE) done, its review fixed (`1d04158`);
+      P4c, `ariel_copy install` of a `.pkg` (`system/pkg_check.c`): done, in review; next: the package list, the Installation Location and the queue.
       A hostile 2 MB package can cost 5 s of CPU before it is refused (`pkg_files.c`, WORK): bounded, accepted for now.
 - [x] **P5** (2026-12-28): `sdk/PROPOSAL-pkg-install.md`, every point decided by the author.
 - [~] **The UI contract**: `sdk/CONTRACT-package-installer.md`, a draft; the author reads it, answers its section 10, then it goes to the UI track.

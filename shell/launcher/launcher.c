@@ -3203,12 +3203,13 @@ static int run_title(struct ariel_display *ds, struct ariel_pad *pad, const stru
 	char run[sizeof t->dir], why[256] = "";
 	if (t->game && !title_image_up(&g_image, t->dir, t->id, run, sizeof run, why, sizeof why)) {
 		/* nothing was started: the notice of a title that could not be loaded, the launcher still on the screen */
-		printf("[title] %s: its disk image could not be mounted: %s\n", t->name, why);
+		printf("[title] %s: not started, its disk image: %s\n", t->name, why);
 		g_open.own = *t;
 		report_src_take(t);
 		end->code = ARIEL_END_LOAD_REFUSED;
-		snprintf(end->subject, sizeof end->subject, "%s", TITLE_IMAGE);
-		snprintf(end->detail, sizeof end->detail, "the disk image could not be mounted: %s", why);
+		const bool ps4 = !strcmp(why, TITLE_PS4_WHY);   /* its state in the library: lib_title.ps4 */
+		snprintf(end->subject, sizeof end->subject, "%s", ps4 ? why : title_exe_name(t->dir));
+		snprintf(end->detail, sizeof end->detail, "%s%s", ps4 ? "" : "the disk image could not be mounted: ", why);
 		snprintf(result, rn, "not started");
 		*scan_ok = true;
 		*back_ms = 0;

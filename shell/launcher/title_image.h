@@ -1,12 +1,12 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Project Ariel - a title installed as a disk image (launcher/title_exe.h), mounted while it runs
- * (sdk/PROPOSAL-pkg-install.md 2C, step P4a-3): what the PS5 does with an installed title's package, at the same place,
+ * Project Ariel - a title installed as a disk image or a package (launcher/title_exe.h), mounted while it runs
+ * (sdk/PROPOSAL-pkg-install.md 2C, steps P4a-3 and P4c): what the PS5 does with an installed title's package, at the same place,
  * /mnt/sandbox/pfsmnt/<title id>-app0 (research/storage-layout-spec.md section 2). No display and no GPU:
  * title_image_test runs it with a stand-in for the mount program.
  *
  *   title_image_up    before the title's process: its image mounted by usr/lib/arielos/image-mount, the folder to run in
- *                     run[]. A title that is a plain folder runs from it, nothing mounted. A mount of that name left by
+ *                     run[]. A title that is a plain folder runs from it, nothing mounted. A PS4 title is refused first (TITLE_PS4_WHY). A mount of that name left by
  *                     a launcher that was killed is undone first. false: it cannot start, why[] says so
  *   title_image_down  after its process is reaped, however it ended. "In use" is tried again for a second: a process of
  *                     its group that was just killed may still be going. One left is undone at that title's next start,
@@ -34,6 +34,7 @@
 #define IMAGE_MOUNT     "/usr/lib/arielos/image-mount"
 #define IMAGE_TOP       "/mnt/sandbox/pfsmnt"
 #define IMAGE_WAIT_MS   10000
+#define TITLE_PS4_WHY   "Ariel cannot run PS4 titles yet"
 #define IMAGE_NAME_MAX  32              /* image-mount's */
 
 struct title_image {
@@ -116,8 +117,13 @@ static inline bool title_image_up(struct title_image *m, const char *dir, const 
 	char image[PATH_MAX + 16];
 	m->name[0] = 0;
 	snprintf(run, n, "%s", dir);
-	if (strcmp(title_exe_name(dir), TITLE_IMAGE))
+	const char *const file = title_exe_name(dir);
+	if (!strcmp(file, TITLE_EXE))
 		return true;
+	if (title_is_ps4(dir)) {
+		snprintf(why, wn, TITLE_PS4_WHY);
+		return false;
+	}
 	if (!id[0] || strlen(id) > IMAGE_NAME_MAX) {
 		snprintf(why, wn, "its title id cannot name a mount");
 		return false;
@@ -128,7 +134,7 @@ static inline bool title_image_up(struct title_image *m, const char *dir, const 
 	}
 	if (!access(run, F_OK))
 		title_image_run(m, "-u", id, why, wn);
-	snprintf(image, sizeof image, "%.*s/" TITLE_IMAGE, PATH_MAX, dir);
+	snprintf(image, sizeof image, "%.*s/%s", PATH_MAX, dir, file);
 	if (title_image_run(m, image, id, why, wn))
 		return false;
 	snprintf(m->name, sizeof m->name, "%s", id);

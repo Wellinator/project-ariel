@@ -1,0 +1,42 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Project Ariel - what pkg-check (system/pkg_check.c) and the program that runs it (shell/ariel_copy.c) say to each other.
+ * Both are of one image, so the structures are the protocol: one word first says they agree.
+ *
+ *   pkg-check <the file's name>    fd 0: requests, fd 1: answers, fd 3: the package, fd 4: PKGC_ROOM bytes of shared memory
+ *
+ * It answers once with a struct pkgc_head, and when code is 0 with nmeta struct pkgc_meta. Then one struct pkgc_say for each
+ * struct pkgc_ask, in order, until fd 0 ends. The passcode comes first on fd 0, PKG_PASSCODE_LEN bytes, zeros: none given.
+ */
+#ifndef ARIEL_PKG_CHECK_H
+#define ARIEL_PKG_CHECK_H
+
+#include <stdint.h>
+
+#define PKGC_WORD     0x31434B50u       /* "PKC1" */
+#define PKGC_ROOM     (1u << 20)        /* the shared memory: one piece of the copy */
+#define PKGC_METAS    256u
+#define PKGC_PASSCODE 32u
+
+struct pkgc_head {
+	uint32_t word;
+	int32_t sys;              /* verdict "io": errno, or 0 */
+	uint8_t ps5, passcode;    /* passcode: it opens only with the one given */
+	uint8_t ready;            /* 1: a base title that opens */
+	uint8_t eboot;            /* its image has an eboot.bin */
+	uint32_t nmeta;
+	uint32_t image_blocks, unchecked;    /* the image's 64 KiB blocks, and those with no digest */
+	uint8_t print[32];        /* the same for two files: the same image and metadata */
+	char verdict[24];         /* the state contract's (sdk/PROPOSAL-pkg-install.md); "ready" */
+	char why[200];            /* one line */
+};
+struct pkgc_meta { uint64_t size; char name[64]; };      /* a file of sce_sys: letters, digits, '.', '_' and '-' */
+
+enum { PKGC_META = 1, PKGC_DATA };
+struct pkgc_ask {
+	uint32_t op, meta, n;     /* META: n bytes of file meta from at, into the shared memory */
+	uint64_t at;              /* DATA: the n bytes there are the package's from at, each piece after the last; n 0: the end */
+};
+struct pkgc_say { uint32_t ok; char why[200]; };
+
+#endif

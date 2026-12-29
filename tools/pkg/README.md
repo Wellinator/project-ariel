@@ -15,6 +15,7 @@ python -I tools/pkg/pkgread_test.py --control   # one rule removed at a time: it
   written only with `--details`, and only into a folder inside `private/`.
 - **Exit code:** 0 every file was read (a refused store or encrypted package included), 1 a file is
   damaged, incomplete, unknown or unreadable, 2 usage.
+- **The same rules for the kind in C:** `system/libs/pkg_kind.c`, used by an install; `shell/copy_test.sh` section 13 compares the two.
 - **Sources of every offset:** `research/pkg-install.md`, section 3.
 - **Verdicts:** the contract's, plus `contents-not-read` for a disk image, until plan P4a lists its files.
   An encrypted image is reported before the kind (`update-not-supported`, `add-on-not-supported`).

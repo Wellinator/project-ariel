@@ -33,7 +33,7 @@ than 0 is a refusal, the reason on stderr: 2 neither of the two, 3 cut or damage
 
 Test: `os/image/image-mount-test.sh`, 29 checks in QEMU on the build's kernel and busybox, two of them
 controls; run by `os/build.sh test`. So is
-`os/image/image-install-test.sh`, 10 checks: an image installed to `/user/app` and onto the drive it is on, started and
+`os/image/image-install-test.sh`, 29 checks: an image, and a package, installed to `/user/app` and onto the drive it is on, started and
 ended by the launcher's code, on the same kernel. **Not tested: a real title, the board, the SSD as the target of an
 install with its real helper.**
 
@@ -57,8 +57,7 @@ an ordinary folder. Linux has no driver for the package's file system, so a serv
 `/dev/fuse`, with the kernel's protocol and no library for it. It reads the package in place (`tools/pkg/README.md`: digests
 checked, blocks unpacked by the CPU); nothing is written.
 
-- **No package is installed yet:** `ariel_copy install` was not changed or tried with one. The launcher starts a title whose
-  `app.exfat` is a package, because the content decides.
+- **Installed** by `ariel_copy install <package> console|usb<N>|ext1` since step P4c, below.
 - **Refusals** name the state contract's verdict (`sdk/PROPOSAL-pkg-install.md`): `encrypted-store`, `encrypted-image` (another
   passcode than the community's), `update-not-supported`, `io`: exit 1; `unknown-format`: 2; `damaged`, `incomplete-split`: 3.
 - **The container's files in `sce_sys`:** `param.json` and the icons are not in the image but beside it in the package. The mount
@@ -96,3 +95,25 @@ Test: `os/image/pkg-mount-test.sh`, 54 checks in QEMU, four of them controls, ru
 public packages of `research/pkg-image-format.md` mount, and every file has the size the reader lists and reads to its end.
 **Not tested:** a real title, the board, a drive pulled while its package is mounted, a package on a drive that does not answer, the
 whole image built with it (the kernel, `pkg-mount` and `init.c`'s unmount were built and run by the test alone).
+
+## A package installed (since 2026-12-29, step P4c)
+
+`ariel_copy install` copies it whole as `<storage>/<title id>/app.pkg`, with the files the library reads in `sce_sys` beside it
+(statuses and options: `shell/README.md`). From there it is a title as one kept in `app.exfat` is: listed, registered, moved, deleted,
+mounted at its start and unmounted at its end.
+
+- **Who looks inside it:** `usr/lib/arielos/pkg-check` (`system/pkg_check.c`, installed with `pkg-mount`), as the user `ariel-pkg`, with no
+  capability and 15 system calls: no open, no socket. `ariel_copy`, which is root, gives it the open file and takes back a verdict, the
+  metadata's names (checked again) and bytes, and a yes or no for each piece of the copy.
+- **Refused before a byte is copied:** what a mount would refuse, plus updates and add-ons. The kinds are `tools/pkg/pkgread.py`'s
+  rules, in `system/libs/pkg_kind.c`; `shell/copy_test.sh` runs both on the same packages.
+- **The copy is checked as its bytes pass**, block by block, with no second read, and what a mount reads first is looked at again in the copy.
+  Cost, one thread, from memory to memory (i7-7700K, WSL2, other work running, a package of 401 MB, 4 rounds): 1.15 to 1.29 s against 0.19 to
+  0.22 s with no check on PS5, 1.00 to 1.30 against 0.20 to 0.24 on PS4, so some 310 MB/s or more: no bound for most USB drives,
+  but one between two fast SSDs. It runs beside the write, not after it. Not measured on the board.
+- **PS4:** installed, listed, not started: "Ariel cannot run PS4 titles yet". Its `param.json` is Ariel's, made from `param.sfo`, because every reader of a
+  title's folder looks for that file.
+- **A passcode of its own** is kept as `app.passcode`; `pkg-mount` does not read it yet, so that title does not start.
+- **Tests:** `shell/copy_test.sh` section 13; `os/image/image-install-test.sh` in QEMU, with the power cut in five phases on ext4 and on exFAT. A drive
+  cut in a write is marked dirty and must be repaired elsewhere before Ariel writes to it, as for any copy: the test repairs it.
+- **Not tested:** the board, the internal SSD with its real helper, a drive pulled in the middle of a package's copy, a real PS4 or encrypted PS5 title's install.
