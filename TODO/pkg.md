@@ -24,6 +24,10 @@ Location setting and the Package Installer's state for both formats; the landing
       the Kraken decoder (`system/libs/kraken.c`, reviewed) and the game's files (`system/libs/pkg_files.c`) done 2026-12-29;
       next: the package mounted while the title runs (`pkg-mount`, FUSE), then `ariel_copy install` of a `.pkg`.
 - [x] **P5** (2026-12-28): `sdk/PROPOSAL-pkg-install.md`, every point decided by the author.
+- [ ] **Add-ons** (before updates, the author, 2026-12-29): a `.pkg` add-on installed and tied to its title by title id, an exFAT
+      title included, and reported to it. Six add-ons in hand hold no game file: they only grant access. The libraries that
+      answer (libSceAppContent, libSceNpEntitlementAccess) are claimed first (`tools/claims.py`).
+- [ ] **Updates**: whole files over the base; a changed-blocks update (`\x7FLIH`) fits only the exact base package, never an exFAT title.
 - [ ] **P6**: install on the board (homebrew packages made for the test: a PS5 one that starts, a PS4 one
       listed as "cannot run yet").
 - [ ] **Later stage, not this track**: running PS4 titles (gfx1013 backwards compatibility modes
