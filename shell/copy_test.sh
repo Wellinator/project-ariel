@@ -1286,7 +1286,7 @@ cat > "$T/image-mount" <<'EOF'
 echo "$*" >> "$IMLOG"
 if [ "$1" = -u ]; then [ -d "$IM/$2-app0" ] && rm -rf "$IM/$2-app0"; exit; fi
 [ ! -e "$IM/$2-app0" ] || { echo "image-mount: the name is already mounted" >&2; exit 1; }
-case "$(head -c 3 "$1")" in cut) echo "image-mount: the image is cut" >&2; exit 3 ;; not) exit 2 ;; odd) exit 1 ;; esac
+case "$(head -c 3 "$1" | tr -d '\0')" in cut) echo "image-mount: the image is cut" >&2; exit 3 ;; not) exit 2 ;; odd) exit 1 ;; esac
 mkdir -p "$IM" && cp -r "$1.d" "$IM/$2-app0"; [ ! -e "$IMLOG.slow" ] || sleep 1
 EOF
 chmod 0755 "$T/image-mount"
