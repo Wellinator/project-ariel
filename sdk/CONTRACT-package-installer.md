@@ -44,7 +44,7 @@ A drive that stops answering keeps its rows, and the source says so (`not-answer
 | `file` | the file's name | the row's identity, with its storage |
 | `name` | the title's name, or the file's name | the file's when the metadata cannot be read |
 | `title_id`, `version` | text, may be empty | |
-| `icon` | a picture, or none | may arrive after the row |
+| `icon` | a picture, or none | may arrive after the row; 256 px a side at most, as the list can hold 256 of them |
 | `size` | bytes | of the file: what will be copied |
 | `platform` | `ps5`, `ps4`, unknown | |
 | `kind` | `base`, `update`, `add-on`, `disk-image`, unknown | |
@@ -57,6 +57,8 @@ A drive that stops answering keeps its rows, and the source says so (`not-answer
   the board, from a USB hard disk, one after another, so rows fill in while the list is on screen. A row that moves when its name arrives must not move the focus to
   another package: the focus follows the file.
 - **`refused`** rows stay in the list and can take the focus: choosing one gives the reason. They never start anything.
+- **A row with `io`** was not read because of the drive or of time; it is looked at again when the page is opened again.
+- **Changing the source** while a drive does not answer can leave the new source empty for up to 15 s: the list says `known` is false, which is not "no packages".
 - **`installed`**: a base title whose id is already installed, in any version, on any storage. Choosing it gives the text of `already-installed`.
 - **`ready` is not a promise that every byte is good**: the list opens the package and does not read it whole. Damage further in is found while it is copied.
 - An **exFAT image** is not opened for the list (mounting is not done for a list): it is `ready` with its file's name, no icon, and what it is becomes
