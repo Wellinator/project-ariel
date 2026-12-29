@@ -445,6 +445,16 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part I, Phase 7: the system UI'
         needs the scene drawn to a texture and the menu on a layer above it, new GPU state (an
         offscreen test with a control, then kms). Proposed form: one frame taken when the menu
         opens, blurred once by the backdrop's passes, held while the menu is open
+  - [x] The Home menu over a title in groups (2026-12-29, commits f0eb9f8, ac45706, 05ee553, 3e1bafe): Game, Performance,
+        HUD and Patches with a rail, the title's name as the heading, L1 / R1 between groups, "game" for "title" in
+        this menu, legible over a white picture (5.26:1). Rules, look and texts: `DESIGN/overlays.md` "Home menu". The
+        design critique (impeccable, 27/40) and its fixes, then two reviews: the first and the second failed on texts
+        only, corrected. Offline only. Left:
+        - [ ] On the board, the author: `tests/plans/shell-kms.tests` `home-menu`, and a patch's choice kept after each way out
+        - [ ] A sample of the HUD in the HUD group's panel, with no veil, while it is adjusted (previews first)
+        - [ ] "Game" for "title" on the other screens
+        - [ ] The HUD's level kept after a restart (today `g_hud_level`, memory only): to be asked
+        - [ ] The focus ring's foot 3 % faded in a scrolled Patches list; a name over 127 bytes cut with no ellipsis
   - [ ] A file manager module (asked by the author 2026-11-10): the user manages their saves
         and titles and copies them from external devices: USB storage and the network
         (protocols to choose). Research the PS5's model first (its storage settings and the
