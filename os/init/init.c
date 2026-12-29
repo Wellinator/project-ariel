@@ -586,9 +586,14 @@ static int update_runs(void)
 /* both launcher logs to ARIEL/launcher.log on the ESP (proposal 4A), on a give-up and a shutdown. A title that outlived
  * the launcher may hold the partition read only, with a system font open (system/libs/font_files.c): the kernel then answers
  * EBUSY to a read-write mount, so it is joined read only, made writable for the log and read only again. Not while an update
- * runs (UPDATE_LOCK): the partition is then its own, and its read-only check must stay one */
+ * runs or the system writes its fonts (UPDATE_LOCK; usr/lib/arielos/boot-fonts, for tens of seconds at the first start of a
+ * new system): the partition is then its own, and its read-only check must stay one. A give-up's log is saved when they
+ * end (PID 1's loop, each LOG_AGAIN_MS): of a new system that does not come up it is what says why */
+#define LOG_AGAIN_MS 1000
+static const char *g_log_waits;                 /* the save that waits; NULL: none */
 static void save_launcher_log(const char *why)
 {
+	g_log_waits = NULL;
 	char dev[128], up[32];
 	settle_log();           /* the launcher's last lines, still in the pipe at its end */
 	word(ESP_DEV, dev, sizeof(dev));
@@ -598,7 +603,8 @@ static void save_launcher_log(const char *why)
 	}
 	int e = mount(dev, ESP_DIR, "vfat", 0, NULL) ? errno : 0;
 	if (e == EBUSY && update_runs()) {
-		mark("launcher log FAIL not saved (%s): %s is held and an update runs (%s)", why, dev, UPDATE_LOCK);
+		g_log_waits = why;
+		mark("launcher log waits (%s): %s is held by an update or by the writing of the fonts (%s)", why, dev, UPDATE_LOCK);
 		return;
 	}
 	const int held = e == EBUSY && !mount(dev, ESP_DIR, "vfat", MS_RDONLY, NULL);
@@ -1032,7 +1038,9 @@ int main(void)
 			.next = next, .launcher = launcher_held() ? 0 : L.again, .logd = D.again, .started = L.pid > 0 ? L.started : 0,
 			.closing = pending && bringup <= 0, .asked = S.pid > 0 ? asked : 0,
 		};
-		const int64_t until = trial_wake(&S.t, &when, now);
+		int64_t until = trial_wake(&S.t, &when, now);
+		if (g_log_waits && until > now + LOG_AGAIN_MS)
+			until = now + LOG_AGAIN_MS;
 		const int64_t wait = until - now > 0 ? until - now : 1;
 		struct pollfd pf[2 + PB_MAX];
 		pf[0] = (struct pollfd){ .fd = sfd, .events = POLLIN };
@@ -1104,6 +1112,8 @@ int main(void)
 				}
 			}
 		}
+		if (g_log_waits && !update_runs())
+			save_launcher_log(g_log_waits);
 		if (S.restart && !pending)
 			pending = SIGTERM;
 		S.restart = 0;

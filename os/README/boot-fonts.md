@@ -35,7 +35,8 @@ loader read them with the file and drop them, and they take no RAM while the sys
 
 **With the two systems:**
 - One writer at a time: `flock` on `/run/ariel/update.lock`, a file that stays. An update asked for while the fonts are written is
-  refused and says to try again in a minute; "marked good" waits, 120 s at most.
+  refused and says to try again in a minute; "marked good" waits, 120 s at most; the log of a launcher given up is saved
+  when they end ("launcher log waits", `os/init/init.c`).
 - `ariel-update`, `system-boot` and `boot-fonts` mount the partition on one folder, `/run/ariel/update-esp`, and each clears what
   a killed one left there.
 - What is copied is read back from the drive. Another program's mount to write would keep it in memory: an update beside one is refused.

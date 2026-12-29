@@ -370,7 +370,8 @@ if wait_for boot1 "ARIEL-INIT: ready" "$timeout"; then
        ! serial boot1 | grep -q "(start 4"; then
         pass "boot1: the real launcher (no GPU) exited 1 three times, then: $(serial boot1 | grep -o "^$gave_up.*" | cut -c13- | sed 's/ \[t=.*//')"
     else fail "boot1: the launcher's supervision: $(serial boot1 | grep '^ARIEL-INIT: launcher' | tr '\n' ' ')"; fi
-    # the copy (the ESP mounted, written, synced, unmounted) follows the give-up marker: seen 0.2 s later
+    # the copy (the ESP mounted, written, synced, unmounted) follows the give-up marker: seen 0.2 s later, or after
+    # "launcher log waits" when boot-fonts has the partition at that moment (seen 2026-12-28)
     t0=$(date +%s); wait_for boot1 "^ARIEL-INIT: launcher log (ok|FAIL)" 60
     if serial boot1 | grep -q "^ARIEL-INIT: launcher log ok ARIEL/launcher.log (give-up)"; then
         pass "boot1: the launcher's log copied to the ESP at the give-up"
