@@ -284,10 +284,8 @@ static inline void pkg_loc_run(struct slow_job *j)
 			slow_failed(errno);
 		slow_off();
 	}
-	if (o->mask >> SLOW_SSD & 1u) {
-		snprintf(p, sizeof p, "%s/run/ariel/ext1-write.blocked", root);
-		o->s[SLOW_SSD].locked = !access(p, F_OK);
-	}
+	snprintf(p, sizeof p, "%s/run/ariel/ext1-write.blocked", root);       /* not on the SSD: looked at while it is worked on too */
+	o->s[SLOW_SSD].locked = !access(p, F_OK);
 }
 static inline void pkg_loc_drop(struct slow_job *j) { free(j); }
 
@@ -462,6 +460,7 @@ static inline bool pkg_loc_turn(struct pkg_loc *l, struct slow_io *io, uint64_t 
 		if (o->s[k].read && (k != SLOW_SSD || !works || o->s[k].id == l->s[k].id))
 			l->s[k] = o->s[k];      /* of another mount by now: pkg_loc_read */
 	if (o) {
+		l->s[SLOW_SSD].locked = o->s[SLOW_SSD].locked;
 		slow_ask_all(io, o->j.failed);
 		pkg_loc_drop(&o->j);
 	}

@@ -792,6 +792,9 @@ static bool t_run_quiet(void)
 			return false;
 	if (atomic_load(&ssd_reads) != was)
 		return no("asked %u times while it is worked on", atomic_load(&ssd_reads) - was);
+	puts_to("run/ariel/ext1-write.blocked", "");      /* said by the end of the run before, after the SSD was put back */
+	if (!settle() || !now_is("ext1", PKG_PLACE_READ_ONLY) || !sh("rm %s/run/ariel/ext1-write.blocked", top) || !settle() || !now_is("ext1", PKG_PLACE_YES))
+		return false;
 	pull(SLOW_SSD);
 	turn();
 	plug(SLOW_SSD, "none", "btrfs", at("d"));
@@ -801,7 +804,7 @@ static bool t_run_quiet(void)
 	const unsigned n = atomic_load(&ssd_reads);
 	going.at = COPY_ENDED;                  /* known at once: the next job of the queue starts in this turn */
 	pkg_loc_make(&l, &io);
-	return (l.view.known && now_is("ext1", PKG_PLACE_YES) && n > was) || no("known %d, asked %u times once it was put back", l.view.known, n - was);
+	return (l.view.known && now_is("ext1", PKG_PLACE_YES) && n > was && n <= was + 2) || no("known %d, asked %u times once it was put back", l.view.known, n - was);
 }
 /* 14b. never read before it was taken off: not known, so not said missing */
 static bool t_run_first(void)
