@@ -774,7 +774,7 @@ enum kraken_why kraken_unpack(struct kraken_scratch *s, const struct kraken_bloc
 		const uint32_t size = halves == 2 && !i ? KRAKEN_HALF : b->unpacked - pos;
 		if (!CONTROL(KEEP))
 			recent = RECENT_8;
-		if (b->kind[i] & 4)
+		if (b->kind[i] & 4 && left(&in) != size)       /* as large as what it holds: stored, whatever its kind */
 			TRY(half_with_matches(s, in, out, pos, size, b->kind[i] & 2 && !CONTROL(RAW), &recent));
 		else
 			TRY(half_without(s, in, out + pos, size));

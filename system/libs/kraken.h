@@ -7,8 +7,9 @@
  * zeros and shuffled blocks are told apart there, before this is called.
  *
  * The input is not trusted: every bound of the specification's section 8 is checked, nothing is written outside
- * [out, out + unpacked) or read outside [packed, packed + size). A half is written only after all of its commands
- * were checked. The format has no checksum: a damaged block may still unpack, to wrong bytes of the right size, so
+ * [out, out + unpacked) or read outside [packed, packed + size). A half with matches is written only after all of its
+ * commands were checked; after a refusal the output holds nothing to use. The format has no checksum: a damaged
+ * block may still unpack, to wrong bytes of the right size, so
  * the outer image's digests come first (pkg_image.h).
  *
  * Threads: no state but the caller's scratch; one scratch per thread, reused from block to block, never cleared.

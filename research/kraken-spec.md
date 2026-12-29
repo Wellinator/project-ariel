@@ -59,8 +59,8 @@ U of 131,072 or less: one half, all the packed bytes, U bytes out. More: the fir
 | 2 | its literals are differences; clear: raw. Only for an LZ half | K, N, T |
 | 1 | **not known.** F5: set in all first halves; in second halves, set when stored and clear when LZ. The decoders in S ignore it. Do not act on it | T (observation), S |
 
-**A half without bit 4** [K, N; not in F5]: if its packed size equals its unpacked size, the bytes are stored.
-Otherwise it is one array (section 4) that must use all the packed bytes and give exactly the half's size.
+**A stored half:** if its packed size equals its unpacked size, the bytes are stored, **whatever its kind** (found by the
+review, 2026-12-29: S agrees, one public file has two with bit 4; D). **A half without bit 4** that is smaller [K, N; not in F5] is one array (section 4) that must use all the packed bytes and give exactly the half's size.
 
 Whole stored blocks and blocks of zeros are recognised from the table first (`pkg-image-format.md` 8.7, steps 4 and 5).
 
