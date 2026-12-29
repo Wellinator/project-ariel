@@ -24,7 +24,8 @@
  *             is asked for again, or it is another file: another mount, inode, size or time. The row's state is the list's all the same
  *   pause     copy_run.h copy_pause on the shared run, as for a copy: the job is then `paused`, and can be cancelled whatever it was doing (it
  *             ends `done` when it was past ariel_copy's last look)
- *   end       one for each job, in the order they ended, one a turn: pkg_queue_turn returns it. The job is out of the array by then
+ *   end       one for each job, in the order they ended, one a turn: pkg_queue_turn returns it. The job is out of the array by then. A drive that was not closed
+ *             after the work was done: `done`, with `win`
  *   placed    a title that is in its place is `done`, whatever came after: ariel_copy killed, its drive not closed or pulled. When that cannot be
  *             known (cut during the rename, or its end not seen) the job is `failed`, io, with `maybe`: its text may not say that nothing was
  *             installed. copy_run.h copy_placed_of
@@ -43,7 +44,8 @@
  *             the installs that wait, at the next turn that may start one, and nothing else starts until it ended. It is of the file the list
  *             read (pkg_row.was, --is): another in its place stays, PKG_R_CHANGED. Waiting, it can be cancelled; once it runs, not, paused or
  *             not. It begins once the list's look at that file ended, and the list begins no other: a deleted file that is still open keeps its
- *             drive from being made read only (fs/namespace.c, sb_prepare_remount_readonly, s_remove_count; Linux 6.18)
+ *             drive from being made read only (fs/namespace.c, sb_prepare_remount_readonly, s_remove_count; Linux 6.18). The row handed in is a
+ *             copy made when the question opened: pkg_view's are made anew each turn, and one looked for again by its name can be another file
  *   power     nothing of the queue is written anywhere: the power gone, it is gone. The leftovers are the start's sweep's
  */
 #ifndef ARIEL_LAUNCHER_PKG_QUEUE_H
@@ -68,6 +70,7 @@ struct pkg_queue_job {
 	unsigned char reason;           /* PKG_JOB_FAILED: enum pkg_reason */
 	int io;                         /* PKG_R_IO */
 	bool maybe;                     /* PKG_JOB_FAILED: the title may be in its place all the same; remove: the file may be gone */
+	struct copy_win win;            /* PKG_JOB_DONE: at is not COPY_WIN_NONE when its drive was not closed; told by copy_run.h copy_window_text, as Storage's */
 	bool remove;                    /* the file is deleted, not installed: no location; PKG_JOB_DELETING for the four states of an install */
 	char target[8];                 /* its location, as pkg_place.target; "" with remove */
 	/* the queue's own */
@@ -136,6 +139,7 @@ enum {
 	PKG_DCTL_FULL = 1u << 10,       /* a full queue says yes and adds nothing */
 	PKG_DCTL_LAST_ANY = 1u << 11,   /* a row's last end by its file's name alone (these two: installs' ends too) */
 	PKG_DCTL_LAST_KEPT = 1u << 12,  /* and kept when it is asked for again */
+	PKG_DCTL_WIN = 1u << 13,        /* a drive that was not closed not told; installs' too */
 };
 
 struct pkg_queue {
@@ -397,9 +401,12 @@ static inline void pkg_queue_end(struct pkg_queue *q, const struct copy_run *r)
 	enum pkg_reason reason = PKG_R_NONE;
 	j->done = r->done, j->total = r->total;
 	j->maybe = placed == COPY_PLACED_MAYBE;
-	if (placed == COPY_PLACED_YES)
+	const struct copy_win w = copy_window_of(r->status, r->detail, r->why, r->wctl);
+	if (placed == COPY_PLACED_YES) {
 		state = PKG_JOB_DONE;
-	else if (!strcmp(r->status, "cancelled") && !q->have)
+		if (copy_win_done(&w) && !(q->dctl & PKG_DCTL_WIN))
+			j->win = w;
+	} else if (!strcmp(r->status, "cancelled") && !q->have)
 		state = PKG_JOB_CANCELLED;
 	else if (!strcmp(r->status, "cancelled") || (!strcmp(r->status, "exists") && !(q->ctl & PKG_QCTL_WORDS)))
 		reason = PKG_R_INSTALLED;

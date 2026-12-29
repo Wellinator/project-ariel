@@ -1716,7 +1716,7 @@ rm -rf "$R/mnt/usb8" "$R/data/x.pkg" "$R/data/pkg/sub" "$A/x.pkg" "$R/mnt/ext1/x
 asked "$G"; control "a file in its place is refused too" "$(! usage && [ ! -e "$G" ] && echo ok)"
 ln -s "b.pkg" "$U1/l.pkg"; mkdir "$U1/d.pkg"; mkfifo "$U1/p.pkg"
 for f in l d p; do
-    : > "$log"; asked "$U1/$f.pkg"; check "a link, a folder, a pipe ($f.pkg): 'end usage', not opened" "$(usage && { [ -L "$U1/$f.pkg" ] || [ -e "$U1/$f.pkg" ]; } && [ -f "$U1/b.pkg" ] && echo ok)" "$out"
+    : > "$log"; asked "$U1/$f.pkg"; check "a link, a folder, a pipe ($f.pkg): 'end changed', not opened" "$([ "$last" = "end changed" ] && [ ! -s "$log" ] && { [ -L "$U1/$f.pkg" ] || [ -e "$U1/$f.pkg" ]; } && [ -f "$U1/b.pkg" ] && echo ok)" "$out"
 done
 ARIEL_COPY_CTL=any-kind asked "$U1/l.pkg"; control "a link taken, and it stays" "$([ ! -L "$U1/l.pkg" ] && [ -f "$U1/b.pkg" ] && echo ok)"; rm -rf "$U1"/{l,d,p}.pkg
 fill; is="$(isof "$G")"

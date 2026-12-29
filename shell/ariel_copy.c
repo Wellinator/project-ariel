@@ -122,7 +122,7 @@
  * "delete-package" (sdk/CONTRACT-package-installer.md section 5) deletes the file a package or a disk image was installed from; what
  * was installed from it is a copy and stays. The file is one the Package Installer lists (launcher/pkg_list.h): <root>/mnt/usb<N>/<name>
  * or <root>/data/pkg/<name>, named *.pkg or *.exfat in any case, no dot name. The path is taken by its text, so ".." and a folder below
- * are refused, and it must be a regular file: anything else is "usage". Its content is never read. --is, which it needs, is the file the
+ * are refused, "usage"; a link, a folder or a pipe there now is another than the one asked about, "changed". Its content is never read. --is, which it needs, is the file the
  * question was on, as the list read it: the mount of its folder and the inode as --at's (0: not compared, FAT and exFAT), its size and its
  * time of change. Its folder is opened without following a link and held, the file too (O_PATH: its inode number is then good on FAT and
  * exFAT, "The same place" below); they are compared before the drive is opened, and again once it is, right before unlinkat on the folder's
@@ -3046,7 +3046,7 @@ static int delete_package(const char *file, int st)
 	if (fd < 0 || fstat(fd, &was))
 		return errno == ENOENT ? finish("changed") : finish("io %d open %s", errno, name);
 	if (!S_ISREG(was.st_mode) && !ctl("any-kind"))
-		return finish("usage not a regular file: %s", name);
+		return finish("changed");
 	if (!is_file(&was) || !is_mount(fd))
 		return finish("changed");
 	say("total %llu 1", (unsigned long long)was.st_size);

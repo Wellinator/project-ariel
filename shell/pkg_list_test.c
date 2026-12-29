@@ -1051,6 +1051,25 @@ static bool counted(unsigned usb1, unsigned console)
 	snprintf(why, sizeof why, "USB 1: known %d, %u; the console: known %d, %u; shown: %u; USB 1 read %d times", c[1].known, c[1].n, c[2].known, c[2].n, c[0].n, atomic_load(&usb1_reads));
 	return l.v.nsource == 3 && c[0].known && c[0].n == l.v.nrow && c[1].known && c[1].n == usb1 && c[2].known && c[2].n == console;
 }
+/* and with the page closed, once a drive is there; the page then opens as ever */
+static bool t_count_closed(void)
+{
+	give("five.pkg", "mnt/usb0/a.pkg"), give("junk.pkg", "mnt/usb1/b.pkg"), give("four.pkg", "mnt/usb1/c.pkg");
+	looks(), atomic_store(&usb1_reads, 0);
+	const struct pkg_view *v = NULL;
+	for (int i = 0; i < 900; i++) {
+		if (i == 300)                   /* plugged in */
+			mask = 3, ids[1]++, mounts();
+		if (i == 600 && (v->nsource != 3 || !v->count[1].known || v->count[1].n != 2 || !v->count[0].known || v->count[0].n != 1))
+			break;
+		slow_turn(&io, slow_now());
+		v = pkg_list_closed_turn(&l, &io);
+		usleep(500);
+	}
+	const unsigned n = looks();
+	snprintf(why, sizeof why, "USB 0: %d, %u; USB 1: %d, %u, read %d times; %u looked at", v->count[0].known, v->count[0].n, v->count[1].known, v->count[1].n, atomic_load(&usb1_reads), n);
+	return v->count[1].known && v->count[1].n == 2 && atomic_load(&usb1_reads) == 1 && !n && settle(5000) && is("a.pkg ") && looks() == 1;
+}
 static bool t_count(void)
 {
 	give("five.pkg", "mnt/usb0/a.pkg"), give("junk.pkg", "mnt/usb1/b.pkg"), give("four.pkg", "mnt/usb1/c.pkg"), sh("touch %s", at("mnt/usb1/no.txt"));
@@ -1111,6 +1130,7 @@ static const struct { const char *what; bool (*f)(void); unsigned ctl[4]; } test
 	{ "a checker that lies costs its row (control inside: one that does not)", t_lies, { 0 } },
 	{ "installed: a base title of the library", t_installed, { PKG_CTL_INSTALLED } },
 	{ "the packages of the sources not shown", t_count, { PKG_CTL_COUNT, PKG_CTL_RECOUNT } },
+	{ "counted with the page closed", t_count_closed, { PKG_CTL_COUNT, PKG_CTL_RECOUNT } },
 	{ "which file a row is", t_was, { PKG_CTL_INODE } },
 	{ "a file being deleted is left alone", t_leave, { PKG_CTL_LEAVE } },
 };

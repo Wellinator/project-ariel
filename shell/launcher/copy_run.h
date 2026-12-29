@@ -777,7 +777,8 @@ static inline bool copy_refusal_toast(enum copy_refuse why, const char *busy_nam
 	else if (why == COPY_REFUSE_PAUSED)
 		snprintf(out, n, "%.100s waits for the open title to close: one at a time", busy_name && busy_name[0] ? busy_name : "A title");
 	else
-		snprintf(out, n, busy_op == COPY_OP_DELETE ? "%.120s is being deleted: one at a time"
+		snprintf(out, n, busy_op == COPY_OP_DELETE || busy_op == COPY_OP_DELETE_PACKAGE ? "%.120s is being deleted: one at a time"
+		                 : busy_op == COPY_OP_INSTALL ? "%.120s is installing: one at a time"
 		                 : busy_op == COPY_OP_MOVE ? "%.120s is moving: one at a time" : "%.120s is copying: one copy at a time",
 		         busy_name && busy_name[0] ? busy_name : "A title");
 	return true;
@@ -1012,7 +1013,7 @@ static const char *const copy_done_word[COPY_NOPS] = { "copied", "moved", "delet
 static inline bool copy_window_text(enum copy_op op, const struct copy_win *w, const char *title, const char *to,
                                     const char *from, char *out, size_t n)
 {
-	const char *drive = w->ext1 ? "the internal SSD" : op == COPY_OP_COPY || (op == COPY_OP_MOVE && w->kept) ? to : from;
+	const char *drive = w->ext1 ? "the internal SSD" : op == COPY_OP_COPY || op == COPY_OP_INSTALL || (op == COPY_OP_MOVE && w->kept) ? to : from;
 	char did[96];
 	if (w->kept)
 		snprintf(did, sizeof did, "%.60s was copied, not moved", title);

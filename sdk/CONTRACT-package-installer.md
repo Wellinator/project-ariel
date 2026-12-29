@@ -75,7 +75,7 @@ A drive that stops answering keeps its rows, and the source says so (`not-answer
 - **Default**: Console storage on an installed system; `ARIEL-GAMES` on a live disk (Console storage when the disk has none).
 - **The drive that was chosen is not there**: state `missing`. The setting keeps it, and an install is refused with `location-missing`.
   Ariel never installs somewhere else by itself.
-  Its name is then "The chosen USB drive" (a new text: its old number may be another drive's by now).
+  Its name is then "The drive for installations" (approved with the previews, 2026-12-29: its old number may be another drive's by now).
   When the setting itself cannot be read, the location is `missing` too, named "The chosen location" (a new text), and no place is chosen in its stead.
 - The drive is remembered by its volume, not by its USB number, which changes when it is plugged in again. Two connected drives with the same serial number: the one chosen stays while it is
   connected; after that it is `missing` until the person chooses again. Console storage and the internal SSD are remembered as places.
@@ -119,6 +119,7 @@ A drive that stops answering keeps its rows, and the source says so (`not-answer
   `cancelled` (while it waited, or the console was turned off) or `failed`. It goes before the installs that wait, and nothing else starts meanwhile. Its row keeps its state until the list is read again.
 - `busy`: a job runs, Storage copies, moves or deletes, the file is in the queue, or the queue is full. `source-gone`: the source is not there or does not answer. `read-only`:
   NTFS, or a drive that takes no writes.
+- **Keep a copy of the whole `struct pkg_row` when the question opens, and hand that copy in.** The view's rows are made anew each turn, and a row looked for again by its name can be another file.
 - What goes is the file the row showed. Another one put there under its name since, or none: `changed`, and nothing is deleted.
 - `failed` with `maybe`: cut in its middle, the file may be gone.
 - A drive marked as damaged, or busy with another write, does not open: `io 0`, nothing deleted.
@@ -127,7 +128,7 @@ The texts, **new, to be shown to the author** (`<file>`: the file's name; `<sour
 
 | When | Text |
 |---|---|
-| the question | Delete <file> from <source>? A title installed from it stays. |
+| the question | Delete <file> from <source>? A game installed from it stays. |
 | `done` | <file> deleted from <source> |
 | `cancelled` | <file> was not deleted. |
 | `changed` | <file> was not deleted: it was removed or changed. |
@@ -139,7 +140,7 @@ The texts, **new, to be shown to the author** (`<file>`: the file's name; `<sour
 
 ## 6. The reasons, with their texts
 
-The texts are approved by the author (2026-12-29); the UI track may shorten them to fit, without changing what they say. `<name>` is the row's name.
+The texts are approved by the author (2026-12-29; "game" for "title" and the empty list's text with the previews, as told by the UI track); the UI track may shorten them to fit, without changing what they say. `<name>` is the row's name.
 
 | Reason | When known | Text |
 |---|---|---|
@@ -148,7 +149,7 @@ The texts are approved by the author (2026-12-29); the UI track may shorten them
 | `damaged` | list, or while copying | This package is damaged or incomplete. Nothing was installed. |
 | `incomplete-split` | list | This is one part of a package split into several files. Ariel cannot install it. |
 | `unknown-format` | list, or `checking` for a disk image | This file is not a package Ariel knows. |
-| `not-a-title` | list; `checking` for a disk image | There is no title in this file that Ariel can start. |
+| `not-a-title` | list; `checking` for a disk image | There is no game in this file that Ariel can start. |
 | `update-not-supported` | list | This is an update. Ariel cannot install updates yet. |
 | `add-on-not-supported` | list | This is an add-on. Ariel cannot install add-ons yet. |
 | `already-installed` | list (the state `installed`) | <name> is already installed. |
@@ -172,7 +173,7 @@ The texts are approved by the author (2026-12-29); the UI track may shorten them
 - The title is in the library with its name, icon and pictures, on the storage of the location. Storage counts it and deletes it like any
   other title; deleting it deletes the installed package and not the file it came from.
 - **A PS4 title** is installed and listed, and cannot be started: state `cannot-run-yet`. The Play action does not run it. Text: "Ariel
-  cannot run PS4 titles yet." It can be deleted.
+  cannot run PS4 games yet." It can be deleted.
 - **When a title starts**, its package is mounted first. It can fail, and the title then does not start:
 
 | Case | Text |
@@ -204,7 +205,7 @@ The list of USB drive 1, in order; Installation Location: Internal SSD, 120.8 GB
 Other states of the page to draw:
 
 1. No drive connected: only Console storage is a source.
-2. A source with no package: "No packages found. Put .pkg files in the root of a USB drive or in /data/pkg."
+2. A source with no package: "No packages found. Put .pkg or .exfat files in the root of a USB drive or in /data/pkg."
 3. Every row still `reading`: just after a drive was plugged in.
 4. One package alone, `ready`.
 5. More rows than fit: a drive with 60 packages.
@@ -235,11 +236,13 @@ drives are still being looked at, so `missing` is not shown yet) and `games` (wh
 Added on 2026-12-29 for the UI track's drawing:
 
 - `pkg_view.count`, one for each source as `at`: `known`, how many packages, and `more` (there are more than the list takes). A source not shown is
-  counted once each time the page opens, by its files' names, refused ones included; draw no number while it is not `known`.
+  counted once each time the page opens, and with the page closed once from when its drive is there (`pkg_list_closed_turn`), by its files' names, refused ones included; draw no number while it is not `known`.
 - `pkg_row.last`: how the last job of that file failed (the reason, `io`, `maybe`, and `remove` when it was its deletion); reason 0: it did not. The row's `state` stays
   what it is, so it can be asked for again. It goes when that is done, when the file is another, and when the page closes (`pkg_queue_forget`).
 - `pkg_queue_needed`: the bytes the queue still takes of a location. A package that does not fit in what is left is refused at once, `no-space`: needed are
   its size and that sum, `free` is the location's. A job can still end in `no-space`: something else may fill the drive.
+- `win` of a job that ended `done`, an install or a deletion: `at` is not 0 when the drive was not closed after the work. `copy_run.h copy_window_text` makes the line, as for
+  a copy in Storage ("... is still open: turn the console off before removing it"): shown in place of the end that went well.
 - `target` of a job and of a location says which kind of place it is: `console`, `ext1` (the internal SSD), `usb0` to `usb7`; empty when there is none.
 
 The jobs are handed over as an array in the queue's order: the running one first, then the `queued` ones; a job's index among the `queued` is its place.

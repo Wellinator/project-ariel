@@ -22,7 +22,8 @@
  *   deletion  each row says which file it is (pkg_was), read with the folder: a deletion takes that one alone. The file of one that runs is
  *             not looked at (pkg_list_leave, which pkg_queue.h calls): a file deleted while it is open keeps its drive from being closed
  *   counts    the folder of each source not shown is read once each time the page opens, when nothing is left to look at in the shown one: how many
- *             files it has that a row would be made for, none looked at
+ *             files it has that a row would be made for, none looked at. With the page closed (pkg_list_closed_turn) every
+ *             source is, once from when its drive came: for the banner of a drive just plugged in
  *   held      the rows of every source, also with the page closed (pkg_list_stop), so that it opens as it was, until pkg_list_free:
  *             before a title starts. The icons (side^2 x 4 bytes each, 64 MiB at most) of the shown source alone, and none once the page
  *             is closed; shown again, each package is looked at again for its icon, and its row stays as it is
@@ -91,7 +92,7 @@ struct pkg_job {
 	int k;
 	unsigned gen;
 	struct pkg_look_cfg cfg;
-	bool count;                     /* the folder of a source not shown */
+	bool count;                     /* the folder read for its count alone */
 	bool look, done;                /* look: one file; else the folder. done: the answer is of use */
 	bool moved;                     /* look: it is not as it was listed */
 	bool failed;                    /* the folder: it, or every file in it, could not be read */
@@ -428,7 +429,7 @@ static inline void pkg_list_free(struct pkg_list *l)
 }
 
 /* a look at e, one of the shown source's, or a read of source k's folder */
-static inline void pkg_job_start(struct pkg_list *l, struct slow_io *io, int k, const struct pkg_ent *e)
+static inline void pkg_job_start(struct pkg_list *l, struct slow_io *io, int k, const struct pkg_ent *e, bool count)
 {
 	struct pkg_job *const o = calloc(1, sizeof *o);
 	if (!o || !(o->f = calloc(e ? 1 : PKG_ROWS, sizeof *o->f))) {
@@ -437,7 +438,7 @@ static inline void pkg_job_start(struct pkg_list *l, struct slow_io *io, int k, 
 	}
 	o->j.run = pkg_job_run, o->j.drop = pkg_job_drop;
 	o->k = k, o->gen = l->s[k].gen;
-	o->count = k != l->k;
+	o->count = count;
 	o->cfg = l->cfg;
 	l->under[0] = 0;
 	if (e) {
@@ -450,14 +451,9 @@ static inline void pkg_job_start(struct pkg_list *l, struct slow_io *io, int k, 
 	slow_start(io, &l->task, &o->j);
 }
 
-/* Once a turn while the page is open. l->v is what to draw after it. */
-static inline const struct pkg_view *pkg_list_turn(struct pkg_list *l, struct slow_io *io, uint64_t now)
+/* the sources there now, and what the job that ended found */
+static inline void pkg_list_take(struct pkg_list *l, struct slow_io *io)
 {
-	const unsigned shut = atomic_load(&io->set.silent) | atomic_load(&io->set.closed);
-	if (l->cfg.side > PKG_ICON_SIDE)
-		l->cfg.side = PKG_ICON_SIDE;
-	if (l->closed && pkg_ctl & PKG_CTL_ENDED)
-		pkg_opened(l);
 	for (int k = 0; k < PKG_SOURCES; k++) {
 		struct pkg_source *const s = &l->s[k];
 		const bool there = k == PKG_CONSOLE || io->s[k].mounted;
@@ -470,7 +466,6 @@ static inline const struct pkg_view *pkg_list_turn(struct pkg_list *l, struct sl
 	for (int k = 0; !l->s[l->k].there; k++)         /* the console's is always there */
 		if (l->s[k].there)
 			l->k = k;
-	struct pkg_source *const s = &l->s[l->k];
 	struct pkg_job *const o = (struct pkg_job *)slow_take(&l->task);
 	if (slow_lost(&l->task))                        /* its drive stopped or went */
 		pkg_look_lost(l);
@@ -489,6 +484,31 @@ static inline const struct pkg_view *pkg_list_turn(struct pkg_list *l, struct sl
 		}
 		pkg_job_drop(&o->j);
 	}
+}
+/* the folder of a source not counted yet is read; shown: the page is open, and the shown one's is read by itself */
+static inline void pkg_count_next(struct pkg_list *l, struct slow_io *io, bool shown)
+{
+	const unsigned shut = atomic_load(&io->set.silent) | atomic_load(&io->set.closed);
+	for (int k = 0; k < PKG_SOURCES && !(pkg_ctl & PKG_CTL_COUNT); k++) {
+		struct pkg_source *const c = &l->s[k];
+		if ((shown && k == l->k) || !c->there || (c->counted && !(pkg_ctl & PKG_CTL_RECOUNT)) || (k != PKG_CONSOLE && shut >> k & 1u))
+			continue;
+		c->counted = true;
+		pkg_job_start(l, io, k, NULL, true);
+		break;
+	}
+}
+
+/* Once a turn while the page is open. l->v is what to draw after it. */
+static inline const struct pkg_view *pkg_list_turn(struct pkg_list *l, struct slow_io *io, uint64_t now)
+{
+	const unsigned shut = atomic_load(&io->set.silent) | atomic_load(&io->set.closed);
+	if (l->cfg.side > PKG_ICON_SIDE)
+		l->cfg.side = PKG_ICON_SIDE;
+	if (l->closed && pkg_ctl & PKG_CTL_ENDED)
+		pkg_opened(l);
+	pkg_list_take(l, io);
+	struct pkg_source *const s = &l->s[l->k];
 	if (l->closed)                                  /* after the job that ended while it was closed: if it failed, it is tried again too */
 		pkg_opened(l);
 	pkg_view_make(l);
@@ -502,7 +522,7 @@ static inline const struct pkg_view *pkg_list_turn(struct pkg_list *l, struct sl
 		return &l->v;
 	if (!s->at || now - s->at >= PKG_EVERY_NS) {
 		s->at = now ? now : 1;
-		pkg_job_start(l, io, l->k, NULL);
+		pkg_job_start(l, io, l->k, NULL, false);
 		return &l->v;
 	}
 	const struct pkg_ent *e = NULL;                 /* one not looked at, else one that is to have its icon again; then those that failed */
@@ -514,17 +534,21 @@ static inline const struct pkg_view *pkg_list_turn(struct pkg_list *l, struct sl
 			e = x, best = rank;
 	}
 	if (e) {
-		pkg_job_start(l, io, l->k, e);
+		pkg_job_start(l, io, l->k, e, false);
 		return &l->v;
 	}
-	for (int k = 0; k < PKG_SOURCES && !(pkg_ctl & PKG_CTL_COUNT); k++) {
-		struct pkg_source *const c = &l->s[k];
-		if (k == l->k || !c->there || (c->counted && !(pkg_ctl & PKG_CTL_RECOUNT)) || (k != PKG_CONSOLE && shut >> k & 1u))
-			continue;
-		c->counted = true;
-		pkg_job_start(l, io, k, NULL);
-		break;
-	}
+	pkg_count_next(l, io, true);
+	return &l->v;
+}
+/* Once a turn while the page is closed, in place of pkg_list_turn: each source's folder is read once from when it is there, for the view's `count`.
+ * Nothing in it is looked at. Not while a title runs (pkg_list_free) */
+static inline const struct pkg_view *pkg_list_closed_turn(struct pkg_list *l, struct slow_io *io)
+{
+	l->closed = true;
+	pkg_list_take(l, io);
+	pkg_view_make(l);
+	if (!l->task.j)
+		pkg_count_next(l, io, false);
 	return &l->v;
 }
 

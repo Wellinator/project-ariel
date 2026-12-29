@@ -44,7 +44,7 @@
 #define PKG_LOC_FILE  "install-location"
 #define PKG_LOC_MAX   (SLOW_N + 1)
 #define PKG_LOC_GAMES 7                 /* usb-mount: "The system disk's ARIEL-GAMES always at /mnt/usb7" */
-#define PKG_LOC_GONE  "The chosen USB drive"    /* its name while it is not there: its number may be another's now */
+#define PKG_LOC_GONE  "The drive for installations"    /* its name while it is not there: its number may be another's now */
 #define PKG_LOC_UNREAD "The chosen location"    /* the setting could not be read: it may be any of them */
 
 /* the tests' controls (pkg_loc.ctl), each a rule left out; 0 in the launcher */

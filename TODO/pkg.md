@@ -38,6 +38,8 @@ Location setting and the Package Installer's state for both formats; the landing
       writable until the next write anywhere or the console's end, as a title's delete killed before its rename does; a drive not closed after it is `done`, told in the log alone, as for an install.
       The queue's second review: PASS at `c354b1a`; two low points left: an install whose last folder `fsync` fails is told `done` where `maybe` would be honest; a move
       without `--to` relies on `usb-write end` alone to see a swapped drive before its source goes. The test image's boot test: 398 passed, 1 not reached in its 120 s on a busy PC (`twob`), to run again.
+      The deletion's review: PASS at `5aa3f29` (real FAT32, 13 deletions, ro again after each), its findings fixed after. Not tested: exFAT (no driver on the PC: on the board, list, drop the caches,
+      delete, look that the drive is read-only and clean), the `fsync` before `state closing` being made, and the real `BLKROGET` answer in `copy_test.sh`.
       The Installation Location (`shell/launcher/pkg_place.h`): written 2026-12-29, reviewed three times (PASS at `fca6cc4`), no path left to a wrong drive, not wired. Accepted in it, all low: two drives
       with one serial stay "not chosen" until the person chooses again or the launcher starts again, even with one of them taken out; an SSD first read while `ariel_copy` works on it may have the wrong
       identity until that run ends; an SSD really lost during a run shows as there until the run ends;

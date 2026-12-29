@@ -1619,9 +1619,11 @@ static bool c_refuse_op(unsigned ctl, char *why, size_t n)
 		{ COPY_OP_COPY, "Astro Bot is copying: one copy at a time" },
 		{ COPY_OP_MOVE, "Astro Bot is moving: one at a time" },
 		{ COPY_OP_DELETE, "Astro Bot is being deleted: one at a time" },
+		{ COPY_OP_INSTALL, "Astro Bot is installing: one at a time" },
+		{ COPY_OP_DELETE_PACKAGE, "Astro Bot is being deleted: one at a time" },
 	};
 	char t[256];
-	for (unsigned k = 0; k < 3; k++) {
+	for (unsigned k = 0; k < sizeof tab / sizeof *tab; k++) {
 		copy_refusal_toast(COPY_REFUSE_BUSY, "Astro Bot", ctl ? COPY_OP_COPY : tab[k].op, t, sizeof t, 0);
 		snprintf(why, n, "%s: \"%s\"", copy_op_word[tab[k].op], t);
 		if (strcmp(t, tab[k].want))
