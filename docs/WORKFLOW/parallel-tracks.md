@@ -21,14 +21,18 @@ added 2026-11-10.)
 | Title I's missing imports and its board runs (Part III; since 2026-12-23, `TODO/part3-title-i.md`): the first title whose executable holds hardware ray tracing instructions | `D:\BC-250\Project Ariel-title-i` | `title-i` | `next_prompt-title-i.md` |
 | The GPU clock the PS5's way: clock reading, power model from activity, the kernel's power management (since 2026-11-26, `research/bc250-ps5-power-model.md`) | `D:\BC-250\Project Ariel-power` | `power` | `next_prompt-power.md` |
 | The automatic GPU clock (S9's investigation: run M, the counters' sample, the M-P refit, the policy; then S10), a sub-track of the power track: it branches from `power` and merges back into `power` when done, not into `main` (the author, 2026-12-14) | `D:\BC-250\Project Ariel-power-clock` | `power-clock` | `next_prompt-power-clock.md` |
+| The system update by file from a USB drive, with no network (since 2026-12-28, `sdk/PROPOSAL-system-update.md` point 5): the logic and the state; its screen is the UI track's | `D:\BC-250\Project Ariel-usb-update` | `track/usb-update` | `next_prompt-usb-update.md` |
 
 ### Rules for every track
 
 These apply to **every track**: the ones in the table above and any track opened later, for
 another title or any other task (the author, 2026-11-24). A new track's hand-off points here.
 
-1. **`main` is the stable release line.** Title and task work is done on its track, not on
-   `main`. A track lands on `main` only **steps that passed** their review gate
+1. **`main` is the stable release line, and nothing is implemented on it** (the author, 2026-12-28:
+   working on `main` delays the other tracks and stops progress in parallel). Every feature, and
+   every fix that is not a few lines, gets its own folder and branch, `main`'s own areas (rule 3:
+   the SDK, the system software, the image) included. `main` receives landings, the release's
+   steps and the records of decisions. A track lands on `main` only **steps that passed** their review gate
    (`docs/SESSION-CONTROL.md` section 5), **at the end of the day**, after
    `make -j8 -k -C system check CHECK_FORCE=1` (every group, no cache) passed in its folder; while
    working, only the step's targeted tests run (the author, 2026-12-11, `docs/DECISIONS.md`). A
