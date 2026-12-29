@@ -6,11 +6,11 @@
  * PKG_FAKE says how it lies; "plain": not at all, the control. Its sce_sys: param.json, then the files named below.
  *   slash  a name that leaves the folder      case   a name twice, in another case     huge   a size that makes the sum of the sizes small
  *   many   more files than there may be       print  another digest for the copy       gone   it ends in the middle, with its reason
- *   loud   it writes on stderr without end
+ *   loud   it writes on stderr without end    loop   it takes a piece and never answers, busy
  * For the launcher's list (pkg_list_test.c):
  *   hang   it never answers                   stall  nor a request                      dies   it ends at once
  *   kind   a kind there is not                word   a verdict with no end              other  a reason that is not its own to give
- *   both   ready, with a refusal's verdict
+ *   both   ready, with a refusal's verdict     large  a param.json over PKGC_ROOM, a title's all the same      sick   the drive's error, EIO
  */
 #include "../system/libs/pkg_check.h"
 
@@ -47,6 +47,10 @@ int main(int argc, char **argv)
 		h.ready = 0, strcpy(h.verdict, "no-space");
 	if (HOW("both"))
 		strcpy(h.verdict, "damaged");
+	if (HOW("sick"))
+		h.ready = 0, h.sys = 5, strcpy(h.verdict, "io");
+	if (HOW("large"))
+		m[0].size = PKGC_ROOM + 1;
 	if (HOW("slash"))
 		strcpy(m[1].name, "../x");
 	if (HOW("case"))
@@ -66,9 +70,13 @@ int main(int argc, char **argv)
 			fprintf(stderr, "pkg-check: the block's\033[2J reason\n");
 			return 1;
 		}
+		while (a.op == PKGC_DATA && HOW("loop"))
+			;
 		while (a.op == PKGC_DATA && HOW("loud"))
 			fprintf(stderr, "pkg-check: the same words again and again\n");
-		if (a.op == PKGC_META && a.n > 1000)
+		if (HOW("large"))
+			memset(room, ' ', a.n), memcpy(room, PARAM, a.at ? 0 : sizeof(PARAM) - 1);
+		else if (a.op == PKGC_META && a.n > 1000)
 			s.ok = 0;
 		else if (a.op == PKGC_META)
 			memcpy(room, a.meta ? "icon\n" : PARAM, a.n);

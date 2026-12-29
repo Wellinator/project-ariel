@@ -8,17 +8,119 @@
  * for each look; a package named bad.pkg goes to pkg-check-fake, which lies.
  *
  * Each test runs as it is, then with one rule left out (PKG_CTL_*), and must fail then. The lies' control is the stand-in
- * that does not lie: its package is ready. From shell/, after make pkg-make pkg-check-fake ../system/pkg-check.
+ * that does not lie: its package is ready. Some errors no folder here can give: the list's file calls go through the
+ * functions below, which give them. After each test and control no icon and no descriptor may be left.
+ * As root it also judges the checker's end with its parent's (its user changes only then). From shell/, after make pkg-make pkg-check-fake ../system/pkg-check.
  */
 #define _GNU_SOURCE
 #define PKG_LIST_CONTROLS
+#include <pthread.h>
+#include <sys/stat.h>
+#include "launcher/png.h"
+#include "launcher/slow_io.h"
+
+#define SIDE  8
+#define SMALL ((size_t)SIDE * SIDE * 4)         /* an icon's bytes */
+#define LONG  765                               /* the longest name a drive gives; longest.pkg has it, and one more with longer */
+
+static atomic_int bad_open, bad_dir, bad_read, bad_stat, longer;        /* errno: a file's open, a folder's, its reading, a file's fstatat */
+static atomic_int opens, swap;                  /* files opened; the next one is another by then */
+static char swap_with[128];
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static void *held[4096];                        /* the blocks of an icon's size */
+
+static unsigned icons(void)
+{
+	unsigned n = 0;
+	pthread_mutex_lock(&lock);
+	for (unsigned i = 0; i < 4096; i++)
+		n += !!held[i];
+	pthread_mutex_unlock(&lock);
+	return n;
+}
+static void swap_held(void *from, void *to)
+{
+	pthread_mutex_lock(&lock);
+	for (unsigned i = 0; i < 4096; i++)
+		if (held[i] == from) {
+			held[i] = to;
+			break;
+		}
+	pthread_mutex_unlock(&lock);
+}
+static void *t_malloc(size_t n)
+{
+	void *const p = malloc(n);
+	if (p && n == SMALL)
+		swap_held(NULL, p);
+	return p;
+}
+static void t_free(void *p)
+{
+	if (p)
+		swap_held(p, NULL);
+	free(p);
+}
+/* the path with the long name's own file in its place */
+static const char *t_path(const char *p, char *b, size_t n)
+{
+	const char *const f = strrchr(p, '/') ? strrchr(p, '/') + 1 : p;
+	if (strlen(f) <= NAME_MAX)
+		return p;
+	snprintf(b, n, "%.*slongest.pkg", (int)(f - p), p);
+	return b;
+}
+static bool t_bad(atomic_int *e) { return (errno = atomic_load(e)) != 0; }
+static int t_open(const char *p, int flags)
+{
+	char b[PATH_MAX];
+	if (flags & O_NOCTTY) {
+		atomic_fetch_add(&opens, 1);
+		if (t_bad(&bad_open))
+			return -1;
+		if (atomic_exchange(&swap, 0) && rename(swap_with, p))
+			perror(swap_with);
+	} else if (flags & O_DIRECTORY && t_bad(&bad_dir)) {
+		return -1;
+	}
+	return open(t_path(p, b, sizeof b), flags);
+}
+static int t_fstatat(int fd, const char *p, struct stat *st, int flags)
+{
+	char b[PATH_MAX];
+	return t_bad(&bad_stat) ? -1 : fstatat(fd, t_path(p, b, sizeof b), st, flags);
+}
+static struct dirent *t_readdir(DIR *d)
+{
+	static __thread union { struct dirent e; char room[sizeof(struct dirent) + 1024]; } big;
+	if (t_bad(&bad_read))
+		return NULL;
+	struct dirent *const e = readdir(d);
+	if (!e || strcmp(e->d_name, "longest.pkg"))
+		return e;
+	char *const n = big.room + offsetof(struct dirent, d_name);
+	const size_t l = LONG + (size_t)atomic_load(&longer);
+	memset(n, 'n', l - 4), memcpy(n + l - 4, ".pkg", 5);
+	return &big.e;
+}
+#define open    t_open
+#define fstatat t_fstatat
+#define readdir t_readdir
+#define malloc  t_malloc
+#define free    t_free
 #include "launcher/pkg_list.h"
+#undef open
+#undef fstatat
+#undef readdir
+#undef malloc
+#undef free
 
 static char top[64], here[PATH_MAX], why[400], check[128];
 static struct slow_io io;
 static struct pkg_list l;
 static uint64_t skip, longest;          /* added to the list's clock; the longest turn */
 static unsigned ids[SLOW_N], mask;
+static bool asked;                      /* USB 0 was to be tried */
 
 static const char *at(const char *rel)
 {
@@ -133,6 +235,7 @@ static const struct pkg_view *turn(void)
 	slow_turn(&io, a);
 	const struct pkg_view *const v = pkg_list_turn(&l, &io, a + skip);
 	const uint64_t t = slow_now() - a;
+	asked |= io.s[0].ask;
 	longest = t > longest ? t : longest;
 	usleep(500);
 	return v;
@@ -158,14 +261,17 @@ static bool again(void)
 /* an empty root, USB 0 there, the list at its beginning; ctl: the rule left out */
 static void begin(unsigned ctl)
 {
-	pkg_ctl = ctl;
 	pkg_list_stop(&l);
-	for (int i = 0; l.task.j && i < 4000; i++)
-		turn();
+	for (int i = 0; l.task.j && atomic_load(&l.task.j->state) != SLOW_DONE && i < 5000; i++)
+		usleep(1000);
+	struct slow_job *const j = slow_take(&l.task);
+	if (j)
+		pkg_job_drop(j);
+	pkg_ctl = ctl;
 	pkg_list_free(&l);
 	memset(&l, 0, sizeof l);
 	library = NULL;
-	l.cfg = (struct pkg_look_cfg){ .prog = check, .ms = 5000, .side = 8 };
+	l.cfg = (struct pkg_look_cfg){ .prog = check, .ms = 5000, .side = SIDE };
 	l.installed = in_library, l.ctx = &library;
 	sh("cd %s && rm -rf mnt data looks && mkdir -p mnt/usb0 mnt/usb1 data looks", top);
 	if (io.fd > 0)
@@ -174,6 +280,9 @@ static void begin(unsigned ctl)
 	mounts();
 	slow_open(&io, top, NULL, at("mountinfo"), 0);
 	skip = longest = 0;
+	asked = false;
+	atomic_store(&bad_open, 0), atomic_store(&bad_dir, 0), atomic_store(&bad_read, 0), atomic_store(&bad_stat, 0);
+	atomic_store(&longer, 0), atomic_store(&swap, 0), atomic_store(&opens, 0);
 }
 static void give(const char *made, const char *as) { sh("cp -p %s/made/%s %s/%s", top, made, top, as); }
 static unsigned looks(void)             /* since the last call */
@@ -237,6 +346,19 @@ static bool t_folder(void)
 	give("disk.exfat", "data/pkg/one-more.exfat");
 	ok = ok && again() && l.v.nrow == PKG_ROWS && l.v.more;
 	return ok;
+}
+
+/* a name of 765 bytes is taken whole, one of 766 is not taken */
+static bool t_long(void)
+{
+	give("five.pkg", "mnt/usb0/longest.pkg"), give("disk.exfat", "mnt/usb0/a.pkg");
+	const bool ok = settle(5000) && l.v.nrow == 2;
+	const size_t n = strlen(l.v.row[1].file);
+	const unsigned state = l.v.row[1].state;
+	atomic_store(&longer, 1);
+	const bool gone = again() && l.v.nrow == 1;
+	snprintf(why, sizeof why, "%zu bytes, state %u; one more: left out %d", n, state, gone);
+	return ok && n == LONG && state == PKG_ST_READY && gone;
 }
 
 /* 2. What each file is */
@@ -303,10 +425,10 @@ static bool t_text(void)
 static bool t_order(void)
 {
 	struct pkg_focus f = { 0 };
-	give("five.pkg", "mnt/usb0/zz.pkg"), give("same.pkg", "mnt/usb0/yy.pkg"), give("add.pkg", "mnt/usb0/xx.pkg"), give("up.pkg", "mnt/usb0/ww.pkg"), give("disk.exfat", "mnt/usb0/Cc.exfat");
+	give("five.pkg", "mnt/usb0/ZZ.pkg"), give("same.pkg", "mnt/usb0/yy.pkg"), give("add.pkg", "mnt/usb0/xx.pkg"), give("up.pkg", "mnt/usb0/ww.pkg"), give("disk.exfat", "mnt/usb0/Cc.exfat");
 	while (!turn()->known)
 		;
-	if (l.v.reading != 5 || !is("Cc.exfat ww.pkg xx.pkg yy.pkg zz.pkg ") || strcmp(l.v.row[4].name, "zz.pkg") || l.v.row[4].state != PKG_ST_READING)
+	if (l.v.reading != 5 || !is("Cc.exfat ww.pkg xx.pkg yy.pkg ZZ.pkg ") || strcmp(l.v.row[4].name, "ZZ.pkg") || l.v.row[4].state != PKG_ST_READING)
 		return false;
 	pkg_focus_set(&f, &l.v, 2);             /* xx.pkg, "alpha": it goes to the top */
 	bool on = true;
@@ -314,13 +436,14 @@ static bool t_order(void)
 		turn();
 		on &= !strcmp(l.v.row[pkg_focus_turn(&f, &l.v)].file, "xx.pkg");
 	}
-	if (!is("xx.pkg ww.pkg Cc.exfat yy.pkg zz.pkg ") || !on || f.row != 0) {
+	/* "delta" twice: by file, not as they were before */
+	if (!is("xx.pkg ww.pkg Cc.exfat ZZ.pkg yy.pkg ") || !on || f.row != 0) {
 		snprintf(why + strlen(why), sizeof why - strlen(why), "; the focus at %u, on its file all the time %d", f.row, on);
 		return false;
 	}
 	pkg_focus_set(&f, &l.v, 4);
-	unlink(at("mnt/usb0/zz.pkg"));
-	if (!again() || pkg_focus_turn(&f, &l.v) != 3 || strcmp(f.file, "yy.pkg"))
+	unlink(at("mnt/usb0/yy.pkg"));
+	if (!again() || pkg_focus_turn(&f, &l.v) != 3 || strcmp(f.file, "ZZ.pkg"))
 		return false;
 	mask = 0, mounts(), turn();
 	return !pkg_focus_turn(&f, &l.v) && !f.file[0] && f.k == PKG_CONSOLE;
@@ -363,6 +486,103 @@ static bool t_growing(void)
 	const unsigned n = looks();
 	snprintf(why, sizeof why, "reading while it grew %d, looks %u, then state %u", ok, n, row("a.pkg")->state);
 	return ok && again() && n + looks() == 1 && row("a.pkg")->state == PKG_ST_READY;
+}
+
+/* it is another file by the time it is opened: not looked at, nor opened again, until the folder's next read */
+static bool t_swapped(void)
+{
+	give("up.pkg", "swap.pkg"), give("five.pkg", "mnt/usb0/a.pkg");
+	snprintf(swap_with, sizeof swap_with, "%s", at("swap.pkg"));
+	atomic_store(&swap, 1);
+	for (int i = 0; i < 400; i++)
+		turn();
+	const unsigned n = looks(), state = row("a.pkg")->state;
+	const int o = atomic_load(&opens);
+	snprintf(why, sizeof why, "looks %u, opened %d times, state %u", n, o, state);
+	return !n && o == 1 && state == PKG_ST_READING && again() && again() && row("a.pkg")->kind == PKG_K_UPDATE && looks() == 1;
+}
+/* what cannot be opened: its row says so, once; looked at again once each time the page opens; the drive is tried */
+static bool t_unread(void)
+{
+	give("five.pkg", "mnt/usb0/a.pkg"), give("four.pkg", "mnt/usb0/b.pkg");
+	atomic_store(&bad_open, EIO);
+	bool ok = settle(2000) && again() && row("a.pkg")->reason == PKG_R_IO && row("a.pkg")->io == EIO && row("b.pkg")->reason == PKG_R_IO && asked;
+	const int first = atomic_load(&opens);
+	pkg_list_stop(&l), pkg_list_show(&l, 0);
+	ok = settle(2000) && again() && ok && row("a.pkg")->reason == PKG_R_IO;
+	const int second = atomic_load(&opens);
+	atomic_store(&bad_open, 0);
+	ok = again() && ok && row("a.pkg")->reason == PKG_R_IO;
+	pkg_list_stop(&l), pkg_list_show(&l, 0);
+	ok = settle(3000) && ok && row("a.pkg")->state == PKG_ST_READY && !row("a.pkg")->reason && !row("a.pkg")->io;
+	snprintf(why, sizeof why, "opened %d, %d, %d times; a.pkg: state %u io %d; the drive tried %d", first, second, atomic_load(&opens), row("a.pkg")->state, row("a.pkg")->io, asked);
+	/* gone since the folder's read: no trouble of the drive */
+	begin(0);
+	give("five.pkg", "mnt/usb0/a.pkg");
+	atomic_store(&bad_open, ENOENT);
+	return ok && first == 2 && second == 4 && atomic_load(&opens) == 0 && settle(2000) && row("a.pkg")->io == ENOENT && !asked;
+}
+/* a drive in trouble keeps its rows, whichever call says it, is tried, and is not taken for an empty one */
+static bool t_trouble(void)
+{
+	static const struct { const char *what; atomic_int *e; } how[] = { { "the folder's open", &bad_dir }, { "its reading", &bad_read }, { "a file's fstatat", &bad_stat } };
+	for (unsigned i = 0; i < 3; i++) {
+		begin(0);
+		give("disk.exfat", "mnt/usb0/a.pkg");
+		bool ok = settle(2000);
+		atomic_store(how[i].e, EIO);
+		ok = again() && ok && l.v.nrow == 1 && asked;
+		snprintf(why, sizeof why, "%s: %u rows, the drive tried %d", how[i].what, l.v.nrow, asked);
+		pkg_list_free(&l);
+		for (int t = 0; t < 100; t++)
+			skip += PKG_EVERY_NS, turn();
+		if (!ok || l.v.known) {
+			snprintf(why + strlen(why), sizeof why - strlen(why), ", known at the first read %d", l.v.known);
+			return false;
+		}
+		atomic_store(how[i].e, 0);
+		if (!again() || l.v.nrow != 1)
+			return false;
+	}
+	return true;
+}
+/* the icons of the shown source alone; back again, they are made again and the rows stay as they were */
+static bool t_icons(void)
+{
+	give("five.pkg", "mnt/usb0/a.pkg"), give("four.pkg", "mnt/usb0/b.pkg"), give("up.pkg", "mnt/usb1/c.pkg");
+	mask = 3, ids[1]++, mounts();
+	bool ok = settle(5000) && icons() == 2;
+	const int icon = row("a.pkg")->icon;
+	pkg_list_show(&l, 1);
+	const unsigned left = icons();
+	ok = settle(5000) && ok && icons() == 1 && row("c.pkg")->icon >= 0 && !pkg_list_icon(&l, icon);
+	pkg_list_show(&l, 0), turn();
+	ok = ok && l.v.nrow == 2 && !l.v.reading && row("a.pkg")->state == PKG_ST_READY && row("a.pkg")->icon < 0;
+	looks();
+	ok = settle(5000) && ok && icons() == 2 && row("a.pkg")->icon > icon && pkg_list_icon(&l, row("a.pkg")->icon) && !strcmp(row("a.pkg")->name, "delta");
+	const unsigned n = looks();
+	pkg_list_stop(&l);
+	const unsigned closed = icons();
+	ok = settle(5000) && ok && icons() == 2;
+	/* the job under way ends with an icon after its source is no longer the shown one */
+	give("pass.pkg", "mnt/usb0/d.pkg");
+	skip += PKG_EVERY_NS;
+	for (int i = 0; i < 2000 && row("d.pkg")->state == 99; i++)
+		turn();
+	skip += PKG_EVERY_NS;
+	for (int i = 0; i < 2000 && !(l.task.j && ((struct pkg_job *)l.task.j)->look); i++)
+		turn();
+	for (int i = 0; i < 2000 && l.task.j && atomic_load(&l.task.j->state) != SLOW_DONE; i++)
+		usleep(1000);
+	const unsigned made = icons();
+	pkg_list_show(&l, 1), turn();
+	const unsigned late = icons();
+	ok = settle(5000) && ok;
+	pkg_list_show(&l, 0);
+	ok = settle(5000) && ok && row("d.pkg")->icon >= 0;
+	l.cfg.side = PKG_ICON_SIDE + 1, turn();
+	snprintf(why, sizeof why, "right %d; left by the source %u, looks for them again %u, by the page closed %u, by a late job %u (of %u), side %u", ok, left, n, closed, late, made, l.cfg.side);
+	return ok && !left && n == 2 && !closed && made == 3 && !late && l.cfg.side == PKG_ICON_SIDE;
 }
 
 /* 5. A drive goes: its source and rows in that turn. Another comes in its place: nothing found on the first is used */
@@ -439,6 +659,136 @@ static bool t_stop(void)
 	setenv("PKG_FAKE", "plain", 1);
 	return on && off && settle(3000) && row("bad.pkg")->state == PKG_ST_READY;      /* the page again */
 }
+/* another source shown: the old one's checker is not waited for */
+static bool t_other(void)
+{
+	setenv("PKG_FAKE", "hang", 1);
+	give("five.pkg", "mnt/usb0/bad.pkg"), sh("mkdir %s", at("data/pkg")), give("disk.exfat", "data/pkg/a.exfat");
+	l.cfg.ms = 9000;
+	for (int i = 0; i < 1000; i++)          /* until it hangs */
+		turn();
+	const bool on = l.task.j && !no_child(1);
+	pkg_list_show(&l, 1), turn();
+	const bool waits = l.v.source == 1 && !l.v.known;
+	const bool ok = settle(1500);
+	snprintf(why, sizeof why, "it ran %d, the other not known yet %d, then read %d", on, waits, ok);
+	return on && waits && ok && is("a.exfat ") && no_child(200);
+}
+/* a param.json over the room: not read, so no id and no name */
+static bool t_large(void)
+{
+	setenv("PKG_FAKE", "large", 1);
+	give("five.pkg", "mnt/usb0/bad.pkg");
+	const bool ok = settle(5000);
+	const struct pkg_row *const r = row("bad.pkg");
+	snprintf(why, sizeof why, "state %u reason %u name '%s'", r->state, r->reason, r->name);
+	return ok && r->reason == PKG_R_NOT_A_TITLE && !strcmp(r->name, "bad.pkg") && !r->io;
+}
+/* the drive fails under pkg-check */
+static bool t_sick(void)
+{
+	setenv("PKG_FAKE", "sick", 1);
+	give("five.pkg", "mnt/usb0/bad.pkg");
+	const bool ok = settle(5000);
+	const struct pkg_row *const r = row("bad.pkg");
+	snprintf(why, sizeof why, "reason %u io %d, the drive tried %d", r->reason, r->io, asked);
+	return ok && r->reason == PKG_R_IO && r->io == EIO && asked;
+}
+
+/* a line of /proc/<p>/<file> that begins with key, or "" */
+static const char *proc(pid_t p, const char *file, const char *key)
+{
+	static char b[200];
+	char f[64];
+	snprintf(f, sizeof f, "/proc/%d/%s", p, file);
+	FILE *const s = fopen(f, "r");
+	for (b[0] = 0; s && fgets(b, sizeof b, s) && strncmp(b, key, strlen(key)); b[0] = 0)
+		;
+	if (s)
+		fclose(s);
+	return b;
+}
+/* prog, started by a process of its own, waits for its passcode; it is stopped, so that the end of its socket does not end it, and that
+ * process killed: is it gone? In that process's group: a stopped one alone in its own gets a SIGHUP then, whatever it asked for */
+static bool orphan(const char *prog, const char *user)
+{
+	int say[2];
+	pid_t c = 0;
+	if (pipe2(say, O_CLOEXEC))
+		return false;
+	const pid_t p = fork();
+	if (!p) {
+		const int pk = open(at("made/five.pkg"), O_RDONLY | O_CLOEXEC), room = memfd_create("room", MFD_CLOEXEC);
+		int s[2];
+		if (pk < 0 || room < 0 || ftruncate(room, PKGC_ROOM) || socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, s) || (c = fork()) < 0)
+			_exit(1);
+		if (!c) {
+			const int from[] = { s[1], s[1], pk, room }, to[] = { 0, 1, 3, 4 };
+			int high[4];
+			for (int i = 0; i < 4; i++)
+				high[i] = fcntl(from[i], F_DUPFD_CLOEXEC, 20);
+			for (int i = 0; i < 4; i++)
+				dup2(high[i], to[i]);
+			execl(prog, prog, "--list", "five.pkg", (char *)NULL);
+			_exit(127);
+		}
+		if (write(say[1], &c, sizeof c) != sizeof c)
+			_exit(1);
+		for (;;)
+			pause();
+	}
+	close(say[1]);
+	const bool told = read(say[0], &c, sizeof c) == sizeof c;
+	close(say[0]);
+	bool on = false;
+	for (int i = 0; told && !on && i < 3000; i++, usleep(1000))
+		on = strstr(proc(c, "status", "Uid:"), user) && strstr(proc(c, "status", "State:"), "S") && strstr(proc(c, "stat", ""), prog[0] == '.' ? "pkg-check" : "");
+	usleep(20000);                          /* asleep in read, its rights given up */
+	if (on)
+		kill(c, SIGSTOP);
+	for (int i = 0; on && i < 1000 && !strchr(proc(c, "status", "State:"), 'T'); i++)
+		usleep(1000);
+	kill(p, SIGKILL), waitpid(p, NULL, 0);
+	bool gone = false;                      /* it is this one's child now (PR_SET_CHILD_SUBREAPER) */
+	for (int i = 0; told && !gone && i < 500; i++, usleep(1000))
+		gone = waitpid(c, NULL, WNOHANG) == c;
+	if (told && !gone)
+		kill(c, SIGKILL), waitpid(c, NULL, 0);
+	snprintf(why, sizeof why, "%s: it ran as %s %d, gone with its parent %d", prog, user, on, gone);
+	return on && gone;
+}
+/* the launcher killed: a checker that is stopped, its user changed, ends too. The control is one that does not ask for it */
+static bool t_orphan(void)
+{
+	if (geteuid()) {
+		printf("         not judged: not root, so pkg-check keeps its user\n");
+		return true;
+	}
+	setenv("PKG_FAKE", "plain", 1);
+	return !orphan("./pkg-check-fake", "\t0\t") && strstr(why, "\t0\t 1, gone with its parent 0") && orphan("../system/pkg-check", "\t990\t990\t990\t990");
+}
+/* its CPU time has an end of its own */
+static bool t_cpu(void)
+{
+	setenv("PKG_FAKE", "hang", 1);
+	give("five.pkg", "mnt/usb0/bad.pkg");
+	l.cfg.ms = 1000;
+	char want[64];
+	unsigned soft = 0, hard = 0;
+	for (int i = 0; i < 1000 && !hard; i++) {
+		turn();
+		DIR *const d = opendir("/proc");
+		for (const struct dirent *e; (e = readdir(d));) {
+			const pid_t p = atoi(e->d_name);
+			snprintf(want, sizeof want, "PPid:\t%d\n", getpid());
+			if (p > 0 && !strcmp(proc(p, "status", "PPid:"), want) && strstr(proc(p, "cmdline", ""), "pkg-check-fake"))
+				sscanf(proc(p, "limits", "Max cpu time"), "Max cpu time %u %u", &soft, &hard);
+		}
+		closedir(d);
+	}
+	snprintf(why, sizeof why, "%u and %u s", soft, hard);
+	return soft == PKG_LOOK_CPU && hard == PKG_LOOK_CPU && settle(3000);
+}
 /* lies: that row is refused, the next one is not */
 static bool t_lies(void)
 {
@@ -460,34 +810,66 @@ static bool t_lies(void)
 /* 7. Installed: a base title whose id the library has, with no file opened again */
 static bool t_installed(void)
 {
-	give("five.pkg", "mnt/usb0/a.pkg"), give("four.pkg", "mnt/usb0/b.pkg"), give("up.pkg", "mnt/usb0/c.pkg"), give("disk.exfat", "mnt/usb0/d.exfat");
+	give("five.pkg", "mnt/usb0/a.pkg"), give("four.pkg", "mnt/usb0/b.pkg"), give("up.pkg", "mnt/usb0/c.pkg"), give("disk.exfat", "mnt/usb0/d.exfat"), give("store.pkg", "mnt/usb0/e.pkg");
 	bool ok = settle(5000) && row("a.pkg")->state == PKG_ST_READY;
 	looks();
 	library = "PPSA00001", turn();
 	ok = ok && row("a.pkg")->state == PKG_ST_INSTALLED && !row("a.pkg")->reason && row("b.pkg")->state == PKG_ST_READY && row("d.exfat")->state == PKG_ST_READY;
-	const unsigned up = row("c.pkg")->state;
+	const unsigned up = row("c.pkg")->state, store = row("e.pkg")->state;
 	library = "CUSA00001", turn();
 	ok = ok && row("a.pkg")->state == PKG_ST_READY && row("b.pkg")->state == PKG_ST_INSTALLED;
-	snprintf(why, sizeof why, "right %d; an update of an installed title: state %u; looks %u", ok, up, looks());
-	return ok && up == PKG_ST_REFUSED && !looks();
+	snprintf(why, sizeof why, "right %d; an update of an installed title: state %u, a store package %u; looks %u", ok, up, store, looks());
+	return ok && up == PKG_ST_REFUSED && store == PKG_ST_REFUSED && !looks();
 }
 
 static const struct { const char *what; bool (*f)(void); unsigned ctl[4]; } tests[] = {
 	{ "the packages of a source, and no other file", t_files, { PKG_CTL_LINKS, PKG_CTL_CASE } },
 	{ "the console's folder: missing, a link, full", t_folder, { PKG_CTL_LINKS } },
+	{ "the longest name a drive gives (control inside: one byte more)", t_long, { 0 } },
 	{ "each kind of file: its row", t_rows, { PKG_CTL_LOCK, PKG_CTL_NAMELESS, PKG_CTL_EXT, PKG_CTL_TITLE } },
 	{ "a long name, a control character, a large picture", t_text, { PKG_CTL_CUT, PKG_CTL_TRUST } },
 	{ "the order, and the focus follows its file", t_order, { PKG_CTL_ORDER, PKG_CTL_FOCUS } },
 	{ "a file is looked at once, and again when it changes", t_once, { PKG_CTL_AGAIN } },
 	{ "a file being copied waits", t_growing, { PKG_CTL_GROWING } },
+	{ "a file that is another when it is opened", t_swapped, { 0 } },
+	{ "a file that cannot be opened (control inside: one gone)", t_unread, { 0 } },
+	{ "a drive in trouble keeps its rows", t_trouble, { 0 } },
+	{ "the icons: the shown source's alone", t_icons, { 0 } },
 	{ "a drive pulled, and another in its place", t_drive, { PKG_CTL_LATE } },
 	{ "a drive that does not answer", t_silent, { PKG_CTL_SILENT } },
 	{ "a checker that hangs costs its row", t_hang, { PKG_CTL_NO_LIMIT } },
 	{ "one that hangs later: the same", t_stall, { PKG_CTL_NO_LIMIT } },
 	{ "the page closed: its checker ends", t_stop, { PKG_CTL_NO_LIMIT } },
+	{ "another source: the old one's checker ends", t_other, { 0 } },
+	{ "a param.json too large", t_large, { 0 } },
+	{ "a drive that fails under pkg-check", t_sick, { 0 } },
+	{ "a stopped checker ends with the launcher (control inside: one that does not ask)", t_orphan, { 0 } },
+	{ "a checker's CPU time has an end", t_cpu, { 0 } },
 	{ "a checker that lies costs its row (control inside: one that does not)", t_lies, { 0 } },
 	{ "installed: a base title of the library", t_installed, { PKG_CTL_INSTALLED } },
 };
+
+static unsigned descriptors(void)
+{
+	unsigned n = 0;
+	DIR *const d = opendir("/proc/self/fd");
+	while (readdir(d))
+		n++;
+	closedir(d);
+	return n;
+}
+/* what the test held is given back, but for the threads left behind a while */
+static bool clean(const char *what, unsigned fds)
+{
+	begin(0);
+	unsigned n = 0, i = 0;
+	for (int t = 0; t < 1000 && ((n = descriptors()) != fds || (i = icons())); t++)
+		usleep(1000);
+	if (n == fds && !i)
+		return true;
+	printf("[FAIL]  %s: %d descriptors and %u icons left\n", what, (int)(n - fds), i);
+	return false;
+}
 
 int main(int argc, char **argv)
 {
@@ -501,6 +883,9 @@ int main(int argc, char **argv)
 	if (!sh("printf '#!/bin/sh\\n: > %s/looks/$$\\n[ \"$2\" != bad.pkg ] || exec \"%s/pkg-check-fake\" \"$@\"\\nexec \"%s/../system/pkg-check\" \"$@\"\\n' > %s && chmod 0755 %s", top, here, here, check, check) ||
 	    !packages())
 		return 2;
+	prctl(PR_SET_CHILD_SUBREAPER, 1);
+	begin(0);
+	unsigned fds = descriptors();
 	for (unsigned i = 0; i < sizeof tests / sizeof *tests; i++) {
 		if (argc > 1 && !strstr(tests[i].what, argv[1]))
 			continue;
@@ -509,12 +894,14 @@ int main(int argc, char **argv)
 		const bool ok = tests[i].f();
 		printf("%s %s%s%s\n", ok ? "[ok]   " : "[FAIL] ", tests[i].what, ok ? "" : ": ", ok ? "" : why);
 		fails += !ok;
+		fails += !clean(tests[i].what, fds), fds = descriptors();
 		for (unsigned c = 0; c < 4 && tests[i].ctl[c]; c++, controls++) {
 			why[0] = 0;
 			begin(tests[i].ctl[c]);
 			const bool blind = tests[i].f();
 			printf("%s control %#x: %s\n", blind ? "[FAIL] " : "[ok]   ", tests[i].ctl[c], blind ? "NOT SEEN" : why);
 			fails += blind;
+			fails += !clean("the control", fds), fds = descriptors();
 		}
 	}
 	begin(0);

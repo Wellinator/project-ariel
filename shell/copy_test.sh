@@ -1475,6 +1475,12 @@ fake gone pinst "$U/five.pkg" console
 check "pkg-check ends in the middle: its last words are the why, no control character in them" "$([ "$last" = "end io 5 pkg-check stopped" ] && grep -qxF "why pkg-check: the block's?[2J reason" "$T/out" && ! grep -q $'\033' "$T/out" && nostage && [ ! -e "$D" ] && echo ok)" "$out"
 fake loud pinst "$U/five.pkg" console
 check "pkg-check writes on stderr without end: stopped at 64 KiB" "$([ "$last" = "end io 5 pkg-check stopped" ] && [ "$(wc -c < "$T/out")" -lt 70000 ] && nostage && [ ! -e "$D" ] && echo ok)" "$(tail -c 500 "$T/out")"
+# one in a loop reads no more, so the end of its pipe does not end it: ariel_copy's end must, or it holds the drive
+looping() { for q in /proc/[0-9]*; do case "$(tr '\0' ' ' 2>/dev/null < "$q/cmdline")" in "$PF "*) echo "${q#/proc/}" ;; esac; done; }
+PKG_FAKE=loop setsid "$bin" --root "$R" --usb-write "$T/usb-write" --pkg-check "$PF" install "$U/five.pkg" console > "$T/out" 2>&1 & p=$!
+for i in $(seq 1 1000); do grep -q "^state copying" "$T/out" && [ -n "$(looping)" ] && break; sleep 0.01; done
+sleep 0.2; q="$(looping)"; kill -KILL $p; wait $p 2>/dev/null; for i in $(seq 1 100); do [ -n "$(looping)" ] || break; sleep 0.02; done
+check "pkg-check in a loop, ariel_copy killed: it ends too" "$([ -n "$q" ] && [ -z "$(looping)" ] && echo ok)" "it was $q, now $(looping)"; for q in $(looping); do kill -KILL $q; done; run sweep
 
 # sizes whose sum does not fit in 64 bits (sparse files, on a file system that has them): no copy, and a delete all the same
 mkdir -p "$S/user/app" "$S/mnt/usb0"; title "$S/mnt/usb0/Big" PPSA00081 0

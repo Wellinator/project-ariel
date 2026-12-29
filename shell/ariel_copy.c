@@ -245,6 +245,7 @@
 #include <strings.h>
 #include <sys/file.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #include <sys/random.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -507,6 +508,7 @@ static int pkg_start(struct pkg *p, int fd, const char *name)
 	char pass[PKGC_PASSCODE] = "";
 	p->fd = fd;
 	p->lost = false, p->wrong = NULL;
+	const pid_t me = getpid();
 	p->err = memfd_create("pkg-check-stderr", MFD_CLOEXEC);     /* none: its stderr is this one's */
 	if (fstat(fd, &p->st) || (g_room_fd < 0 && ((g_room_fd = memfd_create("pkg-room", MFD_CLOEXEC)) < 0 || ftruncate(g_room_fd, PKGC_ROOM))) ||
 	    (g_room == MAP_FAILED && (g_room = mmap(NULL, PKGC_ROOM, PROT_READ | PROT_WRITE, MAP_SHARED, g_room_fd, 0)) == MAP_FAILED) ||
@@ -522,6 +524,9 @@ static int pkg_start(struct pkg *p, int fd, const char *name)
 	}
 	if (!p->pid) {
 		setpgid(0, 0);              /* a Ctrl-C is this program's to act on (helper) */
+		prctl(PR_SET_PDEATHSIG, SIGKILL);       /* killed, this program leaves none, not even one in a loop; pkg-check asks again after its change of user */
+		if (getppid() != me)
+			_exit(127);
 		const int from[] = { in[0], out[1], fd, g_room_fd }, to[] = { 0, 1, 3, 4 };
 		int high[4];
 		for (int i = 0; i < 4; i++)

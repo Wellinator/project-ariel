@@ -35,6 +35,7 @@
 
 #define PKG_CHECK_PROG "/usr/lib/arielos/pkg-check"
 #define PKG_LOOK_MS    10000            /* below slow_io.h's limit: a package that hangs its reader is not a drive that stopped */
+#define PKG_LOOK_CPU   (PKG_LOOK_MS / 1000)     /* s: one thread cannot use more in that time, so only one left alone in a loop meets it */
 #define PKG_ICON_BYTES (4u << 20)       /* an icon larger than this, or than PKG_ICON_DIM a side, is not shown */
 #define PKG_ICON_DIM   1024u            /* the packages seen have 512 */
 
@@ -55,7 +56,7 @@ enum { PKG_CTL_LINKS = 1, PKG_CTL_CASE = 2, PKG_CTL_EXT = 4, PKG_CTL_LOCK = 8, P
        PKG_CTL_FOCUS = 128, PKG_CTL_AGAIN = 256, PKG_CTL_LATE = 512, PKG_CTL_NO_LIMIT = 1024, PKG_CTL_TRUST = 2048, PKG_CTL_INSTALLED = 4096,
        PKG_CTL_GROWING = 8192, PKG_CTL_CUT = 16384, PKG_CTL_SILENT = 32768 };
 #ifdef PKG_LIST_CONTROLS
-static unsigned pkg_ctl;
+static atomic_uint pkg_ctl;
 #else
 #define pkg_ctl 0u
 #endif
@@ -218,6 +219,7 @@ static inline void pkg_ask_check(struct pkg_looked *o, int fd, const char *file,
 	const int room = memfd_create("pkg-room", 1u /* MFD_CLOEXEC */);
 	int s[2] = { -1, -1 };
 	void *map = MAP_FAILED;
+	const pid_t me = getpid();
 	pid_t p = -1;
 	bool ok = false;
 	if (room >= 0 && !ftruncate(room, PKGC_ROOM) && (map = mmap(NULL, PKGC_ROOM, PROT_READ, MAP_SHARED, room, 0)) != MAP_FAILED &&
@@ -231,7 +233,9 @@ static inline void pkg_ask_check(struct pkg_looked *o, int fd, const char *file,
 		sigprocmask(SIG_SETMASK, &none, NULL);
 		signal(SIGTERM, SIG_DFL), signal(SIGINT, SIG_DFL), signal(SIGHUP, SIG_DFL), signal(SIGPIPE, SIG_DFL);
 		setpgid(0, 0);
-		prctl(PR_SET_PDEATHSIG, SIGKILL);       /* the launcher ends: so does it */
+		prctl(PR_SET_PDEATHSIG, SIGKILL);       /* the launcher ends: so does it; pkg-check asks again after its change of user */
+		if (getppid() != me)
+			_exit(127);
 		for (int i = 0; i < 4; i++)
 			high[i] = fcntl(from[i], F_DUPFD_CLOEXEC, 10);
 		for (int i = 0; i < 4; i++)
@@ -241,6 +245,7 @@ static inline void pkg_ask_check(struct pkg_looked *o, int fd, const char *file,
 		if (nul < 0 || dup2(nul, 2) < 0)
 			_exit(127);
 		setrlimit(RLIMIT_FSIZE, &(struct rlimit){ 0, 0 });
+		setrlimit(RLIMIT_CPU, &(struct rlimit){ PKG_LOOK_CPU, PKG_LOOK_CPU });
 		execl(prog, prog, "--list", file, (char *)NULL);
 		_exit(127);
 	}

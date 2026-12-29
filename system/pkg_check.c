@@ -31,6 +31,7 @@
 #include <linux/seccomp.h>
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
+#include <signal.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -66,7 +67,8 @@ static struct {
 
 /* ---- the rights ---- */
 
-static bool give_up_rights(void)
+/* parent: the one that started this, as main found it */
+static bool give_up_rights(pid_t parent)
 {
 	const struct __user_cap_header_struct h = { .version = _LINUX_CAPABILITY_VERSION_3 };
 	const struct __user_cap_data_struct none[2] = { { 0 } };
@@ -87,6 +89,10 @@ static bool give_up_rights(void)
 		    syscall(SYS_capset, &h, none))
 			return false;
 	}
+	/* the starter's end is this one's too, even in a loop, or it would hold the package's drive. The starter asked for it as well,
+	 * but the change of user cleared that (prctl(2)); it may have ended meanwhile */
+	if (prctl(PR_SET_PDEATHSIG, SIGKILL) || getppid() != parent)
+		return false;
 #define DO(...) f[n++] = (struct sock_filter)__VA_ARGS__
 	DO(BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, arch)));
 	DO(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_X86_64, 1, 0));
@@ -334,6 +340,7 @@ static bool all_of(int fd, void *p, size_t n, bool out)
 
 int main(int argc, char **argv)
 {
+	const pid_t parent = getppid();
 	const bool line = argc == 3 && !strcmp(argv[1], "--kind");
 	struct stat st;
 	char passcode[PKGC_PASSCODE + 1] = "";
@@ -360,7 +367,7 @@ int main(int argc, char **argv)
 	C.head.word = PKGC_WORD;
 	/* what libcrypto reads from files or sets up once, while it may */
 	OPENSSL_init_crypto(OPENSSL_INIT_NO_LOAD_CONFIG, NULL);
-	if (EVP_Digest("", 0, d, NULL, EVP_sha3_256(), NULL) != 1 || EVP_Digest("", 0, d, NULL, EVP_sha256(), NULL) != 1 || !give_up_rights()) {
+	if (EVP_Digest("", 0, d, NULL, EVP_sha3_256(), NULL) != 1 || EVP_Digest("", 0, d, NULL, EVP_sha256(), NULL) != 1 || !give_up_rights(parent)) {
 		fprintf(stderr, "pkg-check: its rights could not be given up\n");
 		return 1;
 	}
