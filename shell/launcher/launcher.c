@@ -1424,7 +1424,7 @@ static bool g_pwr_guard;                /* PID 1 is ArielOS's init (launcher/pow
 static void update_page_turn(struct state *st, uint64_t now)
 {
 	struct shown { enum upd_at at; enum upd_fail fail; unsigned pct, on; unsigned long long tenths; bool writing, stopping, quiet, held;
-	               char version[32]; } s;
+	               char version[32]; struct upd_from from; } s;
 	static struct shown was;
 	static uint64_t act_ns, bar_ns;
 	static int act_was = -1;
@@ -1439,6 +1439,7 @@ static void update_page_turn(struct state *st, uint64_t now)
 	s.stopping = upd_going(&g_upd) && g_upd.run.term;
 	s.quiet = g_upd.quiet;
 	s.held = upd_holds(&g_upd);
+	s.from = g_upd.from;
 	snprintf(s.version, sizeof s.version, "%s", g_upd.version);
 	upp_rows(&g_upd, g_upd_on, "", g_pwr_guard, w);
 	if ((int)w[0].act != act_was) {
@@ -1506,10 +1507,11 @@ static bool update_dump(struct state *st, const char *arg)
 /* NAV_UPDATE: what the page asked for */
 static void update_act(struct state *st)
 {
-	char err[PATH_MAX + 64] = "", why[PATH_MAX + 96] = "";
+	char err[PATH_MAX + 64] = "", why[PATH_MAX + 96] = "", said[320];
+	enum upd_src src = g_upd.from.src;      /* a download and Try Again: where the version, or the failure, came from */
 	enum upd_op op = UPD_OP_NONE;
 	switch (st->upp.act) {
-	case UPP_CHECK:    op = UPD_OP_CHECK; break;
+	case UPP_CHECK:    op = UPD_OP_CHECK; src = UPD_S_NETWORK; break;
 	case UPP_DOWNLOAD: op = UPD_OP_DOWNLOAD; break;
 	case UPP_START:    op = UPD_OP_INSTALL; break;
 	case UPP_RETRY:    op = upd_retry(&g_upd); break;
@@ -1533,12 +1535,12 @@ static void update_act(struct state *st)
 	}
 	if (op == UPD_OP_NONE)
 		return;
-	st->upp.refused = upd_start(&g_upd, op, g_upd_prog, title_is_open(), 0, err, sizeof err);
+	st->upp.refused = upd_start(&g_upd, op, src, g_upd_prog, title_is_open(), 0, err, sizeof err);
 	st->upd_gen++;
 	if (st->upp.refused != UPD_F_NONE)
-		printf("[update] %s not started: %s%s%s\n", upd_op_word[op], upd_fail_text(st->upp.refused), err[0] ? " " : "", err);
+		printf("[update] %s not started: %s%s%s\n", upd_op_word[op], upd_fail_text(&g_upd, st->upp.refused, said, sizeof said), err[0] ? " " : "", err);
 	else
-		printf("[update] %s: %s, pid %d\n", upd_op_word[op], g_upd_prog, (int)g_upd.run.pid);
+		printf("[update] %s%s: %s, pid %d\n", upd_op_word[op], g_upd.from.src == UPD_S_USB ? " (USB)" : "", g_upd_prog, (int)g_upd.run.pid);
 }
 static void update_turn(struct state *st, bool up, uint64_t now)
 {

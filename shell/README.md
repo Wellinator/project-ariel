@@ -4658,6 +4658,9 @@ of an install that failed writes any more (also when `ariel-update` was killed a
 title starts and Restart and Power off stay off: who writes keeps the download folder's lock, which the launcher looks at
 when the install ends, then once a second (`upd_look`), and once when it starts, for an install begun before PID 1 started
 it again (`upd_found`).
+An update can also come from a USB drive (`sdk/PROPOSAL-system-update-usb.md`): a check or a download is given its source, and the
+source, the drive's slot and its name (`upd_run.from`) stay with the version, the file in RAM or the failure they gave; `upd_fail_text`
+words a failure by its source. The page does not offer it yet: the contract for the UI track is `UPDATE-USB-UI.md`.
 `launcher.c` does what needs no screen: once per start of the board, when the launcher is up and the network has had an address for 5 s, it asks for a new version (Settings' value `update-check`, on by default); a new one
 gives one notification, any failure is silent. When the previous system came back (`/run/ariel/system-returned`), it says
 so once per event. 
@@ -4670,7 +4673,7 @@ by its buttons (2026-12-27, `os/image/update-screen-test.sh`), on a card that dr
 (2026-12-28) the page asked the real GitHub twice and said that the server does not have the update (404: 0.1.0 has no manifest), and the
 setting was saved. Not judged: an update through the page on the board, and in `launcher.c` what is held during an install.
 
-Check of the state: `update_run_test`, 30 checks, 41 controls: against a stand-in (also killed, it or the process it started, while a child holds the lock), and every sequence of up to 4 operations with no process. Not judged: `launcher.c`'s loop (it needs the screen).
+Check of the state: `update_run_test`, 37 checks, 51 controls: against a stand-in (also killed, it or the process it started, while a child holds the lock), and every sequence of up to 4 operations with no process. Not judged: `launcher.c`'s loop (it needs the screen).
 
 ### A title's Patches: the title page and the Home menu (2026-12-27, the previews approved by the author)
 

@@ -108,10 +108,10 @@
 #                 a tree under /tmp, with controls (ariel_report_ctl: ARIEL_REPORT_TEST_FAULT crc, cdir, ldate, month, cap, bin;
 #                 the privacy rules off: noipv4, noipv6, nomac, nouniq, noserial, nopass, nokey; precut; openend;
 #                 the reports folder, step 4a: oldsig, nosweep, mtime, namesort, nokeep, nosuffix, nousbcheck)
-#   ariel-system-update  a new ArielOS version found and fetched from the GitHub releases (sdk/PROPOSAL-system-update.md
-#                 step 4; needs libcurl and libcrypto); update_manifest_test: its manifest's reader (update_manifest.h);
+#   ariel-system-update  a new ArielOS version found and fetched from the GitHub releases or a USB drive (sdk/PROPOSAL-system-update*.md;
+#                 needs libcurl and libcrypto); update_manifest_test: its manifest's reader (update_manifest.h);
 #                 system_update_test.py: the program against HTTPS servers on 127.0.0.1, certificates by update_certs,
-#                 no internet, with controls (check-system-update)
+#                 no internet, and on folders in place of the drives, with controls (check-system-update)
 #   update_run_test CPU: launcher/update_run.h and system/libs/update_state.h, the launcher's side of it (the state, the
 #                 failures, the check at start, "the previous system came back"), against a stand-in; each check has a control
 #   gclk_row_test  CPU: Settings > Advanced, the GPU clock and the temperature limit (launcher/gclk_row.h) from files
@@ -188,7 +188,7 @@ LIB_H   := launcher/library.h launcher/shadow.h launcher/place.h launcher/slow_a
 HOME_H  := launcher/home.h launcher/patches_draw.h launcher/rate_cap_text.h launcher/layout.h launcher/backdrop.h launcher/page_shapes.h launcher/dirsize.h launcher/settings.h launcher/nest_view.h launcher/copy_run.h launcher/report_run.h \
           launcher/wgp_screen.h launcher/wgp_draw.h ../system/libs/wgp_map.h ../system/libs/wgp_var.h ../system/libs/wgp_file.h \
           launcher/gclk_row.h ../system/libs/gpu_clock.h launcher/about_screen.h launcher/about_draw.h launcher/about.h \
-          launcher/update_screen.h launcher/update_draw.h launcher/update_run.h ../system/libs/update_state.h net_address.h \
+          launcher/update_screen.h launcher/update_draw.h launcher/update_run.h launcher/usb_state.h ../system/libs/update_state.h net_address.h \
           launcher/notif_draw.h launcher/notif_box.h launcher/notify.h launcher/notif_set.h launcher/notif_list.h launcher/notif_list_draw.h launcher/notif_panel.h launcher/hud_draw.h launcher/hud.h launcher/hud_opacity.h launcher/canvas.h \
           ../system/libs/frame_ring.h
 
@@ -352,7 +352,7 @@ update_manifest_test: update_manifest_test.c update_manifest.h
 	$(CC) $(CFLAGS) -o $@ $<
 
 # The update's launcher side (sdk/PROPOSAL-system-update.md step 5), against a stand-in for the program
-update_run_test: update_run_test.c launcher/update_run.h ../system/libs/update_state.h ../system/libs/wgp_file.h net_address.h launcher/hud_opacity.h launcher/notify.h launcher/report_run.h launcher/copy_run.h launcher/nest_view.h
+update_run_test: update_run_test.c launcher/update_run.h launcher/usb_state.h ../system/libs/update_state.h ../system/libs/wgp_file.h net_address.h launcher/hud_opacity.h launcher/notify.h launcher/report_run.h launcher/copy_run.h launcher/nest_view.h
 	$(CC) $(CFLAGS) -Wno-format-truncation -pthread -o $@ $<
 
 update_certs: update_certs.c

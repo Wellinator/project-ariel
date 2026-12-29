@@ -5,7 +5,8 @@
  *
  *   ./update_run_test        (make -C shell check)
  *
- * The program is this one, started by upd_start as "<self> check|download|install" with UPD_FAKE set: it prints that
+ * The program is this one, started by upd_start as "<self> [--source usb] check|download|install" with UPD_FAKE set: it
+ * writes its arguments to UPD_DIR/argv, prints that
  * text (a '|' ends a line, a '~' waits for the file UPD_GO, a '!' for a SIGTERM) and ends 0, or 1 when the text has a
  * '#'. A '^' does what the program does before ariel-update runs: it takes the lock of UPD_DIR/update, or ends "busy", and
  * leaves it to a child in a session of its own, which ends when UPD_GO is there. A '$' is ariel-update killed while its cp
@@ -17,7 +18,7 @@
 
 #include "launcher/notify.h"
 
-static char self[PATH_MAX], tmpd[] = "/tmp/update_run_test.XXXXXX", go_path[PATH_MAX], folder[PATH_MAX], mark[PATH_MAX], back[PATH_MAX];
+static char self[PATH_MAX], tmpd[] = "/tmp/update_run_test.XXXXXX", go_path[PATH_MAX], folder[PATH_MAX], mark[PATH_MAX], back[PATH_MAX], slots[PATH_MAX];
 static int fails;
 
 /* ---- the stand-in ---- */
@@ -93,12 +94,13 @@ static void put(const char *path, const char *text)
 	if (!f || fputs(text, f) < 0 || fclose(f))
 		abort();
 }
-static enum upd_fail begin(struct upd_run *r, enum upd_op op, const char *text, unsigned ctl)
+static enum upd_src from = UPD_S_NETWORK;       /* where begin looks */
+static enum upd_fail begin(struct upd_run *r, enum upd_op op, const char *text, uint64_t ctl)
 {
 	char err[PATH_MAX + 64];
 	setenv("UPD_FAKE", text, 1);
 	unlink(go_path);
-	return upd_start(r, op, self, false, ctl, err, sizeof err);
+	return upd_start(r, op, from, self, false, ctl, err, sizeof err);
 }
 #define S 1000000000ull
 static uint64_t look_now = 100 * S;             /* the looks' clock */
@@ -125,14 +127,14 @@ static bool until(struct upd_run *r, bool (*what)(const struct upd_run *))
 }
 static bool is_writing(const struct upd_run *r) { return r->writing; }
 static bool is_moving(const struct upd_run *r) { return r->done > 0; }
-static bool run(struct upd_run *r, enum upd_op op, const char *text, unsigned ctl)
+static bool run(struct upd_run *r, enum upd_op op, const char *text, uint64_t ctl)
 {
 	return begin(r, op, text, ctl) == UPD_F_NONE && until_end(r);
 }
 #define SAY(...) snprintf(why, n, __VA_ARGS__)
 
 /* ---- the checks ---- */
-static bool c_way(unsigned ctl, char *why, size_t n)
+static bool c_way(uint64_t ctl, char *why, size_t n)
 {
 	struct upd_run r;
 	upd_init(&r);
@@ -149,7 +151,7 @@ static bool c_way(unsigned ctl, char *why, size_t n)
 	return ok && last;
 }
 
-static bool c_bar(unsigned ctl, char *why, size_t n)
+static bool c_bar(uint64_t ctl, char *why, size_t n)
 {
 	struct upd_run r;
 	upd_init(&r);
@@ -166,7 +168,7 @@ static bool c_bar(unsigned ctl, char *why, size_t n)
 	return e && !p0 && p1 == 99 && at == UPD_DOWNLOADING && upd_percent(&r) == 100;
 }
 
-static bool c_answers(unsigned ctl, char *why, size_t n)
+static bool c_answers(uint64_t ctl, char *why, size_t n)
 {
 	static const struct { enum upd_op op; const char *end; enum upd_at at; } t[] = {
 		{ UPD_OP_CHECK, "end none 0.1.1", UPD_UP_TO_DATE },
@@ -188,7 +190,7 @@ static bool c_answers(unsigned ctl, char *why, size_t n)
 }
 
 /* every status of the program: its own failure, a sentence of its own, the retry; then an unknown one, and no end line */
-static bool c_failures(unsigned ctl, char *why, size_t n)
+static bool c_failures(uint64_t ctl, char *why, size_t n)
 {
 	static const struct { enum upd_op op; const char *end; enum upd_fail f; enum upd_op again; } t[] = {
 		{ UPD_OP_CHECK, "network this board has no address", UPD_F_NETWORK, UPD_OP_CHECK },
@@ -235,23 +237,26 @@ static bool c_failures(unsigned ctl, char *why, size_t n)
 static bool c_sentences(char *why, size_t n)
 {
 	static const char *const no[] = { "SHA", "EFI", "manifest", "http", "certificate", "tmpfs", "partition", "exit" };
+	struct upd_run r;
+	char s[400], o[400];
+	upd_init(&r);
 	SAY("%d sentences", UPD_FAILS - 1);
 	for (int a = 1; a < UPD_FAILS; a++) {
-		const char *s = upd_fail_text((enum upd_fail)a);
-		bool ok = s && strlen(s) > 20 && strlen(s) < NOTIF_TEXT_MAX && s[strlen(s) - 1] == '.';
+		upd_fail_text(&r, (enum upd_fail)a, s, sizeof s);
+		bool ok = strlen(s) > 20 && strlen(s) < NOTIF_TEXT_MAX && s[strlen(s) - 1] == '.';
 		for (int b = 1; ok && b < a; b++)
-			ok = strcmp(s, upd_fail_text((enum upd_fail)b)) != 0;
+			ok = strcmp(s, upd_fail_text(&r, (enum upd_fail)b, o, sizeof o)) != 0;
 		for (unsigned k = 0; ok && k < sizeof no / sizeof no[0]; k++)
 			ok = !strstr(s, no[k]);
 		if (!ok) {
-			SAY("failure %d: '%s'", a, s ? s : "none");
+			SAY("failure %d: '%s'", a, s);
 			return false;
 		}
 	}
 	return true;
 }
 
-static bool c_no_end(unsigned ctl, char *why, size_t n)
+static bool c_no_end(uint64_t ctl, char *why, size_t n)
 {
 	struct upd_run r;
 	upd_init(&r);
@@ -260,24 +265,24 @@ static bool c_no_end(unsigned ctl, char *why, size_t n)
 	return e && r.at == UPD_FAILED && r.fail == UPD_F_LOST && !r.writing;
 }
 
-static bool c_title(unsigned ctl, char *why, size_t n)
+static bool c_title(uint64_t ctl, char *why, size_t n)
 {
 	struct upd_run r;
 	char err[PATH_MAX + 64];
 	upd_init(&r);
 	bool ok = run(&r, UPD_OP_DOWNLOAD, READY, 0);
 	setenv("UPD_FAKE", INSTALLED, 1);
-	const enum upd_fail f = upd_start(&r, UPD_OP_INSTALL, self, true, ctl, err, sizeof err);
+	const enum upd_fail f = upd_start(&r, UPD_OP_INSTALL, UPD_S_NETWORK, self, true, ctl, err, sizeof err);
 	ok = ok && f == UPD_F_TITLE_OPEN && r.at == UPD_DOWNLOADED && !upd_holds(&r);
 	if (upd_going(&r))
 		until_end(&r);
 	/* a check and a download may go with one open */
-	ok = ok && upd_start(&r, UPD_OP_CHECK, self, true, 0, err, sizeof err) == UPD_F_NONE && until_end(&r);
+	ok = ok && upd_start(&r, UPD_OP_CHECK, UPD_S_NETWORK, self, true, 0, err, sizeof err) == UPD_F_NONE && until_end(&r);
 	SAY("an install with a title open: refusal %d", (int)f);
 	return ok;
 }
 
-static bool c_one(unsigned ctl, char *why, size_t n)
+static bool c_one(uint64_t ctl, char *why, size_t n)
 {
 	struct upd_run r;
 	upd_init(&r);
@@ -296,7 +301,7 @@ static bool c_one(unsigned ctl, char *why, size_t n)
 	return f == UPD_F_GOING && same && r.at == UPD_DOWNLOADED;
 }
 
-static bool c_cancel(unsigned ctl, char *why, size_t n)
+static bool c_cancel(uint64_t ctl, char *why, size_t n)
 {
 	struct upd_run r;
 	upd_init(&r);
@@ -316,7 +321,7 @@ static bool c_cancel(unsigned ctl, char *why, size_t n)
 /* begun, cancelled once its first line is here (its SIGTERM is caught by then), and ended */
 static bool heard;
 static void hear(const char *l) { (void)l; heard = true; }
-static bool cancelled(struct upd_run *r, enum upd_op op, const char *text, unsigned ctl)
+static bool cancelled(struct upd_run *r, enum upd_op op, const char *text, uint64_t ctl)
 {
 	if (begin(r, op, text, ctl) != UPD_F_NONE)
 		return false;
@@ -336,7 +341,7 @@ static bool is(const struct upd_run *r, enum upd_at at, const char *version, uns
 #define TOO_OLD   V "end min-version 0.3.0 0.2.0|"
 #define NO_SERVER V "end server x|#"
 
-static bool c_named(unsigned ctl, char *why, size_t n)
+static bool c_named(uint64_t ctl, char *why, size_t n)
 {
 	struct upd_run r;
 	unsigned ok = 0;
@@ -373,7 +378,7 @@ static bool c_named(unsigned ctl, char *why, size_t n)
 	return ok == 63;
 }
 
-static bool c_dismiss(unsigned ctl, char *why, size_t n)
+static bool c_dismiss(uint64_t ctl, char *why, size_t n)
 {
 	struct upd_run r;
 	upd_init(&r);
@@ -391,7 +396,7 @@ static bool c_dismiss(unsigned ctl, char *why, size_t n)
 
 /* a file, then a check that finds a newer version or none, then one that fails or is cancelled: the file again */
 #define NOTHING V "end none 0.1.1|"
-static bool c_kept(unsigned ctl, char *why, size_t n)
+static bool c_kept(uint64_t ctl, char *why, size_t n)
 {
 	static const char *const found[] = { NEWER, NOTHING }, *const then[] = { TOO_OLD, NO_SERVER, CANCELLED };
 	unsigned ok = 0;
@@ -411,7 +416,7 @@ static bool c_kept(unsigned ctl, char *why, size_t n)
 }
 
 /* "none" states no size: not the one of the version before */
-static bool c_bytes(unsigned ctl, char *why, size_t n)
+static bool c_bytes(uint64_t ctl, char *why, size_t n)
 {
 	struct upd_run r;
 	upd_init(&r);
@@ -426,13 +431,13 @@ static bool c_bytes(unsigned ctl, char *why, size_t n)
 }
 
 /* the program killed after it removed the file, before its end line: no-file, then a download */
-static bool c_lost_late(unsigned ctl, char *why, size_t n)
+static bool c_lost_late(uint64_t ctl, char *why, size_t n)
 {
 	struct upd_run r;
 	upd_init(&r);
 	bool ok = run(&r, UPD_OP_DOWNLOAD, READY, ctl) && run(&r, UPD_OP_INSTALL, V "state installing|#", ctl) &&
 	          r.fail == UPD_F_LOST_INSTALL && upd_retry(&r) == UPD_OP_INSTALL &&
-	          !strstr(upd_fail_text(r.fail), "ry again");           /* here it would not find it out */
+	          !strstr(upd_fails[r.fail].text, "ry again");           /* here it would not find it out */
 	ok = ok && run(&r, UPD_OP_INSTALL, V "end no-file x|#", ctl) && r.at == UPD_FAILED && r.fail == UPD_F_NO_FILE;
 	const enum upd_op again = upd_retry(&r);
 	ok = ok && again == UPD_OP_DOWNLOAD && upd_dismiss(&r) && is(&r, UPD_AVAILABLE, "0.1.2", 1000);
@@ -441,31 +446,44 @@ static bool c_lost_late(unsigned ctl, char *why, size_t n)
 }
 
 /* Every sequence of up to DEEP of these, the lines and the end given to the header with no process. The file in RAM is
- * followed apart from the header: 'k' as it was, 'h' there, 'g' gone. */
+ * followed apart from the header: 'k' as it was, 'h' there, 'g' gone; and the source it came from (0: no file, else 1 more
+ * than enum upd_src). 0.1.3 is only the network's, 0.1.4 only a drive's, 0.1.2 both's. */
 #define DEEP 4
-static const struct act { const char *name; enum upd_op op; const char *line[2]; char file; } acts[] = {
-	{ "check A", UPD_OP_CHECK, { "end update 0.1.2 1000" }, 'k' },
-	{ "check B", UPD_OP_CHECK, { "end update 0.1.3 2000" }, 'k' },
-	{ "check none", UPD_OP_CHECK, { "end none 0.1.1" }, 'k' },
-	{ "check min-version", UPD_OP_CHECK, { "end min-version 0.3.0 0.2.0" }, 'k' },
-	{ "check server", UPD_OP_CHECK, { "end server x" }, 'k' },
-	{ "check cancelled", UPD_OP_CHECK, { "end cancelled" }, 'k' },
-	{ "download ready", UPD_OP_DOWNLOAD, { "update 0.1.2 1000", "end ready 0.1.2 1000 /r" }, 'h' },
-	{ "download server", UPD_OP_DOWNLOAD, { "end server x" }, 'g' },
-	{ "download cancelled", UPD_OP_DOWNLOAD, { "update 0.1.2 1000", "end cancelled" }, 'g' },
-	{ "install installed", UPD_OP_INSTALL, { "state installing", "end installed 0.1.2" }, 'g' },
-	{ "install none next", UPD_OP_INSTALL, { "state installing", "end none 0.1.2 next x" }, 'g' },
-	{ "install refused", UPD_OP_INSTALL, { "state installing", "end refused x" }, 'k' },
-	{ "install hash", UPD_OP_INSTALL, { "end hash x" }, 'g' },
-	{ "install cancelled", UPD_OP_INSTALL, { "end cancelled" }, 'k' },
-	{ "install lost", UPD_OP_INSTALL, { "state installing" }, 'k' },
-	{ "dismiss", UPD_OP_NONE, { NULL }, 'k' },
+static const struct act { const char *name; enum upd_op op; const char *line[2]; char file; enum upd_src src; } acts[] = {
+	{ "check A", UPD_OP_CHECK, { "end update 0.1.2 1000" }, 'k', UPD_S_NETWORK },
+	{ "check B", UPD_OP_CHECK, { "end update 0.1.3 2000" }, 'k', UPD_S_NETWORK },
+	{ "check none", UPD_OP_CHECK, { "end none 0.1.1" }, 'k', UPD_S_NETWORK },
+	{ "check min-version", UPD_OP_CHECK, { "end min-version 0.3.0 0.2.0" }, 'k', UPD_S_NETWORK },
+	{ "check server", UPD_OP_CHECK, { "end server x" }, 'k', UPD_S_NETWORK },
+	{ "check cancelled", UPD_OP_CHECK, { "end cancelled" }, 'k', UPD_S_NETWORK },
+	{ "download ready", UPD_OP_DOWNLOAD, { "update 0.1.2 1000", "end ready 0.1.2 1000 /r" }, 'h', UPD_S_NETWORK },
+	{ "download server", UPD_OP_DOWNLOAD, { "end server x" }, 'g', UPD_S_NETWORK },
+	{ "download cancelled", UPD_OP_DOWNLOAD, { "update 0.1.2 1000", "end cancelled" }, 'g', UPD_S_NETWORK },
+	{ "install installed", UPD_OP_INSTALL, { "state installing", "end installed 0.1.2" }, 'g', UPD_S_NETWORK },
+	{ "install none next", UPD_OP_INSTALL, { "state installing", "end none 0.1.2 next x" }, 'g', UPD_S_NETWORK },
+	{ "install refused", UPD_OP_INSTALL, { "state installing", "end refused x" }, 'k', UPD_S_NETWORK },
+	{ "install hash", UPD_OP_INSTALL, { "end hash x" }, 'g', UPD_S_NETWORK },
+	{ "install cancelled", UPD_OP_INSTALL, { "end cancelled" }, 'k', UPD_S_NETWORK },
+	{ "install lost", UPD_OP_INSTALL, { "state installing" }, 'k', UPD_S_NETWORK },
+	{ "dismiss", UPD_OP_NONE, { NULL }, 'k', UPD_S_NETWORK },
+	{ "usb check A", UPD_OP_CHECK, { "drive 1", "end update 0.1.2 1000" }, 'k', UPD_S_USB },
+	{ "usb check C", UPD_OP_CHECK, { "drive 1", "end update 0.1.4 3000" }, 'k', UPD_S_USB },
+	{ "usb check cancelled", UPD_OP_CHECK, { "end cancelled" }, 'k', UPD_S_USB },
+	{ "usb check no-update", UPD_OP_CHECK, { "end no-update x" }, 'k', UPD_S_USB },
+	{ "usb download ready", UPD_OP_DOWNLOAD, { "drive 1", "end ready 0.1.2 1000 /r" }, 'h', UPD_S_USB },
+	{ "usb download drive-lost", UPD_OP_DOWNLOAD, { "drive 1", "end drive-lost x" }, 'g', UPD_S_USB },
 };
 #define ACTS (sizeof acts / sizeof acts[0])
 
 /* what is wrong with the state, or NULL */
-static const char *wrong(const struct upd_run *r, bool file)
+static const char *wrong(const struct upd_run *r, unsigned file)
 {
+	if (r->from.src != UPD_S_USB && r->from.drive >= 0)
+		return "the network with a drive";
+	if (r->at == UPD_DOWNLOADED && file && (r->from.src != file - 1 || r->from.drive != (file == 2 ? 1 : -1)))
+		return "downloaded, and not its source";
+	if (r->at == UPD_AVAILABLE && r->bytes != 1000 && r->from.src != (r->bytes == 3000 ? UPD_S_USB : UPD_S_NETWORK))
+		return "available from where it is not";
 	if (r->at == UPD_DOWNLOADED && !file)
 		return "downloaded, and the file is gone";
 	if (r->at == UPD_DOWNLOADED && !is(r, UPD_DOWNLOADED, "0.1.2", 1000))
@@ -477,7 +495,7 @@ static const char *wrong(const struct upd_run *r, bool file)
 	return NULL;
 }
 
-static const char *step(struct upd_run *r, bool *file, const struct act *a, unsigned ctl)
+static const char *step(struct upd_run *r, unsigned *file, const struct act *a, uint64_t ctl)
 {
 	const struct upd_lines l = { r, NULL };
 	if (a->op == UPD_OP_NONE) {
@@ -486,27 +504,30 @@ static const char *step(struct upd_run *r, bool *file, const struct act *a, unsi
 			return "dismiss";
 		return failed && *file && r->at != UPD_DOWNLOADED ? "a failure dismissed, and not back to the file" : wrong(r, *file);
 	}
-	upd_begun(r, a->op, ctl);
+	const enum upd_src src = a->op != UPD_OP_INSTALL ? a->src : *file ? *file - 1 : UPD_S_NETWORK;
+	upd_begun(r, a->op, a->src, ctl);
 	if (a->op == UPD_OP_INSTALL && !(*file ? is(r, UPD_INSTALLING, "0.1.2", 1000) : is(r, UPD_INSTALLING, "", 0)))
 		return "installing does not name the file";
 	for (unsigned k = 0; k < 2 && a->line[k]; k++)
 		upd_line(a->line[k], (void *)&l);
 	r->run.wstatus = r->end[0] ? 0 : SIGKILL;       /* wait(2)'s word: exit 0, or ended by the signal */
 	upd_ended(r);
-	*file = a->file == 'k' ? *file : a->file == 'h';
+	*file = a->file == 'k' ? *file : a->file == 'h' ? a->src + 1u : 0;
 	if (upd_going(r))
 		return "it goes on after its end";
+	if (r->at == UPD_FAILED && r->from.src != src)
+		return "failed, and not its source";
 	if (*file && !strcmp(r->end, "cancelled") && r->at != UPD_DOWNLOADED)
 		return "cancelled, and not back to the file";
 	return wrong(r, *file);
 }
 
-static bool every(const struct upd_run *from, bool file, unsigned deep, unsigned ctl, unsigned *count, char *path, char *why, size_t n)
+static bool every(const struct upd_run *start, unsigned file, unsigned deep, uint64_t ctl, unsigned *count, char *path, char *why, size_t n)
 {
 	const size_t l = strlen(path);
 	for (unsigned k = 0; k < ACTS; k++) {
-		struct upd_run r = *from;
-		bool f = file;
+		struct upd_run r = *start;
+		unsigned f = file;
 		snprintf(path + l, 256 - l, "%s%s", l ? ", " : "", acts[k].name);
 		const char *const bad = step(&r, &f, &acts[k], ctl);
 		++*count;
@@ -522,20 +543,21 @@ static bool every(const struct upd_run *from, bool file, unsigned deep, unsigned
 	return true;
 }
 
-static bool c_every(unsigned ctl, char *why, size_t n)
+static bool c_every(uint64_t ctl, char *why, size_t n)
 {
 	struct upd_run r;
 	unsigned count = 0;
 	char path[256] = "";
 	upd_init(&r);
-	if (!every(&r, false, DEEP, ctl, &count, path, why, n))
+	r.slots = slots;
+	if (!every(&r, 0, DEEP, ctl, &count, path, why, n))
 		return false;
 	SAY("%u sequences of up to %d", count, DEEP);
 	return true;
 }
 
 /* the program killed after "state installing": ariel-update goes on, so busy, then installed */
-static bool c_lost(unsigned ctl, char *why, size_t n)
+static bool c_lost(uint64_t ctl, char *why, size_t n)
 {
 	struct upd_run r;
 	upd_init(&r);
@@ -544,10 +566,10 @@ static bool c_lost(unsigned ctl, char *why, size_t n)
 		kill(r.run.pid, SIGKILL);
 	ok = ok && until_end(&r) && r.at == UPD_FAILED;
 	const enum upd_fail f = r.fail;
-	ok = ok && f == UPD_F_LOST_INSTALL && upd_retry(&r) == UPD_OP_INSTALL && strstr(upd_fail_text(f), "not known");
+	ok = ok && f == UPD_F_LOST_INSTALL && upd_retry(&r) == UPD_OP_INSTALL && strstr(upd_fails[f].text, "not known");
 	ok = ok && run(&r, upd_retry(&r), V "end busy x|#", ctl) && r.fail == UPD_F_BUSY && upd_retry(&r) == UPD_OP_INSTALL;
 	ok = ok && run(&r, upd_retry(&r), V "state installing|end none 0.1.2 next it is there|", ctl) && r.at == UPD_INSTALLED && !strcmp(r.version, "0.1.2");
-	SAY("\"%s\"; tried again twice: %s", upd_fail_text(f), upd_at_word[r.at]);
+	SAY("\"%s\"; tried again twice: %s", upd_fails[f].text, upd_at_word[r.at]);
 	return ok;
 }
 
@@ -555,7 +577,7 @@ static bool c_lost(unsigned ctl, char *why, size_t n)
 #define WRITES V "^state installing|~"
 /* a second later at each look */
 static bool look(struct upd_run *r, const char *dir) { return upd_look(r, dir, look_now += S); }
-static bool lost(struct upd_run *r, const char *text, unsigned ctl)
+static bool lost(struct upd_run *r, const char *text, uint64_t ctl)
 {
 	if (begin(r, UPD_OP_INSTALL, text, ctl) != UPD_F_NONE || !until(r, is_writing))
 		return false;
@@ -572,7 +594,7 @@ static bool writer_ends(void)
 	return upd_lock_of(folder, &m) == UPD_L_FREE;
 }
 
-static bool c_hold(unsigned ctl, char *why, size_t n)
+static bool c_hold(uint64_t ctl, char *why, size_t n)
 {
 	struct upd_run r;
 	unsigned ok = 0;
@@ -599,7 +621,7 @@ static bool c_hold(unsigned ctl, char *why, size_t n)
 	return ok == 31 && ended && before && !early && told && !upd_holds(&r) && !look(&r, folder);
 }
 
-static bool c_hold_ends(unsigned ctl, char *why, size_t n)
+static bool c_hold_ends(uint64_t ctl, char *why, size_t n)
 {
 	struct upd_run r;
 	unsigned ok = 0;
@@ -644,7 +666,7 @@ static bool c_hold_ends(unsigned ctl, char *why, size_t n)
 }
 
 /* ariel-update itself killed while its cp writes: its program lives and says "io"; then failures where nothing writes */
-static bool c_hold_io(unsigned ctl, char *why, size_t n)
+static bool c_hold_io(uint64_t ctl, char *why, size_t n)
 {
 	struct upd_run r;
 	unsigned ok = 0;
@@ -665,7 +687,7 @@ static bool c_hold_io(unsigned ctl, char *why, size_t n)
 }
 
 /* a launcher started again while the lock is held: by a download (no manifest is there), by an install (it is); by nobody */
-static bool c_found(unsigned ctl, char *why, size_t n)
+static bool c_found(uint64_t ctl, char *why, size_t n)
 {
 	struct upd_run r, next;
 	unsigned ok = 0;
@@ -691,7 +713,7 @@ static bool c_found(unsigned ctl, char *why, size_t n)
 	return nobody && ok == 7;
 }
 
-static bool c_writing(unsigned ctl, char *why, size_t n)
+static bool c_writing(uint64_t ctl, char *why, size_t n)
 {
 	struct upd_run r;
 	upd_init(&r);
@@ -711,7 +733,7 @@ static bool c_start(char *why, size_t n)
 	struct upd_run r;
 	char err[PATH_MAX + 64];
 	upd_init(&r);
-	const enum upd_fail f = upd_start(&r, UPD_OP_CHECK, "/none/ariel-system-update", false, 0, err, sizeof err);
+	const enum upd_fail f = upd_start(&r, UPD_OP_CHECK, UPD_S_NETWORK, "/none/ariel-system-update", false, 0, err, sizeof err);
 	SAY("no program: refusal %d (%s)", (int)f, err);
 	return f == UPD_F_START && r.at == UPD_IDLE && !upd_going(&r) && err[0];
 }
@@ -721,7 +743,7 @@ static bool address;
 static bool fake_address(void) { return address; }
 
 /* turns of 0.1 s from *now for `secs`; the turn's time it began at, or 0 */
-static uint64_t turns(struct upd_auto *a, struct upd_run *r, bool up, bool on, uint64_t *now, unsigned secs, unsigned ctl)
+static uint64_t turns(struct upd_auto *a, struct upd_run *r, bool up, bool on, uint64_t *now, unsigned secs, uint64_t ctl)
 {
 	for (const uint64_t end = *now + secs * S; *now < end; *now += S / 10)
 		if (upd_auto_turn(a, r, up, on, fake_address, mark, self, *now, ctl))
@@ -729,7 +751,7 @@ static uint64_t turns(struct upd_auto *a, struct upd_run *r, bool up, bool on, u
 	return 0;
 }
 
-static bool c_auto_when(unsigned ctl, char *why, size_t n)
+static bool c_auto_when(uint64_t ctl, char *why, size_t n)
 {
 	struct upd_run r;
 	struct upd_auto a = { 0 };
@@ -751,7 +773,7 @@ static bool c_auto_when(unsigned ctl, char *why, size_t n)
 	return ok && took >= 5 && took < 7.5 && r.at == UPD_AVAILABLE;
 }
 
-static bool c_auto_once(unsigned ctl, char *why, size_t n)
+static bool c_auto_once(uint64_t ctl, char *why, size_t n)
 {
 	struct upd_run r;
 	struct upd_auto a = { 0 }, b = { 0 };
@@ -771,7 +793,7 @@ static bool c_auto_once(unsigned ctl, char *why, size_t n)
 	return ok && !again;
 }
 
-static bool c_auto_off(unsigned ctl, char *why, size_t n)
+static bool c_auto_off(uint64_t ctl, char *why, size_t n)
 {
 	struct upd_run r;
 	struct upd_auto a = { 0 };
@@ -797,7 +819,7 @@ static bool c_auto_off(unsigned ctl, char *why, size_t n)
 	return ok && !began;
 }
 
-static bool auto_run(struct upd_run *r, const char *text, unsigned ctl)
+static bool auto_run(struct upd_run *r, const char *text, uint64_t ctl)
 {
 	struct upd_auto a = { 0 };
 	uint64_t now = 100 * S;
@@ -809,7 +831,7 @@ static bool auto_run(struct upd_run *r, const char *text, unsigned ctl)
 	return turns(&a, r, true, true, &now, 20, ctl) != 0;
 }
 
-static bool c_auto_silent(unsigned ctl, char *why, size_t n)
+static bool c_auto_silent(uint64_t ctl, char *why, size_t n)
 {
 	struct upd_run r;
 	char t[200];
@@ -817,14 +839,14 @@ static bool c_auto_silent(unsigned ctl, char *why, size_t n)
 	const enum upd_at at = r.at;
 	const bool said = upd_notice(&r, "", t, sizeof t);
 	/* taken over by a check by hand while it goes: its failure is shown */
-	bool ok = auto_run(&r, V "~end server x|#", ctl) && upd_start(&r, UPD_OP_CHECK, self, false, ctl, t, sizeof t) == UPD_F_NONE;
+	bool ok = auto_run(&r, V "~end server x|#", ctl) && upd_start(&r, UPD_OP_CHECK, UPD_S_NETWORK, self, false, ctl, t, sizeof t) == UPD_F_NONE;
 	put(go_path, "");
 	ok = ok && until_end(&r) && r.at == UPD_FAILED && r.fail == UPD_F_SERVER;
 	SAY("its failure: %s, notified %d; taken over by hand: %d", upd_at_word[at], said, ok);
 	return e && at == UPD_IDLE && !said && ok;
 }
 
-static bool c_auto_notice(unsigned ctl, char *why, size_t n)
+static bool c_auto_notice(uint64_t ctl, char *why, size_t n)
 {
 	struct upd_run r;
 	char t[NOTIF_TEXT_MAX] = "", u[NOTIF_TEXT_MAX];
@@ -852,7 +874,7 @@ static struct ups_returned event(const char *text)
 }
 #define NAME "0.1.2-0123456789ab"
 
-static bool c_back_words(unsigned ctl, char *why, size_t n)
+static bool c_back_words(uint64_t ctl, char *why, size_t n)
 {
 	static const char *const w[] = { "launcher-ended", "launcher-hung", "no-start", "unknown" };
 	char text[4][NOTIF_TEXT_MAX], in[128];
@@ -879,10 +901,10 @@ static bool c_back_words(unsigned ctl, char *why, size_t n)
 	return ok && !e.there;
 }
 
-static bool c_back_once(unsigned ctl, char *why, size_t n)
+static bool c_back_once(uint64_t ctl, char *why, size_t n)
 {
 	char dir[PATH_MAX], file[PATH_MAX + 32];
-	snprintf(dir, sizeof dir, "%s/not/there-yet%u", tmpd, ctl);
+	snprintf(dir, sizeof dir, "%s/not/there-yet%u", tmpd, (unsigned)ctl);
 	snprintf(file, sizeof file, "%s/%s", dir, UPS_SAID_NAME);
 	const struct ups_returned a = event("version=0.1.2\nsystem=" NAME "\nwhy=no-start\n"),
 	                          b = event("version=0.1.3\nsystem=0.1.3-0123456789ab\nwhy=no-start\n");
@@ -899,7 +921,7 @@ static bool c_back_once(unsigned ctl, char *why, size_t n)
 }
 
 /* the event told, then an install: the two threads in the wrong order leave no record */
-static bool c_back_order(unsigned ctl, char *why, size_t n)
+static bool c_back_order(uint64_t ctl, char *why, size_t n)
 {
 	const struct ups_returned e = event("version=0.1.2\nsystem=" NAME "\nwhy=no-start\n");
 	char w[PATH_MAX + 96];
@@ -916,12 +938,262 @@ static bool c_back_order(unsigned ctl, char *why, size_t n)
 	return ok && !left && gone;
 }
 
-struct check { const char *name; bool (*fn)(unsigned, char *, size_t); unsigned ctl[5]; };
+/* ---- a USB drive (sdk/PROPOSAL-system-update-usb.md) ---- */
+#define U_UPDATE V "state checking|drive 2|end update 0.1.2 1000|"
+#define U_READY  V "state checking|drive 2|update 0.1.2 1000|state downloading|progress 1000 1000|end ready 0.1.2 1000 /r/f|"
+static void slot(unsigned k, const char *text)
+{
+	char p[PATH_MAX + 16];
+	snprintf(p, sizeof p, "%s/slot%u", slots, k);
+	if (text)
+		put(p, text);
+	else
+		unlink(p);
+}
+/* an empty run, the drive KEY in slot 2 */
+static void usb_init(struct upd_run *r)
+{
+	upd_init(r);
+	r->slots = slots;
+	slot(2, "MOUNTED\nKEY\n\nt\n");
+}
+static bool usb_run(struct upd_run *r, enum upd_op op, const char *text, uint64_t ctl)
+{
+	from = UPD_S_USB;
+	const bool ok = run(r, op, text, ctl);
+	from = UPD_S_NETWORK;
+	return ok;
+}
+static bool usb_cancelled(struct upd_run *r, enum upd_op op, const char *text, uint64_t ctl)
+{
+	from = UPD_S_USB;
+	const bool ok = cancelled(r, op, text, ctl);
+	from = UPD_S_NETWORK;
+	return ok;
+}
+static bool is_from(const struct upd_run *r, enum upd_src src, int drive, const char *name)
+{
+	return r->from.src == src && r->from.drive == drive && !strcmp(r->from.name, name);
+}
+#define KEY(r) is_from(r, UPD_S_USB, 2, "KEY")
+#define NET(r) is_from(r, UPD_S_NETWORK, -1, "")
+
+static bool c_argv(uint64_t ctl, char *why, size_t n)
+{
+	static const struct { enum upd_src src; enum upd_op op; const char *argv; } t[] = {
+		{ UPD_S_NETWORK, UPD_OP_CHECK, "check" }, { UPD_S_NETWORK, UPD_OP_DOWNLOAD, "download" },
+		{ UPD_S_USB, UPD_OP_CHECK, "--source usb check" }, { UPD_S_USB, UPD_OP_DOWNLOAD, "--source usb download" },
+		{ UPD_S_USB, UPD_OP_INSTALL, "install" },
+	};
+	char p[PATH_MAX + 8], got[100];
+	snprintf(p, sizeof p, "%s/argv", tmpd);
+	for (unsigned k = 0; k < sizeof t / sizeof t[0]; k++) {
+		struct upd_run r;
+		usb_init(&r);
+		got[0] = 0;
+		from = t[k].src;
+		const bool e = run(&r, t[k].op, V "end cancelled|#", ctl);
+		from = UPD_S_NETWORK;
+		FILE *f = fopen(p, "r");
+		if (f) {
+			if (!fgets(got, sizeof got, f))
+				got[0] = 0;
+			fclose(f);
+		}
+		SAY("'%s' for '%s'", got, t[k].argv);
+		if (!e || strcmp(got, t[k].argv))
+			return false;
+	}
+	return true;
+}
+
+static bool c_drive(uint64_t ctl, char *why, size_t n)
+{
+	struct upd_run r;
+	unsigned ok = 0;
+	/* 0: the drive pulled out after its line: its name stays */
+	usb_init(&r);
+	from = UPD_S_USB;
+	begin(&r, UPD_OP_DOWNLOAD, V "state checking|drive 2|progress 1 1000|~end drive-lost x|#", ctl);
+	from = UPD_S_NETWORK;
+	const bool none = is_from(&r, UPD_S_USB, -1, "");
+	until(&r, is_moving);
+	slot(2, NULL);
+	put(go_path, "");
+	if (none && until_end(&r) && r.fail == UPD_F_DRIVE_LOST && KEY(&r))
+		ok |= 1;
+	/* 1: gone, or not mounted, before its line: the slot, no name */
+	usb_init(&r);
+	slot(2, NULL);
+	bool good = usb_run(&r, UPD_OP_CHECK, U_UPDATE, ctl) && is_from(&r, UPD_S_USB, 2, "");
+	slot(2, "MOUNTING\nOTHER\n\nu\n");
+	if (usb_run(&r, UPD_OP_CHECK, U_UPDATE, ctl) && is_from(&r, UPD_S_USB, 2, "") && good)
+		ok |= 2;
+	/* 2: lines that name no slot, and none at all */
+	usb_init(&r);
+	if (usb_run(&r, UPD_OP_CHECK, V "drive 8|drive -1|drive 22|drive|drive 2 x|end no-update x|#", ctl) && is_from(&r, UPD_S_USB, -1, ""))
+		ok |= 4;
+	/* 3: the network has no drive */
+	if (run(&r, UPD_OP_CHECK, U_UPDATE, ctl) && NET(&r))
+		ok |= 8;
+	SAY("the four ways 0x%x of 0xf", ok);
+	return ok == 15;
+}
+
+static bool c_source(uint64_t ctl, char *why, size_t n)
+{
+	struct upd_run r;
+	unsigned ok = 0;
+	/* 0: a file from a drive; the network has the same version, then a newer one, then fails: the drive's file, installed as such */
+	usb_init(&r);
+	if (usb_run(&r, UPD_OP_DOWNLOAD, U_READY, ctl) && KEY(&r) && run(&r, UPD_OP_CHECK, UPDATE, ctl) && r.at == UPD_DOWNLOADED && KEY(&r) &&
+	    run(&r, UPD_OP_CHECK, NEWER, ctl) && is(&r, UPD_AVAILABLE, "0.1.3", 2000) && NET(&r) && run(&r, UPD_OP_CHECK, NO_SERVER, ctl) &&
+	    NET(&r) && upd_dismiss(&r) && r.at == UPD_DOWNLOADED && KEY(&r) && begin(&r, UPD_OP_INSTALL, INSTALLED, ctl) == UPD_F_NONE && KEY(&r) &&
+	    until_end(&r) && r.at == UPD_INSTALLED && KEY(&r))
+		ok |= 1;
+	/* 1: a cancel leads back to a drive's version, then to the network's */
+	usb_init(&r);
+	if (usb_run(&r, UPD_OP_CHECK, U_UPDATE, ctl) && r.at == UPD_AVAILABLE && KEY(&r) && cancelled(&r, UPD_OP_CHECK, CANCELLED, ctl) &&
+	    is(&r, UPD_AVAILABLE, "0.1.2", 1000) && KEY(&r) && run(&r, UPD_OP_CHECK, NEWER, ctl) && usb_cancelled(&r, UPD_OP_CHECK, CANCELLED, ctl) &&
+	    is(&r, UPD_AVAILABLE, "0.1.3", 2000) && NET(&r))
+		ok |= 2;
+	/* 2: a failure and Try Again */
+	usb_init(&r);
+	if (usb_run(&r, UPD_OP_DOWNLOAD, V "drive 2|end size x|#", ctl) && r.fail == UPD_F_SIZE && KEY(&r) && upd_retry(&r) == UPD_OP_DOWNLOAD)
+		ok |= 4;
+	/* 3: a damaged copy found by the install: copied again from a drive, not downloaded */
+	usb_init(&r);
+	if (usb_run(&r, UPD_OP_DOWNLOAD, U_READY, ctl) && run(&r, UPD_OP_INSTALL, V "end hash x|#", ctl) && upd_retry(&r) == UPD_OP_DOWNLOAD && KEY(&r))
+		ok |= 8;
+	SAY("the four ways 0x%x of 0xf", ok);
+	return ok == 15;
+}
+
+/* what a drive no longer has is not offered; what the other source has still is */
+static bool c_back(uint64_t ctl, char *why, size_t n)
+{
+	struct upd_run r;
+	unsigned ok = 0;
+	usb_init(&r);
+	if (usb_run(&r, UPD_OP_CHECK, U_UPDATE, ctl) && usb_run(&r, UPD_OP_DOWNLOAD, V "end no-update x|#", ctl) && upd_dismiss(&r) && is(&r, UPD_IDLE, "", 0) && NET(&r))
+		ok |= 1;
+	usb_init(&r);
+	if (run(&r, UPD_OP_CHECK, UPDATE, ctl) && usb_run(&r, UPD_OP_CHECK, V "drive 2|end min-version 0.3.0 0.2.0|", ctl) && KEY(&r) && upd_dismiss(&r) &&
+	    is(&r, UPD_AVAILABLE, "0.1.2", 1000) && NET(&r))
+		ok |= 2;
+	SAY("the two ways 0x%x of 0x3", ok);
+	return ok == 3;
+}
+
+/* every status from a drive: its failure, Try Again, and a sentence of its own that names no network */
+static bool c_usb_failures(uint64_t ctl, char *why, size_t n)
+{
+	static const struct { enum upd_op op; const char *end; enum upd_fail f; enum upd_op again; const char *says; } t[] = {
+		{ UPD_OP_CHECK, "no-update x", UPD_F_NO_UPDATE, UPD_OP_CHECK, "folder ARIEL/UPDATE of a USB drive" },
+		{ UPD_OP_CHECK, "no-manifest x", UPD_F_NO_MANIFEST, UPD_OP_CHECK, "arielos-update.txt is missing in the folder ARIEL/UPDATE of the drive KEY." },
+		{ UPD_OP_DOWNLOAD, "no-system arielos-0.1.2.efi", UPD_F_NO_SYSTEM, UPD_OP_DOWNLOAD, "The file arielos-0.1.2.efi is missing in the folder ARIEL/UPDATE of the drive KEY." },
+		{ UPD_OP_DOWNLOAD, "drive-lost x", UPD_F_DRIVE_LOST, UPD_OP_DOWNLOAD, "the drive KEY was removed or could not be read" },
+		{ UPD_OP_CHECK, "manifest x", UPD_F_MANIFEST, UPD_OP_CHECK, "on the drive KEY" },
+		{ UPD_OP_DOWNLOAD, "size x", UPD_F_SIZE, UPD_OP_DOWNLOAD, "Copy the update's files to the drive again" },
+		{ UPD_OP_DOWNLOAD, "hash x", UPD_F_HASH, UPD_OP_DOWNLOAD, "Copy the update's files to the drive again" },
+		{ UPD_OP_DOWNLOAD, "not-efi x", UPD_F_NOT_EFI, UPD_OP_DOWNLOAD, "on the drive KEY" },
+		{ UPD_OP_INSTALL, "hash x", UPD_F_HASH, UPD_OP_DOWNLOAD, "in the console's memory is damaged. Connect the drive KEY" },
+		{ UPD_OP_INSTALL, "no-file x", UPD_F_NO_FILE, UPD_OP_DOWNLOAD, "Connect the drive KEY" },
+		{ UPD_OP_DOWNLOAD, "room 2 1", UPD_F_ROOM, UPD_OP_DOWNLOAD, "memory to copy" },
+		{ UPD_OP_DOWNLOAD, "busy x", UPD_F_BUSY, UPD_OP_DOWNLOAD, "" },
+		{ UPD_OP_CHECK, "min-version 0.3.0 0.2.0", UPD_F_MIN_VERSION, UPD_OP_NONE, "" },
+		{ UPD_OP_CHECK, "data-version 0.3.0 2", UPD_F_DATA_VERSION, UPD_OP_NONE, "" },
+		{ UPD_OP_CHECK, "version x", UPD_F_VERSION, UPD_OP_NONE, "" },
+		{ UPD_OP_DOWNLOAD, "io x", UPD_F_IO, UPD_OP_DOWNLOAD, "" },
+		{ UPD_OP_CHECK, "server x", UPD_F_IO, UPD_OP_CHECK, "" },       /* the network's: not a drive's answer */
+	};
+	char s[400], text[200];
+	for (unsigned k = 0; k < sizeof t / sizeof t[0]; k++) {
+		struct upd_run r;
+		usb_init(&r);
+		bool ok = t[k].op != UPD_OP_INSTALL || usb_run(&r, UPD_OP_DOWNLOAD, U_READY, ctl);
+		snprintf(text, sizeof text, V "drive 2|end %s|#", t[k].end);
+		ok = ok && usb_run(&r, t[k].op, text, ctl) && r.at == UPD_FAILED && r.fail == t[k].f && upd_retry(&r) == t[k].again && r.from.src == UPD_S_USB;
+		if (!ok || !strstr(upd_fail_text(&r, r.fail, s, sizeof s), t[k].says)) {
+			SAY("'%s': failure %d, retry '%s', \"%s\"", t[k].end, (int)r.fail, upd_op_word[upd_retry(&r)], ok ? s : "");
+			return false;
+		}
+	}
+	/* a drive's status from the network is none of its answers */
+	struct upd_run r;
+	usb_init(&r);
+	SAY("%u statuses", (unsigned)(sizeof t / sizeof t[0]));
+	return run(&r, UPD_OP_CHECK, V "end no-update x|#", ctl) && r.fail == UPD_F_IO;
+}
+
+static bool c_usb_words(uint64_t ctl, char *why, size_t n)
+{
+	static const char *const no[] = { "ownload", "erver", "nternet", "onnected to", "@", "$" };
+	static const char *const names[] = { "", "KEY", "USB drive 3", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW" };
+	char s[400] = "";
+	size_t longest = 0;
+	bool ok = strstr(UPD_USB_WARNING, "official ArielOS releases page") && strstr(UPD_USB_WARNING, "cannot check who made them");
+	for (unsigned k = 0; ok && k < UPD_FAILS * 4 * 2; k++) {
+		struct upd_run r;
+		upd_init(&r);
+		r.ctl = ctl;
+		r.at = UPD_FAILED;
+		r.from.src = UPD_S_USB;
+		r.fail = (enum upd_fail)(k / 8);
+		r.fail_op = k & 1 ? UPD_OP_INSTALL : UPD_OP_DOWNLOAD;
+		snprintf(r.from.name, sizeof r.from.name, "%s", names[k / 2 % 4]);
+		snprintf(r.detail, sizeof r.detail, "%s", k & 1 ? "" : "arielos-65535.65535.65535-dev-longe.efi");  /* 39, a file's longest */
+		upd_fail_text(&r, r.fail, s, sizeof s);
+		const size_t l = strlen(s);
+		longest = l > longest ? l : longest;
+		ok = !r.fail || (l > 20 && l < NOTIF_TEXT_MAX && s[l - 1] == '.' && !strstr(s, "the drive USB"));
+		for (unsigned j = 0; ok && j < sizeof no / sizeof no[0]; j++)
+			ok = !strstr(s, no[j]);
+	}
+	if (ok)
+		SAY("none, whatever the drive's name; the longest %zu bytes", longest);
+	else
+		SAY("\"%s\"", s);
+	return ok;
+}
+
+/* the check at start goes, silent, and the user asks for the drives: theirs, at once */
+static bool c_usb_over(uint64_t ctl, char *why, size_t n)
+{
+	struct upd_run r;
+	bool ok = auto_run(&r, V "~end update 0.1.3 2000|", 0);
+	const pid_t pid = r.run.pid;
+	r.slots = slots;
+	slot(2, "MOUNTED\nKEY\n\nt\n");
+	from = UPD_S_USB;
+	const enum upd_fail f = begin(&r, UPD_OP_CHECK, V "drive 2|!end cancelled|#", ctl);
+	from = UPD_S_NETWORK;
+	const bool gone = kill(pid, 0) && errno == ESRCH;
+	heard = false;
+	for (int k = 0; gone && k < 2000 && !heard; k++) {
+		poll_it(&r, hear);
+		usleep(2000);
+	}
+	put(go_path, "");
+	upd_cancel(&r);
+	ok = ok && f == UPD_F_NONE && until_end(&r) && gone && is(&r, UPD_IDLE, "", 0) && NET(&r) && !r.notice;
+	SAY("refusal %d; the check at start ended %d; the other one cancelled: %s", (int)f, gone, upd_at_word[r.at]);
+	return ok;
+}
+
+struct check { const char *name; bool (*fn)(uint64_t, char *, size_t); uint64_t ctl[5]; };
 
 int main(int argc, char **argv)
 {
 	const char *t = getenv("UPD_FAKE"), *d = getenv("UPD_DIR");
-	if (t && d && argc == 2) {
+	if (t && d && argc >= 2) {
+		char p[PATH_MAX + 8];
+		snprintf(p, sizeof p, "%s/argv", d);
+		FILE *f = fopen(p, "w");
+		for (int k = 1; f && k < argc; k++)
+			fprintf(f, "%s%s", k > 1 ? " " : "", argv[k]);
+		if (f)
+			fclose(f);
 		snprintf(go_path, sizeof go_path, "%s/go", d);
 		snprintf(folder, sizeof folder, "%s/update", d);
 		return fake(t);
@@ -935,7 +1207,8 @@ int main(int argc, char **argv)
 	setenv("UPD_DIR", tmpd, 1);
 	snprintf(go_path, sizeof go_path, "%s/go", tmpd);
 	snprintf(folder, sizeof folder, "%s/update", tmpd);
-	if (mkdir(folder, 0700)) {
+	snprintf(slots, sizeof slots, "%s/usb", tmpd);
+	if (mkdir(folder, 0700) || mkdir(slots, 0700)) {
 		perror("mkdir");
 		return 1;
 	}
@@ -974,6 +1247,14 @@ int main(int argc, char **argv)
 		{ "27 a launcher started again finds the install that writes, and takes no download for one", c_found, { UPD_CTL_ANY_LOCK } },
 		{ "28 ariel-update killed, what it started writes on: held; an ordinary failure is not, from its first turn", c_hold_io,
 		  { UPD_CTL_ONLY_DEAD, UPD_CTL_LATE_LOOK } },
+		{ "29 the program told the source, and no other option", c_argv, { UPD_CTL_NO_SOURCE } },
+		{ "30 the drive: its slot, and its name kept when it is pulled out", c_drive, { UPD_CTL_LATE_NAME } },
+		{ "31 the source stays with what it gave: the file, a version, a failure, Try Again", c_source,
+		  { UPD_CTL_RELABEL, UPD_CTL_BACK_LAST, UPD_CTL_FAIL_NET } },
+		{ "32 one source takes back only its own offer", c_back, { UPD_CTL_STALE, UPD_CTL_ANY_BACK } },
+		{ "33 every failure of a drive by its name, with its retry and its sentence", c_usb_failures, { UPD_CTL_ANY_STATUS } },
+		{ "34 a drive's sentences never speak of a network", c_usb_words, { UPD_CTL_NET_WORDS } },
+		{ "35 a check of the drives does not wait for the check at start", c_usb_over, { UPD_CTL_TAKE_ANY } },
 	};
 	unsigned seen = 0, controls = 0;
 	char why[1024];
@@ -983,16 +1264,16 @@ int main(int argc, char **argv)
 		fails += !ok;
 		for (unsigned k = 0; k < sizeof checks[i].ctl / sizeof checks[i].ctl[0] && checks[i].ctl[k]; k++, controls++) {
 			const bool bad = !checks[i].fn(checks[i].ctl[k], why, sizeof why);
-			printf("%s control 0x%x of %s: %s\n", bad ? "[ok]    seen" : "[FAIL]  NOT SEEN", checks[i].ctl[k], checks[i].name, why);
+			printf("%s control 0x%llx of %s: %s\n", bad ? "[ok]    seen" : "[FAIL]  NOT SEEN", (unsigned long long)checks[i].ctl[k], checks[i].name, why);
 			seen += bad;
 			fails += !bad;
 		}
 	}
 	bool ok = c_sentences(why, sizeof why);
-	printf("%s 29 a sentence of its own for every failure: %s\n", ok ? "[ok]   " : "[FAIL] ", why);
+	printf("%s 36 a sentence of its own for every failure: %s\n", ok ? "[ok]   " : "[FAIL] ", why);
 	fails += !ok;
 	ok = c_start(why, sizeof why);
-	printf("%s 30 no program: %s\n", ok ? "[ok]   " : "[FAIL] ", why);
+	printf("%s 37 no program: %s\n", ok ? "[ok]   " : "[FAIL] ", why);
 	fails += !ok;
 	printf("update_run_test: %d failures, %u/%u controls seen\n", fails, seen, controls);
 	char cmd[PATH_MAX + 16];

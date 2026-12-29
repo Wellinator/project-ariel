@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 /* Project Ariel - ariel-system-update: a new ArielOS version found and fetched from the project's
- * GitHub releases, and installed (sdk/PROPOSAL-system-update.md, points 1, 2 and 4; steps 4 and 5). A
+ * GitHub releases or on a USB drive (sdk/PROPOSAL-system-update-usb.md), and installed
+ * (sdk/PROPOSAL-system-update.md, points 1, 2 and 4; steps 4 and 5). A
  * separate program the launcher starts (launcher/update_run.h), so the launcher never waits on the network
  * or the disk; it runs the same from SSH. It writes no disk itself: "install" has ariel-update do it.
  *
  *   ariel-system-update [options] check       is there a version higher than /etc/arielos-version?
  *   ariel-system-update [options] download    the same question, then the system file into RAM
  *   ariel-system-update [options] install     the file a download left there, onto the boot partition
+ *   ariel-system-update --source usb [options] check|download      the same two, from a USB drive
  *
  * check reads https://github.com/Wellinator/project-ariel/releases/latest/download/arielos-update.txt,
  * at most 4096 bytes, with update_manifest.h (the format: os/release.sh, above cmd_manifest).
@@ -19,6 +21,13 @@
  * download's) and "io" while the folder is made, opened, locked, read or emptied. So may a death with no
  * end line (SIGKILL, a signal not caught below, a crash), at any point: an earlier file, the .part, or
  * the whole file when it comes between the rename and the end line. The next download removes them.
+ *
+ * With --source usb the same two files are looked for in ARIEL/UPDATE/ of /mnt/usb0 to usb7, where usb-mount
+ * puts the drives and the system disk's ARIEL-GAMES (always at 7), read only. libcurl is not started and no
+ * socket is made. The highest version this system can take is chosen, by the manifests alone, a tie going
+ * to the lowest slot; what is wrong with its system file is a refusal, never a reason to take another
+ * drive's. check looks at that file too: that it is there, and its size; download copies it into RAM with
+ * the checks above. A drive is only read: regular files, no link followed, nothing locked or mounted.
  *
  * install asks the network nothing. It takes the folder's lock, reads the manifest the download kept there,
  * judges it as check does, and compares the file's size, SHA-256 and MZ with it again: the folder is root's
@@ -38,8 +47,11 @@
  * the image's CA bundle at every hop, redirects included, and only https in them; then the manifest's
  * size and hash. No option turns a check off. The requests say "User-Agent: ArielOS" and nothing of
  * the console: no version, no name, no number.
+ * On a drive there is none of that: the hash proves only that the file is whole, not where it came from. Who
+ * prepares a false drive can have another system installed (sdk/PROPOSAL-system-update-usb.md, "Decided", 1).
  *
- * The options are for the tests; the launcher passes none:
+ * --source usb is the launcher's; install takes none. The other options are for the tests; the launcher passes
+ * none of them, and the network's (--tag, --base, --ca and the two limits) are refused with --source usb:
  *   --tag TAG           that release's manifest instead of the latest's (the board test: a daily build
  *                       is never "latest"); the manifest must name the same tag
  *   --base URL          in place of https://github.com/Wellinator/project-ariel/releases; https only
@@ -47,6 +59,7 @@
  *   --dir DIR           in place of /run/ariel/update; its parent must exist
  *   --connect-limit S, --stall-limit S      the two time limits below, 1 to 600 seconds
  *   --update-program FILE                   in place of /usr/bin/ariel-update
+ *   --drives DIR        in place of /mnt, with --source usb only
  * They are safe although the launcher runs this as root: this program is not setuid, so whoever can
  * write its command line already has the rights it runs with, and could as well write the
  * system file directly. They are options and not environment variables, so nothing a launcher
@@ -60,7 +73,9 @@
  *
  *   ariel-system-update 1 <check|download|install> <this system's version, or ->
  *   state <checking|downloading|installing>  installing: ariel-update starts now, nothing stops it any more
- *   update <version> <bytes>         download: what is about to be fetched
+ *   drive <n>                        --source usb: the slot chosen, or the one the end line is about; once, after
+ *                                    "state checking"; left out when it is about none
+ *   update <version> <bytes>         download: what is about to be fetched, or copied
  *   progress <bytes done> <bytes total>      at most one each 100 ms; the first 0, the last the total;
  *                                    one in between is left out while the reader is behind (a full pipe)
  *   end <status> [detail]            the last line, always (but for a death with none, above)
@@ -91,6 +106,11 @@
  *   room <needed> <free>   not enough memory for the file
  *   busy          another download or install is running
  *   no-file       install: no download left a file (each start of the board empties the folder)
+ *   no-update     --source usb: no drive has either file
+ *   no-manifest   --source usb: a system file is there, arielos-update.txt is not
+ *   no-system <file>   --source usb: the manifest is there, the system file it names is not
+ *   drive-lost    --source usb: a drive could not be read: pulled out, or a read error. One name for both:
+ *                 the drive may still be mounted when the read fails, so they cannot be told apart
  *   refused <text>   install: ariel-update refused, and why, in its words; the running system stays
  *   version       /etc/arielos-version is not a version
  *   cancelled     SIGTERM, SIGINT, SIGHUP, SIGQUIT, or nobody reads the output any more
@@ -140,7 +160,7 @@
 
 static const char *o_base = RELEASES, *o_ca = "/etc/ssl/certs/ca-certificates.crt",
 		  *o_version = "/etc/arielos-version", *o_dir = "/run/ariel/update", *o_tag,
-		  *o_program = "/usr/bin/ariel-update";
+		  *o_program = "/usr/bin/ariel-update", *o_source, *o_drives = "/mnt";
 static long o_connect = CONNECT_LIMIT, o_stall = STALL_LIMIT;
 
 static volatile sig_atomic_t g_cancel;
@@ -181,16 +201,17 @@ static void drop_part(void)
 	g_kept = false;
 }
 
-/* ------------------------------------------------------------------ one HTTPS request */
+/* ------------------------------------------------------------------ one file, from either source */
 
 struct get {
-	CURL *c;
+	CURL *c;                                /* the network's */
 	const char *name;                       /* the file asked for, for the messages */
 	uint64_t max, got;                      /* more than max bytes stops it */
 	char *mem;                              /* the manifest, or NULL: into g_part and md */
 	EVP_MD_CTX *md;
 	unsigned char head[2];
 	int over, werr;                         /* past max; a failed write's errno */
+	int rerr;                               /* a failed read's errno, on a drive */
 	int late;                               /* no byte of the file within the limit */
 	struct timespec start, shown;
 };
@@ -209,19 +230,12 @@ static bool reader_behind(void)
 	return poll(&p, 1, 0) == 0;
 }
 
-static size_t on_data(char *p, size_t one, size_t n, void *arg)
+/* the next n bytes kept; false: g says why not */
+static bool take(struct get *g, const char *p, size_t n)
 {
-	struct get *g = arg;
-	long code = 0;
-	n *= one;
-	if (g_cancel)
-		return CURL_WRITEFUNC_ERROR;
-	curl_easy_getinfo(g->c, CURLINFO_RESPONSE_CODE, &code);
-	if (code != 200)                        /* a page of another status is not the file */
-		return CURL_WRITEFUNC_ERROR;
 	if (n > g->max - g->got) {
 		g->over = 1;
-		return CURL_WRITEFUNC_ERROR;
+		return false;
 	}
 	if (g->mem)
 		memcpy(g->mem + g->got, p, n);
@@ -234,13 +248,13 @@ static size_t on_data(char *p, size_t one, size_t n, void *arg)
 				continue;
 			if (r <= 0) {
 				g->werr = r < 0 ? errno : EIO;
-				return CURL_WRITEFUNC_ERROR;
+				return false;
 			}
 			w += (size_t)r;
 		}
 		if (EVP_DigestUpdate(g->md, p, n) != 1) {
 			g->werr = EIO;
-			return CURL_WRITEFUNC_ERROR;
+			return false;
 		}
 	}
 	g->got += n;
@@ -248,7 +262,39 @@ static size_t on_data(char *p, size_t one, size_t n, void *arg)
 		clock_gettime(CLOCK_MONOTONIC, &g->shown);
 		line("progress %llu %llu", (unsigned long long)g->got, (unsigned long long)g->max);
 	}
-	return n;
+	return true;
+}
+
+/* the end line of a file that was stopped here; it returns when it was not */
+static void stopped(const struct get *g)
+{
+	if (g_cancel)
+		END(1, "cancelled");
+	if (g->late)
+		END(1, "server %s did not begin within %ld seconds", g->name, o_connect + o_stall);
+	if (g->over && g->mem)
+		END(1, "manifest over %u bytes", UM_MAX);
+	if (g->over)
+		END(1, "size %s is longer than the %llu bytes the manifest states", g->name, (unsigned long long)g->max);
+	if (g->werr == ENOSPC || g->werr == ENOMEM)
+		END(1, "room %llu %llu", (unsigned long long)g->max, (unsigned long long)g->got);
+	if (g->werr)
+		END(1, "io writing %s: %s", g->name, strerror(g->werr));
+}
+
+/* ------------------------------------------------------------------ one HTTPS request */
+
+static size_t on_data(char *p, size_t one, size_t n, void *arg)
+{
+	struct get *g = arg;
+	long code = 0;
+	n *= one;
+	if (g_cancel)
+		return CURL_WRITEFUNC_ERROR;
+	curl_easy_getinfo(g->c, CURLINFO_RESPONSE_CODE, &code);
+	if (code != 200)                        /* a page of another status is not the file */
+		return CURL_WRITEFUNC_ERROR;
+	return take(g, p, n) ? n : CURL_WRITEFUNC_ERROR;
 }
 
 /* Called at least about once a second, at every hop and while a redirect's body is dropped: a signal ends
@@ -281,18 +327,7 @@ static void get_failed(struct get *g, CURLcode rc, const char *text)
 	curl_easy_getinfo(g->c, CURLINFO_APPCONNECT_TIME_T, &connected);
 	if (!text[0])
 		text = curl_easy_strerror(rc);
-	if (g_cancel)
-		END(1, "cancelled");
-	if (g->late)
-		END(1, "server %s did not begin within %ld seconds", g->name, o_connect + o_stall);
-	if (g->over && g->mem)
-		END(1, "manifest over %u bytes", UM_MAX);
-	if (g->over)
-		END(1, "size %s is longer than the %llu bytes the manifest states", g->name, (unsigned long long)g->max);
-	if (g->werr == ENOSPC || g->werr == ENOMEM)
-		END(1, "room %llu %llu", (unsigned long long)g->max, (unsigned long long)g->got);
-	if (g->werr)
-		END(1, "io writing %s: %s", g->name, strerror(g->werr));
+	stopped(g);
 	switch (rc) {
 	case CURLE_HTTP_RETURNED_ERROR:
 	case CURLE_WRITE_ERROR:                 /* on_data's other reason: a status that is not 200 */
@@ -442,6 +477,197 @@ static size_t ask(char text[UM_MAX], struct um_manifest *m, const struct um_vers
 	return (size_t)g.got;
 }
 
+/* ------------------------------------------------------------------ the USB drives */
+
+#define DRIVES   8                              /* usb-mount's slots, /mnt/usb0 to usb7 */
+/* no wait at a FIFO, no link followed; the folders and the files alike */
+#define ON_DRIVE (O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+
+/* What a slot holds, the least telling first: the highest is the answer. With no update to take, what is
+ * wrong comes before S_OLD: a good file of an earlier update left on ARIEL-GAMES must not hide that the
+ * drive just plugged in is damaged. */
+enum rank { S_NOTHING, S_OLD, S_NO_MANIFEST, S_BAD, S_LOST, S_NOT_FOR_US, S_UPDATE };
+
+struct slot {
+	enum rank rank;
+	int n, dir;                             /* its ARIEL/UPDATE, open, or -1 */
+	struct um_manifest m;                   /* zeros when it has none that is good */
+	char text[UM_MAX], why[NAME_MAX + 128];
+	size_t text_n;
+};
+
+/* a regular file of a drive; -1 and errno, ELOOP for anything that is not one */
+static int plain(int dir, const char *name, struct stat *st)
+{
+	const int fd = openat(dir, name, ON_DRIVE);
+	if (fd < 0 && errno == ENXIO)           /* a socket (open(2)) */
+		errno = ELOOP;
+	if (fd < 0)
+		return -1;
+	const int bad = fstat(fd, st) ? errno : S_ISREG(st->st_mode) ? 0 : ELOOP;
+	if (!bad)
+		return fd;
+	close(fd);
+	errno = bad;
+	return -1;
+}
+
+/* fd to its end into g->mem or g_part; false: g or g_cancel says why not */
+static bool drain(struct get *g, int fd)
+{
+	static char b[256 << 10];
+	for (;;) {
+		if (g_cancel)
+			return false;
+		const ssize_t r = read(fd, b, sizeof(b));
+		if (r < 0 && errno == EINTR)
+			continue;
+		if (r < 0)
+			g->rerr = errno;
+		if (r <= 0)
+			return r == 0;
+		if (!take(g, b, (size_t)r))
+			return false;
+	}
+}
+
+static void lost(struct slot *s, const char *what, int err)
+{
+	s->rank = S_LOST;
+	snprintf(s->why, sizeof(s->why), "%s was not read: %s", what, strerror(err));
+}
+
+/* no manifest there: is there a system file? */
+static void look_for_system(struct slot *s)
+{
+	struct stat st;
+	const int again = openat(s->dir, ".", ON_DRIVE | O_DIRECTORY);
+	DIR *d = again >= 0 ? fdopendir(again) : NULL;
+	if (!d) {
+		lost(s, "ARIEL/UPDATE", errno);
+		if (again >= 0)
+			close(again);
+		return;
+	}
+	for (struct dirent *e; errno = 0, (e = readdir(d)); ) {
+		const size_t l = strlen(e->d_name);
+		if (l <= 12 || strncmp(e->d_name, "arielos-", 8) || strcmp(e->d_name + l - 4, ".efi"))
+			continue;
+		if (fstatat(s->dir, e->d_name, &st, AT_SYMLINK_NOFOLLOW))
+			break;
+		if (S_ISREG(st.st_mode)) {
+			s->rank = S_NO_MANIFEST;
+			snprintf(s->why, sizeof(s->why), "%s is there without " MANIFEST, e->d_name);
+			break;
+		}
+	}
+	if (errno && s->rank == S_NOTHING)
+		lost(s, "ARIEL/UPDATE", errno);
+	closedir(d);
+}
+
+/* slot n, by its manifest alone */
+static void look(struct slot *s, int n, const struct um_version *ours)
+{
+	char root[PATH_MAX];
+	const char *const step[] = { root, "ARIEL", "UPDATE" };
+	struct stat st;
+	*s = (struct slot){ .n = n, .dir = AT_FDCWD };
+	snprintf(root, sizeof(root), "%s/usb%d", o_drives, n);
+	for (int i = 0; i < 3; i++) {
+		const int next = openat(s->dir, step[i], ON_DRIVE | O_DIRECTORY), err = errno;
+		if (s->dir >= 0)
+			close(s->dir);
+		s->dir = next;
+		if (next < 0) {
+			if (err != ENOENT && err != ENOTDIR && err != ELOOP)
+				lost(s, i ? step[i] : "the drive", err);
+			return;
+		}
+	}
+	const int fd = plain(s->dir, MANIFEST, &st);
+	if (fd < 0) {
+		if (errno == ENOENT)
+			look_for_system(s);
+		else if (errno == ELOOP) {
+			s->rank = S_BAD;
+			snprintf(s->why, sizeof(s->why), "it is not a regular file");
+		} else
+			lost(s, MANIFEST, errno);
+		return;
+	}
+	struct get g = { .name = MANIFEST, .max = UM_MAX, .mem = s->text };
+	drain(&g, fd);
+	close(fd);
+	if (g_cancel)
+		END(1, "cancelled");
+	if (g.rerr) {
+		lost(s, MANIFEST, g.rerr);
+		return;
+	}
+	s->text_n = (size_t)g.got;
+	const char *const why = g.over ? "over 4096 bytes" : um_parse(s->text, s->text_n, &s->m);
+	if (why) {
+		s->rank = S_BAD;
+		s->m = (struct um_manifest){ 0 };
+		snprintf(s->why, sizeof(s->why), "%s", why);
+		return;
+	}
+	const enum um_answer a = um_judge(&s->m, ours);
+	s->rank = a == UM_UPDATE ? S_UPDATE : a == UM_NONE ? S_OLD : S_NOT_FOR_US;
+}
+
+/* The drive to take the update from, its manifest in text and *m, and the system file it names, open; all else
+ * is an end line. The file stays open through the copy: another drive in the slot is never read in its place. */
+static int ask_drives(char text[UM_MAX], size_t *text_n, struct um_manifest *m, const struct um_version *ours, int code)
+{
+	static struct slot a, best;
+	struct stat st;
+	best.dir = -1;
+	line("state checking");
+	for (int n = 0; n < DRIVES; n++) {
+		look(&a, n, ours);
+		if (a.rank > best.rank || (a.rank == best.rank && um_compare(&a.m.v, &best.m.v) > 0)) {
+			const int old = best.dir;
+			best = a;
+			a.dir = old;
+		}
+		if (a.dir >= 0)
+			close(a.dir);
+	}
+	if (best.rank == S_NOTHING)
+		END(1, "no-update no drive has ARIEL/UPDATE/" MANIFEST);
+	line("drive %d", best.n);
+	if (best.rank == S_LOST)
+		END(1, "drive-lost %s", best.why);
+	if (best.rank == S_BAD)
+		END(1, "manifest %s", best.why);
+	if (best.rank == S_NO_MANIFEST)
+		END(1, "no-manifest %s", best.why);
+	judge(&best.m, ours, code);
+	*m = best.m;
+	memcpy(text, best.text, best.text_n);
+	*text_n = best.text_n;
+	const int fd = plain(best.dir, m->file, &st);
+	if (fd < 0 && (errno == ENOENT || errno == ELOOP))
+		END(1, "no-system %s", m->file);
+	if (fd < 0)
+		END(1, "drive-lost %s was not read: %s", m->file, strerror(errno));
+	if ((uint64_t)st.st_size != m->size)
+		END(1, "size %s has %llu bytes, the manifest states %u", m->file, (unsigned long long)st.st_size, m->size);
+	close(best.dir);
+	return fd;
+}
+
+/* the drive's file whole into g_part; it does not return on a failure */
+static void copy(struct get *g, int fd)
+{
+	if (!drain(g, fd) && !g_cancel && g->rerr)
+		END(1, "drive-lost %s was not read after %llu bytes: %s", g->name, (unsigned long long)g->got, strerror(g->rerr));
+	stopped(g);
+	close(fd);
+}
+
 /* ------------------------------------------------------------------ the download */
 
 /* The folder held by a lock on itself. For a download it is made when missing, and emptied of what earlier
@@ -524,7 +750,8 @@ static void keep_manifest(const char *text, size_t n)
 		END(1, "io write %s/" MANIFEST, o_dir);
 }
 
-static void fetch(const struct um_manifest *m, const char *text, size_t text_n)
+/* from: the system file open on a drive, or -1: the network's */
+static void fetch(const struct um_manifest *m, const char *text, size_t text_n, int from)
 {
 	char url[2048], hex[HEX_MAX], part[sizeof(g_part_name)];
 	struct get g = { .name = m->file, .max = m->size, .md = EVP_MD_CTX_new() };
@@ -540,8 +767,12 @@ static void fetch(const struct um_manifest *m, const char *text, size_t text_n)
 	line("state downloading");
 	line("progress 0 %u", m->size);
 	clock_gettime(CLOCK_MONOTONIC, &g.shown);
-	snprintf(url, sizeof(url), "%s/download/%s/%s", o_base, m->tag, m->file);
-	get(&g, url);
+	if (from >= 0)
+		copy(&g, from);
+	else {
+		snprintf(url, sizeof(url), "%s/download/%s/%s", o_base, m->tag, m->file);
+		get(&g, url);
+	}
 	if (g.got != m->size)
 		END(1, "size %s has %llu bytes, the manifest states %u", m->file, (unsigned long long)g.got, m->size);
 	hex_of(g.md, hex);
@@ -706,9 +937,10 @@ int main(int argc, char **argv)
 	static const struct option opts[] = {
 		{ "tag", 1, NULL, 't' }, { "base", 1, NULL, 'b' }, { "ca", 1, NULL, 'c' }, { "version-file", 1, NULL, 'v' },
 		{ "dir", 1, NULL, 'd' }, { "connect-limit", 1, NULL, 'n' }, { "stall-limit", 1, NULL, 's' },
-		{ "update-program", 1, NULL, 'u' }, { NULL, 0, NULL, 0 }
+		{ "update-program", 1, NULL, 'u' }, { "source", 1, NULL, 'o' }, { "drives", 1, NULL, 'm' }, { NULL, 0, NULL, 0 }
 	};
 	const char *wrong = NULL;
+	bool net = false, drives = false;       /* an option of that source was given */
 	clearenv();
 	const struct sigaction sa = { .sa_handler = on_signal };
 	sigaction(SIGTERM, &sa, NULL);
@@ -717,7 +949,8 @@ int main(int argc, char **argv)
 	sigaction(SIGQUIT, &sa, NULL);
 	signal(SIGPIPE, SIG_IGN);
 	opterr = 0;                             /* the end line says it */
-	for (int o; (o = getopt_long(argc, argv, "", opts, NULL)) != -1; )
+	for (int o; (o = getopt_long(argc, argv, "", opts, NULL)) != -1; ) {
+		net |= strchr("tbcns", o) != NULL;
 		switch (o) {
 		case 't': o_tag = optarg; break;
 		case 'b': o_base = optarg; break;
@@ -727,18 +960,25 @@ int main(int argc, char **argv)
 		case 'n': if (!seconds(optarg, &o_connect)) wrong = "--connect-limit is 1 to 600"; break;
 		case 's': if (!seconds(optarg, &o_stall)) wrong = "--stall-limit is 1 to 600"; break;
 		case 'u': o_program = optarg; break;
+		case 'o': o_source = optarg; break;
+		case 'm': o_drives = optarg; drives = true; break;
 		default: wrong = "an unknown option, or one with no value";
 		}
+	}
 	const char *const op = optind == argc - 1 ? argv[optind] : "";
 	const bool down = !strcmp(op, "download"), put = !strcmp(op, "install");
 	if (!wrong && !down && !put && strcmp(op, "check"))
 		wrong = "ariel-system-update [options] check|download|install";
+	if (!wrong && o_source && (put || strcmp(o_source, "usb")))
+		wrong = "--source is usb, for check and download";
+	if (!wrong && (o_source ? net : drives))
+		wrong = "an option of the other source";
 	if (!wrong && o_tag && !um_tag(o_tag, strlen(o_tag)))
 		wrong = "--tag is v<x.y.z> or daily-YYYY-MM-DD";
 	if (!wrong && (strncmp(o_base, "https://", 8) || strlen(o_base) > 1024))
 		wrong = "--base is an https address";
-	if (!wrong && strlen(o_dir) > PATH_MAX - 64)
-		wrong = "--dir is too long";
+	if (!wrong && (strlen(o_dir) > PATH_MAX - 64 || strlen(o_drives) > PATH_MAX - 64))
+		wrong = "--dir or --drives is too long";
 	if (wrong) {
 		line("ariel-system-update 1 - -");
 		END(2, "usage %s", wrong);
@@ -757,11 +997,17 @@ int main(int argc, char **argv)
 		recheck(&m, &ours);
 		install(&m);
 	}
-	const CURLcode rc = curl_global_init(CURL_GLOBAL_DEFAULT);
-	if (rc != CURLE_OK)
-		END(1, "io libcurl: %s", curl_easy_strerror(rc));
-	const size_t n = ask(manifest, &m, &ours, down ? 1 : 0);
+	size_t n = 0;
+	int from = -1;
+	if (o_source)
+		from = ask_drives(manifest, &n, &m, &ours, down ? 1 : 0);
+	else {
+		const CURLcode rc = curl_global_init(CURL_GLOBAL_DEFAULT);
+		if (rc != CURLE_OK)
+			END(1, "io libcurl: %s", curl_easy_strerror(rc));
+		n = ask(manifest, &m, &ours, down ? 1 : 0);
+	}
 	if (!down)
 		END(0, "update %s %u", m.version, m.size);
-	fetch(&m, manifest, n);
+	fetch(&m, manifest, n, from);
 }

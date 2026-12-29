@@ -1,7 +1,8 @@
 # Proposal: the system updated from a USB drive, with no network (2026-12-29)
 
 Status: **approved 2026-12-29** ("Prossiga": the plan and both recommendations). It details point 5 of
-`sdk/PROPOSAL-system-update.md`. Nothing is implemented yet.
+`sdk/PROPOSAL-system-update.md`. Steps 1 and 2 are
+written and tested offline, in review; the screen (`shell/UPDATE-USB-UI.md`) and the board are not done.
 
 ## Why
 
