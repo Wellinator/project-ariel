@@ -36,7 +36,7 @@ Location setting and the Package Installer's state for both formats; the landing
       compared with the one the question was on by mount, inode, size and time, the drive's write window, never NTFS, never a file in the queue).
       The queue's second review: PASS at `c354b1a`; two low points left: an install whose last folder `fsync` fails is told `done` where `maybe` would be honest; a move
       without `--to` relies on `usb-write end` alone to see a swapped drive before its source goes. The test image's boot test: 398 passed, 1 not reached in its 120 s on a busy PC (`twob`), to run again.
-      The Installation Location (`shell/launcher/pkg_place.h`): written 2026-12-29, in review, not wired. Its wiring: `pkg_loc_open` after `slow_open`; `pkg_loc_turn` in `drives_turn` after
+      The Installation Location (`shell/launcher/pkg_place.h`): written 2026-12-29, in review, not wired. Its wiring: `pkg_loc_open` (it takes the shared run, `g_copy`) after `slow_open`; `pkg_loc_turn` in `drives_turn` after
       `slow_turn`; `view.now` to the queue; its functions in the table of `shell/docs/slow-drives.md` (`menu_calls.py`).
       Accepted in the list for now (review of `7d644cf`, all low): an icon that fails at the first look is not tried again; a `param.json` that cannot be read gives `not-a-title`, not `io`;
       a drive failing midway through its folder shows only the files that were read; a look under way when another job finds the drive silent becomes `io 0` until the page opens again.

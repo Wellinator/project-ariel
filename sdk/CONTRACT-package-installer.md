@@ -76,6 +76,7 @@ A drive that stops answering keeps its rows, and the source says so (`not-answer
 - **The drive that was chosen is not there**: state `missing`. The setting keeps it, and an install is refused with `location-missing`.
   Ariel never installs somewhere else by itself.
   Its name is then "The chosen USB drive" (a new text: its old number may be another drive's by now).
+  When the setting itself cannot be read, the location is `missing` too, named "The chosen location" (a new text), and no place is chosen in its stead.
 - The drive is remembered by its volume, not by its USB number, which changes when it is plugged in again. Two connected drives with the same serial number: the one chosen stays while it is
   connected; after that it is `missing` until the person chooses again. Console storage and the internal SSD are remembered as places.
 - The source and the location may be the same drive.

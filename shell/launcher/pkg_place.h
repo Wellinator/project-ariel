@@ -10,17 +10,25 @@
  *             device; and for the SSD once ext1-write left its BLOCKED file. ext1-write's other refusals are known only when it is asked
  *   setting   "install-location" beside the HUD's files, one line: "location console", "location ext1", "location exfat 1A2B3C4D",
  *             "location fat 1A2B3C4D". A USB drive is its volume: the file system and its serial, the UUID blkid shows. Console storage and
- *             the SSD are their places: whichever disk is in the console. Anything but one of these lines, whole, is the default
+ *             the SSD are their places: whichever disk is in the console. No file, or one that is not one of these lines, whole, is the default.
+ *             One that cannot be read chooses nothing: what it says is not known, so `now` is `missing`, PKG_LOC_UNREAD, until one is chosen
+ *   writing   pkg_loc_set writes it on the menu's thread, two fsyncs on the system's own disk, as the HUD's settings are: a drive is not waited for
  *   default   ARIEL-GAMES on a live disk that has it, else Console storage. The init's step 2 (usr/lib/arielos/bringup) writes the system
  *             disk's name to /run/ariel/system-disk; ARIEL-GAMES is a partition of that disk in the last slot. An installed system has none
  *             there. Nor has a live disk that is too small or older than that layout: its titles are in /user/app, so Console storage
  *   absent    the setting stays, `now` is `missing` and nothing takes its place. The same volume in any slot is found again. A drive that
  *             stops answering is `not-answering`; so is `missing` while a drive that was never read does not answer, as it may be the one
- *   twins     two drives with one serial (a disk copied block by block) cannot be told apart by the setting. The one chosen, or found alone
- *             first, stays the location while it is mounted. Otherwise, once two were seen, none is: `missing`, until one is chosen again.
+ *   twins     two drives with one serial (a disk copied block by block) cannot be told apart by the setting. The one chosen since the start
+ *             stays the location while it is mounted. One only found (after a start, or plugged in again) is it while it is alone: once two
+ *             were seen, none is: `missing`, until one is chosen again.
  *             A FAT volume with no serial (0) is the location only until it is unmounted
  *   reading   one job (slow_io.h) a second, as drive_space.h: the room, the mount's identity (pkg_place.id) and, once for each mount, the
- *             device's first sector. `known` is false until each storage there was read or stopped answering: `missing` is not to be shown then
+ *             device's first sector: a hard disk can sleep. Once more when a mount that was read-write is read-only again: usb-write is over,
+ *             and may have left the drive marked. Not while it is read-write: the mark is then the write's own. A drive can be replaced with
+ *             no change in mountinfo's id and device: the identity tells, and all that is kept of a drive was read with the one identity.
+ *             `known` is false until each storage there was read or stopped answering: `missing` is not to be shown then
+ *   the SSD   ext1-write takes it off and puts it back, at its begin and at its end. While the launcher keeps off it (ssd_guard.h) or its
+ *             ariel_copy goes (pkg_loc.run), it is as it was
  *   next jobs a job of the queue has its own copy of the place: a change is for those asked for after it
  */
 #ifndef ARIEL_LAUNCHER_PKG_PLACE_H
@@ -37,6 +45,7 @@
 #define PKG_LOC_MAX   (SLOW_N + 1)
 #define PKG_LOC_GAMES 7                 /* usb-mount: "The system disk's ARIEL-GAMES always at /mnt/usb7" */
 #define PKG_LOC_GONE  "The chosen USB drive"    /* its name while it is not there: its number may be another's now */
+#define PKG_LOC_UNREAD "The chosen location"    /* the setting could not be read: it may be any of them */
 
 /* the tests' controls (pkg_loc.ctl), each a rule left out; 0 in the launcher */
 enum {
@@ -56,9 +65,20 @@ enum {
 	PKG_LCTL_CLOSED = 1u << 13,     /* the SSD gone while a delete works on it */
 	PKG_LCTL_UNSAVED = 1u << 14,    /* one that could not be written said to be set */
 	PKG_LCTL_FAT32 = 1u << 15,      /* a FAT32's serial looked for where FAT16 has it */
+	PKG_LCTL_SWAP = 1u << 16,       /* the first sector kept when the mount's identity is another */
+	PKG_LCTL_MIDDLE = 1u << 17,     /* the identity not looked at again after the reads */
+	PKG_LCTL_DEVICE = 1u << 18,     /* the device not compared with the mount's */
+	PKG_LCTL_AWAKE = 1u << 19,      /* a drive that cannot be written read every second */
+	PKG_LCTL_ONCE = 1u << 20,       /* not read again after a write */
+	PKG_LCTL_OWN = 1u << 21,        /* read while it is written: the write's own mark taken */
+	PKG_LCTL_FOUND = 1u << 22,      /* one only found stays when its twin comes */
+	PKG_LCTL_ERROR = 1u << 23,      /* the default when the setting cannot be read */
+	PKG_LCTL_RUN = 1u << 24,        /* the SSD gone while ariel_copy mounts it anew */
+	PKG_LCTL_EMPTY = 1u << 25,      /* the folder under it, read meanwhile, taken for it */
+	PKG_LCTL_BEGAN = 1u << 26,      /* the mark of a write that began as the drive was read kept */
 };
 
-enum pkg_loc_kind { PKG_LOC_DEFAULT, PKG_LOC_CONSOLE, PKG_LOC_SSD, PKG_LOC_EXFAT, PKG_LOC_FAT };
+enum pkg_loc_kind { PKG_LOC_DEFAULT, PKG_LOC_CONSOLE, PKG_LOC_SSD, PKG_LOC_EXFAT, PKG_LOC_FAT, PKG_LOC_NOT_READ };
 struct pkg_loc_want { enum pkg_loc_kind kind; uint32_t serial; };       /* serial: a USB drive's */
 
 struct pkg_loc_view {
@@ -72,6 +92,7 @@ struct pkg_loc_of {                     /* a storage as it was read */
 	unsigned gen;                   /* its mount (slow_store.gen) */
 	bool read, sector;              /* its room and identity; its first sector too */
 	bool locked;                    /* it cannot be written */
+	bool rw;                        /* a drive: it was mounted read-write */
 	uint32_t serial;
 	uint64_t id;
 	unsigned long long free;
@@ -92,7 +113,10 @@ struct pkg_loc {
 	struct pkg_loc_want want;       /* the setting */
 	uint64_t held;                  /* the mount that is the volume wanted (0: none yet), */
 	int slot;                       /* and where it was (the control's) */
+	bool chosen;                    /* it is the one pkg_loc_set was given; false: only found by its serial */
 	bool twins;                     /* two volumes with its serial were seen */
+	const struct copy_run *run;     /* the launcher's ariel_copy */
+	bool ssd;                       /* the SSD was mounted when the launcher's own work there began */
 	struct pkg_loc_view view;
 	const struct wgpf_io *write;    /* a test's calls (NULL) */
 	unsigned ctl;
@@ -114,8 +138,10 @@ static inline struct pkg_loc_want pkg_loc_load(const char *dir, unsigned ctl)
 	wgpf_path(path, sizeof path, dir, PKG_LOC_FILE);
 	const ssize_t n = wgpf_read_file(path, b, sizeof b - 1);
 	if (n < 0) {
-		if (errno != ENOENT)
-			printf("[location] %s: %s: the default\n", path, strerror(errno));
+		if (errno != ENOENT && !(ctl & PKG_LCTL_ERROR)) {
+			printf("[location] %s: %s: no location until one is chosen\n", path, strerror(errno));
+			w.kind = PKG_LOC_NOT_READ;
+		}
 		return w;
 	}
 	b[n] = 0;
@@ -159,9 +185,11 @@ static inline int pkg_loc_save(const struct pkg_loc *l, const struct pkg_loc_wan
 /* The first sector of a USB drive's device, past the cache as usb-write reads it. exFAT: vol_serial at byte 100 and vol_flags at 106, VOLUME_DIRTY 2
  * (fs/exfat/exfat_raw.h, struct boot_sector). FAT: fat_length at 22, 0 for FAT32; from byte 64 there, else 36: state at 1, FAT_STATE_DIRTY
  * 1, signature at 2, vol_id at 3 (include/uapi/linux/msdos_fs.h, struct fat_boot_sector). FAT12 and 16 have a vol_id only with signature 0x28 or 0x29
- * (util-linux 2.40.4 libblkid/src/superblocks/vfat.c:340). All of Linux 6.18.62, little endian. */
-static inline void pkg_loc_sector(struct pkg_loc_of *s, const char *dev, bool fat, unsigned ctl)
+ * (util-linux 2.40.4 libblkid/src/superblocks/vfat.c:340). All of Linux 6.18.62, little endian.
+ * on: the device the mount is of (stat's st_dev); dev, a name of a moment ago, can be another's by now: then nothing is taken, s->id is 0 */
+static inline void pkg_loc_sector(struct pkg_loc_of *s, const char *dev, dev_t on, bool fat, unsigned ctl)
 {
+	struct stat st;
 	_Alignas(4096) unsigned char b[4096];
 	int ro = 0;
 	const int fd = open(dev, O_RDONLY | O_DIRECT | O_NONBLOCK | O_CLOEXEC);
@@ -172,14 +200,40 @@ static inline void pkg_loc_sector(struct pkg_loc_of *s, const char *dev, bool fa
 			close(fd);
 		return;
 	}
+	const bool other = !fstat(fd, &st) && S_ISBLK(st.st_mode) && st.st_rdev != on && !(ctl & PKG_LCTL_DEVICE);
 	if (ioctl(fd, BLKROGET, &ro))           /* not a device (a test's file) */
 		ro = 0;
 	close(fd);
+	if (other) {
+		s->id = 0;
+		return;
+	}
 	const unsigned at = !fat ? 100 : b[22] | b[23] || ctl & PKG_LCTL_FAT32 ? 36 + 3 : 64 + 3;
 	const bool none = at == 36 + 3 && b[at - 1] != 0x28 && b[at - 1] != 0x29;
 	s->serial = none ? 0 : b[at] | (uint32_t)b[at + 1] << 8 | (uint32_t)b[at + 2] << 16 | (uint32_t)b[at + 3] << 24;
 	s->locked = ro || (fat ? b[at - 2] & 1 : b[106] & 2);
 	s->sector = true;
+}
+/* The drive at p, whose mount was id before v was asked: its first sector when it is to be read. false: another one came meanwhile */
+static inline bool pkg_loc_usb(struct pkg_loc_of *s, const char *p, const char *dev, uint64_t id, struct statfs *v, unsigned ctl)
+{
+	struct stat st;
+	bool rw = !(v->f_flags & ST_RDONLY);
+	if (id != s->id && !(ctl & PKG_LCTL_SWAP))
+		s->sector = s->locked = s->rw = false;
+	s->id = id;
+	if (!s->sector || (s->rw && !rw && !(ctl & PKG_LCTL_ONCE)) || (s->locked && ctl & PKG_LCTL_AWAKE) || (rw && ctl & PKG_LCTL_OWN)) {
+		s->sector = false;
+		if (stat(p, &st))
+			slow_failed(errno);
+		else
+			pkg_loc_sector(s, dev, st.st_dev, !strcmp(s->fs, "FAT"), ctl);
+		/* the mark of a write that began since v: read again after it */
+		if (s->locked && !rw && !(ctl & PKG_LCTL_BEGAN) && !statfs(p, v))
+			rw = !(v->f_flags & ST_RDONLY);
+	}
+	s->rw = rw;
+	return s->id && (copy_mount_of(p) == s->id || ctl & PKG_LCTL_MIDDLE);
 }
 static inline void pkg_loc_console(struct pkg_loc_of *s, const char *root)
 {
@@ -216,13 +270,13 @@ static inline void pkg_loc_run(struct slow_job *j)
 		else
 			snprintf(p, sizeof p, "%s/mnt/usb%d", root, k);
 		errno = 0;
+		const uint64_t id = k == SLOW_SSD ? 0 : copy_mount_of(p);
 		if (slow_at(p) && !statfs(p, &v)) {
 			s->free = (unsigned long long)v.f_bavail * (unsigned long long)v.f_frsize;
-			s->id = k == SLOW_SSD ? copy_fs_id(&v) : copy_mount_of(p);
-			/* once for each mount; a mark may be a write's own that goes on (the launcher started again) */
-			if (k != SLOW_SSD && (!s->sector || s->locked))
-				pkg_loc_sector(s, o->dev[k], !strcmp(s->fs, "FAT"), o->ctl);
-			s->read = s->id != 0;
+			if (k == SLOW_SSD)
+				s->read = (s->id = copy_fs_id(&v)) != 0;
+			else
+				s->read = pkg_loc_usb(s, p, o->dev[k], id, &v, o->ctl);
 		} else
 			slow_failed(errno);
 		slow_off();
@@ -244,10 +298,17 @@ static inline bool pkg_loc_takes(const struct pkg_loc *l, const struct slow_io *
 	const char *const fs = set_fs_name(io->s[k].type);
 	return io->s[k].mounted && (k == SLOW_SSD || (fs && (strcmp(fs, "NTFS") || l->ctl & PKG_LCTL_NTFS)));
 }
-/* what is known of storage k is of the mount there now. The SSD is taken off and put back by a delete there (ssd_guard.h): as it was meanwhile */
+/* the launcher's own work may take the SSD off and put it back now: a delete there, or any run of ariel_copy (a move's source and what a sweep
+ * finds may be there too, and it says so only once it goes) */
+static inline bool pkg_loc_works(const struct pkg_loc *l, const struct slow_io *io)
+{
+	return (atomic_load(&io->set.closed) >> SLOW_SSD & 1u && !(l->ctl & PKG_LCTL_CLOSED)) ||
+	       (l->run && l->run->at == COPY_RUNNING && !(l->ctl & PKG_LCTL_RUN));
+}
+/* what is known of storage k is of the mount there now; of the SSD while the launcher works there, as it was */
 static inline bool pkg_loc_read(const struct pkg_loc *l, const struct slow_io *io, int k)
 {
-	if (k == SLOW_SSD && l->s[k].read && atomic_load(&io->set.closed) >> k & 1u && !(l->ctl & PKG_LCTL_CLOSED))
+	if (k == SLOW_SSD && l->s[k].read && l->ssd && pkg_loc_works(l, io))
 		return true;
 	return l->s[k].read && pkg_loc_takes(l, io, k) && (l->s[k].gen == io->s[k].gen || l->ctl & PKG_LCTL_LATE);
 }
@@ -307,10 +368,13 @@ static inline int pkg_loc_find(struct pkg_loc *l, const struct slow_io *io, bool
 	if (l->ctl & PKG_LCTL_TWIN)
 		return one;
 	l->twins |= n > 1;
+	if (n > 1 && !l->chosen && !(l->ctl & PKG_LCTL_FOUND))
+		held = PKG_LOC_NOWHERE, l->held = 0;
 	if (held >= 0 || l->twins || !l->want.serial || !all || !n)
 		return held;
 	l->held = l->s[one].id;
 	l->slot = one;
+	l->chosen = false;
 	return one;
 }
 
@@ -321,6 +385,8 @@ static inline bool pkg_loc_make(struct pkg_loc *l, const struct slow_io *io)
 	struct pkg_loc_view *const v = &l->view;
 	unsigned hung = 0;                      /* not answering, and never read since they were mounted */
 	int k = SLOW_NONE;
+	const bool works = pkg_loc_works(l, io);
+	l->ssd = io->s[SLOW_SSD].mounted || (works && l->ssd);
 	memset(v, 0, sizeof *v);
 	v->known = l->s[SLOW_N].read;
 	v->at = v->games = -1;
@@ -331,7 +397,7 @@ static inline bool pkg_loc_make(struct pkg_loc *l, const struct slow_io *io)
 		if (!pkg_loc_read(l, io, i)) {
 			const bool silent = slow_silent(io, i);
 			hung |= pkg_loc_takes(l, io, i) && silent ? 1u << i : 0;
-			v->known &= !pkg_loc_takes(l, io, i) || silent;
+			v->known &= !(pkg_loc_takes(l, io, i) || (i == SLOW_SSD && works && l->ssd)) || silent;
 		} else if (i != SLOW_SSD && l->s[i].sector) {
 			if (i == PKG_LOC_GAMES && pkg_loc_live(l, io))
 				v->games = (int)v->n;
@@ -341,6 +407,8 @@ static inline bool pkg_loc_make(struct pkg_loc *l, const struct slow_io *io)
 		k = SLOW_SSD;
 	else if (l->want.kind == PKG_LOC_DEFAULT)
 		k = pkg_loc_live(l, io) && !(l->ctl & PKG_LCTL_LIVE) ? PKG_LOC_GAMES : SLOW_NONE;
+	else if (l->want.kind == PKG_LOC_NOT_READ)
+		k = PKG_LOC_NOWHERE;
 	else if (l->want.kind != PKG_LOC_CONSOLE)
 		k = pkg_loc_find(l, io, v->known);
 	v->known |= (l->ctl & PKG_LCTL_KNOWN) != 0;
@@ -353,23 +421,25 @@ static inline bool pkg_loc_make(struct pkg_loc *l, const struct slow_io *io)
 		v->now = v->choice[v->at];
 	else {
 		if (k == PKG_LOC_NOWHERE)
-			snprintf(v->now.name, sizeof v->now.name, PKG_LOC_GONE);
+			snprintf(v->now.name, sizeof v->now.name, "%s", l->want.kind == PKG_LOC_NOT_READ ? PKG_LOC_UNREAD : PKG_LOC_GONE);
 		else
 			pkg_loc_place(l, io, k, &v->now);
 		v->now.free = v->now.id = 0;
-		v->now.can = hung & (k == PKG_LOC_NOWHERE ? (1u << SLOW_SSD) - 1 : 1u << k) ? PKG_PLACE_NOT_ANSWERING : PKG_PLACE_MISSING;
+		v->now.can = l->want.kind != PKG_LOC_NOT_READ && hung & (k == PKG_LOC_NOWHERE ? (1u << SLOW_SSD) - 1 : 1u << k) ? PKG_PLACE_NOT_ANSWERING : PKG_PLACE_MISSING;
 	}
 	return memcmp(&was, v, sizeof was) != 0;
 }
 
 /* ---- what the launcher calls ---- */
 
-/* Once, after slow_open. root: the system root, as slow_open's; dir: the folder of the user's settings (the HUD's) */
-static inline void pkg_loc_open(struct pkg_loc *l, const struct slow_io *io, const char *root, const char *dir, unsigned ctl)
+/* Once, after slow_open. root: the system root, as slow_open's; dir: the folder of the user's settings (the HUD's); run: the launcher's
+ * ariel_copy, the one the queue shares, looked at from then on */
+static inline void pkg_loc_open(struct pkg_loc *l, const struct slow_io *io, const char *root, const char *dir, const struct copy_run *run, unsigned ctl)
 {
 	char p[PATH_MAX];
 	memset(l, 0, sizeof *l);
 	l->ctl = ctl;
+	l->run = run;
 	snprintf(l->dir, sizeof l->dir, "%s", dir);
 	report_under(root, "/run/ariel/system-disk", p, sizeof p);
 	wgpf_read_line(p, l->disk, sizeof l->disk);
@@ -383,8 +453,10 @@ static inline bool pkg_loc_turn(struct pkg_loc *l, struct slow_io *io, uint64_t 
 	struct pkg_loc_job *o = (struct pkg_loc_job *)slow_take(&l->task);
 	if (slow_lost(&l->task))
 		l->when = 0;
+	const bool works = l->ssd && l->s[SLOW_SSD].read && pkg_loc_works(l, io) && !(l->ctl & PKG_LCTL_EMPTY);
 	for (int k = 0; o && k <= SLOW_N; k++)
-		if (o->s[k].read)
+		/* the SSD off, its folder is the system's: only what is put back is it */
+		if (o->s[k].read && (k != SLOW_SSD || !works || o->s[k].id == l->s[k].id))
 			l->s[k] = o->s[k];      /* of another mount by now: pkg_loc_read */
 	if (o) {
 		slow_ask_all(io, o->j.failed);
@@ -418,7 +490,8 @@ static inline bool pkg_loc_turn(struct pkg_loc *l, struct slow_io *io, uint64_t 
 }
 
 /* The person's choice, one of view.choice as it was drawn. PKG_R_NONE: it is the location, for the next jobs, and written. Else nothing changed:
- * PKG_R_LOCATION it is gone or does not answer, PKG_R_READ_ONLY, PKG_R_IO not written */
+ * PKG_R_LOCATION it is gone or does not answer, PKG_R_READ_ONLY, PKG_R_IO not written: the location is what the file says now, and none when it
+ * cannot be read either */
 static inline enum pkg_reason pkg_loc_set(struct pkg_loc *l, const struct slow_io *io, struct pkg_place p)
 {
 	const int k = pkg_target_key(p.target);
@@ -438,6 +511,7 @@ static inline enum pkg_reason pkg_loc_set(struct pkg_loc *l, const struct slow_i
 		l->want = w;
 		l->held = l->view.choice[i].id;
 		l->slot = k;
+		l->chosen = true;
 		l->twins = false;
 		pkg_loc_make(l, io);
 		return PKG_R_NONE;

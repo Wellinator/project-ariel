@@ -314,8 +314,10 @@ static inline void slow_mounts_parse(const char *text, const char *root, struct 
 		if (k < 0 || strlen(mp) != strlen(root) + 9)    /* the mount point itself, "/mnt/usb<k>" or "/mnt/ext1" */
 			continue;
 		const char *dash = strstr(line, " - ");
-		if (dash)
-			sscanf(dash, " - %15s %127s", type, dev);
+		if (dash) {                             /* apart: a longer type is cut, and what is left of it is not the source */
+			sscanf(dash, " - %15s", type);
+			sscanf(dash, " - %*s %127s", dev);
+		}
 		m[k].id = id;
 		snprintf(m[k].dev, sizeof m[k].dev, "%s", dev);
 		snprintf(m[k].type, sizeof m[k].type, "%s", type);

@@ -4,7 +4,8 @@
  *
  * A scratch root whose mounts are said by a file (slow_io.h), and the menu's turns. A drive is a folder on a mount of its own (/tmp, /dev/shm,
  * /dev, /sys, /proc: nothing is written there) and a file with its first sector in the device's place. The header's calls that can reach a drive
- * go through this program: they are seen when the menu's thread makes one, and can be held so that they do not return. "queue" hands the
+ * go through this program: they are seen when the menu's thread makes one, and can be held so that they do not return, and a drive can be
+ * replaced just before one (as_opened). A drive is mounted read-only unless `written` says so. "queue" hands the
  * place to pkg_queue.h and installs a package of os/image/pkg-make.c with the real ariel_copy. "real" does the whole with FAT volumes
  * mounted from loop devices as usb-mount does, and is not run where that is not allowed (a container without --privileged).
  *
@@ -20,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/statvfs.h>
 #include <sys/syscall.h>
 #include <sys/vfs.h>
@@ -30,6 +32,18 @@ static pthread_t menu;
 static bool watching;                   /* the menu's turn: a call on a drive is a defect */
 static unsigned touched;
 static atomic_int stuck = -1;           /* calls on /mnt/usb<stuck> do not return */
+static bool mounting;                   /* the kernel's mounts, not the file's */
+static atomic_uint written;             /* bit k: /mnt/usb<k> is mounted read-write */
+static atomic_uint sectors;             /* first sectors read */
+static atomic_bool protected;           /* the devices are read-only ones */
+static void (*as_opened)(void), (*as_begun)(void);      /* done once, before a first sector is opened; as a job begins */
+static void once(void (**f)(void))
+{
+	void (*const g)(void) = *f;
+	*f = NULL;
+	if (g)
+		g();
+}
 static void reach(const char *p)
 {
 	const char *const m = strstr(p, "/mnt/");
@@ -37,16 +51,42 @@ static void reach(const char *p)
 	while (m && !strncmp(m, "/mnt/usb", 8) && m[8] - '0' == atomic_load(&stuck))
 		usleep(500);
 }
-static int t_statfs(const char *p, struct statfs *v) { reach(p); return statfs(p, v); }
-static int t_statvfs(const char *p, struct statvfs *v) { reach(p); return statvfs(p, v); }
-static int t_open(const char *p, int f) { reach(p); return open(p, f, 0600); }
+static int t_statfs(const char *p, struct statfs *v)
+{
+	const char *const m = strstr(p, "/mnt/usb");
+	reach(p);
+	const int r = statfs(p, v);
+	if (m && !mounting)
+		v->f_flags = (v->f_flags & ~(long)ST_RDONLY) | (atomic_load(&written) >> (m[8] - '0') & 1u ? 0 : ST_RDONLY);
+	return r;
+}
+static int t_statvfs(const char *p, struct statvfs *v)
+{
+	reach(p);
+	if (!pthread_equal(pthread_self(), menu))
+		once(&as_begun);
+	return statvfs(p, v);
+}
+static int t_open(const char *p, int f)
+{
+	reach(p);
+	if (f & O_DIRECT && !pthread_equal(pthread_self(), menu) && !strstr(p, "/mnt/"))
+		once(&as_opened), atomic_fetch_add(&sectors, 1);
+	return open(p, f, 0600);
+}
+static int t_ioctl(int fd, unsigned long what, int *ro)
+{
+	return atomic_load(&protected) ? *ro = 1, 0 : ioctl(fd, what, ro);
+}
 #define statfs(p, v) t_statfs(p, v)
 #define statvfs(p, v) t_statvfs(p, v)
 #define open(p, f, ...) t_open(p, f)
+#define ioctl(fd, what, ro) t_ioctl(fd, what, ro)
 #include "launcher/pkg_place.h"
 #undef statfs
 #undef statvfs
 #undef open
+#undef ioctl
 
 /* ---- the scratch root ---- */
 
@@ -56,8 +96,7 @@ static struct pkg_loc l;
 static struct copy_run run;
 static struct pkg_queue q;
 static unsigned bad, serial_no, ctl_now;
-static struct { bool on; unsigned id; char type[16], dev[160]; } mnt[SLOW_N];
-static bool mounting;                   /* the kernel's mounts, not the file's */
+static struct { bool on; unsigned id; char type[32], dev[160]; } mnt[SLOW_N];
 
 static const char *at(const char *rel)
 {
@@ -171,7 +210,7 @@ static bool settle(void)
 			return true;
 	return no("not known within 5 s");
 }
-static void open_it(void) { pkg_loc_open(&l, &io, top, at("system_data/priv/arielos"), ctl_now); }
+static void open_it(void) { pkg_loc_open(&l, &io, top, at("system_data/priv/arielos"), &run, ctl_now); }
 static void quiet(void)
 {
 	atomic_store(&stuck, -1);
@@ -216,6 +255,8 @@ static void begin(unsigned ctl)
 	loops_off();
 	mounting = false;
 	touched = 0, ctl_now = ctl;
+	atomic_store(&written, 0), atomic_store(&protected, false);
+	as_opened = as_begun = NULL;
 	memset(mnt, 0, sizeof mnt);
 	unsetenv("USBW");
 	sh("rm -rf %s && mkdir %s && cd %s && rm -rf mnt data user system_data run vol d && mkdir -p mnt data/pkg user/app run/ariel vol d", shm, shm, top);
@@ -501,11 +542,22 @@ static bool t_twins(void)
 	restart();                                                      /* both there from the start: not known which */
 	if (!settle() || !now_is("", PKG_PLACE_MISSING))
 		return false;
+	if (!set("usb0"))
+		return false;
 	pull(0);
-	restart();                                                      /* found alone: it, and it stays */
+	restart();                                                      /* found alone, and it is not the one chosen: it, */
 	if (!settle() || !now_is("usb1", PKG_PLACE_YES))
 		return false;
-	plug(0, "a", "exfat", shm);
+	plug(0, "a", "exfat", shm);                                     /* until that one is there too, */
+	if (!settle() || !now_is("", PKG_PLACE_MISSING))
+		return false;
+	pull(0);                                                        /* and not again */
+	if (!settle() || !now_is("", PKG_PLACE_MISSING))
+		return false;
+	restart();
+	if (!settle() || !now_is("usb1", PKG_PLACE_YES) || !set("usb1"))
+		return false;
+	plug(0, "a", "exfat", shm);                                     /* chosen in this session: it stays */
 	return settle() && now_is("usb1", PKG_PLACE_YES);
 }
 /* 11. A volume with no serial: the location until it is unmounted, and never another one with none */
@@ -523,6 +575,7 @@ static bool t_locked(void)
 {
 	vol("a", "exfat", 1, DIRTY), vol("b", "vfat", 2, DIRTY), vol("c", "vfat", 3, DIRTY | FAT32), vol("d", "exfat", 4, 0);
 	plug(0, "a", "exfat", shm), plug(1, "b", "vfat", "/dev"), plug(2, "c", "vfat", "/proc"), plug(3, "d", "exfat", "/sys"), plug(SLOW_SSD, "none", "btrfs", at("d"));
+	atomic_store(&written, 1);              /* the launcher started again while a drive is written */
 	puts_to("run/ariel/ext1-write.blocked", "");
 	if (!settle() || !lists("console ext1 usb0 usb1 usb2 usb3"))
 		return false;
@@ -531,9 +584,119 @@ static bool t_locked(void)
 		if ((l.view.choice[i].can == PKG_PLACE_READ_ONLY) != lock || (lock && pkg_loc_set(&l, &io, l.view.choice[i]) != PKG_R_READ_ONLY))
 			return no("%s: can %d", l.view.choice[i].target, l.view.choice[i].can);
 	}
-	vol("a", "exfat", 1, 0);                /* closed by the write that was going on */
+	vol("a", "exfat", 1, 0), atomic_store(&written, 0);     /* closed by that write */
 	return settle() && choice("usb0")->can == PKG_PLACE_YES;
 }
+/* 12a. Another drive with the mountinfo id and the device's name of the one before: seen by its mount's identity, and what is kept of a drive is
+ * of one mount, whenever the swap comes */
+static void to(const char *on, uint32_t serial)
+{
+	char mp[PATH_MAX];
+	snprintf(mp, sizeof mp, "%s/mnt/usb0", top);
+	vol("a", "exfat", serial, 0);
+	if (unlink(mp) || symlink(on, mp))
+		perror(mp), exit(2);
+}
+static void to_other(void) { to("/dev", 0xB2); }
+static bool t_swapped(void)
+{
+	vol("a", "exfat", 0xA1, 0);
+	plug(0, "a", "exfat", shm);
+	if (!settle() || !set("usb0"))
+		return false;
+	to_other();
+	if (!settle() || !now_is("", PKG_PLACE_MISSING) || !lists("console usb0") || choice("usb0")->id != copy_mount_of("/dev"))
+		return false;
+	to(shm, 0xA1);
+	return settle() && now_is("usb0", PKG_PLACE_YES) && l.view.now.id == copy_mount_of(shm);
+}
+static bool t_middle(void)
+{
+	const uint64_t a = copy_mount_of(shm), b = copy_mount_of("/dev");
+	vol("a", "exfat", 0xA1, 0);
+	plug(0, "a", "exfat", shm);
+	as_opened = to_other;                   /* after the first drive's identity was read, before its sector */
+	for (const uint64_t end = slow_now() + 5000000000ull; slow_now() < end && !(l.s[0].read && l.s[0].id == b);) {
+		turn();
+		if (l.s[0].read && l.s[0].sector && !(l.s[0].id == a && l.s[0].serial == 0xA1) && !(l.s[0].id == b && l.s[0].serial == 0xB2))
+			return no("the serial %X with the identity of the %s drive", l.s[0].serial, l.s[0].id == a ? "first" : "second");
+	}
+	return !as_opened && settle() && lists("console usb0") && l.s[0].serial == 0xB2;
+}
+/* 12b. A drive that cannot be written is read once, so that its disk can sleep; once more after a write */
+static bool t_sleeps(void)
+{
+	vol("a", "exfat", 1, DIRTY), vol("b", "vfat", 2, 0);
+	atomic_store(&protected, true);
+	const unsigned was = atomic_load(&sectors);
+	plug(0, "a", "exfat", shm), plug(1, "b", "vfat", "/dev");
+	for (int i = 0; i < 6; i++)
+		if (!settle() || choice("usb0")->can != PKG_PLACE_READ_ONLY || choice("usb1")->can != PKG_PLACE_READ_ONLY)
+			return no("usb0 can %d, usb1 can %d", choice("usb0")->can, choice("usb1")->can);
+	const unsigned n = atomic_load(&sectors) - was;
+	if (n != 2)
+		return no("%u first sectors read of 2 drives", n);
+	for (int i = 0; i < 6; i++) {
+		atomic_store(&written, i < 3);
+		if (!settle())
+			return false;
+	}
+	return atomic_load(&sectors) - was == 3 || no("%u read, not 3, after a write", atomic_load(&sectors) - was);
+}
+/* 12c. The mark a write leaves is seen once it is over; while it goes the mark is its own */
+static void write_begins(void) { vol("b", "exfat", 0xB2, DIRTY), atomic_store(&written, 2); }
+static bool t_marked(void)
+{
+	vol("a", "exfat", 0xA1, 0), vol("b", "exfat", 0xB2, 0);
+	plug(0, "a", "exfat", shm);
+	if (!settle() || !set("usb0"))
+		return false;
+	atomic_store(&written, 1), vol("a", "exfat", 0xA1, DIRTY);
+	if (!settle() || !settle() || !now_is("usb0", PKG_PLACE_YES))
+		return false;
+	atomic_store(&written, 0);
+	if (!settle() || !now_is("usb0", PKG_PLACE_READ_ONLY) || pkg_loc_set(&l, &io, *choice("usb0")) != PKG_R_READ_ONLY)
+		return false;
+	as_opened = write_begins;               /* found read-only, and marked by a write that began since */
+	plug(1, "b", "exfat", "/dev");
+	if (!settle() || as_opened)
+		return false;
+	vol("b", "exfat", 0xB2, 0), atomic_store(&written, 0);
+	return settle() && (choice("usb1")->can == PKG_PLACE_YES || no("usb1 can %d after the write", choice("usb1")->can));
+}
+/* 12d. The setting there and not read: no place is chosen, at the start and after a write that failed; choosing one ends it */
+static bool unread(void)
+{
+	sh("cd %s/system_data/priv/arielos && rm -f %s && ln -s %s %s", top, PKG_LOC_FILE, PKG_LOC_FILE, PKG_LOC_FILE);  /* ELOOP */
+	return true;
+}
+static int u_fsync(int fd) { unread(); errno = EIO; return -1; }
+static bool t_unread(void)
+{
+	static const struct wgpf_io fails = { u_fsync, NULL };
+	plug(SLOW_SSD, "none", "btrfs", at("d"));
+	sh("mkdir -p %s/system_data/priv/arielos", top);
+	unread();
+	restart();
+	if (!settle() || !now_is("", PKG_PLACE_MISSING) || strcmp(l.view.now.name, PKG_LOC_UNREAD) || l.view.at != -1)
+		return false;
+	if (!set("ext1") || !now_is("ext1", PKG_PLACE_YES) || !file_is("location ext1\n"))
+		return false;
+	l.write = &fails;
+	const enum pkg_reason r = pkg_loc_set(&l, &io, *choice("console"));
+	return (r == PKG_R_IO || no("%s", pkg_reason_word[r])) && now_is("", PKG_PLACE_MISSING);
+}
+/* 12e. A file system's name longer than what is kept of it is not taken for its device */
+static bool type_is(bool old)
+{
+	plug(0, "a", "fuse.a-very-long-name", shm);
+	turn();
+	if (old)                                /* as it was parsed */
+		sscanf(" - fuse.a-very-long-name /dev/x", " - %15s %127s", io.s[0].type, io.s[0].dev);
+	return (!strcmp(io.s[0].dev, mnt[0].dev) && !strcmp(io.s[0].type, "fuse.a-very-lon")) || no("type \"%s\", device \"%s\"", io.s[0].type, io.s[0].dev);
+}
+static bool t_type(void) { return type_is(false); }
+static bool t_type_old(void) { return type_is(true); }
 /* 13. Nothing is said missing before it was looked for */
 static bool t_known(void)
 {
@@ -560,6 +723,52 @@ static bool t_closed(void)
 		return false;
 	slow_shut(&io, SLOW_SSD, false);
 	return settle() && now_is("ext1", PKG_PLACE_MISSING);
+}
+/* 14a. and while the launcher's ariel_copy goes, whatever it does: taken off, put back as another mount; gone once it is over and it was not */
+static bool t_run(void)
+{
+	static struct copy_run going;
+	going.at = COPY_RUNNING;
+	plug(SLOW_SSD, "none", "btrfs", at("d"));
+	if (!settle() || !set("ext1"))
+		return false;
+	const uint64_t id = l.view.now.id;
+	l.run = &going;
+	sh("rm %s/mnt/ext1 && ln -s /dev %s/mnt/ext1", top, top);      /* off, and not seen yet: the folder under it is read */
+	if (!settle() || !now_is("ext1", PKG_PLACE_YES) || l.view.now.id != id)
+		return l.view.now.id == id ? false : no("another file system's id for the SSD");
+	pull(SLOW_SSD);
+	if (!settle() || !now_is("ext1", PKG_PLACE_YES))
+		return false;
+	plug(SLOW_SSD, "none", "btrfs", at("d"));
+	turn();
+	if (!now_is("ext1", PKG_PLACE_YES) || !settle() || !now_is("ext1", PKG_PLACE_YES))
+		return false;
+	pull(SLOW_SSD);
+	turn();
+	going.at = COPY_ENDED;
+	if (!settle() || !now_is("ext1", PKG_PLACE_MISSING))
+		return false;
+	going.at = COPY_RUNNING;                /* another run, on a drive: it is still gone */
+	return settle() && now_is("ext1", PKG_PLACE_MISSING);
+}
+/* 14b. never read before it was taken off: not known, so not said missing */
+static bool t_run_first(void)
+{
+	static struct copy_run going;
+	going.at = COPY_RUNNING;
+	plug(SLOW_SSD, "none", "btrfs", at("d"));
+	if (!settle() || !set("ext1"))
+		return false;
+	restart();
+	l.run = &going;
+	pull(SLOW_SSD);
+	for (int i = 0; i < 200; i++)
+		turn();
+	if (l.view.known)
+		return no("known, can %d", l.view.now.can);
+	plug(SLOW_SSD, "none", "btrfs", at("d"));
+	return settle() && now_is("ext1", PKG_PLACE_YES);
 }
 /* 15. The menu's thread makes no call on a drive, and the room is read again */
 static bool t_thread(void)
@@ -605,14 +814,20 @@ static bool ask(void)
 }
 static bool ended(void)
 {
+	unsigned gone = 0;
 	nends = 0;
 	for (const uint64_t end = slow_now() + 20000000000ull; slow_now() < end && !nends;) {
+		io.mounts_at = 0;
 		turn();
+		gone += l.view.known && l.view.now.can != PKG_PLACE_YES;
+		l.when = 0;
 		copy_poll(&run);
 		const struct pkg_queue_job *const e = pkg_queue_turn(&q, &run, &io, false);
 		if (e)
 			ends[nends++] = *e;
 	}
+	if (gone)
+		return no("the location was not `yes` in %u turns of the job", gone);
 	return (nends && ends[0].state == PKG_JOB_DONE) || no("the job: %u ends, state %d, %s; %s %s %s", nends, ends[0].state, pkg_reason_word[ends[0].reason], run.status, run.detail, run.why);
 }
 static bool has(const char *dir)
@@ -635,6 +850,19 @@ static bool queue(bool follows)
 		return false;
 	pull(4);
 	return settle() && now_is("console", PKG_PLACE_YES);
+}
+/* 16a. Installed on the SSD, taken off and put back at both ends of the write as ext1-write does: the location all the time */
+static bool q_ssd(void)
+{
+	sh("cp %s/made/five.pkg %s/data/pkg/", top, top);
+	puts_to("ext1w", "#!/bin/sh\ncd $T && cp mountinfo was && sed \"/ext1/s/^[0-9]*/9$$/\" was > on && grep -v ext1 was > off || exit 1\n"
+	        "cat off > mountinfo && mv mnt/ext1 aside && mkdir mnt/ext1 && sleep 0.3 && rmdir mnt/ext1 && mv aside mnt/ext1 && cat on > mountinfo || exit 1\n"
+	        "rm -f run/ariel/ext1-rw; [ $1 = end ] || ln -s ../../d run/ariel/ext1-rw\n");
+	chmod(at("ext1w"), 0755), setenv("EXT1W", at("ext1w"), 1);
+	plug(SLOW_SSD, "none", "btrfs", at("d"));
+	const bool ok = settle() && set("ext1") && ask() && ended() && has(at("d")) && settle() && now_is("ext1", PKG_PLACE_YES);
+	unsetenv("EXT1W");
+	return ok;
 }
 static bool q_queue(void) { return queue(false); }
 static bool q_follows(void) { return queue(true); }
@@ -696,6 +924,34 @@ static bool r_fat(void)
 	return settle() && lists("console usb0 usb2 usb3 usb4") && ((choice("usb0")->can == PKG_PLACE_YES && choice("usb3")->can == PKG_PLACE_READ_ONLY && choice("usb4")->can == PKG_PLACE_READ_ONLY) ||
 	       no("can: %d, %d not closed, %d read-only", choice("usb0")->can, choice("usb3")->can, choice("usb4")->can));
 }
+/* 18. The slot's drive and its device replaced after a job was given the first one's name: the new mount's identity never gets the old serial */
+static char other_dev[64];
+static void to_mounted(void)
+{
+	sh("umount %s/mnt/usb0 && mount -t vfat -o ro %s %s/mnt/usb0", top, other_dev, top);
+}
+static bool r_device(void)
+{
+	mounting = true;
+	fat16("vol/a", 0xA1, false), fat16("vol/b", 0xB2, false);
+	restart();
+	FILE *const f = popen("losetup -f --show $T/vol/b", "r");
+	if (!f || fscanf(f, "%63s", other_dev) != 1 || pclose(f))
+		return no("no loop device");
+	if (!mount_it(0, "a", ""))
+		return false;
+	as_begun = to_mounted;
+	slow_turn(&io, slow_now());
+	l.when = 0;
+	pkg_loc_turn(&l, &io, slow_now());
+	while (l.task.j && atomic_load(&l.task.j->state) != SLOW_DONE)
+		usleep(500);
+	pkg_loc_turn(&l, &io, slow_now());      /* in the turn that has not seen the mounts again */
+	const uint64_t b = copy_mount_of(at("mnt/usb0"));
+	if (as_begun || (l.s[0].read && l.s[0].sector && l.s[0].id == b && l.s[0].serial != 0xB2))
+		return no("the second mount with the serial %X", l.s[0].serial);
+	return settle() && lists("console usb0") && l.s[0].serial == 0xB2 && l.s[0].id == b;
+}
 
 static const struct { const char *what; bool (*f)(void); unsigned ctl[4]; bool (*other)(void); } tests[] = {
 	{ "the choices and their order", t_choices, .ctl = { PKG_LCTL_NTFS, PKG_LCTL_ID }, .other = t_choices_swapped },
@@ -708,14 +964,24 @@ static const struct { const char *what; bool (*f)(void); unsigned ctl[4]; bool (
 	{ "the drive gone, and back in another slot", t_absent, .ctl = { PKG_LCTL_ELSE, PKG_LCTL_SLOT } },
 	{ "another drive in the slot, not read yet", t_late, .ctl = { PKG_LCTL_LATE } },
 	{ "a drive that does not answer", t_silent, .ctl = { PKG_LCTL_SILENT } },
-	{ "two volumes with one serial", t_twins, .ctl = { PKG_LCTL_TWIN } },
+	{ "two volumes with one serial", t_twins, .ctl = { PKG_LCTL_TWIN, PKG_LCTL_FOUND } },
 	{ "a volume with no serial", t_no_serial, .ctl = { PKG_LCTL_TWIN } },
 	{ "what cannot be written", t_locked, .ctl = { PKG_LCTL_LOCKED } },
+	{ "another drive with the same mount number", t_swapped, .ctl = { PKG_LCTL_SWAP } },
+	{ "a drive replaced while it is read", t_middle, .ctl = { PKG_LCTL_MIDDLE } },
+	{ "a drive read once", t_sleeps, .ctl = { PKG_LCTL_AWAKE, PKG_LCTL_ONCE } },
+	{ "marked by a write", t_marked, .ctl = { PKG_LCTL_ONCE, PKG_LCTL_OWN, PKG_LCTL_BEGAN } },
+	{ "a setting that cannot be read", t_unread, .ctl = { PKG_LCTL_ERROR } },
+	{ "a long file system name", t_type, .other = t_type_old },
 	{ "not known yet", t_known, .ctl = { PKG_LCTL_KNOWN } },
 	{ "the SSD while a delete works there", t_closed, .ctl = { PKG_LCTL_CLOSED } },
+	{ "the SSD while ariel_copy works there", t_run, .ctl = { PKG_LCTL_RUN, PKG_LCTL_EMPTY } },
+	{ "the SSD taken off before it was read", t_run_first, .ctl = { PKG_LCTL_RUN } },
 	{ "no drive touched by the menu", t_thread, .other = t_thread_on_it },
 	{ "queue: the next jobs, installed", q_queue, .ctl = { PKG_LCTL_ID }, .other = q_follows },
-	{ "real: FAT volumes on loop devices", r_fat, .ctl = { PKG_LCTL_SLOT, PKG_LCTL_LOCKED, PKG_LCTL_ID } },
+	{ "queue: on the SSD, mounted anew", q_ssd, .ctl = { PKG_LCTL_RUN } },
+	{ "real: FAT volumes on loop devices", r_fat, .ctl = { PKG_LCTL_SLOT, PKG_LCTL_LOCKED, PKG_LCTL_ID, PKG_LCTL_OWN } },
+	{ "real: the device replaced as a job begins", r_device, .ctl = { PKG_LCTL_DEVICE } },
 };
 
 static unsigned descriptors(void)
@@ -749,7 +1015,7 @@ int main(int argc, char **argv)
 		return 2;
 	setenv("T", top, 1);
 	snprintf(real_copy, sizeof real_copy, "%s/real", top);
-	if (!sh("printf '#!/bin/sh\\nexec \"%s/ariel_copy\" --usb-write \"${USBW:-none}\" --ext1-write none --pkg-check \"%s/../system/pkg-check\" \"$@\"\\n' > %s && chmod 0755 %s", here, here, real_copy, real_copy) ||
+	if (!sh("printf '#!/bin/sh\\nexec \"%s/ariel_copy\" --usb-write \"${USBW:-none}\" --ext1-write \"${EXT1W:-none}\" --pkg-check \"%s/../system/pkg-check\" \"$@\"\\n' > %s && chmod 0755 %s", here, here, real_copy, real_copy) ||
 	    !sh("cd $T && mkdir -p made g/sce_sys g/data e && head -c 300000 /dev/urandom > g/eboot.bin && head -c 5000000 /dev/urandom > g/data/blob && "
 	        "printf '{\"titleId\":\"PPSA00080\",\"localizedParameters\":{\"defaultLanguage\":\"en-US\",\"en-US\":{\"titleName\":\"A package\"}}}' > e/param.json && "
 	        "'%s/pkg-make' 5 g made/five.pkg entries=e block=data/blob > made/at", here))

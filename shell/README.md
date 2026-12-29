@@ -4809,15 +4809,22 @@ real `pkg-check`: a package installed, one cancelled in the middle and as it sta
 - **Choices**, in Storage's order and with its names: Console storage, the internal SSD when mounted, each USB drive by its slot. `ARIEL-GAMES` is `USB drive 8`, as in Storage.
   NTFS is never one. `can` is `read-only` for a drive marked as not closed or a read-only device (`usb-write` refuses it), and for the SSD after `ext1-write` left its BLOCKED file.
 - **Setting:** `pkg_loc_set` with a choice as it was drawn: 0, or `location-missing`, `read-only`, `io` (not written), and then nothing changed. It is `install-location` beside the HUD's files, one line,
-  written as they are (a power cut leaves the old line or the new one). A file that is not one of its lines, whole, is the default.
-- **Which drive:** a USB drive is its file system and its volume's serial, the UUID `blkid` shows, read from the device's first sector once for each mount. Console storage and the internal SSD are
-  remembered as places (`console`, `ext1`), whichever disk is in the console.
+  written as they are, on the menu's thread too (two `fsync`s on the system's disk; a power cut leaves the old line or the new one). No file, or one that is not one of its lines, whole, is the
+  default. One that is there and cannot be read chooses nothing: `missing`, named "The chosen location", until one is chosen; the same after a write that failed (`io`) when the file cannot be read then.
+- **Which drive:** a USB drive is its file system and its volume's serial, the UUID `blkid` shows, read from the device's first sector once for each mount, and once more when a write there is over
+  (it may have left the drive marked). Not every second, so that a hard disk can sleep, nor while it is written: the mark is then the write's own. A drive replaced with no change in mountinfo's id
+  and device is told by the mount's own identity, and a serial is kept only with the identity it was read under. Console storage and the internal SSD are remembered as places (`console`, `ext1`),
+  whichever disk is in the console.
 - **Default:** `ARIEL-GAMES` when `/mnt/usb7` is a partition of the disk in `/run/ariel/system-disk`, else Console storage: an installed system, and a live disk too small or too old to have it.
 - **Not there:** `missing`, or `not-answering`; the setting stays and nothing takes its place. The same volume in another slot is found again.
-- **Two volumes with one serial** (a disk copied block by block): the one chosen, or found alone first, while it is mounted. Otherwise none is, `missing`, until one is chosen again.
+- **Two volumes with one serial** (a disk copied block by block): the one chosen since the launcher started, while it is mounted. One only found by its serial is the location while it is alone;
+  once two were seen none is, `missing`, until one is chosen again.
   A FAT volume with no serial is the location until it is unmounted.
+- **The internal SSD while it is written:** `ext1-write` takes it off and puts it back at both ends of a write. While a delete works there or the launcher's `ariel_copy` goes (`pkg_loc_open` is given
+  its `struct copy_run`), the SSD stays as it was.
 - **The menu's thread touches no drive:** one job a second (`docs/slow-drives.md`), for the room and the identity.
 
-`pkg_place_test`: 18 tests and 24 controls, no descriptor left after each. Drives said by a file, one that does not return, the setting's write cut at each step, the place handed to the queue and installed by the real
-`ariel_copy`. One test mounts FAT volumes from loop devices and compares the serial with `blkid`'s; it needs `docker run --privileged` and says `[not run]` without it. Not judged: a mounted exFAT volume (the
+`pkg_place_test`: 28 tests and 40 controls, no descriptor left after each. Drives said by a file, one that does not return, the setting's write cut at each step, the place handed to the queue and installed by the real
+`ariel_copy`, on the SSD too, taken off and put back by a stand-in of `ext1-write`; the first sectors read are counted. Two tests mount FAT volumes from loop devices, one compares the serial with `blkid`'s; they need
+`docker run --privileged` and say `[not run]` without it. Not judged: a mounted exFAT volume (the
 PC's kernel has no exFAT; the serial's place was compared once with `blkid` on an image of `mkfs.exfat`), the board.
