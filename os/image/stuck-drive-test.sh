@@ -13,7 +13,7 @@
 #            there with no fsync is on the disk after it (read with debugfs, no guest running). Every drive answers
 #   stuck    the same with a USB drive that has unwritten data and stops answering before the restart (QEMU lets 1 byte a
 #            second through): the end is the forced one (sysrq), within 150 s
-#            A disk image on that drive is mounted too (image-mount)
+#            A disk image on that drive is mounted too (image-mount); in "answers" a process is still in it
 #   images   a restart with two titles' disk images left mounted (image-mount), one's file on /user, one's on the USB
 #            drive: "unmount ok", so neither kept its file system busy, and no title's name on the serial line. An init
 #            from before 2026-12-28 as DIR is the control: "unmount FAIL /mnt/usb0 /user"
@@ -77,10 +77,10 @@ boot() {   # $1 name, then QEMU's further arguments; 0 when the system is ready
     done
 }
 stick() { hmp "$1.mon" "block_set_io_throttle stick 1 0 0 0 0 0"; }     # the USB drive stops answering
-# in the guest: the USB drive with 8 MiB not written yet, and its own limit (SCSI, 30 s) far away: its reset cancels the
-# held request, which QEMU does with the whole guest stopped until that request ends
 # in the guest: an empty exFAT disk image copied to $1 and mounted under the name $2
 image='img() { cp /tmp/i.exfat "$1" && sh /usr/lib/arielos/image-mount "$1" "$2" && echo "image-$2"; }'
+# in the guest: the USB drive with 8 MiB not written yet, and its own limit (SCSI, 30 s) far away: its reset cancels the
+# held request, which QEMU does with the whole guest stopped until that request ends
 usb_dirty='echo 0 > /proc/sys/vm/dirty_writeback_centisecs
         mount -o remount,rw /mnt/usb0 && head -c 8388608 /dev/urandom > /mnt/usb0/late && echo usb-dirty
         d=$(sed -n "s|^/dev/\([^ ]*\) /mnt/usb0 .*|\1|p" /proc/mounts)
@@ -95,7 +95,8 @@ run() {   # $1 name, $2 1: the USB drive stops answering
         head -c 1048576 /dev/urandom > /user/save.bin; md5sum < /user/save.bin' 2>&1)"
     k="$(sed -n 's/^\([0-9a-f]\{32\}\) .*/\1/p' <<<"$out")"
     [ -n "$k" ] && grep -q usb-dirty <<<"$out" && grep -q no-reset <<<"$out" && grep -q image-TEST00001 <<<"$out" || { ck 1 "$n: the guest's files: $out"; return; }
-    [ "$stuck" = 0 ] || stick "$n"
+    if [ "$stuck" = 1 ]; then stick "$n"
+    else gssh 'setsid sh -c "cd /mnt/sandbox/pfsmnt/TEST00001-app0 && exec sleep 1000" > /dev/null 2>&1 < /dev/null & sleep 1'; fi
     t0=$SECONDS
     # as the launcher asks it (launcher/power.h). busybox's reboot calls sync first (init/halt.c): it would write the file,
     # and wait for the stuck drive
@@ -109,7 +110,10 @@ run() {   # $1 name, $2 1: the USB drive stops answering
     serial "$n" | grep "ARIEL-INIT: \(unmount\|shutdown\)" | sed "s/^/    $n: /"
     [ "$up" = 0 ] && serial "$n" | grep -q "ARIEL-INIT: unmount FAIL.* /user (Device or resource busy)"
     ck $? "$n: ended in $took s, /user was busy"
-    if [ "$stuck" = 1 ]; then
+    if [ "$stuck" = 0 ]; then
+        serial "$n" | grep -q "unmount FAIL a title's disk image (Device or resource busy) /mnt/usb0 (Device or resource busy) /user"
+        ck $? "$n: a disk image still in use is said, and the drive it keeps busy"
+    else
         serial "$n" | grep -q "ARIEL-INIT: shutdown: a drive holds the kernel's"
         ck $? "$n: the drive held the kernel's restart, the forced one was used"
     fi

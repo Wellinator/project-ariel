@@ -913,10 +913,9 @@ static unsigned unmount_images(char *failed, size_t len)
 		in_time_start(&off[i], unmount_do, at[i]);
 	const unsigned left = n ? wait_fed(off, n, DRIVES_MS) : 0;
 	unsigned bad = 0;
-	for (unsigned i = 0; i < n; i++) {
-		unmount_said("a title's disk image", off[i].rc, failed, len);
-		bad += off[i].rc != 0;
-	}
+	for (unsigned i = 0; i < n; i++)
+		if (off[i].rc && !bad++)        /* the first reason alone: the drives and /user need the line's room */
+			unmount_said("a title's disk image", off[i].rc, failed, len);
 	if (n)
 		mark("shutdown: %u of %u disk images unmounted", n - bad, n);
 	return left;
@@ -984,6 +983,7 @@ static void shutdown_now(const char *what, int how)
 			/* emergency_restart: no device is waited for (drivers/tty/sysrq.c, CONFIG_MAGIC_SYSRQ=y); a power off
 			 * ends as a restart then, the console storage is written back and unmounted already */
 			mark("shutdown: a drive holds the kernel's %s: restarted without it", what);
+			sleep_ms(200);          /* the restart drops what the serial port has not sent: this line was cut short */
 			const int f = open("/proc/sysrq-trigger", O_WRONLY | O_CLOEXEC);
 			if (f >= 0) {
 				put(f, "b", 1);

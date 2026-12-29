@@ -26,7 +26,8 @@ busy (`os/init/init.c`, `unmount_images`). Each is unmounted in a child of its o
 marker says how many, never which: `shutdown: 2 of 2 disk images unmounted`. Test: `ONLY=images
 os/image/stuck-drive-test.sh IMAGE DIR` in QEMU, one image on `/user` and one on a USB drive: `unmount ok`; the
 init from before this step, as the control: `unmount FAIL /mnt/usb0 /user`. The cases `answers` and `stuck` have an
-image on the USB drive too.
+image on the USB drive too: still in use in the first (said in `unmount FAIL`, the restart goes on), on the drive
+that stops answering in the second (the image itself unmounts at once there).
 
 Open: a drive pulled while an image on it is mounted was not tested; an image on the internal SSD at the shutdown
-was not tested.
+was not tested, nor an image whose own unmount passes the 30 s.
