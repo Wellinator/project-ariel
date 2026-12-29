@@ -19,12 +19,14 @@ added 2026-11-10.)
 | Title F's missing imports and its board runs (Part III; since 2026-11-24, `TODO/part3-title-f.md`): paused 2026-12-16, **resumed 2026-12-18**, libSceAgcDriver claimed again | `D:\BC-250\Project Ariel-title-f` | `title-f` | `next_prompt-title-f.md` |
 | Title G's missing imports (Part III; opened 2026-12-16, paused the same day): **closed 2026-12-28** by the author, none of its library code landed on `main`; the branch is kept as a record only (`TODO/part3-title-g-closed.md`) | `D:\BC-250\Project Ariel-title-g` | `title-g` | (none) |
 | Title I's missing imports and its board runs (Part III; since 2026-12-23, `TODO/part3-title-i.md`): the first title whose executable holds hardware ray tracing instructions. **Closed 2026-12-29** by the author, landed on `main` | (deleted) | `title-i`, on the old history only | (none) |
+| Title J's missing imports and its board runs (Part III; since 2026-12-29, `TODO/part3-title-j.md`): the first title installed from a package | `D:\BC-250\Project Ariel-title-j` | `track/title-j` | `next_prompt-title-j.md` |
 | The GPU clock the PS5's way: clock reading, power model from activity, the kernel's power management (since 2026-11-26, `research/bc250-ps5-power-model.md`) | `D:\BC-250\Project Ariel-power` | `power` | `next_prompt-power.md` |
 | The automatic GPU clock (S9's investigation: run M, the counters' sample, the M-P refit, the policy; then S10), a sub-track of the power track: it branches from `power` and merges back into `power` when done, not into `main` (the author, 2026-12-14) | `D:\BC-250\Project Ariel-power-clock` | `power-clock` | `next_prompt-power-clock.md` |
 | Installing packages: Debug Settings and the Package Installer (since 2026-12-28, `TODO/pkg.md`, `sdk/PROPOSAL-pkg-install.md`) | `D:\BC-250\Project Ariel-pkg` | `track/pkg` | `next_prompt-pkg.md` |
 | The system update by file from a USB drive, with no network (since 2026-12-28, `sdk/PROPOSAL-system-update.md` point 5): the logic and the state; its screen is the UI track's | `D:\BC-250\Project Ariel-usb-update` | `track/usb-update` | `next_prompt-usb-update.md` |
 | The screen of that update, the UI track's work in a folder of its own on the public history (since 2026-12-29, from `main`; the contract: `shell/UPDATE-USB-UI.md`) | `D:\BC-250\Project Ariel-usb-update-ui` | `track/usb-update-ui` | `next_prompt-usb-update-ui.md` |
 | The release build on GitHub, faster and smaller: the compiler made once, caches from `main`, KVM, no leftovers (since 2026-12-29; approved by the author 2026-12-28) | `D:\BC-250\Project Ariel-release-build` | `track/release-build` | `next_prompt-release-build.md` |
+| Frame generation: what it needs on this board and whether to do it, up to a proposal; nothing implemented in the product before the author approves it (since 2026-12-29, `TODO/frame-gen.md`) | `D:\BC-250\Project Ariel-frame-gen` | `track/frame-gen` | `next_prompt-frame-gen.md` |
 
 ### Rules for every track
 

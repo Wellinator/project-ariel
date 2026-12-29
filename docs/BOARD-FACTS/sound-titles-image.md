@@ -286,7 +286,7 @@ unchanged.
   source by SHA-256, read only, unmounted, deleted; no mount, process or file left. A PS5 game of 6.9 GB mounted from the USB hard disk, not installed: 0.92 s to mount, 1108 files
   seen, read for 62 s through the mount with no error, about 109 MB/s from the disk (6.7 GB since the start, the disk's own rate); the server used 14.7 MB of memory, with no
   capability and its seccomp filter on. **The internal SSD refused the write**: `ext1-write` found a log to replay in Bazzite's volume (its log_root is not 0), as it did on
-  2026-12-24 and on 2026-12-28 local time for the deletes asked for on the screen; Bazzite must be started and shut down once. 
+  2026-12-24 and on 2026-12-28 local time for the deletes asked for on the screen; Bazzite must be started and shut down once.
 - **A title started from its installed package** (the same day and image). The internal SSD had been erased at the author's request (one GPT partition, btrfs, label
   `ARIEL-SSD`, `home/ariel`), and `ext1-write` then accepted it. The 6.9 GB game installed from the USB hard disk onto it in 37.5 s (part of it was already in memory), nothing refused; mounted from the
   SSD in 0.16 s; all its files, 6.94 GB, read through the mount with `cat` in 46 s, 150 MB/s, no error (one run; not the SSD's limit). Started by the author from the launcher:

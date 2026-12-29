@@ -63,6 +63,10 @@ unmodified (Ariel's own loader and libraries, no conversion).
     `D:\BC-250\Project Ariel-usb-update-ui` on `track/usb-update-ui` (hand-off `next_prompt-usb-update-ui.md` there).
     The release build track (GitHub's build faster and smaller, opened 2026-12-29) works in
     `D:\BC-250\Project Ariel-release-build` on `track/release-build` (hand-off `next_prompt-release-build.md` there).
+    The frame generation track (an investigation up to a proposal, no product code before its approval, opened 2026-12-29) works in
+    `D:\BC-250\Project Ariel-frame-gen` on `track/frame-gen` (hand-off `next_prompt-frame-gen.md` there).
+    The title J track (the first title installed from a package, opened 2026-12-29) works in
+    `D:\BC-250\Project Ariel-title-j` on `track/title-j` (hand-off `next_prompt-title-j.md` there).
     **Nothing is implemented on `main`** (the author, 2026-12-28): each feature has its own folder and
     branch; `main` receives landings, the release's steps and records of decisions.
     **Every track, present or future**
