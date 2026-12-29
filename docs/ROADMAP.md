@@ -93,7 +93,7 @@ from the real GitHub. The next version's number is set when what goes into it is
 | Item | State |
 |---|---|
 | Patches: speed options per title, off by default | in; `docs/TITLE-PATCHES.md`, `sdk/PROPOSAL-title-speed-options.md` |
-| The system's fonts (libSceFont), the CJK ones on the boot partition | in; not brought by an update over the network, open: `os/README/boot-fonts.md` |
+| The system's fonts (libSceFont), the CJK ones on the boot partition | in; every update brings them, inside the `.efi` (2026-12-28, not yet seen on the board): `os/README/boot-fonts.md` |
 
 ## The order
 

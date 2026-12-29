@@ -453,6 +453,14 @@ else mark bootlog FAIL "see the line above"; fi
 if [ -n "$addr" ]; then say "ArielOS $VERSION   address $addr   $(sh /usr/lib/arielos/login-hint "$addr")"
 else say "ArielOS $VERSION   no network address (see ARIEL/boot.log)"; fi
 [ -f /run/ariel/no-launcher ] && say "ArielOS: ARIEL/no-launcher on the ESP: no launcher this boot (remove the file and restart for the launcher)"
+# 8. The CJK fonts a title opens from the boot partition (usr/lib/arielos/boot-fonts; sdk/PROPOSAL-font.md, Amendment 2):
+#    written there at the first start of a system that brings them, in the background: the launcher does not wait. After
+#    this script's last save_log, which wants the partition. A title waits for them by the lock (system/libs/font_files.c),
+#    taken here, before there can be a title.
+exec 7> /run/ariel/fonts.lock
+flock 7
+nice -n 19 /usr/lib/arielos/boot-fonts > /dev/null 2>&1 < /dev/null &
+exec 7>&-
 mark ready ok
 # The end: PID 1 takes over (the watchdog's test hook, the launcher, the orphans, the shutdown).
 exit 0

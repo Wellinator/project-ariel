@@ -1,159 +1,119 @@
 #!/bin/sh
-# ArielOS: the system fonts that live on the boot partition (sdk/PROPOSAL-font.md, Amendment 1), put
-# there or put right. A program of its own, so that it also runs on a system older than it: `ariel
-# sync` sends it along and runs it before that system's ariel-update.
+# ArielOS: the three CJK fonts, from the running system's own file to the boot partition (sdk/PROPOSAL-font.md,
+# Amendment 2; os/README/boot-fonts.md). The bring-up starts it at every start, in the background, just before the
+# launcher. No arguments.
 #
-#   boot-fonts LIST [KEEP_BYTES]
+# A system file is the kernel, then the fonts compressed with xz, each on a multiple of 4096 bytes, in the order of
+# usr/lib/arielos/boot-fonts.list: "<sha256>  <name>  <bytes>  <bytes compressed>" (board/arielos/post-image.sh puts
+# them there). They are no part of the kernel's image or of the initramfs, so they take no RAM. On the partition they are
+# ARIEL/fonts/<name>, where a name has the first 8 digits of its hash: another system's font is another file, never
+# touched here.
 #
-# LIST is what os/build.sh leaves beside a system file, arielos-<version>.fonts: one line for each font,
-# "<sha256>  <name>" (sha256sum's format). The fonts themselves are in the folder fonts/ beside LIST; one
-# the boot partition already holds, with its hash, need not be there and is not written again. On the
-# partition they are ARIEL/fonts/<name>. A name carries the first 8 digits of its hash, so another
-# version's font is another file: the running system's own are never replaced or removed here.
-# KEEP_BYTES must still be free after the fonts are written (the caller's system file).
+#   1. each font is there with its size: nothing is written, the end. (Its hash is judged when a title opens it.)
+#   2. the others are unpacked as <name>.NEW, each synced, read back from the drive (unmounted and mounted again),
+#      hashed, and only then renamed onto their names. A power cut leaves at most .NEW files: the next start does it again.
+#   3. a partition that cannot take them (full, write-protected, held) gets a line that says why, and the fonts go to
+#      /run/ariel/fonts, in RAM until the restart: system/libs/font_files.c looks there first.
 #
-# In order, and anything wrong refuses with every file that was there as it was:
-#   1. which fonts are missing or differ, read with the partition mounted read only;
-#   2. each of those is beside LIST and hashes right, and there is room for them all;
-#   3. each is copied as <name>.NEW, read back from the drive (unmounted and mounted again) and hashed,
-#      then renamed onto its name.
-# The files that start the system are never opened. A power cut leaves at most a .NEW, removed by the next run.
-# HUP, INT, PIPE and TERM (a dropped SSH session) refuse too: this run's .NEW files, mount and lock are removed.
-#
-# Exit: 0 the fonts are all there; 1 refused; 2 usage. ARIEL_UPDATE_ESP: as in ariel-update (the
-# offline test): a folder used as the mounted boot partition.
-#
-# The lock is ariel-update's, one writer of the boot partition at a time: since 0.1.1 flock(2) on a file that stays
-# (usr/lib/arielos/system-slots, ss_lock); in 0.1.0 a folder, made and removed. The running system's own is taken:
-# the other kind left in its place would refuse every later update.
-ROOT="${ARIEL_SYSTEM_ROOT:-}"
-LOG="$ROOT/run/ariel/init.log"
-MNT=/run/ariel/fonts-esp
-LOCK="$ROOT/run/ariel/update.lock"
-SLOTS="$ROOT/usr/lib/arielos/system-slots"
-locked=0
+# One writer of the boot partition at a time: ariel-update's lock (system-slots, ss_lock). A title that opens a CJK font
+# meanwhile waits for the lock /run/ariel/fonts.lock, which the bring-up takes before this starts and the kernel lets go
+# when it ends, however it ends.
+# Exit: 0 every font is where a title finds it; 1 not. ARIEL_SYSTEM_ROOT, ARIEL_UPDATE_ESP: the offline test, as in
+# system-slots.
+. "${ARIEL_SYSTEM_ROOT:-}/usr/lib/arielos/system-slots"
+LIST="$SS_LIB/boot-fonts.list"
+RAM="$SS_RUN/fonts"
+dir="$esp/ARIEL/fonts"
+KEEP_KB=16384   # left free for the logs, as os/image/check-image.py counts them (ESP_LOG_ROOM)
 
 say() {
-    echo "ARIEL-UPDATE: fonts: $*"
-    [ -w "$LOG" ] && echo "ARIEL-UPDATE: fonts: $*" >> "$LOG"
-    return 0
+    [ -w "$SS_LOG" ] && echo "ARIEL-FONTS: $*" >> "$SS_LOG"
+    # In the background: a close of the serial line can wait (usr/lib/arielos/bringup, say). No lock goes with it.
+    [ -n "$SS_ROOT" ] || ( echo "ARIEL-FONTS: $*" > /dev/ttyS0 ) 2>/dev/null 7>&- 8>&- &
+    echo "ARIEL-FONTS: $*"
 }
-cleanup() {
-    trap '' HUP INT PIPE TERM
-    if [ "$locked" = 1 ]; then      # MNT is mounted only under this run's lock
-        [ -n "$ARIEL_UPDATE_ESP" ] || umount "$MNT" 2>/dev/null
-        if [ -f "$SLOTS" ]; then flock -u 8; exec 8>&-; else rmdir "$LOCK" 2>/dev/null; fi
-        locked=0
-    fi
-    return 0
+up() { cut -d. -f1 /proc/uptime; }
+number() { od -An -tu"$3" -j"$2" -N"$3" "$1" 2>/dev/null | tr -cd 0-9; }    # FILE OFFSET BYTES
+blocks() { echo $(( ($1 + 4095) / 4096 )); }
+
+# The running system's own file, and where its fonts begin: after the kernel, whose length its header gives, setup_sects at
+# 0x1f1 and syssize at 0x1f4 (Documentation/arch/x86/boot.rst, "Details of Header Fields").
+own_file() {
+    own="$(ss_running)"
+    if [ -n "$own" ]; then own="$esp/ARIEL/SYSTEM/$own.efi"; else own="$boot/BOOTX64.EFI"; fi
+    ss_is_system "$own" || { ss_why="the running system's file is not on the boot partition ($own)"; return 1; }
+    first="$(blocks $(( ($(number "$own" 497 1) + 1) * 512 + $(number "$own" 500 4) * 16 )))"
 }
-take_lock() {
-    mkdir -p "$ROOT/run/ariel"
-    if [ -f "$SLOTS" ]; then exec 8> "$LOCK"; flock -n 8; else mkdir "$LOCK" 2>/dev/null; fi
+unpack() {   # $1: a folder. Every font of $need into it as <name>.NEW
+    at="$first"
+    while read -r _ name _ packed; do
+        case "$need" in *" $name "*)
+            dd if="$own" bs=4096 skip="$at" count="$(blocks "$packed")" 2>/dev/null | head -c "$packed" | xz -dc > "$1/$name.NEW" 2>/dev/null ||
+                { ss_why="$name could not be written to $1, or is damaged in the system's file"; return 1; }
+            # One by one, so that a cut loses the clusters of one font at most.
+            [ "$1" != "$dir" ] || ss_sync || { ss_why="$name could not be written to the boot partition"; return 1; } ;;
+        esac
+        at=$((at + $(blocks "$packed")))
+    done < "$LIST"
 }
-# Written out: the boot partition alone, since plain sync waits for every drive (system-slots, ss_sync, says why the two).
-sync_esp() { sync -f "$esp" && sync "$dir"; }
-refuse() {
-    if [ -n "$written" ]; then
-        for x in $need; do rm -f "$dir/${x#*:}.NEW" 2>/dev/null; done
-        sync_esp
-    fi
-    say "refused: $*"
-    cleanup
-    exit 1
+place() {   # $1: the folder. Every .NEW judged, then renamed
+    while read -r sha name _; do
+        case "$need" in *" $name "*)
+            [ "$(ss_hash "$1/$name.NEW")" = "$sha" ] || { ss_why="$name does not read back from $1 as it should"; return 1; } ;;
+        esac
+    done < "$LIST"
+    for name in $need; do
+        mv "$1/$name.NEW" "$1/$name" || { ss_why="$name could not be put in place in $1"; return 1; }
+    done
 }
-# The SSH session dropped, or somebody stopped it. sh runs this once the command that is running has ended.
-stop() {
-    trap '' HUP INT PIPE TERM
-    # Between the unmount and the read-back the .NEW files are out of reach: mounted for that; mounted already, busybox's mount only fails (EBUSY; util-linux's may stack a second one).
-    [ -n "$written" ] && esp_mount rw
-    refuse "stopped by a signal"
+to_partition() {
+    ss_umount || { ss_why="the boot partition does not unmount"; return 1; }
+    ss_mount rw && own_file || return 1
+    rm -f "$dir"/*.NEW 2>/dev/null
+    [ "$(ss_free_kb)" -ge $((bytes / 1024 + KEEP_KB)) ] ||
+        { ss_why="the boot partition has $(ss_free_kb) KiB free, the fonts and the logs need $((bytes / 1024 + KEEP_KB))"; return 1; }
+    # busybox's mount gives a write-protected drive read only, without a word
+    mkdir -p "$dir" 2>/dev/null && touch "$dir/try.NEW" 2>/dev/null && rm -f "$dir/try.NEW" ||
+        { ss_why="the boot partition $ss_dev takes no write"; return 1; }
+    unpack "$dir" && ss_remount && place "$dir" || return 1
+    ss_sync || { ss_why="the fonts' names could not be written to the boot partition"; return 1; }
 }
-hash_of() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
-esp_mount() {   # ro or rw
-    [ -n "$ARIEL_UPDATE_ESP" ] && return 0
-    mount -t vfat -o "$1" "$dev" "$MNT" 2>/dev/null
-}
-esp_umount() {
-    [ -n "$ARIEL_UPDATE_ESP" ] && return 0
-    umount "$MNT"
+to_ram() {
+    [ "$ss_mounted" = 1 ] || ss_mount rw || ss_mount ro || return 1
+    rm -f "$dir"/*.NEW 2>/dev/null
+    own_file && mkdir -p "$RAM" && unpack "$RAM" && place "$RAM" && return 0
+    rm -f "$RAM"/*.NEW
+    return 1
 }
 
-if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
-    echo "usage: boot-fonts LIST [KEEP_BYTES]" >&2
-    exit 2
-fi
-list="$1"
-keep="${2:-0}"
-written=
-need=
-trap stop HUP INT PIPE TERM
-case "$keep" in *[!0-9]*) refuse "KEEP_BYTES is not a number: $keep" ;; esac
-[ -s "$list" ] || refuse "no list $list"
-from="$(dirname "$list")/fonts"
-
-# 1. What is missing.
-trap '' HUP INT PIPE TERM       # no signal between the lock and the note that it is this run's
-take_lock || refuse "another update is running ($LOCK)"
-locked=1
-trap stop HUP INT PIPE TERM
-if [ -n "$ARIEL_UPDATE_ESP" ]; then
-    esp="$ARIEL_UPDATE_ESP"
-else
-    esp="$MNT"
-    mkdir -p "$MNT"
-    # What a killed run left mounted, to write: this one's mount to read would be refused.
-    while grep -q " $MNT " /proc/mounts 2>/dev/null; do umount "$MNT" || refuse "a stopped run left the boot partition mounted, and in use"; done
-    dev="$(cat "$ROOT/run/ariel/esp-dev" 2>/dev/null)"
-    [ -b "$dev" ] || refuse "no boot partition (/run/ariel/esp-dev)"
-fi
-dir="$esp/ARIEL/fonts"
-esp_mount ro || refuse "the boot partition $dev does not mount"
+[ -s "$LIST" ] || { say "FAIL no $LIST"; exit 1; }
+t0="$(up)"
+ss_lock 120 || { say "FAIL an ariel-update has held the boot partition for 120 s ($SS_LOCK)"; exit 1; }
+ss_mount ro || ss_mount rw || { say "FAIL $ss_why"; ss_done; exit 1; }
+need=" "
 bytes=0
-count=0
-while read -r sha name rest; do
-    case "$name" in ''|.*|*[!A-Za-z0-9._-]*) refuse "not a font's name in $list: '$name'" ;; esac
-    case "$sha" in *[!0-9a-f]*) refuse "not a SHA-256 in $list: '$sha'" ;; esac
-    [ "${#sha}" = 64 ] && [ -z "$rest" ] || refuse "not a line of sha256sum in $list: '$sha $name $rest'"
-    count=$((count + 1))
-    [ "$(hash_of "$dir/$name")" = "$sha" ] && continue
-    # 2. The new one.
-    [ -f "$from/$name" ] || refuse "$name is missing or damaged on the boot partition, and $from/$name was not sent"
-    [ "$(hash_of "$from/$name")" = "$sha" ] || refuse "$from/$name does not hash to the list's SHA-256"
-    need="$need $sha:$name"
-    bytes=$((bytes + $(wc -c < "$from/$name")))
-done < "$list"
-if [ -z "$need" ]; then
-    say "all $count are on the boot partition"
-    cleanup
+while read -r _ name size _; do
+    [ -f "$dir/$name" ] && [ "$(wc -c < "$dir/$name")" -eq "$size" ] && continue
+    need="$need$name "
+    bytes=$((bytes + size))
+done < "$LIST"
+if [ "$need" = " " ]; then
+    ss_done
+    say "ok all $(grep -c . "$LIST") are on the boot partition"
     exit 0
 fi
-esp_umount || refuse "the boot partition does not unmount"
-# A title with one of these fonts open holds the partition read only: the kernel then refuses this mount (EBUSY).
-esp_mount rw || refuse "the boot partition $dev does not mount to be written: close the title that is running and try again"
-rm -f "$dir"/*.NEW
-free_kb="$(df -k "$esp" | tail -n 1 | tr -s ' ' | cut -d' ' -f4)"
-need_kb=$(( (bytes + keep) / 1024 + 1024 ))
-[ "${free_kb:-0}" -ge "$need_kb" ] ||
-    refuse "the boot partition has ${free_kb:-0} KiB free, the fonts and the new system need $need_kb"
-
-# 3. The copies, read back from the drive.
-mkdir -p "$dir" || refuse "no folder ARIEL/fonts could be made on the boot partition"
-written=1
-for x in $need; do
-    cp "$from/${x#*:}" "$dir/${x#*:}.NEW" || refuse "the copy of ${x#*:} to the boot partition failed"
-done
-sync_esp || refuse "the copies could not be written to the boot partition"
-esp_umount || refuse "the boot partition does not unmount"
-esp_mount rw || { written=; refuse "the boot partition does not mount again"; }
-for x in $need; do
-    [ "$(hash_of "$dir/${x#*:}.NEW")" = "${x%%:*}" ] || refuse "the copy of ${x#*:} on the boot partition is not what was sent"
-done
-for x in $need; do
-    mv "$dir/${x#*:}.NEW" "$dir/${x#*:}" || refuse "${x#*:} could not be put in place"
-    say "${x#*:} written"
-done
-sync_esp || refuse "the fonts' names could not be written to the boot partition"
-cleanup
-say "all $count are on the boot partition"
-exit 0
+say "to be written on the boot partition:$need($bytes bytes)"
+if to_partition; then
+    ss_done
+    say "ok written and read back in $(( $(up) - t0 )) s:$need"
+    exit 0
+fi
+why="$ss_why"
+if to_ram; then
+    ss_done
+    say "FAIL not on the boot partition: $why. In RAM until the restart ($bytes bytes):$need"
+    exit 0
+fi
+ss_done
+say "FAIL not on the boot partition: $why. Nor in RAM: $ss_why. A title that opens one stops:$need"
+exit 1

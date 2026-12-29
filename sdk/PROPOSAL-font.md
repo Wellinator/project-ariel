@@ -1,6 +1,6 @@
 # Proposal: the system's fonts and text for libSceFont and libSceFontFt (2026-12-24)
 
-Status: **approved 2026-12-24** (the author: "Prossiga com a proposta da Font"), all seven as recommended; the files' place and delivery built on 2026-12-28 (Amendment 1, at the end). Written by the title I track. Class D
+Status: **approved 2026-12-24** (the author: "Prossiga com a proposta da Font"), all seven as recommended; the files' place and delivery built on 2026-12-28 (Amendments 1 and 2, at the end). Written by the title I track. Class D
 (`docs/DECISIONS.md`, 2026-11-09: one proposal each). It adds no call to the `sdk/` API, but it brings
 a new library and new font files into the image, so it is proposed first.
 
@@ -258,7 +258,7 @@ Deviations that remain, one row each in `docs/PS5-ALIGNMENT.md` when the step la
 
 ## Amendment 1 (2026-12-28): where the CJK files are, and how they get there
 
-Status: **built, reviewed the same day; the author's word on its details is open**. It carries out 1A and 2A as approved and settles
+Status: **built, reviewed the same day; how the files get to a disk replaced by Amendment 2**. It carries out 1A and 2A as approved and settles
 "Delivery of 2A" above. Tried in QEMU, not on the board.
 
 ### Facts
@@ -285,7 +285,7 @@ Status: **built, reviewed the same day; the author's word on its details is open
   except while an update runs (`/run/ariel/update.lock`): then the log is not saved, and the init's line says why.
 - **Missing or damaged:** the file's SHA-256 is checked at its first use. The set does not open, and the log and the stop's message name the
   file. The small fonts are never used in its place.
-- **A font to an existing disk:** the build leaves `arielos-<version>.fonts` (hashes and names) and `fonts/` beside the `.efi`.
+- **A font to an existing disk** (until Amendment 2)**:** the build left `arielos-<version>.fonts` (hashes and names) and `fonts/` beside the `.efi`.
   `ariel sync` asks the board which files it has and sends only the others. On the board `usr/lib/arielos/boot-fonts` checks hashes and room (the
   system file's included), copies, reads back from the drive and renames; only then is the system file replaced. It never opens
   `EFI/BOOT`, so a failure leaves the old system starting.
@@ -315,13 +315,32 @@ Written above for the disk with one system file; what changed is in `os/README/b
 | A partition of its own | existing disks would need a new layout |
 | Plain names, replaced in place | the running system would find the next one's fonts and refuse them |
 
-### What the update from GitHub must carry
+## Amendment 2 (2026-12-28): the CJK files travel in the system's file
 
-**Open** (2026-12-28): the update from GitHub is in 0.1.1 (`sdk/PROPOSAL-system-update.md`) and brings only the `.efi`, so a console updated
-over the network has no CJK fonts. 0.1.1's updater cannot be changed; only the new system, once it runs, can fetch them.
+Status: **the approach approved by the author on 2026-12-28** (`docs/DECISIONS.md`, "A console with no network is never kept from using
+ArielOS"); built the same day, tried in QEMU, not on the board. It replaces "A font to an existing disk" and "A dropped session" of
+Amendment 1 (the `.fonts` list, `fonts/` and what `ariel sync` sent with them are gone); where a title finds the files stays as it was. How it works and
+what was measured: `os/README/boot-fonts.md`.
 
-- The release needs the `.fonts` list and the three font files as assets beside the `.efi`. Only the files the disk lacks are downloaded.
-- The fonts go in first, by `boot-fonts`, then the system. Two systems kept on the disk share a font when its hash is the same.
-- Nothing removes an old font yet. Remove one only when no system kept on the disk lists it.
-- Its writes can get `EBUSY` while a title holds a CJK file: treat it as "close the title", not as a broken disk.
-- An update by a 0.1.0 disk's own `ariel-update` brings no fonts and does not say so; `ariel sync` does, because it sends `boot-fonts` along.
+### Facts
+
+| Fact | Source |
+|---|---|
+| 0.1.1's updater takes a file up to 2 GiB and only the manifest's known keys: one bigger `.efi` passes, a second file does not | `shell/update_manifest.h`, `UM_SIZE_MAX` |
+| What stays in RAM of the initramfs is limited to 64 MiB, about an eighth of the system's 500 MiB budget: past it the user space moves to a squashfs, two files per system. It was at 57.5 | `sdk/PROPOSAL-system-image.md`, point 4; `os/image/check-image.py` |
+| The initramfs is compressed with gzip, and again inside the kernel (gzip): wasted on an xz stream | the kernel's `.config`: `CONFIG_INITRAMFS_COMPRESSION_GZIP`, `CONFIG_KERNEL_GZIP` |
+| The loader gives the firmware a path; the firmware reads the whole file into a buffer, copies the program's sections out of it and frees it | `research/system-update-loader.md`, `image_start`; EDK2 stable202405, `MdeModulePkg/Core/Dxe/Image/Image.c:1248-1257, 1475-1476`; the board's own firmware is not EDK2's build: to be seen there |
+| The kernel's length is in its header, `(setup_sects + 1) * 512 + syssize * 16` | Linux 6.18.62, `Documentation/arch/x86/boot.rst`; equal to the file's size in two builds |
+| The image's busybox unpacks xz; `xz -9e` saves 1 % over `-6` and asks for 64 MiB of memory, not 8 | measured, 2026-12-28 |
+
+### Options
+
+| | What | For | Against |
+|---|---|---|---|
+| **A, built** | xz streams after the kernel in the `.efi`; the system reads them from its own file on the boot partition | no RAM at any start; nothing to give back; not in the initramfs's 64 MiB | 33.2 MB more for the firmware to read at every start |
+| B | xz files in the initramfs, removed once written | needs no file of its own on the partition | 33.2 MB of RAM until then, unpacked at every start; 91 MiB against the limit of 64, met only by not counting them |
+| C | not compressed, after the kernel, mapped by the title from there: never written elsewhere | no writing, no copy; the partition holds 11 MB less with two systems | 24.5 MB more in every download and at every start; not what was approved |
+| D | an EFI section of the `.efi` | the usual way to carry data | the firmware loads sections into RAM |
+
+When the partition cannot take them they are unpacked to `/run/ariel/fonts`: the 57.7 MB of RAM that 2A avoids, for that start only, so
+that a title is not stopped by a full drive.

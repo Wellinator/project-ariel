@@ -199,7 +199,7 @@ dump, added on 2026-12-23 for the ray tracing question (which game it is: `priva
   - [x] 1. start-up (6): `test_font` 46 / 0 (`research/libSceFont-spec.md`; 2026-12-24, review PASS); passed on the board by the eighth run
   - [x] 2. opening the sets (9), with FreeType 2.15.0 and 14 Noto files: `test_font_open` 292 / 0, 4 controls (2026-12-24, review PASS); not run on the board.
     Main's part, in `os/`: built 2026-12-28 (`sdk/PROPOSAL-font.md`, Amendment 1): both About entries, the 12 small files in the image, the CJK
-    files on the boot partition with their update. Checked in QEMU; left: its review, and a title opening a CJK set on the board
+    files on the boot partition, brought by the `.efi` (Amendment 2). Checked in QEMU; left: its review, and a title opening a CJK set on the board
   - [x] 3. metrics (9): `test_font_metrics` 144 / 0, 6 controls (2026-12-24, review PASS); not run on the board
   - [x] 4. drawing (5): `test_font_draw` 120 / 0, 6 controls, review PASS; the first text's picture
     (`make -C system font-picture`) approved by the author on 2026-12-26; not run on the board

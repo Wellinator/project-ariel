@@ -20,5 +20,5 @@ hardware: `docs/BOARD-FACTS/sound-titles-image.md`, "The image's hardware" (UEFI
 - [Packages on the image](README/packages.md): The libraries and programs the image builds: the launcher's and `ariel-run`'s libraries, the SDK, the launcher, `ariel-run`, the speech engine (eSpeak NG), the licence texts and the About list, SDL's controller database.
 - [Games and storage](README/storage.md): Where games go on the data partition, games on a USB drive, copying over SFTP.
 - [PID 1, launcher at power on, login, update](README/boot-system.md): PID 1 in C, the launcher supervised at power on, the power button, logging in, updating the system.
-- [The fonts on the boot partition, and an update](README/boot-fonts.md): who brings the CJK fonts to a disk, what a console updated over the network lacks, the partition held by a title.
+- [The CJK fonts](README/boot-fonts.md): in the system's file, written to the boot partition at its first start; the partition held by a title; sizes and times.
 - [Booting the board and the board sessions](README/board.md): The user's steps to boot the board, the board session plan, and the first three board boots.

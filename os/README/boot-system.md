@@ -406,7 +406,7 @@ the boot partition, so an update writes a new file there, beside the running one
 3. Over SSH: `ariel-update --reboot /tmp/arielos-<version>.efi <the SHA-256>`; without the hash it
    reads `<file>.sha256`, if sent too.
 
-From the PC in one command: `ariel sync`, `ariel update` (`tools/README.md`). The CJK fonts, which are not in the `.efi`: [boot-fonts.md](boot-fonts.md).
+From the PC in one command: `ariel sync`, `ariel update` (`tools/README.md`). The CJK fonts, carried by the `.efi`: [boot-fonts.md](boot-fonts.md).
 
 **The boot partition**
 

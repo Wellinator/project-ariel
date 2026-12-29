@@ -24,6 +24,7 @@ for f in os/init/init.c os/image/qemu-test.sh os/br2-external/configs/arielos_de
          sdk/src/pm4.c shell/launcher/launcher.c tests/graphics/Makefile tests/perf/alu.c \
          tests/compute/wgp.c tools/fontc/fontc.c tools/asb_pack.py tools/texc/tex_pattern.h \
          system/libs/frame_ring.h system/libs/pad_control.c system/libs/nid_table.c \
+         system/libs/font_files.c system/loader/option_file.c system/title-options/T.json \
          system/Makefile tools/ariel.py docs/WORKFLOW.md os/README/build.md sdk/PROPOSAL-x.md; do
     mkdir -p "$r/$(dirname "$f")"; echo "$f" > "$r/$f"
 done
@@ -45,7 +46,8 @@ for f in os/init/init.c os/image/qemu-test.sh os/br2-external/configs/arielos_de
          os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/bringup \
          sdk/src/pm4.c shell/launcher/launcher.c tests/graphics/Makefile tests/perf/alu.c \
          tests/compute/wgp.c tools/fontc/fontc.c tools/asb_pack.py tools/texc/tex_pattern.h \
-         system/libs/frame_ring.h system/libs/pad_control.c; do
+         system/libs/frame_ring.h system/libs/pad_control.c \
+         system/libs/font_files.c system/loader/option_file.c system/title-options/T.json; do
     cp "$r/$f" "$t/keep"; echo changed >> "$r/$f"
     [ "$(decision)" = run ] && ok "control: $f changed: run" || fail "control: $f changed, still skipped"
     cp "$t/keep" "$r/$f"

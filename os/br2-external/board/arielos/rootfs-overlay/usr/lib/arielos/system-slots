@@ -1,5 +1,5 @@
 # ArielOS: the boot partition with two systems (sdk/PROPOSAL-system-update.md, point 3), what
-# usr/bin/ariel-update and usr/lib/arielos/system-boot share. Sourced.
+# usr/bin/ariel-update, usr/lib/arielos/system-boot and usr/lib/arielos/boot-fonts share. Sourced: each has its own say().
 #
 #   EFI/BOOT/BOOTX64.EFI         the boot loader (usr/lib/arielos/boot-loader), which no update changes
 #   ARIEL/SYSTEM/<name>.efi      a system, whole: the kernel with its initramfs and its command line
@@ -36,11 +36,17 @@ ss_mount() {   # $1: ro or rw
     # The bring-up never writes an NVMe disk's name there; this guard stands on its own.
     case "${ss_dev##*/}" in nvme*) ss_why="$ss_dev is on an NVMe disk: refused"; return 1 ;; esac
     mkdir -p "$SS_MNT"
-    # What a killed ariel-update left mounted: under a second mount the read-back would come from memory.
+    # What a killed one of the three left mounted (they share this folder): under a second mount the read-back would come from memory.
     while grep -q " $SS_MNT " /proc/mounts; do
         umount "$SS_MNT" 2>/dev/null || { ss_why="a stopped update left the boot partition mounted, and in use"; return 1; }
     done
-    mount -t vfat -o "$1" "$ss_dev" "$SS_MNT" 2>/dev/null || { ss_why="the boot partition $ss_dev does not mount (a title that is running may hold it: close it and try again)"; return 1; }
+    mount -t vfat -o "$1" "$ss_dev" "$SS_MNT" 2>/dev/null || {
+        case "$1" in
+        ro) ss_why="the boot partition $ss_dev does not mount to be read (another program may have it mounted to write)" ;;
+        *) ss_why="the boot partition $ss_dev does not mount (a title that is running may hold it: close it and try again)" ;;
+        esac
+        return 1
+    }
     ss_mounted=1
 }
 # As ss_mount rw, for a small write that reads nothing back (a try's counter, a mark): a title with a system font
@@ -57,12 +63,23 @@ ss_join() {
 }
 ss_umount() {
     [ "$ss_mounted" = 1 ] || return 0
-    [ "$ss_joined" = 0 ] || { mount -t vfat -o remount,ro "$ss_dev" "$SS_MNT" 2>/dev/null; ss_joined=0; }
+    if [ "$ss_joined" = 1 ]; then
+        mount -t vfat -o remount,ro "$ss_dev" "$SS_MNT" 2>/dev/null ||
+            say "the boot partition $ss_dev could not be made read only again: writable until the title that holds it ends"
+        ss_joined=0
+    fi
     umount "$SS_MNT" && ss_mounted=0
+}
+# Does nobody else have the partition mounted to write? ss_mount rw would join such a mount without a word, and it keeps
+# the partition's files in memory; a mount to read is refused then (EBUSY: fs/super.c, get_tree_bdev_flags).
+ss_alone() {
+    ss_mount ro || return 1
+    ss_umount || { ss_why="the boot partition does not unmount"; return 1; }
 }
 # Unmounted and mounted again: what is read next comes from the drive, not from memory.
 ss_remount() {
     ss_umount || { ss_why="the boot partition does not unmount"; return 1; }
+    ss_alone || return 1
     ss_mount rw || { ss_why="the boot partition does not mount again"; return 1; }
 }
 # The boot partition written out, and only it: plain sync waits for every drive, one that does not answer
@@ -164,7 +181,8 @@ ss_clear() {
 #      (fs/fat/namei_vfat.c:961-980), then removes the other name. The system's old clusters must not be
 #      freed on the disk before that sector is written, or a cut would leave a name for free space: the
 #      file is held open across the sync, and an inode in use is not freed. A cut before that end leaves
-#      those clusters taken by no file (the size of a system file, space only).
+#      those clusters taken by no file: the size of a system file, which the next update then lacks, until a PC
+#      repairs the partition (os/README/boot-fonts.md, "Room").
 ss_move() {
     ss_old="$(ss_hash "$boot/BOOTX64.EFI")"
     ss_new="$(ss_name "$1" "$ss_old")"

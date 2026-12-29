@@ -282,81 +282,24 @@ def update_file_facts(path):
     return size, sha
 
 
-# The fonts the system reads from the boot partition (sdk/PROPOSAL-font.md, Amendment 1): os/build.sh leaves
-# their list beside the system file (arielos-<version>.fonts, sha256sum's format) and the files in fonts/.
-BOOT_FONTS = OS_VERSION_FILE.parents[1] / "usr" / "lib" / "arielos" / "boot-fonts"
-BOOT_FONT_LINE = "ARIEL-UPDATE: font on the boot partition:"
-
-
-def boot_fonts(efi):
-    """[(name, sha256)] of the list beside a system file; [] when there is none (built before it)."""
-    side = Path(efi).with_suffix(".fonts")
-    if not side.is_file():
-        return []
-    rows = [l.split() for l in side.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()]
-    if not rows or not all(len(r) == 2 and re.match(r"^[0-9a-f]{64}$", r[0])
-                           and re.match(r"^[A-Za-z0-9_-]+\.tt[cf]$", r[1]) for r in rows):
-        raise Fail(f"{side} is not a list of fonts: build again", EXIT_USAGE)
-    return [(name, sha) for sha, name in rows]
-
-
-def update_tar(efi, fonts, said):
-    """What `ariel sync` sends when the system file has a list of fonts: a tar of the system file, the list,
-    the fonts the board did not say it has (its lines, said) and the boot-fonts program."""
-    have = {tuple(l[len(BOOT_FONT_LINE):].split()[:2]) for l in said if l.startswith(BOOT_FONT_LINE)}
-    out = [(efi.name, efi.read_bytes()), (efi.stem + ".fonts", efi.with_suffix(".fonts").read_bytes()),
-           ("boot-fonts", BOOT_FONTS.read_bytes().replace(b"\r\n", b"\n"))]
-    for name, sha in fonts:
-        if (sha, name) in have:
-            continue
-        f = efi.parent / "fonts" / name
-        data = f.read_bytes() if f.is_file() else b""
-        if hashlib.sha256(data).hexdigest() != sha:
-            raise Fail(f"the board needs the font {name}, and {f} is missing or not the one listed: build again "
-                       "(nothing was sent; the board is as it was)", EXIT_USAGE)
-        out.append((f"fonts/{name}", data))
-    return hot_tar([(name, data, None) for name, data in out])
-
-
-def update_remote_script(name, sha, reboot=False, fonts_for=None):
+def update_remote_script(name, sha, reboot=False):
     """What the board runs, the file on its stdin: one SSH session, so at most one password. The
     board first says its image's commit (/etc/arielos-commit), then the ready line, then waits for
     one line on stdin: 'go' before the file; anything else (the forward check refused, or stdin
     closed) ends it with exit 94 and nothing received. The file goes to /tmp (RAM), then
     ariel-update checks the hash and swaps (its exit code is kept). No quote character in it: the
     string crosses the local argv and the board's shell as it is. sh's read takes a pipe one byte
-    at a time, so cat gets the file whole.
-    fonts_for (the system file's size, when it has a list of fonts): the stdin is update_tar's instead,
-    unpacked in RAM. Before the ready line the board also says which fonts its boot partition holds, with
-    their hashes, read with the partition mounted read only. A system older than boot-fonts runs the one sent, before its
-    own ariel-update; a newer one's ariel-update runs its own. When the fonts do not get there the system is
-    not replaced."""
+    at a time, so cat gets the file whole."""
     if not re.match(r"^[A-Za-z0-9._-]+$", name) or not re.match(r"^[0-9a-f]{64}$", sha):
         raise Fail(f"not a file name and a SHA-256: {name} {sha}", EXIT_USAGE)
-    if fonts_for is None:
-        look = ""
-        take = f"cat > /tmp/{name} || {{ rm -f /tmp/{name}; exit {UPDATE_NO_ROOM}; }}; "
-        file = gone = f"/tmp/{name}"
-    else:
-        gone, m = "/tmp/ariel-update.d", "/run/ariel/fonts-look"
-        file = f"{gone}/{name}"
-        # the session dropped meanwhile: the mount would stay and refuse every later update
-        look = (f"look_end() {{ trap - HUP INT PIPE TERM; umount {m} 2>/dev/null; exit 1; }}; trap look_end HUP INT PIPE TERM; "
-                f"mkdir -p {m}; if mount -t vfat -o ro $(cat /run/ariel/esp-dev) {m}; then for f in {m}/ARIEL/fonts/*; do "
-                f"if [ -f $f ]; then set -- $(sha256sum $f); echo {BOOT_FONT_LINE} $1 ${{f##*/}}; fi; done; umount {m}; fi; "
-                "trap - HUP INT PIPE TERM; ")
-        take = (f"rm -rf {gone}; mkdir {gone}; tar -xf - -C {gone} || {{ rm -rf {gone}; exit {UPDATE_NO_ROOM}; }}; "
-                f"if [ ! -f /usr/lib/arielos/boot-fonts ]; then sh {gone}/boot-fonts {gone}/{Path(name).stem}.fonts {fonts_for} "
-                f"|| {{ rm -rf {gone}; exit 1; }}; fi; ")
     return (f"command -v ariel-update >/dev/null 2>&1 || exit {UPDATE_NOT_ARIELOS}; "
             f"if test -f {IMAGE_STAMP}; then echo {BOARD_COMMIT_LINE} $(head -n 1 {IMAGE_STAMP}); "
             f"else echo {BOARD_COMMIT_NONE}; fi; "
-            f"{look}"
             "echo ARIEL-UPDATE: the running system is $(cat /etc/arielos-version 2>/dev/null); "
             f"read go; test x$go = xgo || exit {UPDATE_STOPPED}; "
-            f"{take}"
-            f"ariel-update {'--reboot ' if reboot else ''}{file} {sha}; rc=$?; "
-            f"rm -rf {gone}; exit $rc")
+            f"cat > /tmp/{name} || {{ rm -f /tmp/{name}; exit {UPDATE_NO_ROOM}; }}; "
+            f"ariel-update {'--reboot ' if reboot else ''}/tmp/{name} {sha}; rc=$?; "
+            f"rm -f /tmp/{name}; exit $rc")
 
 
 # The board only moves forward (docs/DECISIONS.md 2026-12-17, step B): `ariel sync` and `ariel
@@ -2256,11 +2199,7 @@ class Ariel:
         target, opts = image_target(getattr(self.a, "board", None), user=user, batch=self.ci)
         u, h = target.rsplit("@", 1)
         reboot = getattr(self.a, "reboot", False)
-        fonts = boot_fonts(efi)
-        script = update_remote_script(efi.name, sha, reboot, size if fonts else None)
-        if not fonts:
-            Out.warn(f"no {efi.with_suffix('.fonts').name} beside it (built before 2026-12-28): the fonts on the "
-                     "board's boot partition are not checked")
+        script = update_remote_script(efi.name, sha, reboot)
         image = image_commit_stamp(efi)
         Out.step(f"the image's commit: {image if image else 'none (no ' + efi.with_suffix('.commit').name + ')'}")
         if not self.env_from:
@@ -2270,7 +2209,7 @@ class Ariel:
                  "pendrive's ARIEL/authorized_keys turns it off)")
         Out.rule()
         rc, ready, said = self._send(["ssh", *opts, "-T", target, script],
-                                     lambda lines: update_tar(efi, fonts, lines) if fonts else efi.read_bytes(),
+                                     lambda lines: efi.read_bytes(),
                                      decide=lambda lines: self._forward(lines, image, efi))
         Out.rule()
         # The verdict is ariel-update's own last word (rootfs-overlay/usr/bin/ariel-update): "done:"

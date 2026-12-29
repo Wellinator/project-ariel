@@ -615,13 +615,14 @@ image_checks() {
     elif grep -qF "FAIL BOOTX64.EFI has the MZ and PE headers" <<<"$out" \
          && grep -qF "FAIL BOOTX64.EFI is the built boot loader" <<<"$out" \
          && grep -qF "FAIL the system file has the MZ and PE headers" <<<"$out" \
-         && grep -qF "FAIL the system file is the built bzImage" <<<"$out" \
+         && grep -qF "FAIL the system file is the built one" <<<"$out" \
          && [ "$(grep -c '^FAIL' <<<"$out")" = 4 ]; then
         echo "PASS control: the loader and the system file with their MZ zeroed fail (4 checks, the rest pass)"
     else echo "FAIL control: failed, but not only on the two EFI files"; grep '^FAIL' <<<"$out"; bad=$((bad+1)); fi
 
     # 11b. Control: 0.1.0's layout (BOOTX64.EFI the kernel), an entry with a try counter and a loader.conf
-    #      with a "default" line, together: each fails its own check, and nothing else.
+    #      with a "default" line, together: each fails its own check, and so does the room, a third copy of the
+    #      system file being there (76.8 MB since it carries the CJK fonts); nothing else.
     if out="$(run_in "$esp_ctl
                       mcopy -o -i \$e bzImage ::EFI/BOOT/BOOTX64.EFI
                       mren -i \$e ::loader/entries/\$c \${c%.conf}+3.conf
@@ -632,8 +633,9 @@ image_checks() {
          && grep -qF "FAIL BOOTX64.EFI has the MZ and PE headers of an EFI application, and is no kernel" <<<"$out" \
          && grep -qF "FAIL loader/entries: that system's entry alone, with no try counter" <<<"$out" \
          && grep -qF "FAIL loader.conf: " <<<"$out" \
-         && [ "$(grep -c '^FAIL' <<<"$out")" = 4 ]; then
-        echo "PASS control: the kernel as BOOTX64.EFI, a counted entry and a default line fail (4 checks, the rest pass)"
+         && grep -q "^FAIL ESP room: " <<<"$out" \
+         && [ "$(grep -c '^FAIL' <<<"$out")" = 5 ]; then
+        echo "PASS control: the kernel as BOOTX64.EFI, a counted entry and a default line fail (5 checks, the rest pass)"
     else echo "FAIL control: failed, but not only on the boot files"; grep '^FAIL' <<<"$out"; bad=$((bad+1)); fi
 
     # 12. Control: the initramfs search must miss a cpio the kernel does not carry. The same image
@@ -739,17 +741,18 @@ image_checks() {
         echo "PASS control: a missing formatter and a busybox applet fail the formatters' check (the rest pass)"
     else echo "FAIL control: failed, but not only on the formatters"; grep '^FAIL' <<<"$out"; bad=$((bad+1)); fi
 
-    # 12k. Controls on the fonts and the option files (sdk/PROPOSAL-font.md, Amendment 1; docs/TITLE-PATCHES.md):
+    # 12k. Controls on the fonts and the option files (sdk/PROPOSAL-font.md, Amendments 1 and 2; docs/TITLE-PATCHES.md):
     #      a list whose hashes of one small font and of one CJK font end in another digit must fail
-    #      the initramfs's fonts and the boot partition's, and only them; an option file the image
+    #      the initramfs's fonts, the boot partition's and the system file's, and only them; an option file the image
     #      lacks must fail the option files' check, and only it.
     if out="$(run_in "sed 's/\(\"NotoSans-Bold.ttf\".*\|\"NotoSansCJK-Bold.ttc\".*\)[0-9a-f]\")/\1x\")/' /work/tree/system/libs/font_files.h > /build/_fonts.h
                       ARIEL_FONT_LIST=/build/_fonts.h $check $img $br_out/images; r=\$?; rm -f /build/_fonts.h; exit \$r")"; then
         echo "FAIL control: fonts with another hash passed"; bad=$((bad+1))
     elif grep -q "FAIL initramfs: .*fonts.*wrong: NotoSans-Bold.ttf$" <<<"$out" \
          && grep -q "FAIL boot partition: .*fonts.*wrong: NotoSansCJK-Bold-faa5f365.ttc$" <<<"$out" \
-         && [ "$(grep -c '^FAIL' <<<"$out")" = 2 ]; then
-        echo "PASS control: a small and a CJK font with another hash fail (2 checks, the rest pass)"
+         && grep -q "FAIL the system file: the CJK fonts .*wrong: .*NotoSansCJK-Bold-faa5f365.ttc" <<<"$out" \
+         && [ "$(grep -c '^FAIL' <<<"$out")" = 3 ]; then
+        echo "PASS control: a small and a CJK font with another hash fail (3 checks, the rest pass)"
     else echo "FAIL control: failed, but not only on the two fonts"; grep '^FAIL' <<<"$out"; bad=$((bad+1)); fi
     if out="$(run_in "ARIEL_OPTIONS_EXTRA=PPSA00000.json $check $img $br_out/images")"; then
         echo "FAIL control: an option file the image lacks passed"; bad=$((bad+1))
@@ -889,18 +892,11 @@ build_steps="set -e; $br_make arielos_defconfig
             back=\$(xz -dc /work/out/$img_name.xz | sha256sum | cut -d' ' -f1)
             [ \"\$raw\" = \"\$back\" ] || { echo \"build: $img_name.xz does not decompress to the image\"; exit 1; }
             # The system alone, for an update without writing the pendrive (ariel-update on the
-            # image, TODO/part1-phase6-image.md item 7): the kernel with its initramfs, the image's
+            # image, TODO/part1-phase6-image.md item 7): the kernel with its initramfs and the CJK fonts after it, the image's
             # ARIEL/SYSTEM/<name>.efi (check-image.py holds the two equal), and its SHA256.
             cp $br_out/images/bzImage /work/out/${img_name%.img}.efi.tmp
             mv /work/out/${img_name%.img}.efi.tmp /work/out/${img_name%.img}.efi
             (cd /work/out && sha256sum ${img_name%.img}.efi > ${img_name%.img}.efi.sha256)
-            # The fonts the system reads from the boot partition (sdk/PROPOSAL-font.md, Amendment 1): their
-            # list beside the system file, the files in fonts/ (a name carries its hash: one there stays).
-            mkdir -p /work/out/fonts
-            for f in $br_out/images/boot-fonts/*; do
-                cmp -s \"\$f\" \"/work/out/fonts/\${f##*/}\" || cp \"\$f\" /work/out/fonts/
-            done
-            cp $br_out/images/boot-fonts.sha256 /work/out/${img_name%.img}.fonts
             # The image's own stamp (commit-stamp.sh), copied: os/out says what the image says.
             cp $br_out/target/etc/arielos-commit /work/out/${img_name%.img}.commit
             echo \"build: commit \$(cat /work/out/${img_name%.img}.commit) (/etc/arielos-commit; os/out/${img_name%.img}.commit)\"

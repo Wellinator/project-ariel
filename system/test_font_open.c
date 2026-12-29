@@ -5,12 +5,15 @@
  * opens: the start-up, the set of its first text, the five of its in-game text, an instance bound to a
  * renderer, and the closes in its order; then title G's (one renderer for several fonts). The mspace is
  * 8 MiB of accounted blocks with guard bytes. ARIEL_FONTS names the font files' folder.
- * Run by `make -C system check`; built again with FONT_OPEN_MUTATION 1 to 5 as its controls.
+ * Run by `make -C system check`; built again with FONT_OPEN_MUTATION 1 to 6 as its controls.
  */
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include <fcntl.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -434,6 +437,36 @@ static void damaged_system_file(int how)
 	_exit(WIFEXITED(st) ? WEXITSTATUS(st) : 9);
 }
 
+/* boot-fonts at work (usr/lib/arielos/boot-fonts): its lock held for 300 ms, then a CJK file put where it goes when the
+ * boot partition cannot take it. The font asked for meanwhile is waited for and opened. how 0: nobody works and no file */
+static void boot_fonts_at_work(int how)
+{
+	const char *ttc = FONT_RUN_DIR "/fonts/NotoSansCJK-Regular-b76b0433.ttc";
+	char from[600], why[1024] = "";
+	snprintf(from, sizeof from, "%s/NotoSansCJK-Regular.ttc", getenv("ARIEL_FONTS"));
+	unsetenv("ARIEL_FONTS");
+	mkdir(FONT_RUN_DIR, 0755);
+	mkdir(FONT_RUN_DIR "/fonts", 0755);
+	unlink(ttc);
+	const int lock = open(FONT_RUN_DIR "/fonts.lock", O_RDWR | O_CREAT, 0644);
+	if (lock < 0 || (how && flock(lock, LOCK_EX)))
+		_exit(9);
+	pid_t child = how ? fork() : -1;
+	if (!child) {
+		usleep(300000);
+		_exit(link(from, ttc) != 0);    /* its end lets the lock go */
+	}
+	close(lock);
+	size_t size;
+	const bool got = ariel_font_file(ariel_font_file_of(FONT_FILE_CJK, 1, 0).file, &size, why, sizeof why) != NULL;
+	unlink(ttc);
+	int st = 0;
+	if (how && (waitpid(child, &st, 0) != child || st))
+		_exit(9);
+	unlink(ttc);
+	_exit(how ? !got : got || !strstr(why, "NotoSansCJK-Regular-b76b0433.ttc on the boot partition"));
+}
+
 static double ms_now(void)
 {
 	struct timespec t;
@@ -458,6 +491,9 @@ int main(void)
 	expect("a missing system font stops, naming it", in_child(damaged_system_file, 0, "NotoSans-Regular.ttf cannot be opened"), 7);
 	expect("a system font with one byte changed stops, naming it", in_child(damaged_system_file, 1, "NotoSans-Regular.ttf is damaged"), 7);
 	expect("a system font cut short stops, naming it", in_child(damaged_system_file, 2, "NotoSans-Regular.ttf is damaged"), 7);
+
+	expect("a CJK font that is nowhere stops, naming the boot partition", in_child(boot_fonts_at_work, 0, NULL), 0);
+	expect("a CJK font asked for while the system writes its fonts is waited for", in_child(boot_fonts_at_work, 1, NULL), 0);
 
 	expect("the settings file's seven sets and the in-game ones fit the mspace", in_child(start_up, 0, NULL), 0);
 	jg2_ids();
