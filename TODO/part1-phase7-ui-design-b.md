@@ -455,6 +455,12 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part I, Phase 7: the system UI'
         - [ ] "Game" for "title" on the other screens
         - [ ] The HUD's level kept after a restart (today `g_hud_level`, memory only): to be asked
         - [ ] The focus ring's foot 3 % faded in a scrolled Patches list; a name over 127 bytes cut with no ellipsis
+  - [ ] The Package Installer's screens: Debug Settings, the installer, Installation Location (previews approved by the
+        author 2026-12-29 after their design critique; state and logic are the package track's). It lands with the Home menu
+        - [ ] The page's rules and words, with a test and its controls
+        - [ ] The drawing in the launcher, its real frames shown to the author, the design critique, the review
+        - [ ] The packages' count in a drive's banner; the page of a PS4 game
+        - [ ] Glyphs for names outside Latin-1 (a step of its own; the file's name until then)
   - [ ] A file manager module (asked by the author 2026-11-10): the user manages their saves
         and titles and copies them from external devices: USB storage and the network
         (protocols to choose). Research the PS5's model first (its storage settings and the
