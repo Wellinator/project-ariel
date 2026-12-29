@@ -281,7 +281,7 @@ titles and `dirsize`).
   group's own rows, under no heading: `DESIGN/overlays.md` "Home menu").
 - **Categories:** the file's own word for each patch ("Shadows"); without one, Speed or Picture by
   its kind. They stand in the order they first appear in the file, their patches in its order.
-- **Keys:** the categories are focused on opening; right or confirm enters the rows; Back returns to
+- **Keys:** the categories are focused on opening from the page (from the Home menu, a category's first patch); right or confirm enters the rows; Back returns to
   the categories, then to the menu, on its item. In the rows left / right move one value and stop at
   the ends, confirm goes to the next and wraps. A held direction repeats, over a title too.
 - **Rows:** the name, cut with "..." (whole in the panel), and the value, at most 380 px. A mark
@@ -290,7 +290,7 @@ titles and `dirsize`).
   showing, faded past their ends as a storage's titles.
 - **Panel:** the whole name (three lines at most), the note; at its foot under a `line` rule, "Choice 2 of
   3" or "Range 50 to 100", "Default", "Running now" (the title open), then one sentence in ink: "A
-  change counts from the title's next start.", "A change counts at once." (in the Home menu
+  change counts from the title's next start." (the Home menu's sentences say "game"), "A change counts at once." (in the Home menu
   only: from the page it is always the next start), "Not applied at the last
   start: it does not fit this title's files. The title ran without it." (or "another patch changes
   the same thing"), "The last changes could not be saved. They are kept

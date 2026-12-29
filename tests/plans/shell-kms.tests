@@ -131,7 +131,7 @@ overlay-hud-on-b | kms | 150 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_de
 # TODO/now.md M3 (2026-11-18): the Home menu over the title, drawn by the same thread on the same
 # plane (launcher/hud_live.h), the HUD under its veil. --auto-home presses Home (a hold goes to
 # Home with the title open since 2026-11-18), then makes the
-# presses Down, Down, Cross (the question), Down, Cross (Close title), 0.5 s apart: hud-a / hud-b
+# presses Down, Cross (the question), Down, Cross (Close title), over 3.5 s: hud-a / hud-b
 # end through the menu. Printed: "[menu] opened / asks / Close title at T s", "[title] Close
 # title ...", "[hud] the Home menu drawn N times, the longest drawing and writing of the screen
 # X ms" (the full-screen write into VRAM: not measured before).

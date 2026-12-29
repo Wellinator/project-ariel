@@ -134,8 +134,8 @@
  * (launcher/hud_live.h). Close title, after its question, closes the title (title_close). The
  * level chosen there is kept for the next titles. Without the thread (no overlay plane, a probe)
  * Home held 1.0 s closes the title, as before the menu. --auto-home in the menu's mode presses
- * Home, then makes a user's presses on the menu: Down, Down, Cross (the question), Down, Cross
- * (Close title), 0.5 s apart.
+ * Home, then makes a user's presses on the menu: Down (Close title), Cross (the question), Down, Cross
+ * (Close title), at the times of auto_menu below.
  *
  * Home with the title kept open (sdk/PROPOSAL-home-with-title-open.md, 1A, 2A, 3A; step 2): in the
  * menu's mode Home held 1.0 s goes to the launcher's Home while the title runs on. The HUD's

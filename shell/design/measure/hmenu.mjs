@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Measures the prototype's Home menu over a running title (shell/design/home.html ?run=1&hmenu=1: .hmenu, hmLayout())
-// for shell/menu_test: in four states (the rows with Resume focused, the rows with Close title focused, the question
-// with Keep playing focused, then with Close title focused) the boxes on the 1920 x 1080 stage of the wordmark, the
+// for shell/menu_test: in four states (the rows with Resume focused, the rows with Close game focused, the question
+// with Keep playing focused, then with Close game focused) the boxes on the 1920 x 1080 stage of the wordmark, the
 // title's name, the rail's current category, each row and its two texts, the question's line, the panel and its
 // heading, its first note line, and each hint's prompt and verb. Every box is the
 // element's border box, or a text's line box (a Range over its text: left, top, width, height); a hint's verb also

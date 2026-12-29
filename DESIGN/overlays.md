@@ -94,7 +94,8 @@ type and the focus are Ariel's. The author approved the prototype's previews on 
 
 ### Home menu
 - **Opening:** a Home press while a title runs (the PS5's model: a press opens the menu, held
-  1.0 s goes to Home with the title still open). The veil fades in and the columns rise 16 px
+  1.0 s goes to Home with the title still open). The veil (`deep` at 80 %, so the rail's dim words read over a white
+  picture; the dialogs' stay at 72 %; the author, 2026-12-29) fades in and the columns rise 16 px
   into place (260 ms, `ease`; the launcher switches at once so far); Resume, a second press, or Back in Game or on the rail reverse it, so the
   game comes back from under the glass. Reduced motion switches at once. The running screen's
   own stand-in text fades out under the menu.
@@ -104,12 +105,20 @@ type and the focus are Ariel's. The author approved the prototype's previews on 
   **Performance**, **HUD** and **Patches**, and the rows are the current one's alone. A group with no
   row is not there. The focus in the rows: the current group has the quiet fill (`surface-line`,
   ink). In the rail: the focus fill, no ring; no row is focused and the rows' glass is at 70 %, as
-  Settings'. On the bell: neither. Left on a row with no value, or Back in any group but Game, goes to
+  Settings'. On the bell: the current group keeps the quiet fill and no row is focused. Left on a row
+  with no value, or Back in any group but Game, goes to
   the rail; Up / Down there show each group's rows, Right or confirm enters them on the first.
-- **Game:** Resume, focused on every opening, so a blind press returns; Close title 24 px apart ("Asks
-  first"). It asks in place of the rows: the question in Body 600 ("Close <name>?") over two rows,
-  Keep playing (focused) and Close title; Back leaves the question, on Close title; Keep playing
-  returns to the title.
+  L1 / R1 go to the previous / next group, stopping at the ends as the sections do: from the rows or the
+  bell its first row, from the rail its name; no hint, as on the launcher's screens (the author, 2026-12-29).
+- **Rows:** a resting row has the panel's 1 px `line` edge, the focused one not. The focused row is drawn
+  last: its ring reaches 2 px into the next row and stays whole.
+- **Words:** the menu says "game", never "title" (the author, 2026-12-29); its panels say what a row does in
+  one or two short sentences, and for how long a choice is kept.
+- **Game:** Resume, focused on every opening, so a blind press returns; Close game 24 px apart ("Asks
+  first"). It asks in place of the rows: the question in Body 600 ("Close <name>?"; a long name is cut,
+  "Close <cut name>...?", never the "?") over two rows, Keep playing (focused) and Close game, each one's panel saying
+  that progress not saved is lost; Back leaves the question, on Close game; Keep playing
+  returns to the game.
 - **Performance:** Frame rate cap, the running title's own: "Off", "30 fps", "20 fps" at 60 Hz (the
   mode's refresh / 2 and / 3 to the nearest whole number, a half up; 60 Hz's words when the refresh is
   not known). Left / right a value, stopping at the ends, confirm the next, wrapping. It opens on the
@@ -124,8 +133,9 @@ type and the focus are Ariel's. The author approved the prototype's previews on 
 - **Patches** (only for a title that has some; `DESIGN/screens.md` "Patches"): with two categories or
   more, a row for each: its name, cut before the count, how many patches it holds and, 12 px on, a chevron;
   the panel says "10 patches, all at their default." or "10 patches, 2 changed." ("1 patch, ...").
-  Confirm opens the Patches screen on that category, its categories in the rail's place; Back from
-  there returns to the row of the category it was left on. With one category its patches are the rows,
+  Confirm opens the Patches screen on that category's first patch, its categories in the rail's place; Back
+  goes to the categories, then to the row of the category it was left on. The rail on Patches: the panel says
+  what they are. With one category its patches are the rows,
   from the column's top with no heading, and there is no other screen.
 - **With no title running (U7d, 2026-11-17, the author: on Home too):** past Settings the
   tab bar's focus lands on the status pill (the accent fill of a focused tab), only while a
@@ -136,7 +146,7 @@ type and the focus are Ariel's. The author approved the prototype's previews on 
   words ("Close <name> and switch user?"), "Keep the title" focused; Back returns to the
   menu or the rows. All Ariel's (no source read).
 - **Panel:** Settings' own box: the focused row's name and what it does; with the focus in the rail the
-  first row's, with it on the bell the bell's, in every group. No picture and no source line.
+  first row's (Patches': the group's own), with it on the bell the bell's, in every group. No picture and no source line.
 - **Home with a title open:** the title leads the row, its chip reads "Open", its facts say
   "open now", and the confirm verb reads "Resume". Another title is refused with a toast until
   this one is closed. A Home press on the system's screens returns to the open title; Home held
@@ -145,9 +155,9 @@ type and the focus are Ariel's. The author approved the prototype's previews on 
   when the open title moves to the front.
 - **Without art** (a title with no art file): the prototype's running screen takes the title's
   colour and its name, as its card does, and no art note is shown.
-- **Hints:** Circle, then Cross at the edge. Circle is "Back to the title" in Game, in the rail and on
+- **Hints:** Circle, then Cross at the edge. Circle is "Back to game" in Game, in the rail and on
   the bell, where it closes the menu, else "Back" (over Home always "Back"). Cross is Resume,
-  Change or Select by the row, Select in the rail and on the bell.
+  Change or Select by the row, Select in the rail and on the bell, the answer's own words in the question.
 - **The notification bell** (step 5, 2026-12-23; the author asked for a bell beside the power
   button instead of a menu row, so the rows did not grow): this menu has no power button, so the
   bell takes the place it has on the launcher's screens, the top right (x 1720, y 50), with the

@@ -6,18 +6,18 @@
  *
  * 1. The rules, one scripted session: Home opens the menu on Resume; a button held at opening does
  *    nothing; the HUD row's levels (Cross wraps, Left / Right stop at the ends); the focus stops at
- *    the group's ends; Close title asks with Keep playing focused; Keep playing returns to the title;
- *    Circle in the question returns to the rows on Close title; Close title closes; Home pressed
+ *    the group's ends; Close game asks with Keep playing focused; Keep playing returns to the title;
+ *    Circle in the question returns to the rows on Close game; Close game closes; Home pressed
  *    with the menu up resumes, held does nothing; every opening starts on Resume again.
  * 1b. Over Home with the title kept open (sdk/PROPOSAL-home-with-title-open.md 3A, step 2b):
  *    Home opens the menu; Circle, Home again and Keep playing dismiss (Home stays); Cross on
  *    Resume resumes; Options on the open title (hm_ask) asks at once, Keep playing focused, Circle
- *    dismisses it, Close title closes; the question from the rows still goes back to them; no
+ *    dismisses it, Close game closes; the question from the rows still goes back to them; no
  *    Options question over the title or with the menu up; the screen changing hands closes the
  *    menu. The page: overlaid while the title is behind Home, the menu closed or not.
  * 1a. The groups and their rail (the author, 2026-12-28), one check and one control each (group_checks): which groups
  *    exist; every opening on Resume in Game; the rail's directions, Right, Cross and Circle; Left and Circle in the rows;
- *    the bell from any group and back; Close title's question back to Game. The Patches group's are patches_test's.
+ *    the bell from any group and back; L1 / R1 between groups; Close game's question back to Game. The Patches group's are patches_test's.
  * 1c. The left stick (hm_stick_dirs, folded into the buttons word as the launcher does): a push
  *    down beyond 64 from rest moves the focus one row; held with jitter around the threshold
  *    (60..70) still one row; a push right / left on the HUD row steps the level; a diagonal takes
@@ -32,12 +32,12 @@
  * 3. The drawing's contract over a 1920 x 1080 layer in the canvas' 8-bit mode (as its callers
  *    draw it), for each place and view the rules reach: closed over the title or over Home draws
  *    nothing (every pixel alpha 0); the menu, the question from the rows and the direct question
- *    (Options), over the title or over Home, cover the screen (the veil, deep at 72 % over
+ *    (Options), over the title or over Home, cover the screen (the veil, deep at 80 % over
  *    nothing, at both corners) with their text inside the side margins (x 96); every call reports
  *    no running transition for a still state and leaves the state byte for byte (the rules are
  *    the system's).
  * 4. The drawing against the prototype (shell/design/measure/hmenu-1920.txt, hmenu.mjs; the rows on
- *    Resume and on Close title, the question on each answer): every box and text line exact, the
+ *    Resume and on Close game, the question on each answer): every box and text line exact, the
  *    hints' verbs and prompts (within the glyphs' advance), pixels inside and outside each box against
  *    the tokens over the veil (1 / 255 a blend); each hint's shape, the whole 24 x 24, by its verb's role (hint_judge.h).
  *    Controls: the measured boxes moved 8 px down; the circle and the cross swapped; the shapes looked for 1 px left.
@@ -48,7 +48,9 @@
  *    row's value box), the hint Change, the rows' places with and without the row.
  * 6. The approved look (the author, 2026-12-29), one check and one control each: the title's name beside the wordmark in
  *    Headline, cut before the bell, the rail's words the groups'; the rail's three states (the focus in the rows, in the
- *    rail, on the bell); the hints' words by the group and the row. No panel has a source line. The Patches group's look is
+ *    rail, on the bell); the hints' words by the group and the row. No panel has a source line. The changes the author chose
+ *    from the critique of 2026-12-29: the veil and the resting rows' edges, the focus ring whole, the question's name cut
+ *    before its "?" and its panels, the words ("game", never "title"). The Patches group's look is
  *    patches_test's.
  *
  * Controls, each must be seen failing its check: HM_CTL_ASK_ANY (Cross on Keep playing closes the
@@ -68,9 +70,25 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <ctype.h>
 #include <math.h>
 #include <zlib.h>
 
+/* Every string the menu draws is kept: cv_text goes through a recorder (said()), then draws as ever. */
+#include "launcher/canvas.h"
+static struct { char s[200]; int x; unsigned st; } rec[256];
+static unsigned nrec;
+static inline int rec_text(struct canvas *c, unsigned st, int x, int base, const char *s, const struct cv_rgba *col)
+{
+	if (nrec < sizeof rec / sizeof rec[0]) {
+		snprintf(rec[nrec].s, sizeof rec[0].s, "%s", s);
+		rec[nrec].x = x;
+		rec[nrec++].st = st;
+	}
+	return cv_text(c, st, x, base, s, col);
+}
+#define cv_text rec_text
+#define HINT_VEIL 0.80f          /* this menu's (the author, 2026-12-29), written here and not read from the drawing */
 #include "hint_judge.h"
 #include "launcher/home_menu_draw.h"
 
@@ -377,7 +395,7 @@ static bool cap_live(unsigned ctl)
 	return ok;
 }
 
-/* --auto-home's presses (launcher.c auto_menu): one Down to Close title (hm_rows_between, HM_GAME_ROWS), Cross, Down,
+/* --auto-home's presses (launcher.c auto_menu): one Down to Close game (hm_rows_between, HM_GAME_ROWS), Cross, Down,
  * Cross closes the title, with the cap row and without. none: the control, the script without its Down. */
 static bool auto_downs(bool none)
 {
@@ -401,7 +419,7 @@ static void cap_rules(void)
 	printf("== the frame-rate cap row (launcher/home_menu.h, launcher/rate_cap_text.h)\n");
 	expect(cap_absent(0), "no row without a status page, or without a title id (\"\", NULL), and no Performance: "
 	       "HUD is next to Game in the rail, both ways");
-	expect(cap_order(true), "with a page and an id: Game (Resume, Close title), Performance (Frame rate cap), HUD (level, "
+	expect(cap_order(true), "with a page and an id: Game (Resume, Close game), Performance (Frame rate cap), HUD (level, "
 	       "opacity, size, position), each group's Down stopping at its last row");
 	expect(cap_left_right(0), "Left / Right: Off stops, 1, 2 and stops, back to Off and stops");
 	expect(cap_cross(0), "Cross: Off -> 1 -> 2 -> Off (wraps), the menu up on the row");
@@ -410,7 +428,7 @@ static void cap_rules(void)
 	       "rate_cap; a NULL page: nothing");
 	expect(cap_live(0), "the value at each opening is the live one: 2 stored, 1 published, the menu shows 1; 2 published "
 	       "later shows 2 though 0 is stored; no page: the stored one; a word of 7 reads 0");
-	expect(auto_downs(false), "--auto-home's presses: one Down is Close title with the cap row and without, then the title closed");
+	expect(auto_downs(false), "--auto-home's presses: one Down is Close game with the cap row and without, then the title closed");
 }
 
 /* ---- The groups and their rail (the author, 2026-12-28): one check for each rule, ctl its control ---- */
@@ -478,7 +496,7 @@ static bool rail_moves(unsigned ctl)
 	return ok && press(&m, ARIEL_PAD_BUTTON_CIRCLE, &t) == HM_EV_DISMISS && m.view == HM_CLOSED;
 }
 
-/* The rows: Left on Resume and on Close title is the rail; on a value it changes it and at its end does nothing; Circle
+/* The rows: Left on Resume and on Close game is the rail; on a value it changes it and at its end does nothing; Circle
  * outside Game is the rail, on that group; in Game it closes (HM_CTL_LEFT_LEAK). */
 static bool rows_and_rail(unsigned ctl)
 {
@@ -524,7 +542,61 @@ static bool bell_and_back(unsigned ctl)
 	return ok;
 }
 
-/* Close title asks, Keep playing focused; Circle: Game, on Close title (HM_CTL_ASK_RESUME). */
+/* L1 / R1: the previous / next group that exists, on its first row from the rows and from the bell, on its name from the
+ * rail; at an end nothing, the focus where it was, on the bell too; held it counts once; R1 when both; nothing in the
+ * question nor in the bell's panel; over Home the same (HM_CTL_SHOULDER_WRAP). */
+static bool shoulders(unsigned ctl)
+{
+	const uint32_t l1 = ARIEL_PAD_BUTTON_L1, r1 = ARIEL_PAD_BUTTON_R1;
+	bool ok = true;
+	for (unsigned home = 0; home < 2; home++) {
+		struct home_menu m;
+		uint64_t t = 0;
+		group_menu(&m, ctl, &t);
+		if (home) {
+			hm_where_set(&m, HM_OVER_HOME, t);
+			hm_home(&m, false, t += MS);
+		}
+		press(&m, ARIEL_PAD_BUTTON_DOWN, &t);
+		ok &= press(&m, l1, &t) == HM_EV_NONE && m.group == HM_GROUP_GAME && m.focus == HM_ROW_CLOSE;
+		ok &= press(&m, r1, &t) == HM_EV_FOCUS && m.group == HM_GROUP_PERFORMANCE && !m.rail && m.focus == HM_ROW_RATE_CAP;
+		ok &= hm_buttons(&m, r1, t += MS) == HM_EV_FOCUS && hm_buttons(&m, r1, t += MS) == HM_EV_NONE;
+		hm_buttons(&m, 0, t += MS);
+		ok &= m.group == HM_GROUP_HUD && !m.rail && m.focus == HM_ROW_HUD;
+		press(&m, ARIEL_PAD_BUTTON_DOWN, &t);
+		ok &= press(&m, r1, &t) == HM_EV_NONE && m.group == HM_GROUP_HUD && m.focus == HM_ROW_HUD_OPACITY;     /* no Patches */
+		ok &= press(&m, l1, &t) == HM_EV_FOCUS && m.group == HM_GROUP_PERFORMANCE && !m.rail;
+		ok &= press(&m, l1 | r1, &t) == HM_EV_FOCUS && m.group == HM_GROUP_HUD && !m.hud && m.opacity == 100 && !m.rate_cap;
+		press(&m, ARIEL_PAD_BUTTON_CIRCLE, &t);
+		ok &= m.rail && press(&m, r1, &t) == HM_EV_NONE && m.rail && m.group == HM_GROUP_HUD;
+		ok &= press(&m, l1, &t) == HM_EV_FOCUS && m.rail && m.group == HM_GROUP_PERFORMANCE && m.focus == HM_ROW_RATE_CAP;
+		ok &= press(&m, l1, &t) == HM_EV_FOCUS && m.rail && m.group == HM_GROUP_GAME && press(&m, l1, &t) == HM_EV_NONE;
+		for (unsigned rail = 0; rail < 2; rail++) {     /* the bell, reached from Game's name, then from its rows */
+			if (rail)
+				press(&m, ARIEL_PAD_BUTTON_LEFT, &t);
+			press(&m, ARIEL_PAD_BUTTON_UP, &t);
+			ok &= m.bell && press(&m, l1, &t) == HM_EV_NONE && m.bell;
+			ok &= press(&m, r1, &t) == HM_EV_FOCUS && !m.bell && !m.rail && m.group == HM_GROUP_PERFORMANCE;
+			ok &= press(&m, l1, &t) == HM_EV_FOCUS && m.group == HM_GROUP_GAME && !m.rail && m.focus == HM_ROW_RESUME;
+		}
+		press(&m, ARIEL_PAD_BUTTON_UP, &t);
+		press(&m, ARIEL_PAD_BUTTON_CROSS, &t);
+		ok &= m.view == HM_LIST && press(&m, r1, &t) == HM_EV_NONE && m.view == HM_LIST && m.group == HM_GROUP_GAME;
+		press(&m, ARIEL_PAD_BUTTON_CIRCLE, &t);
+		press(&m, ARIEL_PAD_BUTTON_DOWN, &t);
+		press(&m, ARIEL_PAD_BUTTON_DOWN, &t);
+		press(&m, ARIEL_PAD_BUTTON_CROSS, &t);
+		ok &= m.view == HM_ASK && press(&m, r1, &t) == HM_EV_NONE && press(&m, l1, &t) == HM_EV_NONE;
+		ok &= m.view == HM_ASK && m.answer == HM_ANS_KEEP && m.group == HM_GROUP_GAME;
+	}
+	struct home_menu m;             /* no cap: Performance is passed over, both ways */
+	uint64_t t = 0;
+	cap_menu(&m, ctl, false, CAP_ID, 0, &t);
+	ok &= press(&m, r1, &t) == HM_EV_FOCUS && m.group == HM_GROUP_HUD;
+	return ok && press(&m, l1, &t) == HM_EV_FOCUS && m.group == HM_GROUP_GAME;
+}
+
+/* Close game asks, Keep playing focused; Circle: Game, on Close game (HM_CTL_ASK_RESUME). */
 static bool ask_and_back(unsigned ctl)
 {
 	struct home_menu m;
@@ -549,12 +621,14 @@ static void group_checks(void)
 		  "value's end nothing", "Left at a value's end going to the rail" },
 		{ bell_and_back, HM_CTL_BELL_RESUME, "Up on any group's first row, or the rail's first group: the bell; Down back "
 		  "to that place", "Down from the bell always on Resume" },
-		{ ask_and_back, HM_CTL_ASK_RESUME, "Close title asks; Circle back to Game on Close title",
+		{ shoulders, HM_CTL_SHOULDER_WRAP, "L1 / R1: the group before / after, on its first row (from the rail, its name), stopping "
+		  "at the ends; nothing in the question or the panel", "R1 past the last group going round" },
+		{ ask_and_back, HM_CTL_ASK_RESUME, "Close game asks; Circle back to Game on Close game",
 		  "Circle in the question going to Resume" },
 	};
 	printf("== the groups and their rail (launcher/home_menu.h)\n");
 	for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
-		char s[160];
+		char s[200];
 		expect(k[i].f(0), k[i].what);
 		snprintf(s, sizeof s, "control: %s is seen", k[i].control);
 		expect(!k[i].f(k[i].ctl), s);
@@ -569,7 +643,7 @@ static bool keep_playing_resumes(unsigned ctl)
 	hm_init(&m, "Title A", 0);
 	m.ctl = ctl;
 	hm_home(&m, false, t);
-	for (unsigned i = 0; i < HM_ROW_CLOSE; i++)     /* down to Close title */
+	for (unsigned i = 0; i < HM_ROW_CLOSE; i++)     /* down to Close game */
 		press(&m, ARIEL_PAD_BUTTON_DOWN, &t);
 	const bool asked = press(&m, ARIEL_PAD_BUTTON_CROSS, &t) == HM_EV_ASK && m.view == HM_ASK && m.answer == HM_ANS_KEEP;
 	return asked && press(&m, ARIEL_PAD_BUTTON_CROSS, &t) == HM_EV_RESUME && m.view == HM_CLOSED;
@@ -639,16 +713,16 @@ static bool home_session(unsigned ctl, bool verbose)
 	STEP(press(&m, ARIEL_PAD_BUTTON_CROSS, &t) == HM_EV_DISMISS && m.view == HM_CLOSED,
 	     "Keep playing on Home: dismissed, the title kept open");
 	hm_home(&m, false, t += MS);
-	for (unsigned i = 0; i < HM_ROW_CLOSE; i++)     /* down to Close title */
+	for (unsigned i = 0; i < HM_ROW_CLOSE; i++)     /* down to Close game */
 		press(&m, ARIEL_PAD_BUTTON_DOWN, &t);
 	STEP(press(&m, ARIEL_PAD_BUTTON_CROSS, &t) == HM_EV_ASK && !m.direct &&
 	     press(&m, ARIEL_PAD_BUTTON_CIRCLE, &t) == HM_EV_FOCUS && m.view == HM_MENU && m.focus == HM_ROW_CLOSE,
-	     "the question from the rows: Circle back to them, on Close title");
+	     "the question from the rows: Circle back to them, on Close game");
 	press(&m, ARIEL_PAD_BUTTON_CIRCLE, &t);
 	hm_ask(&m, t += MS);
 	STEP(press(&m, ARIEL_PAD_BUTTON_DOWN, &t) == HM_EV_FOCUS &&
 	     press(&m, ARIEL_PAD_BUTTON_CROSS, &t) == HM_EV_CLOSE_TITLE && m.view == HM_CLOSED,
-	     "Options, Down, Cross: Close title (the launcher closes it)");
+	     "Options, Down, Cross: Close game (the launcher closes it)");
 	hm_home(&m, false, t += MS);
 	hm_where_set(&m, HM_OVER_TITLE, t += MS);
 	STEP(m.view == HM_CLOSED && m.where == HM_OVER_TITLE && m.hud == 1,
@@ -734,18 +808,18 @@ static void rules(void)
 	press(&m, ARIEL_PAD_BUTTON_RIGHT, &t);
 	expect(press(&m, ARIEL_PAD_BUTTON_DOWN, &t) == HM_EV_FOCUS && m.focus == HM_ROW_CLOSE &&
 	       press(&m, ARIEL_PAD_BUTTON_DOWN, &t) == HM_EV_NONE && m.focus == HM_ROW_CLOSE,
-	       "in Game again, Down to Close title, then stops");
+	       "in Game again, Down to Close game, then stops");
 	const uint64_t before = m.since_ns;
 	expect(press(&m, ARIEL_PAD_BUTTON_CROSS, &t) == HM_EV_ASK && m.view == HM_ASK && m.answer == HM_ANS_KEEP &&
-	       m.since_ns > before, "Close title asks first, Keep playing focused");
+	       m.since_ns > before, "Close game asks first, Keep playing focused");
 	expect(press(&m, ARIEL_PAD_BUTTON_CIRCLE, &t) == HM_EV_FOCUS && m.view == HM_MENU && m.focus == HM_ROW_CLOSE,
-	       "Circle in the question: back to the rows, on Close title");
+	       "Circle in the question: back to the rows, on Close game");
 	expect(keep_playing_resumes(0), "Keep playing: the menu closes, the title is not closed");
 	press(&m, ARIEL_PAD_BUTTON_CROSS, &t);
 	ok = press(&m, ARIEL_PAD_BUTTON_UP, &t) == HM_EV_NONE && press(&m, ARIEL_PAD_BUTTON_DOWN, &t) == HM_EV_FOCUS &&
 	     m.answer == HM_ANS_CLOSE && press(&m, ARIEL_PAD_BUTTON_DOWN, &t) == HM_EV_NONE;
 	expect(ok && press(&m, ARIEL_PAD_BUTTON_CROSS, &t) == HM_EV_CLOSE_TITLE && m.view == HM_CLOSED,
-	       "the question's answers stop at the ends; Close title: the menu closes and the launcher is asked to "
+	       "the question's answers stop at the ends; Close game: the menu closes and the launcher is asked to "
 	       "close the title");
 	expect(hm_home(&m, true, t) == HM_EV_OPEN && m.focus == HM_ROW_RESUME && m.hud == 0,
 	       "a Home hold opens it too (2A), on Resume again, the HUD level kept");
@@ -817,7 +891,7 @@ static bool draw_state(struct home_menu *m, const struct draw_case *k)
 	else if (k->view != HM_CLOSED) {
 		hm_home(m, false, t += MS);
 		if (k->view == HM_ASK) {
-			for (unsigned i = 0; i < HM_ROW_CLOSE; i++)     /* down to Close title */
+			for (unsigned i = 0; i < HM_ROW_CLOSE; i++)     /* down to Close game */
 				press(m, ARIEL_PAD_BUTTON_DOWN, &t);
 			press(m, ARIEL_PAD_BUTTON_CROSS, &t);
 		}
@@ -854,7 +928,7 @@ static void drawing(void)
 	uint32_t *img = malloc((size_t)W * H * sizeof *img);
 	struct canvas c = { .px8 = img, .pitch8 = W, .w = W, .h = H, .font = &font };
 	const struct ui_theme *th = &ui_themes[UI_AURORA];
-	const uint32_t veil = premul(th->deep.rgb, 0.72);
+	const uint32_t veil = premul(th->deep.rgb, HINT_VEIL);
 	struct home_menu m, before;
 
 	for (size_t i = 0; i < sizeof draw_cases / sizeof draw_cases[0]; i++) {
@@ -970,8 +1044,8 @@ static int proto_read(const char *path, struct pstate *st)
 	return n + 1;
 }
 
-/* The menu in each measured state, reached through the rules: the rows on Resume, the rows on Close title, the
- * question on Keep playing, the question on Close title (over the title). */
+/* The menu in each measured state, reached through the rules: the rows on Resume, the rows on Close game, the
+ * question on Keep playing, the question on Close game (over the title). */
 static void proto_menu(struct home_menu *m, unsigned k)
 {
 	uint64_t t = 0;
@@ -982,7 +1056,7 @@ static void proto_menu(struct home_menu *m, unsigned k)
 	ariel_system_rate_cap_set(&ring, 1);
 	hm_rate_cap_load(m, &ring, "PPSA01234", 1);
 	if (k >= 1) {
-		for (unsigned i = 0; i < HM_ROW_CLOSE; i++)     /* down to Close title */
+		for (unsigned i = 0; i < HM_ROW_CLOSE; i++)     /* down to Close game */
 			press(m, ARIEL_PAD_BUTTON_DOWN, &t);
 	}
 	if (k >= 2)
@@ -991,7 +1065,7 @@ static void proto_menu(struct home_menu *m, unsigned k)
 		press(m, ARIEL_PAD_BUTTON_DOWN, &t);
 }
 
-/* The canvas' pixel against a colour composed over the veil (alpha 0.72 of the deep token; the layer's own
+/* The canvas' pixel against a colour composed over the veil (alpha 0.80 of the deep token; the layer's own
  * alpha is the veil's, the layers above it opaque or over it): each channel and the alpha within tol. *worst: the
  * largest difference seen. */
 static bool px_is(const uint32_t *img, unsigned W, int x, int y, const double rgb[3], double alpha, int tol, int *worst)
@@ -1010,7 +1084,7 @@ static bool px_is(const uint32_t *img, unsigned W, int x, int y, const double rg
 	return ok;
 }
 
-/* The premultiplied composition of layers over transparent, as the canvas does it: the veil (deep, 0.72), then
+/* The premultiplied composition of layers over transparent, as the canvas does it: the veil (deep, 0.80), then
  * each token at alpha 1 x its own. Returned as premultiplied rgb and the alpha. */
 struct pcol { double rgb[3], a; };
 static struct pcol stack(const struct ui_theme *th, const struct ui_tok *t, unsigned n)
@@ -1018,7 +1092,7 @@ static struct pcol stack(const struct ui_theme *th, const struct ui_tok *t, unsi
 	struct pcol c = { { 0, 0, 0 }, 0 };
 	const struct ui_tok veil = th->deep;
 	const struct ui_tok *all[8] = { &veil };
-	double al[8] = { 0.72 };
+	double al[8] = { HINT_VEIL };
 	for (unsigned i = 0; i < n && i < 7; i++) {
 		all[i + 1] = &t[i];
 		al[i + 1] = 1.0;
@@ -1079,7 +1153,7 @@ static int proto_judge(const struct pstate *p, unsigned k, struct canvas *c, uin
 			J(p->row[i].focused == (i == m.answer), "answer %u's focus", i);
 		}
 	} else {
-		/* the prototype's rule for Game's rows (Close title last, apart), then the drawing's on the same rule */
+		/* the prototype's rule for Game's rows (Close game last, apart), then the drawing's on the same rule */
 		J(p->nrow == HM_GAME_ROWS, "Game's rows measured, %u", p->nrow);
 		const unsigned last = p->nrow - 1;
 		for (unsigned j = 0; j < p->nrow; j++)
@@ -1087,7 +1161,7 @@ static int proto_judge(const struct pstate *p, unsigned k, struct canvas *c, uin
 			  "the prototype's row %u on the rule (8 apart, the last %d further)", j, HMD_APART);
 		J(hmd_row_top(&m, HM_ROW_RESUME) == (int)lround(p->row[0].box.y + dy), "Resume at the prototype's first row");
 		J(hmd_row_top(&m, HM_ROW_CLOSE) == (int)lround(p->row[last].box.y + dy) - (int)(last - hm_rows_between(&m, HM_ROW_RESUME, HM_ROW_CLOSE)) * step,
-		  "Close title on the rule, apart");
+		  "Close game on the rule, apart");
 		J(p->row[0].focused == (m.focus == HM_ROW_RESUME) && p->row[last].focused == (m.focus == HM_ROW_CLOSE),
 		  "the focused row");
 		J(TOP(UI_BODY, p->row[0].label, SET_ROWS_Y + SET_ROW_PAD_Y, SET_ROWS_X + SET_ROW_PAD_X), "a row's label");
@@ -1128,6 +1202,7 @@ static int proto_judge(const struct pstate *p, unsigned k, struct canvas *c, uin
 		const double y = b.y + dy + b.h / 2, x = b.x;
 		PX(x + 6, y, p->row[i].focused ? on : glass, 2, p->row[i].focused ? "the focused row's fill" : "a row's fill");
 		PX(x - 3, y, veil, 1, "the veil between a row and its ring");
+		PX(x, y, p->row[i].focused ? on : pedge, 3, p->row[i].focused ? "the focused row's side, no edge" : "a row's edge");
 		PX(x - 8, y, p->row[i].focused ? on : veil, 2, p->row[i].focused ? "the focus ring" : "no ring on a rest row");
 	}
 	const double py = p->panel.y + dy + 320;
@@ -1175,9 +1250,9 @@ static void against_prototype(void)
 	struct canvas c = { .px8 = img, .pitch8 = UI_GRID_W, .w = UI_GRID_W, .h = UI_GRID_H, .font = &font };
 	static const char *const what[PSTATES] = {
 		"the rows on Resume: the boxes, the texts' lines, the hints and the pixels as the prototype's",
-		"the rows on Close title: the same, Close title on the rule (24 apart) and focused",
+		"the rows on Close game: the same, Close game on the rule (24 apart) and focused",
 		"the question on Keep playing: its line, the answers' boxes, the hints (Back, Keep playing)",
-		"the question on Close title: the same, the hint Close",
+		"the question on Close game: the same, the hint Close game",
 	};
 	int seen = 0, swapped = 0, moved = 0;
 	for (unsigned k = 0; k < PSTATES; k++) {
@@ -1277,7 +1352,7 @@ static struct canvas look_canvas(uint32_t *px)
 static struct canvas look_veil(uint32_t *px)
 {
 	struct canvas c = look_canvas(px);
-	const struct cv_rgba veil = hmd_tok(ui_themes[UI_AURORA].deep, 0.72f);
+	const struct cv_rgba veil = hmd_tok(ui_themes[UI_AURORA].deep, HINT_VEIL);
 	memset(px, 0, (size_t)UI_GRID_W * UI_GRID_H * sizeof *px);
 	cv_text_reset(&c);
 	cv_fill(&c, 0, 0, UI_GRID_W, UI_GRID_H, &veil);
@@ -1372,10 +1447,10 @@ static bool look_rail(unsigned ctl)
 static bool look_hints(unsigned ctl)
 {
 	static const struct { unsigned r; int at; bool home; const char *back, *ok; } k[] = {   /* at 1 the rail, 2 the bell */
-		{ HM_ROW_RESUME, 0, false, "Back to the title", "Resume" }, { HM_ROW_CLOSE, 0, false, "Back to the title", "Select" },
+		{ HM_ROW_RESUME, 0, false, "Back to game", "Resume" }, { HM_ROW_CLOSE, 0, false, "Back to game", "Select" },
 		{ HM_ROW_RATE_CAP, 0, false, "Back", "Change" }, { HM_ROW_HUD, 0, false, "Back", "Change" },
-		{ HM_ROW_HUD_POSITION, 0, false, "Back", "Change" }, { HM_ROW_HUD, 1, false, "Back to the title", "Select" },
-		{ HM_ROW_HUD, 2, false, "Back to the title", "Select" }, { HM_ROW_RESUME, 0, true, "Back", "Resume" },
+		{ HM_ROW_HUD_POSITION, 0, false, "Back", "Change" }, { HM_ROW_HUD, 1, false, "Back to game", "Select" },
+		{ HM_ROW_HUD, 2, false, "Back to game", "Select" }, { HM_ROW_RESUME, 0, true, "Back", "Resume" },
 		{ HM_ROW_HUD, 1, true, "Back", "Select" },
 	};
 	bool ok = true;
@@ -1421,6 +1496,205 @@ static bool look_no_source(unsigned ctl)
 	return ok;
 }
 
+/* The veil is deep at 80 %; every resting row of every group, and of the question, has the panel's 1 px line inside its
+ * edge, its glass from the second pixel on; the focused one neither. ctl 1: a row without its edge; 2: the veil at 72 %. */
+static bool look_edges(unsigned ctl)
+{
+	const struct ui_theme *th = &ui_themes[UI_AURORA];
+	const struct ui_tok e[2] = { th->glass, th->line };
+	const struct pcol edge = stack(th, e, 2);
+	static const unsigned first[] = { HM_ROW_RESUME, HM_ROW_RATE_CAP, HM_ROW_HUD, HM_ROWS };       /* the last: the question */
+	bool ok = true;
+	unsigned seen = 0;
+	for (unsigned k = 0; k < 4; k++) {
+		struct home_menu m;
+		uint64_t t = 0;
+		int worst = 0;
+		look_menu(&m, "Sample", k < 3 ? first[k] : HM_ROW_CLOSE, &t);
+		if (k == 3)
+			press(&m, ARIEL_PAD_BUTTON_CROSS, &t);
+		look_draw(&m);
+		ok &= la[0] == premul(th->deep.rgb, ctl == 2 ? 0.72 : 0.80);
+		for (unsigned r = 0; r < (k < 3 ? (unsigned)HM_ROWS : (unsigned)HM_ANSWERS); r++) {
+			if (k < 3 && HM_GROUP_OF(r) != m.group)
+				continue;
+			const int y = k < 3 ? hmd_row_top(&m, r) : hmd_answer_y(r), x = SET_ROWS_X;
+			const bool on = r == (k < 3 ? m.focus : m.answer);
+			if (ctl == 1 && !on)
+				for (int j = y + 30; j < y + 42; j++)
+					la[(size_t)j * UI_GRID_W + (unsigned)x] = la[(size_t)j * UI_GRID_W + (unsigned)x + 1];
+			if (on)
+				ok &= cap_px(la, x, y + 36, &th->focus) && cap_px(la, x + 360, y, &th->focus);
+			else {
+				ok &= px_is(la, UI_GRID_W, x, y + 36, edge.rgb, edge.a, 3, &worst);
+				ok &= px_is(la, UI_GRID_W, x + SET_ROW_W - 1, y + 36, edge.rgb, edge.a, 3, &worst);
+				ok &= px_is(la, UI_GRID_W, x + 360, y + 71, edge.rgb, edge.a, 3, &worst) && cap_px(la, x + 1, y + 36, &th->glass);
+				seen++;
+			}
+		}
+	}
+	return ok && seen == 5;         /* Close game, three of HUD's, Close game's answer */
+}
+
+/* The ring of a row at y: its four straight sides, 4 px each, all in the focus colour. */
+static bool ring_whole(const uint32_t *img, int y)
+{
+	const uint32_t f = premul(ui_themes[UI_AURORA].focus.rgb, 1);
+	const int x0 = SET_ROWS_X, x1 = SET_ROWS_X + SET_ROW_W;
+	bool ok = true;
+	for (int d = 6; d < 10; d++) {
+		for (int x = x0 + 18; x < x1 - 18; x++)
+			ok &= img[(size_t)(y - 1 - d) * UI_GRID_W + (unsigned)x] == f && img[(size_t)(y + 72 + d) * UI_GRID_W + (unsigned)x] == f;
+		for (int j = y + 18; j < y + 54; j++)
+			ok &= img[(size_t)j * UI_GRID_W + (unsigned)(x0 - 1 - d)] == f && img[(size_t)j * UI_GRID_W + (unsigned)(x1 + d)] == f;
+	}
+	return ok;
+}
+
+/* The focus ring is whole on every row of HUD and on both answers (the lists 8 px apart). ctl: the next row painted after
+ * the focused one, as before 2026-12-29. */
+static bool look_ring(unsigned ctl)
+{
+	const struct ui_theme *th = &ui_themes[UI_AURORA];
+	const struct cv_rgba glass = hmd_tok(th->glass, 1.0f), line = hmd_tok(th->line, 1.0f), focus = hmd_tok(th->focus, 1.0f),
+	                     ink = hmd_tok(th->ink, 1.0f), dim = hmd_tok(th->dim, 1.0f), ground = hmd_tok(th->ground, 1.0f);
+	const struct hmd_grid g = { 0, UI_GRID_H };
+	bool ok = true;
+	for (unsigned k = 0; k < 6; k++) {      /* HUD's four rows, the two answers */
+		struct home_menu m;
+		uint64_t t = 0;
+		look_menu(&m, "Sample", k < 4 ? HM_ROW_HUD + k : HM_ROW_CLOSE, &t);
+		if (k >= 4)
+			press(&m, ARIEL_PAD_BUTTON_CROSS, &t);
+		if (k == 5)
+			press(&m, ARIEL_PAD_BUTTON_DOWN, &t);
+		look_draw(&m);
+		const int y = k < 4 ? hmd_row_top(&m, m.focus) : hmd_answer_y(m.answer);
+		struct canvas c = look_canvas(la);
+		if (ctl && k != 3 && k != 5)
+			hmd_row(&c, &g, y + 80, "", NULL, false, &glass, &line, &focus, &ink, &dim, &ground);
+		ok &= ring_whole(la, y);
+	}
+	return ok;
+}
+
+/* The question over the title, over Home from the rows, and direct: a short name whole; a long one the most of it that
+ * fits before "...?"; the panel tells what is lost on both answers. ctl: the whole line cut at its end, as before. */
+static bool look_question(unsigned ctl)
+{
+	const struct cv_rgba ink = hmd_tok(ui_themes[UI_AURORA].ink, 1.0f);
+	bool ok = true;
+	for (unsigned k = 0; k < 12; k++) {
+		const char *const name = k & 1 ? LOOK_LONG : "Lantern of the Quiet Coast";
+		const bool close = k & 2;
+		const unsigned at = k / 4;      /* 0 over the title, 1 over Home, 2 direct */
+		struct home_menu m;
+		uint64_t t = 0;
+		look_menu(&m, name, HM_ROW_CLOSE, &t);
+		if (at) {
+			hm_where_set(&m, HM_OVER_HOME, t);
+			if (at == 2)
+				hm_ask(&m, t += MS);
+			else {
+				hm_home(&m, false, t += MS);
+				press(&m, ARIEL_PAD_BUTTON_DOWN, &t);
+			}
+		}
+		if (at < 2)
+			press(&m, ARIEL_PAD_BUTTON_CROSS, &t);
+		if (close)
+			press(&m, ARIEL_PAD_BUTTON_DOWN, &t);
+		ok &= m.view == HM_ASK && m.direct == (at == 2) && m.answer == (close ? HM_ANS_CLOSE : HM_ANS_KEEP);
+		look_draw(&m);
+		char want[200];
+		size_t n = strlen(name);
+		snprintf(want, sizeof want, "Close %s?", name);
+		while (cv_tw(&lfont, UI_TITLE, want) > 720 - 56) {
+			n--;
+			snprintf(want, sizeof want, ctl ? "Close %.*s..." : "Close %.*s...?", (int)n, name);
+		}
+		ok &= (n < strlen(name)) == (k & 1);
+		struct canvas c = look_veil(lb);
+		cv_text(&c, UI_TITLE, 548, ui_baseline(&lfont, UI_TITLE, 182), want, &ink);
+		ok &= look_same(SET_ROWS_X, SET_ROWS_Y, 1280, SET_ROWS_Y + 56);
+		const struct hmd_grid g = { 0, UI_GRID_H };
+		c = look_veil(lb);
+		hmd_panel(&c, &g, close ? "Close game" : "Keep playing",
+		          close ? "Ends the game. Any progress not saved is lost."
+		          : at ? "The game stays open behind Home. Closing it would lose any progress not saved."
+		               : "Back to the game. Closing it would lose any progress not saved.", &ui_themes[UI_AURORA]);
+		ok &= look_same(SET_PREV_X - 10, SET_PREV_Y - 10, UI_GRID_W, SET_PREV_Y + SET_PREV_H + 10);
+	}
+	return ok;
+}
+
+/* "title" in a string, whatever its case. */
+static bool has_title(const char *s)
+{
+	for (; *s; s++) {
+		unsigned i = 0;
+		while (i < 5 && tolower((unsigned char)s[i]) == "title"[i])
+			i++;
+		if (i == 5)
+			return true;
+	}
+	return false;
+}
+
+/* The menu's own words: the panel of every row, over the title and over Home, word for word, and no "title" in any string
+ * drawn: each row, the rail on each group, the bell, its panel, the question. (The patches' are patches_test's.) ctl: a
+ * name with the word in it, to show that the drawing is what is read. */
+static bool look_words(unsigned ctl)
+{
+	static const char *const note[HM_ROWS] = {
+		[HM_ROW_RESUME] = "Resume|Back to the game. Some games keep running while this menu is open.",
+		[HM_ROW_CLOSE] = "Close game|Ends the game. Any progress not saved is lost.",
+		[HM_ROW_HUD] = "Performance HUD|Shows the frame rate and system readings over the game. Kept for every game until the console restarts.",
+		[HM_ROW_HUD_OPACITY] = "HUD opacity|Lower values show more of the game but are harder to read. Kept for every game.",
+		[HM_ROW_HUD_SIZE] = "HUD size|How large the HUD is over the game. Kept for every game.",
+		[HM_ROW_HUD_POSITION] = "HUD position|The corner of the screen the HUD sits in. Kept for every game.",
+		[HM_ROW_RATE_CAP] = "Frame rate cap|Limits how many frames the game shows each second. A steady lower rate can feel "
+		                    "smoother. Kept for this game.",
+	};
+	bool ok = true;
+	unsigned drawn = 0;
+	for (unsigned home = 0; home < 2; home++)
+		for (unsigned r = 0; r < HM_ROWS; r++)
+			for (unsigned at = 0; at < 6; at++) {   /* the row, the rail, the bell, its panel; the question's answers */
+				struct home_menu m;
+				uint64_t t = 0;
+				if (r == HM_ROW_PATCHES || (at > 3 && r != HM_ROW_CLOSE))
+					continue;
+				look_menu(&m, ctl ? "Title A" : "Sample", r, &t);
+				m.where = home ? HM_OVER_HOME : HM_OVER_TITLE;
+				m.rail = at == 1;
+				m.bell = at == 2;
+				if (at == 3) {
+					m.bell = true;
+					press(&m, ARIEL_PAD_BUTTON_CROSS, &t);
+				}
+				if (at > 3)
+					press(&m, ARIEL_PAD_BUTTON_CROSS, &t);
+				if (at == 5)
+					press(&m, ARIEL_PAD_BUTTON_DOWN, &t);
+				ok &= m.view == (at == 3 ? HM_LIST : at > 3 ? HM_ASK : HM_MENU);
+				nrec = 0;
+				look_draw(&m);
+				char panel[400] = "";
+				for (unsigned i = 0; i < nrec; i++) {
+					ok &= !has_title(rec[i].s);
+					if (rec[i].x == SET_PREV_X + SET_PREV_BORDER + SET_PREV_PAD)
+						snprintf(panel + strlen(panel), sizeof panel - strlen(panel), "%s%.199s",
+						         !panel[0] ? "" : strchr(panel, '|') ? " " : "|", rec[i].s);
+				}
+				drawn += nrec;
+				if (!at)
+					ok &= !strcmp(panel, home && r == HM_ROW_RESUME
+					                     ? "Resume|Back to the game where it was. It stayed open behind Home." : note[r]);
+			}
+	return ok && drawn > 200;
+}
+
 static void look(void)
 {
 	printf("== the approved look (launcher/home_menu_draw.h)\n");
@@ -1434,10 +1708,19 @@ static void look(void)
 		expect(!look_head(1), "control: a long name that is not cut is seen");
 		expect(look_rail(0), "the current group: the quiet fill with the focus in its rows or on the bell, the focus fill in the rail, no row focused then");
 		expect(!look_rail(1), "control: a drawing that does not know where the focus is is seen");
-		expect(look_hints(0), "the hints: Circle Back to the title in Game and the rail, Back in the other rows and over Home; Cross Resume, Change or Select");
+		expect(look_hints(0), "the hints: Circle Back to game in Game and the rail, Back in the other rows and over Home; Cross Resume, Change or Select");
 		expect(!look_hints(1), "control: Back everywhere is seen");
 		expect(look_no_source(0), "no panel has a source line");
 		expect(!look_no_source(1), "control: a source's dot drawn in the panels is seen");
+		expect(look_edges(0), "the veil at 80 %; every resting row, the answers too, has the panel's 1 px edge, the focused one not");
+		expect(!look_edges(1), "control: a resting row without its edge is seen");
+		expect(!look_edges(2), "control: a veil at 72 %, the dialogs', wanted of this menu is seen");
+		expect(look_ring(0), "the focus ring whole on every row of HUD and on both answers");
+		expect(!look_ring(1), "control: the next row painted over the ring's last 2 px is seen");
+		expect(look_question(0), "the question: only the name is cut, the \"?\" stays; both answers' panels tell what is lost");
+		expect(!look_question(1), "control: a line cut at its end, its \"?\" lost, is seen");
+		expect(look_words(0), "every row's panel word for word, and no \"title\" in any string drawn");
+		expect(!look_words(1), "control: the word in a string drawn (the name) is seen");
 	}
 	free(la);
 	free(lb);
@@ -1679,7 +1962,7 @@ int main(int argc, char **argv)
 	expect(!cap_apply(HM_CTL_CAP_NO_PUBLISH), "control: the cap stored but not published into the page is seen");
 	expect(!cap_live(HM_CTL_CAP_NO_LOAD), "control: an opening that does not read the value is seen");
 	expect(!cap_live(HM_CTL_CAP_STORED), "control: the stored value shown though the page holds the live one is seen");
-	expect(!auto_downs(true), "control: the auto script without its Down (Resume, not Close title) is seen");
+	expect(!auto_downs(true), "control: the auto script without its Down (Resume, not Close game) is seen");
 
 	printf("%s %d failure(s)\n", fails ? "[FAIL]" : "[ok]", fails);
 	return fails ? 1 : 0;

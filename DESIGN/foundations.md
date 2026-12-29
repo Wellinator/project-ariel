@@ -236,7 +236,7 @@ the prototype measured in Edge, `shell/design/measure/`).
   wordmark at x 96 with the title's name (Headline) beside it at x 276, the bell at the right; the rail
   (Game, Performance, HUD, Patches: the groups that have a row) at x 96, y 176; the current group's
   rows at x 520; the panel at x 1288; hints at
-  y 964. The ground is the title's own picture under a `deep-trench` veil at 72 %, unblurred;
+  y 964. The ground is the title's own picture under a `deep-trench` veil at 80 %, unblurred;
   no shafts or dust over a title (they belong to the system's own screens).
 
 Spacing is coarse and repeated: 8 px between siblings in a list or pill group, 24 px between

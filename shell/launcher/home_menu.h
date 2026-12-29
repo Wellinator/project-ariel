@@ -10,7 +10,7 @@
  *             "Close <title>?" in place of the rows, DESIGN.md "Home menu"), HM_LIST (the bell's panel, the
  *             notification list: launcher/notif_list.h, sdk/PROPOSAL-notifications.md 6A, step 5)
  *   group     the rows stand in groups (enum hm_group; the author, 2026-12-28), named in a rail at the left: Game (Resume,
- *             Close title), Performance (the frame-rate cap), HUD (its level, opacity, size, position), Patches. A group
+ *             Close game), Performance (the frame-rate cap), HUD (its level, opacity, size, position), Patches. A group
  *             with no row does not exist (hm_group_on). group is the current one, whose rows are shown
  *   rail      the focus is on the group's name in the rail, not in its rows; focus is then the group's first row
  *   rows      HM_ROW_RESUME, HM_ROW_HUD (the performance HUD's level: Off, FPS, FPS + frame time,
@@ -67,16 +67,20 @@
  *             does nothing. Over Home: a press opens the menu, a press with it up dismisses it
  *   The rail  Up / Down move among the groups that exist, their rows shown, stopping at the last; Right or Cross goes
  *             into the group's rows, on the first; Circle closes the menu, as in Game's rows
+ *   L1 / R1   (HM_MENU only; the author, 2026-12-29) the previous / next group that exists, stopping at the ends, as the
+ *             launcher's sections (home.h ui_nav: the shoulder before anything else pressed with it, R1 when both): from
+ *             the rows or the bell its first row, from the rail its name
  *   Up/Down   in the rows (of the group alone) or the answers: move the focus, stopping at the ends
  *   Left/Right on the HUD row: the level down / up, stopping at Off and Graph; on the opacity row: a
  *             step down / up, stopping at 20 and 100 %; on the size row: smaller / larger, stopping at Small and
  *             Large; on the position row: the previous / next corner (Top left, Top right, Bottom left, Bottom
  *             right), stopping at the ends; on the frame-rate cap row: the value down / up, stopping at Off and
  *             at the last (every 3rd vblank); at an end nothing, never the rail. Left on a row with no value (Resume,
- *             Close title, a category of Patches): the rail, on the group
+ *             Close game, a category of Patches): the rail, on the group
  *   Patches   one category: its patches are the group's rows, by launcher/patches.h's rules as in HM_PATCHES (left /
  *             right, Cross the next value, the right stick the note: hm_stick). More: Cross on a category opens
- *             HM_PATCHES on it in its own list of them; back from there, the row of the category it was left on
+ *             HM_PATCHES on its first patch (the author, 2026-12-29); back there goes to the categories, and from them to
+ *             the row of the category it was left on
  *   The patches change or go while the menu is up (hm_patches_load, or an input's own look; hm_pt_settle): the focus
  *             stays on its patch or category, by name, on the patch's category when several take the one's place, else
  *             on the first; Game's Resume when none is left. When what had the focus is gone, no input acts until the
@@ -96,12 +100,12 @@
  *             (Small wraps to Large). Position: the next corner (Bottom right wraps to Top left). Frame rate cap: the
  *             next value (the last wraps to Off); its event HM_EV_RATE_CAP is the launcher's cue to store the value
  *             for the title and publish it into the running title's page (hm_rate_cap_apply: at its next flip,
- *             4A). Close title: the
+ *             4A). Close game: the
  *             question. In the question: Keep playing
  *             closes it (over the title the title comes back; over Home, Home stays and the title
- *             is kept open); Close title closes the menu and asks the launcher to close the title
+ *             is kept open); Close game closes the menu and asks the launcher to close the title
  *   Circle    Game's rows and the rail: closes the menu (over the title Resume, over Home a dismissal). Another group's
- *             rows: the rail, on that group. The question: back to Game's rows, Close title focused; a direct
+ *             rows: the rail, on that group. The question: back to Game's rows, Close game focused; a direct
  *             question (Options): dismissed
  *   Options   hm_ask(), called by the launcher for Options on the open title's tile over Home:
  *             the question at once, Keep playing focused (3A as amended 2026-11-18)
@@ -135,7 +139,9 @@
  * HM_CTL_LEFT_LEAK (Left at a value's first goes to the rail), HM_CTL_BELL_RESUME (Down from the bell always Game's
  * Resume), HM_CTL_ASK_RESUME (Circle in the question: Resume). Of patches_test: HM_CTL_CAT_FIRST (back from HM_PATCHES
  * always the first category), HM_CTL_ONE_SCREEN (Cross with one category opens HM_PATCHES), HM_CTL_NOT_LOST (one
- * category become several: the press meant for the patch acts).
+ * category become several: the press meant for the patch acts), HM_CTL_SAVE_SCREEN (only HM_PATCHES counts as the
+ * place where a patch changes: one category's choices not saved on leaving), HM_CTL_CAT_NAME (a category opens on its
+ * name, not on its first patch). Of menu_test: HM_CTL_SHOULDER_WRAP (L1 / R1 past the last group go round).
  */
 #ifndef ARIEL_LAUNCHER_HOME_MENU_H
 #define ARIEL_LAUNCHER_HOME_MENU_H
@@ -185,7 +191,8 @@ enum { HM_CTL_ASK_ANY = 1u << 0, HM_CTL_LEVEL = 1u << 1, HM_CTL_NO_FLAG = 1u << 
        HM_CTL_CAP_NO_PUBLISH = 1u << 11, HM_CTL_CAP_NO_LOAD = 1u << 12, HM_CTL_CAP_STORED = 1u << 13,
        HM_CTL_ALL_GROUPS = 1u << 14, HM_CTL_OPEN_KEEP = 1u << 15, HM_CTL_RAIL_WRAP = 1u << 16, HM_CTL_LEFT_LEAK = 1u << 17,
        HM_CTL_BELL_RESUME = 1u << 18, HM_CTL_ASK_RESUME = 1u << 19, HM_CTL_CAT_FIRST = 1u << 20,
-       HM_CTL_ONE_SCREEN = 1u << 21, HM_CTL_NOT_LOST = 1u << 22 };
+       HM_CTL_ONE_SCREEN = 1u << 21, HM_CTL_NOT_LOST = 1u << 22,
+       HM_CTL_SAVE_SCREEN = 1u << 23, HM_CTL_CAT_NAME = 1u << 24, HM_CTL_SHOULDER_WRAP = 1u << 25 };
 
 /* The left stick as D-pad bits (ARIEL_PAD_BUTTON_LEFT / RIGHT / UP / DOWN, at most one): *held is
  * the direction the stick holds, kept by the caller across states (0 at rest). Pushed: beyond
@@ -281,7 +288,7 @@ static inline bool hm_pt_on(const struct home_menu *m)
  * saves the choices when this ends, and the right stick reads the note while it holds). */
 static inline bool hm_patches_up(const struct home_menu *m)
 {
-	return hm_pt_on(m) && (m->view == HM_PATCHES || m->pt->ncat < 2);
+	return hm_pt_on(m) && (m->view == HM_PATCHES || (m->pt->ncat < 2 && !(m->ctl & HM_CTL_SAVE_SCREEN)));
 }
 
 /* Group g current, the focus on its first row (rail: on its name). */
@@ -511,8 +518,12 @@ static inline enum hm_event hm_pt_buttons(struct home_menu *m, uint32_t buttons,
 	const int dy = k & ARIEL_PAD_BUTTON_UP ? -1 : k & ARIEL_PAD_BUTTON_DOWN ? 1 : 0;
 	const bool cross = k & ARIEL_PAD_BUTTON_CROSS, circle = k & ARIEL_PAD_BUTTON_CIRCLE, menu = m->view == HM_MENU;
 	if (menu && !circle && !dy && (p->rail || (cross && (m->ctl & HM_CTL_ONE_SCREEN)))) {  /* a category's row */
-		if (cross) {
+		if (cross) {                    /* the screen, on the category's first patch */
 			m->rep_dir = 0;
+			p->line = 0;
+			if (!(m->ctl & HM_CTL_CAT_NAME))
+				patches_focus(p, false, p->cat0[p->cat]);
+			m->ptv = p->v;
 			return hm_set_view(m, HM_PATCHES, now, HM_EV_FOCUS);
 		}
 		if (dx < 0)
@@ -544,6 +555,25 @@ static inline enum hm_event hm_pt_buttons(struct home_menu *m, uint32_t buttons,
 	return e != PTN_NONE || fresh ? HM_EV_FOCUS : HM_EV_NONE;
 }
 
+/* L1 / R1 in HM_MENU: the group that exists before / after the current one; at the end nothing. */
+static inline enum hm_event hm_shoulder(struct home_menu *m, bool next)
+{
+	const bool wrap = m->ctl & HM_CTL_SHOULDER_WRAP;
+	for (unsigned k = 1; k < HM_GROUPS; k++) {
+		const int g = (int)m->group + (next ? (int)k : -(int)k);
+		if ((g < 0 || g >= HM_GROUPS) && !wrap)
+			return HM_EV_NONE;
+		const unsigned to = (unsigned)(g + HM_GROUPS) % HM_GROUPS;
+		if (hm_group_on(m, to)) {
+			const bool rail = m->rail && !m->bell;
+			m->bell = false;
+			hm_group_set(m, to, rail);
+			return HM_EV_FOCUS;
+		}
+	}
+	return HM_EV_NONE;
+}
+
 /* The pad's buttons word now (ARIEL_PAD_BUTTON_*): one step of the rules on its presses. Called
  * with every state read, the menu up or not (so the edges start from what was held at opening). */
 static inline enum hm_event hm_buttons(struct home_menu *m, uint32_t buttons, uint64_t now)
@@ -556,9 +586,12 @@ static inline enum hm_event hm_buttons(struct home_menu *m, uint32_t buttons, ui
 		if (fresh)
 			hm_pt_settle(m);
 	}
+	const enum hm_event none = fresh ? HM_EV_FOCUS : HM_EV_NONE;
+	const uint32_t sh = press & (ARIEL_PAD_BUTTON_L1 | ARIEL_PAD_BUTTON_R1);
+	if (sh && m->view == HM_MENU && !(m->pt && m->pt->lost && !(m->pt->ctl & PTC_GONE)))    /* lost: as every input below */
+		return hm_shoulder(m, sh & ARIEL_PAD_BUTTON_R1) != HM_EV_NONE ? HM_EV_FOCUS : none;
 	if (hm_pt_on(m))
 		return hm_pt_buttons(m, buttons, press, fresh, now);
-	const enum hm_event none = fresh ? HM_EV_FOCUS : HM_EV_NONE;
 	if (m->view == HM_CLOSED || !press)
 		return none;
 	if (m->pt && m->pt->lost && !(m->pt->ctl & PTC_GONE))   /* the focus fell back from Patches, not drawn yet */

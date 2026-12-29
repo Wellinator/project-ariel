@@ -33,27 +33,29 @@
  *
  * The drawing (2026-11-19, step (i)): Settings' three columns over the title, at Settings' own
  * sizes (launcher/layout.h SET_*, the same constants launcher/home.h settings_scene draws with):
- *   - the veil: deep at 72 % over the whole screen (.hmenu .veil);
+ *   - the veil: deep at 80 % over the whole screen (HMD_VEIL, .hmenu .veil; the author, 2026-12-29: the rail's dim words
+ *     over a white picture; the dialogs' veils stay at 72 %, msg_draw.h, save_draw.h);
  *   - the wordmark at (96, 52) (.brand; launcher/brand.h, baked on the CPU with the atlas's 4 x 4
  *     samples) and the title's name at (276, 46) in Headline, ink, on the wordmark's line, cut 24 px before the bell
  *     (.hm-name; the look of the head, the rail and the groups: the author, 2026-12-29);
  *   - the rail with the menu's groups that exist (hm_group_names, 8 apart; the author, 2026-12-28): the current one in
  *     the line token and ink, in the focus colour when the focus is on it, the others in dim; the rows' glass at 70 %
  *     while the focus is in the rail (.srows.unfocused);
- *   - the current group's rows from (520, 176), 720 x 72, radius 18, glass, 8 apart, Close title 24 further
+ *   - the current group's rows from (520, 176), 720 x 72, radius 18, glass with the panel's 1 px line edge, 8 apart, Close game 24 further
  *     (.srow.apart), of: Resume, Performance HUD (its level as the value), HUD opacity (its step, "80 %";
  *     added 2026-12-18, the author), HUD size ("Medium") and HUD position ("Top left"; both added
  *     2026-12-19, the author), Frame rate cap ("Off", "30 fps", "20 fps" at 60 Hz: launcher/rate_cap_text.h
- *     from the mode's refresh, mode_hz; added 2026-12-19, the author; only when the row exists, hm_row_on), Close title ("Asks first");
- *     the focused row in the focus colour with the ground's ink and the ring (outline 4 px, 6 px
- *     out: radius 28 outside, 24 inside);
- *   - the question in place of the rows (.hm-q: Title at (548, 182)), then Keep playing and Close
- *     title from y 244;
+ *     from the mode's refresh, mode_hz; added 2026-12-19, the author; only when the row exists, hm_row_on), Close game ("Asks first");
+ *     the focused row in the focus colour with the ground's ink, no edge, and the ring (outline 4 px, 6 px
+ *     out: radius 28 outside, 24 inside), drawn after the others: it reaches 2 px into the next row;
+ *   - the question in place of the rows (.hm-q: Title at (548, 182); a long name is cut, never the "?": hmd_question), then
+ *     Keep playing and Close game from y 244;
  *   - the panel at (1288, 176), 536 x 640, radius 28, glass with a 1 px line edge: the focused
- *     row's name in Title (the group's first row while the focus is in the rail), what it does in Label dim. No source
- *     line (the approved look, 2026-12-29);
+ *     row's name in Title (the group's first row while the focus is in the rail; for Patches the group itself), what it does in
+ *     Label dim. No source line (the approved look, 2026-12-29);
  *   - the hint row at y 964, right-aligned at 1824: Back, then the confirm action, in the
- *     launcher's prompts (a 48 px disc in glass-strong with a 1 px line ring, the button's shape).
+ *     launcher's prompts (a 48 px disc in glass-strong with a 1 px line ring, the button's shape). L1 / R1 have no hint: the
+ *     launcher's screens draw none for them (home.h bar_hint_verb).
  *   The frame-rate cap's labels need the mode's refresh: home_menu_draw_hz() (the launcher's, set before the
  *   drawing thread starts; 0 not known: 60 Hz's labels). Its panel says what the row does, not the Options menu's
  *   warning (the author, 2026-12-19: the note is the Options foot's only).
@@ -108,28 +110,30 @@
 #define HMD_PREV_R      28.0f   /* .sprev: border-radius var(--r-ring) 28px */
 #define HMD_VAL_GAP     12      /* .srow .v: gap 12px, a category's count and its chevron */
 #define HMD_NOTE_MAX    8
+#define HMD_VEIL        0.80f   /* .hmenu .veil */
 
 static const char HMD_ASKS[] = "Asks first";
 
-/* What each row does (the panel's Label text; home.html HM[0] for Resume and Close title). */
+/* What each row does (the panel's Label text; home.html HM). The words are the player's: "game", where the constants
+ * shared with other screens say "title" (the author, 2026-12-29; menu_test: no "title" in what is drawn). HM_ROW_PATCHES:
+ * the group's, with the focus on its name in the rail. */
 static const char *const hmd_notes[HM_ROWS] = {
-	"Back to the title where it is. It kept running behind this menu; the system tells it the menu is over it, "
-	"and the title decides whether to pause.",
-	"The frame rate over the title, in the corner HUD position sets: Off, FPS, FPS + frame time, or Graph. Left "
-	"and right change it; the next titles keep it.",
-	"How solid the HUD is over the title, from 100 % down to 20 %; the low steps let the picture show through and "
-	"are hard to read over a bright scene. Left and right change it; the next titles keep it.",
-	"How large the HUD is over the title: Large, Medium or Small, each with its own type. Left and right change it; "
-	"the next titles keep it.",
-	"Which corner of the screen the HUD sits in: top left, top right, bottom left or bottom right. Left and right "
-	"change it; the next titles keep it.",
-	"The most pictures a second this title shows: Off, or one every second or third refresh of the screen. It "
-	"changes at the title's next picture. Left and right change it; this title keeps it.",
-	PATCH_NOTE " The same as in its page's Options.",
-	"Ends the title. What it has not saved is lost: saving is the title's own job.",
+	"Back to the game. Some games keep running while this menu is open.",
+	"Shows the frame rate and system readings over the game. Kept for every game until the console restarts.",
+	"Lower values show more of the game but are harder to read. Kept for every game.",
+	"How large the HUD is over the game. Kept for every game.",
+	"The corner of the screen the HUD sits in. Kept for every game.",
+	"Limits how many frames the game shows each second. A steady lower rate can feel smoother. Kept for this game.",
+	"Optional changes tested for this game: more speed, or another picture.",
+	"Ends the game. Any progress not saved is lost.",
 };
+#define HMD_RESUME_HOME "Back to the game where it was. It stayed open behind Home."
+/* The question's panel on Keep playing (Close game's is its row's): over the title, over Home */
+#define HMD_KEEP        "Back to the game. Closing it would lose any progress not saved."
+#define HMD_KEEP_HOME   "The game stays open behind Home. Closing it would lose any progress not saved."
+#define HMD_CLOSE       "Close game"
 static const char *const hmd_row_names[HM_ROWS] = { "Resume", "Performance HUD", HUDO_LABEL, HUDS_LABEL, HUDP_LABEL,
-                                                      RCAP_LABEL, PATCH_LABEL, "Close title" };
+                                                      RCAP_LABEL, PATCH_LABEL, HMD_CLOSE };
 /* The focused bell's panel (Ariel's words) */
 #define HMD_BELL_NOTE   "The system's notifications, the newest first, with Do Not Disturb at their head. Select opens " \
 	"them: open one, delete it with Square, or all of them from Options. The number counts those not seen yet."
@@ -138,7 +142,7 @@ static const char *const hmd_row_names[HM_ROWS] = { "Resume", "Performance HUD",
  * once it knows its mode, before the HUD's thread draws (a plain value, written before that thread starts). */
 static double hmd_mode_hz;
 static inline void home_menu_draw_hz(double hz) { hmd_mode_hz = hz; }
-static const char *const hmd_answers[HM_ANSWERS] = { "Keep playing", "Close title" };
+static const char *const hmd_answers[HM_ANSWERS] = { "Keep playing", HMD_CLOSE };
 
 static inline struct cv_rgba hmd_tok(struct ui_tok t, float a)
 {
@@ -202,6 +206,14 @@ static inline void hmd_fit(const struct ui_font *f, unsigned st, const char *s, 
 	}
 }
 
+/* "Close <name>?" of at most max_w px: only the name is cut, so it always ends in "?". */
+static inline void hmd_question(const struct ui_font *f, const char *name, int max_w, char *out, size_t n)
+{
+	char s[256];
+	hmd_fit(f, UI_TITLE, name, max_w - cv_tw(f, UI_TITLE, "Close ") - cv_tw(f, UI_TITLE, "?"), s, sizeof s);
+	snprintf(out, n, "Close %s?", s);
+}
+
 /* s broken into lines of at most max_w px at spaces (launcher/home.h notice_wrap's rule). */
 static inline unsigned hmd_wrap(const struct ui_font *f, unsigned st, const char *s, int max_w, char out[][200],
                                 unsigned max_lines)
@@ -252,14 +264,15 @@ static inline void hmd_brand(struct canvas *c, const struct hmd_grid *g, const s
 	free(bake);
 }
 
-/* A row at grid y: label left, value right (NULL: none), the focus fill and ring when on. */
+/* A row at grid y: label left, value right (NULL: none); on: the focus fill and ring, else the glass with the 1 px line
+ * edge. A list draws its focused row last: the ring's outer 2 px lie on the next row. */
 static inline void hmd_row(struct canvas *c, const struct hmd_grid *g, int y, const char *label, const char *value,
-                           bool on, const struct cv_rgba *glass, const struct cv_rgba *focus,
-                           const struct cv_rgba *ink, const struct cv_rgba *dim, const struct cv_rgba *ground)
+                           bool on, const struct cv_rgba *glass, const struct cv_rgba *line,
+                           const struct cv_rgba *focus, const struct cv_rgba *ink, const struct cv_rgba *dim, const struct cv_rgba *ground)
 {
 	const struct ui_font *f = c->font;
 	const int row_h = 2 * SET_ROW_PAD_Y + (int)ui_styles[UI_BODY].line;
-	hmd_box(c, g, SET_ROWS_X, y, SET_ROW_W, row_h, HMD_ROW_R, on ? focus : glass, NULL);
+	hmd_box(c, g, SET_ROWS_X, y, SET_ROW_W, row_h, HMD_ROW_R, on ? focus : glass, on ? NULL : line);
 	if (on)
 		hmd_ring(c, g, SET_ROWS_X, y, SET_ROW_W, row_h, focus);
 	const int base = hmd_s(g, ui_baseline(f, UI_BODY, y + SET_ROW_PAD_Y));
@@ -283,7 +296,7 @@ static inline int hmd_row_top(const struct home_menu *m, unsigned i)
 	return SET_ROWS_Y + (int)k * (row_h + SET_GAP) + (i == HM_ROW_CLOSE ? HMD_APART : 0);
 }
 
-/* Row i's value (NULL: none): the HUD's level, opacity, size and corner, the frame-rate cap, Close title's "Asks
+/* Row i's value (NULL: none): the HUD's level, opacity, size and corner, the frame-rate cap, Close game's "Asks
  * first". buf holds the formatted ones. */
 static inline const char *hmd_row_value(const struct home_menu *m, unsigned i, char *buf, size_t n)
 {
@@ -343,12 +356,12 @@ static inline void hmd_hint_verbs(const struct home_menu *m, struct hmd_hint hs[
 	hs[0] = (struct hmd_hint){ PROMPT_BACK, "Back" };
 	hs[1] = (struct hmd_hint){ PROMPT_OK, "Select" };
 	if (m->view == HM_ASK) {
-		hs[1].verb = m->answer == HM_ANS_KEEP ? "Keep playing" : "Close";
+		hs[1].verb = m->answer == HM_ANS_KEEP ? "Keep playing" : HMD_CLOSE;
 		return;
 	}
 	const unsigned fr = m->focus < HM_ROWS ? m->focus : 0;
 	if (home || m->bell || m->rail || m->group == HM_GROUP_GAME)
-		hs[0].verb = home ? "Back" : "Back to the title";
+		hs[0].verb = home ? "Back" : "Back to game";
 	if (m->bell || m->rail) {
 		hs[1].verb = "Select";
 		return;
@@ -541,8 +554,12 @@ static inline void hmd_patches(struct canvas *c, const struct hmd_grid *g, const
 	if (v->headed)
 		cv_text(c, UI_TITLE, hmd_x(g, SET_ROWS_X + SET_ROW_PAD_X),
 		        hmd_s(g, ui_baseline(f, UI_TITLE, SET_ROWS_Y + PTG_HEAD_PAD - v->scroll)), PATCH_LABEL, &ink);
-	for (unsigned k = 0; k < v->nr; k++)
-		hmd_row(c, g, pt_row_y(v, k), v->r[k].name, v->r[k].val, v->r[k].on && !off, &rest, &focus, &ink, &dim, &ground);
+	for (unsigned k = 0; k < 2 * v->nr; k++) {      /* twice: the focused one last */
+		const unsigned i = k % v->nr;
+		const bool on = v->r[i].on && !off;
+		if (on == (k >= v->nr))
+			hmd_row(c, g, pt_row_y(v, i), v->r[i].name, v->r[i].val, on, &rest, &line, &focus, &ink, &dim, &ground);
+	}
 	hmd_list_fade(c, g, rx, rw, k1, v->less, v->more);
 	if (off)
 		return;
@@ -571,19 +588,22 @@ static inline void hmd_pt_cats(struct canvas *c, const struct hmd_grid *g, const
 {
 	const struct cv_rgba glass = hmd_tok(th->glass, rail ? SET_UNFOCUSED / 100.0f : 1.0f), ink = hmd_tok(th->ink, 1.0f),
 	                     dim = hmd_tok(th->dim, 1.0f), ground = hmd_tok(th->ground, 1.0f),
-	                     focus = hmd_tok(th->has_focus ? th->focus : th->ink, 1.0f);
+	                     line = hmd_tok(th->line, 1.0f), focus = hmd_tok(th->has_focus ? th->focus : th->ink, 1.0f);
 	const int rx = SET_ROWS_X - PTG_BOX_PAD, rw = SET_ROW_W + 2 * PTG_BOX_PAD, chev = PS_CHEV_R_PX + HMD_VAL_GAP;
 	const int right = hmd_x(g, SET_ROWS_X + SET_ROW_W - SET_ROW_PAD_X);
 	uint32_t *k0 = hmd_list_keep(c, g, rx, rw);
-	for (unsigned k = 0; k < v->ng; k++) {
+	for (unsigned i = 0; i < 2 * v->ng; i++) {      /* twice: the focused one last */
+		const unsigned k = i % v->ng;
 		const int y = pt_grow_y(v, k), base = hmd_s(g, ui_baseline(c->font, UI_BODY, y + SET_ROW_PAD_Y));
 		const bool on = v->g[k].cur && !off;
+		if (on != (i >= v->ng))
+			continue;
 		char num[16], name[256];
 		snprintf(num, sizeof num, "%u", v->g[k].n);
 		const int nx = right - hmd_s(g, chev) - cv_tw(c->font, UI_BODY, num);
 		hmd_fit(c->font, UI_BODY, v->g[k].name, nx - hmd_x(g, SET_ROWS_X + SET_ROW_PAD_X) - hmd_s(g, SET_ROW_VGAP), name,
 		        sizeof name);
-		hmd_row(c, g, y, name, NULL, on, &glass, &focus, &ink, &dim, &ground);
+		hmd_row(c, g, y, name, NULL, on, &glass, &line, &focus, &ink, &dim, &ground);
 		cv_text(c, UI_BODY, nx, base, num, on ? &ground : &dim);
 		hmd_ps(c, g, PS_CHEV_R, right - hmd_s(g, PS_CHEV_R_PX), hmd_s(g, y + (pt_row_h() - PS_CHEV_R_PX) / 2),
 		       on ? &ground : &dim);
@@ -686,7 +706,7 @@ static inline uint64_t home_menu_draw(struct canvas *c, const struct home_menu *
 		return 0;
 	const struct ui_font *f = c->font;
 	const struct hmd_grid g = hmd_grid_of(c->w, c->h);
-	const struct cv_rgba veil = hmd_tok(th->deep, 0.72f), ink = hmd_tok(th->ink, 1.0f), dim = hmd_tok(th->dim, 1.0f),
+	const struct cv_rgba veil = hmd_tok(th->deep, HMD_VEIL), ink = hmd_tok(th->ink, 1.0f), dim = hmd_tok(th->dim, 1.0f),
 	                     glass = hmd_tok(th->glass, 1.0f), line = hmd_tok(th->line, 1.0f),
 	                     ground = hmd_tok(th->ground, 1.0f),
 	                     focus = hmd_tok(th->has_focus ? th->focus : th->ink, 1.0f);
@@ -737,38 +757,43 @@ static inline uint64_t home_menu_draw(struct canvas *c, const struct home_menu *
 	} else if (pt)
 		hmd_pt_cats(c, &g, &m->ptv, th, !rows_on, on_rail);
 	else if (m->view == HM_ASK) {
-		snprintf(s, sizeof s, "Close %s?", m->title);
-		char q[256];
-		hmd_fit(f, UI_TITLE, s, hmd_s(&g, SET_ROW_W - 2 * SET_ROW_PAD_X), q, sizeof q);
+		char q[288];
+		hmd_question(f, m->title, hmd_s(&g, SET_ROW_W - 2 * SET_ROW_PAD_X), q, sizeof q);
 		cv_text(c, UI_TITLE, hmd_x(&g, SET_ROWS_X + SET_ROW_PAD_X), hmd_s(&g, ui_baseline(f, UI_TITLE, hmd_q_top())), q,
 		        &ink);
-		for (unsigned i = 0; i < HM_ANSWERS; i++)
-			hmd_row(c, &g, hmd_answer_y(i), hmd_answers[i], NULL, i == m->answer, &glass, &focus, &ink, &dim, &ground);
+		for (unsigned k = 0; k < 2 * HM_ANSWERS; k++) { /* twice: the focused one last */
+			const unsigned i = k % HM_ANSWERS;
+			if ((i == m->answer) == (k >= HM_ANSWERS))
+				hmd_row(c, &g, hmd_answer_y(i), hmd_answers[i], NULL, i == m->answer, &glass, &line, &focus, &ink, &dim,
+				        &ground);
+		}
 	} else {
 		const struct cv_rgba rest = hmd_tok(th->glass, on_rail ? SET_UNFOCUSED / 100.0f : 1.0f);
-		for (unsigned i = 0; i < HM_ROWS; i++) {
-			if (HM_GROUP_OF(i) != m->group || !hm_row_on(m, i))
+		for (unsigned k = 0; k < 2 * HM_ROWS; k++) {    /* twice: the focused one last */
+			const unsigned i = k % HM_ROWS;
+			const bool on = i == m->focus && rows_on;
+			if (HM_GROUP_OF(i) != m->group || !hm_row_on(m, i) || on != (k >= HM_ROWS))
 				continue;
 			char v[32];
-			hmd_row(c, &g, hmd_row_top(m, i), hmd_row_names[i], hmd_row_value(m, i, v, sizeof v),
-			        i == m->focus && rows_on, &rest, &focus, &ink, &dim, &ground);
+			hmd_row(c, &g, hmd_row_top(m, i), hmd_row_names[i], hmd_row_value(m, i, v, sizeof v), on, &rest, &line, &focus,
+			        &ink, &dim, &ground);
 		}
 	}
-	/* the panel: what has the focus; the rail's, the first row */
+	/* the panel: what has the focus; the rail's, the first row, or the Patches group itself */
 	if (on_bell)
 		hmd_panel(c, &g, NLP_BELL_NAME, HMD_BELL_NOTE, th);
+	else if (pt && on_rail)
+		hmd_panel(c, &g, PATCH_LABEL, hmd_notes[HM_ROW_PATCHES], th);
 	else if (pt)
 		hmd_pt_panel(c, &g, &m->ptv, th);
 	else if (m->view == HM_ASK) {
 		const bool keep = m->answer == HM_ANS_KEEP;
 		hmd_panel(c, &g, hmd_answers[keep ? HM_ANS_KEEP : HM_ANS_CLOSE],
-		          keep ? (home ? "The title stays open behind Home, nothing closed." : "Back to the title, nothing closed.")
-		               : hmd_notes[HM_ROW_CLOSE], th);
+		          keep ? (home ? HMD_KEEP_HOME : HMD_KEEP) : hmd_notes[HM_ROW_CLOSE], th);
 	} else {
 		const unsigned fr = m->focus < HM_ROWS && hm_row_on(m, m->focus) ? m->focus : 0;
 		hmd_panel(c, &g, hmd_row_names[fr],
-		          fr == HM_ROW_RESUME && home ? "Back to the title where it was. It stayed open behind Home."
-		                                      : hmd_notes[fr], th);
+		          fr == HM_ROW_RESUME && home ? HMD_RESUME_HOME : hmd_notes[fr], th);
 	}
 	struct hmd_hint hs[HMD_NHINTS];
 	hmd_hint_verbs(m, hs);

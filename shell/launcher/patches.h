@@ -18,7 +18,8 @@
  *                    drew is on the screen
  *   patches_handed(), patches_drawn()   the same where another thread draws (the HUD's, over a title): a state handed to
  *                    it with this number; the last number it drew. The focus is lost until a state handed since is drawn
- *   patches_open()   the screen opened: the categories focused when there are two or more, else the first row
+ *   patches_open()   the screen opened: the categories focused when there are two or more, else the first row (the Home
+ *                    menu then puts it on a category's first patch: home_menu.h)
  *   patches_nav()    one input: PTN_LEAVE is the caller's cue to close the screen
  *   patches_stick()  one turn of the right stick, every turn: a long note moves by whole lines
  *   patches_view()   what the screen shows now (p->v): only what is in view, already cut and wrapped, so both
@@ -140,7 +141,8 @@ struct patches {
 	const struct ui_font *f;        /* the launcher's atlas and the grid's lines it was made for: set once */
 	unsigned h;
 	const struct patch_src *src;
-	bool from_page;                 /* the title page's: every change there counts from the next start (the contract) */
+	bool from_page;                 /* the title page's: every change there counts from the next start (the contract), and its
+	                                 * sentences say "title"; the Home menu's say "game" (the author, 2026-12-29) */
 	char id[64], at_id[64], at_cat[64];     /* the title; the focused row's id and category (the source's strings do not last) */
 	unsigned src_gen;               /* the source's, as last read */
 	unsigned n, ncat;
@@ -352,6 +354,7 @@ static inline void pt_panel(struct patches *p, const struct patch_row *r, unsign
 	v->nfact = v->nsay = 0;
 	if (!p->rail) {
 		char a[64], b[64], say[200];
+		const char *const it = p->from_page ? "title" : "game";
 		v->fact[v->nfact].key = r->range ? "Range" : "Choice";
 		if (r->range) {
 			p->src->value(p->src->ctx, p->id, i, 0, a, sizeof a);
@@ -375,12 +378,13 @@ static inline void pt_panel(struct patches *p, const struct patch_row *r, unsign
 		else if (r->unsaved)
 			snprintf(say, sizeof say, "The last changes could not be saved. They are kept until the console restarts.");
 		else if (patch_failed(r))
-			snprintf(say, sizeof say, "Not applied at the last start%s. The title ran without it.",
-			         r->why == PATCH_WHY_FILES ? ": it does not fit this title's files"
-			         : r->why == PATCH_WHY_BOTH ? ": another patch changes the same thing" : "");
+			snprintf(say, sizeof say, "Not applied at the last start%s%s%s. The %s ran without it.",
+			         r->why == PATCH_WHY_FILES ? ": it does not fit this " : r->why == PATCH_WHY_BOTH ? ": another patch changes the same thing" : "",
+			         r->why == PATCH_WHY_FILES ? it : "", r->why == PATCH_WHY_FILES ? "'s files" : "", it);
+		else if (r->live && r->run >= 0 && (!p->from_page || (p->ctl & PTC_LIVE)))
+			snprintf(say, sizeof say, "A change counts at once.");
 		else
-			snprintf(say, sizeof say, "%s", r->live && r->run >= 0 && (!p->from_page || (p->ctl & PTC_LIVE)) ? "A change counts at once."
-			                                                      : "A change counts from the title's next start.");
+			snprintf(say, sizeof say, "A change counts from the %s's next start.", it);
 		v->nsay = pt_wrap(p->f, UI_LABEL, say, w, 0, PTV_SAY, v->say);
 		v->nsay = v->nsay < PTV_SAY ? v->nsay : PTV_SAY;
 		v->say_y = foot - (int)v->nsay * line;

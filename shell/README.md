@@ -320,12 +320,11 @@ it showed last and checks the scanout, and prints the time from the title's end 
   thread draws the menu (`home_menu_draw`, canvas 8-bit mode) into a full-screen layer in system
   memory and writes it into the shown buffer, the HUD composed under it (menu + HUD x (1 - menu
   alpha)), on every HUD drawing while the menu is up; closing draws the layer once more,
-  transparent. Close title after its question calls `title_close()`; the HUD level chosen is kept
-  for the next titles. `--auto-home` presses Home, then presses Down to Close title, Cross, Down,
-  Cross (Close title); since 2026-12-19 the Downs are counted from the rows that exist
-  (`home_menu.h` `hm_rows_between`: six with the frame-rate cap row, five without), 0.25 s apart,
-  then the rest 0.5 s apart (before, two fixed Downs, which stopped reaching Close title once the
-  HUD rows came). Printed: `[menu] opened / HUD level / asks / Close title at T s`,
+  transparent. Close game after its question calls `title_close()`; the HUD level chosen is kept
+  for the next titles. `--auto-home` presses Home, then presses Down (0.5 s after the opening), Cross
+  (2.5 s: the question), Down (3.0 s) and Cross (3.5 s: Close game). One Down is enough whatever rows exist:
+  Close game is the other row of the Game group, where the menu opens (2026-12-29; `auto_menu` in `launcher.c`,
+  a static assertion on the order). Printed: `[menu] opened / HUD level / asks / Close title at T s`,
   `[hud] the Home menu drawn N times, the longest drawing and writing of the screen X ms`.
   `hud_test`: six steps over a 1920 x 1080 stand-in screen, every pixel against the menu drawn
   alone with the ring's HUD under it (composition computed in doubles); controls: the HUD copied
@@ -4707,26 +4706,32 @@ closes the page's screen, and that turn's input does nothing. In the Home menu a
 the loss was found, or pressed in that turn, is pressed again to count: it was meant for the old focus. On the page a change always counts
 from the next start, also for a patch that the Home menu can change at once.
 
-`patches_test` (from `shell/`): 26 checks, 26 controls; `--png DIR` writes the Home menu's previews.
+`patches_test` (from `shell/`): 30 checks, 31 controls; `--png DIR` writes the Home menu's previews.
 `make -C shell check-patches-tune`: the screen over the real functions, option file and choices' file, 10 controls. Its
 launcher hooks (the page's look, the pop-ups) are only compiled, not judged by a test. Not run on the board:
 the stick's speed and the drawing's cost over a running title.
 
 ### The Home menu's groups (2026-12-29, the look approved by the author)
 
-The rows of the Home menu over a title stand in groups, named in the rail: Game (Resume, Close title), Performance (the
+The rows of the Home menu over a title stand in groups, named in the rail: Game (Resume, Close game), Performance (the
 frame rate cap), HUD (level, opacity, size, position), Patches. A group with no row is not there. The look is
 `DESIGN/overlays.md` "Home menu"; the prototype's own menu (`design/home.html`) is the approved one.
 
 - **The rules** (`launcher/home_menu.h`): `group`, `rail` (the focus on the group's name), `HM_GROUP_OF`, `hm_group_on`.
   Every opening is on Resume in Game. With one category of patches they are the Patches group's rows; with more, each
-  category is a row (`patches.h` `patch_view.g`) that opens the Patches screen on it.
+  category is a row (`patches.h` `patch_view.g`) that opens the Patches screen on its first patch; Circle there goes to
+  the categories, then to the menu. `hm_shoulder`: L1 / R1 to the group before / after, as the launcher's sections; both
+  of the launcher's paths hand every pad state over whole (`launcher.c` `menu_pad`, `nav.seen`). The launcher has no keyboard input.
 - **The drawing** (`launcher/home_menu_draw.h`): the title's name in Headline at (276, 46), cut 24 px before the bell; the
   rail's fill quiet or focused; the rows' glass at 70 % while the focus is in the rail; the bell's text in the panel in
   every group. No source line in any panel. `patch_view.headed`: the heading "Patches" and its room, on the Patches
   screens only, so the one category's rows start at the column's top and scroll from there (`pt_row_y`, `pt_window`).
+  The veil is 80 % (`HMD_VEIL`), a resting row has a 1 px edge, a list's focused row is drawn last (its ring whole), the
+  question cuts the name alone (`hmd_question`), the words say "game" (the critique of 2026-12-29, the author's choice).
+  `patches.h` says "title" on the page and "game" here (`from_page`). L1 / R1 have no hint: no launcher screen draws one.
   A still menu asks for no drawing (`home_menu_draw` returns 0).
 - **Pad control**: `menu=rail:<group>` while the focus is in the rail, `menu=menu:<row>` in the rows.
-- **Checks**: `menu_test` (the head, the rail's three states, the hints, no source line; the prototype measured again,
-  `design/measure/hmenu-1920.txt`) and `patches_test` (the categories' rows, one category's rows, the panels), a control
-  each. Not judged: the board.
+- **Checks**: `menu_test` (the head, the rail's three states, the hints, no source line, the edges and the veil, the ring,
+  the question, L1 / R1, every string drawn; the prototype measured again,
+  `design/measure/hmenu-1920.txt`) and `patches_test` (the categories' rows, one category's rows, the panels,
+  a category opened on its first patch, the three lists' edges and ring, the strings), a control each. Not judged: the board.
