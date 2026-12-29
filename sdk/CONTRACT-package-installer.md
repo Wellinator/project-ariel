@@ -15,7 +15,8 @@ Names, sizes and titles in the examples are invented.
 | The same for a `.pkg` | done, reviewed; never run on the board |
 | The mount when the title starts | done, reviewed; needs an image with FUSE; never run on the board |
 | The list, `launcher/pkg_list.h` | written, reviewed and corrected, tested on the PC; not wired in the launcher |
-| `launcher/pkg_queue.h` (the queue), the Installation Location setting | **not written**: the names and fields below are the plan. The UI can start from them with a stand-in; a change is told to the UI track before it is made |
+| The queue, `launcher/pkg_queue.h` | written, tested on the PC; in review; not wired in the launcher |
+| The Installation Location setting; deleting a package's file | **not written**: what is below is the plan. The UI can start from them with a stand-in; a change is told to the UI track before it is made |
 | Add-ons, then updates | after the first version |
 
 ## 1. The screens, as facts
@@ -101,6 +102,8 @@ A drive that stops answering keeps its rows, and the source says so (`not-answer
 - **A title started while a job runs**: the job pauses and goes on when the title ends, as a copy today.
 - **Leaving the page** does not stop the queue. The end is told by a notification, wherever the person is.
 - **The console turned off, or the power lost**: the queue is not kept. What was half copied is removed at the next start. The title is never half there.
+- **The same file, or another file of the same title, asked for again while its job is in the queue**: `busy`, and the job there stays as it was. So is a full queue (64 jobs).
+- A location that does not answer is refused as `location-missing`; a source that does not answer when its job's turn comes ends it as `source-gone`.
 - Copy, move and delete in Storage and an install share one worker: while one runs, the other waits or says why, as today.
 - **The package file stays** after the install. Deleting it is an action of its own on the row, with a confirmation that names the file and
   says that the installed title stays. Not possible on NTFS.
@@ -189,18 +192,12 @@ in order, how many are still `reading`), one `struct pkg_row` per file, the icon
 follows its file. No drive is touched on the menu's thread. What a view points at
 is good until the next `pkg_list_turn`, `pkg_list_show` or `pkg_list_stop`. A row's `io` is the number of the `io` text; a file's name can take 765 bytes.
 
-**Not written yet**, for the queue and the setting:
+The queue is in `shell/launcher/pkg_queue.h`, which is the truth for its fields: `struct pkg_queue_job` (its row's source and file, its name, the name of the
+location it was given, its state, bytes done and total, needed and free with `no-space`, the reason, `io`), `pkg_queue_add`, `pkg_queue_cancel` (no: it is
+finishing), `pkg_queue_mark` (gives a row of the list its job's state and place), and one end per job from `pkg_queue_turn`, for the notification.
 
-```c
-enum pkg_job_state { PKG_JOB_NONE, PKG_JOB_QUEUED, PKG_JOB_CHECKING, PKG_JOB_INSTALLING, PKG_JOB_FINISHING, PKG_JOB_PAUSED,
-                     PKG_JOB_DONE, PKG_JOB_CANCELLED, PKG_JOB_FAILED };
-struct pkg_job { enum pkg_job_state state; char source[24], file[768];      /* the row's identity: its storage and its file */
-                 char name[384], location[48];                              /* the location the job was given, by its name */
-                 unsigned long long done, total, needed, free;              /* needed, free: with `no-space` */
-                 unsigned char reason; int io; };
-enum pkg_place_can { PKG_PLACE_YES, PKG_PLACE_READ_ONLY, PKG_PLACE_NOT_ANSWERING, PKG_PLACE_MISSING };
-struct pkg_place { char name[48], fs[8]; unsigned long long free; enum pkg_place_can can; };   /* the Installation Location */
-```
+**Not written yet**: the setting. A location is `struct pkg_place` (`pkg_queue.h`): its name, its file system, its free bytes, and `can`: yes, read-only,
+not-answering, missing.
 
 The jobs are handed over as an array in the queue's order: the running one first, then the `queued` ones; a job's index among the `queued` is its place.
 Two rows can have the same name: a job is matched to its row by `source` and `file`. (These fields: the UI track's reading of 2026-12-29.)

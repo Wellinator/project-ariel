@@ -4766,3 +4766,25 @@ the stick's speed and the drawing's cost over a running title.
 
 `pkg_list_test`: 29 tests, 26 controls and no descriptor or icon left after each, packages of `os/image/pkg-make.c` through the real `pkg-check`, and `pkg_check_fake.c` for the lies.
 A drive that stops while a file is opened is imitated (an `open` that does not return). Not judged: a real one (state D), the board.
+
+### The Package Installer's queue (2026-12-29, `sdk/CONTRACT-package-installer.md` sections 5, 6 and 9)
+
+`launcher/pkg_queue.h`, the state only: no drawing and no text, and `launcher.c` does not use it yet. `launcher/copy_run.h` runs
+`ariel_copy install <file> <storage>` as it runs a copy, and reads its `blocks` line; an install shows no toast of a copy.
+
+- **Ask:** `pkg_queue_add` with a row of the list, its source and the location (`struct pkg_place`): 0, or the reason (`enum pkg_reason`). It
+  looks at no file. A location or a source that does not answer is `location-missing` or `source-gone`. The room compared is the location's now, without what
+  the jobs before it will take: `ariel_copy` looks again at the job's turn.
+- **Asked for twice:** a file or a title id that is in the queue is `busy`, and the job there stays as it was. So is a full queue (64), and a row still `reading`.
+- **Turn:** `pkg_queue_turn`, after `slow_turn` and after the `copy_poll` of the launcher's one `struct copy_run`. It starts the next job when nothing
+  runs there and the caller does not `hold` it (a title open, the report being saved, the start's sweep, an answer of Storage that waits, the launcher's stop, the
+  library being read again), one turn after the last run ended, so that the mounts are read in between. It returns each job that ended, once.
+- **What is drawn:** `job[0 .. n - 1]`, the running one first; `pkg_queue_mark` gives a row its `queued` (with its place) or `installing`.
+- **Cancel:** `pkg_queue_cancel`, by source and file. No for a job that is `finishing`. The end comes from a turn.
+- **A drive changed in its slot** is not the one the job was given: `location-missing` at its turn, `source-gone` at once. The internal SSD is only looked for,
+  because each write there mounts it anew.
+- **A disk image's title id** is known only once it is mounted. When the library has it, on any storage, the install is stopped before its copy: `already-installed`.
+- **The title in place, its drive not closed** (`io 0 usb-write end: exit 1`) is `done`: the title is there.
+
+`pkg_queue_test`: 21 tests and 33 controls, no child or descriptor left after each. 18 use a stand-in of `ariel_copy` (the test itself); three the real one with the
+real `pkg-check`: a package installed, one cancelled in the middle, one with a damaged block. Not judged: an exFAT image through the real `ariel_copy`, the board.

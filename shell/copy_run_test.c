@@ -87,6 +87,8 @@
  *  34. the start's sweep: once, never beside a run, a report or a waiting answer (SWEEP_ANY)
  *  43 to 60, what holds an answer, the very folder it is about, the internal SSD kept free and the log's thread (each
  *      says itself above its function): 45 to 47 run the real ariel_copy on a scratch tree
+ *  64. an install: its command line, its "blocks" line, the storage it writes, no toast of a copy at its end
+ *      (NO_BLOCKS, INSTALL_TOAST)
  *
  * Exit: 0 every check passes and every control fails, 1 otherwise.
  */
@@ -151,6 +153,11 @@ static int fake(int argc, char **argv)
 		piece("progress 300 300 -\nstate syncing\n");
 		piece("state swapping\nend o");
 		piece("k 300 3\n");
+		return 0;
+	}
+	if (!strcmp(sc, "install")) {
+		piece("ariel-copy 1 install PPSA00001 /R/mnt/usb0/a b.pkg\ntotal 900 4\nblocks 12 3\nstate copying\nprogress 900 900 -\n");
+		piece("state syncing\nstate swapping\nend ok 900 4\n");
 		return 0;
 	}
 	if (!strcmp(sc, "error")) {
@@ -2576,6 +2583,34 @@ static bool c_log_post(unsigned ctl, char *why, size_t n)
 	return posted && took < 50 && !early && all && a1 && a2 && a3 && a1 < a2 && a2 < a3;
 }
 
+/* 64. */
+static bool c_install(unsigned ctl, char *why, size_t n)
+{
+	static struct copy_run r;
+	char err[256], a[512], line[512];
+	unsigned evs = 0, ev = 0;
+	bool toast = false;
+	setenv("COPY_FAKE", "install", 1);
+	setenv("COPY_FAKE_ARGS", args_path, 1);
+	if (copy_start(&r, self, "/R", COPY_OP_INSTALL, "/R/mnt/usb0/a b.pkg", "usb1", 0, err, sizeof err)) {
+		snprintf(why, n, "%s", err);
+		return false;
+	}
+	r.wctl = ctl;
+	for (const double t0 = now_ms(); !(ev & COPY_EV_END) && now_ms() - t0 < 3000; usleep(1000)) {
+		evs |= ev = copy_poll(&r);
+		toast |= copy_end_toast(&r, ev, "A title", "USB drive 2", "", line, sizeof line, 0);
+	}
+	read_args(a, sizeof a);
+	snprintf(why, n, "\"%s\", to %s, blocks %llu, %llu unchecked, end %s, toast %d", a, r.target, r.blocks, r.unchecked, r.status, toast);
+	const bool ok = !strcmp(a, "--root /R install /R/mnt/usb0/a b.pkg usb1") && !strcmp(r.target, "usb1") && (evs & COPY_EV_BLOCKS) &&
+	                r.blocks == 12 && r.unchecked == 3 && r.total == 900 && !strcmp(r.status, "ok") && !toast && copy_end_plan_of(&r, false, 0).reload &&
+	                copy_writes_drive(COPY_OP_INSTALL, "usb1", false) && !copy_writes_drive(COPY_OP_INSTALL, "console", true) &&
+	                copy_start(&r, self, "/R", COPY_OP_INSTALL, "/x", NULL, 0, err, sizeof err);
+	cleanup(&r);
+	return ok;
+}
+
 int main(int argc, char **argv)
 {
 	if (argc > 1 && !strcmp(argv[1], "--root"))
@@ -2691,6 +2726,8 @@ int main(int argc, char **argv)
 		{ "62. a delete's full bar held, and given up at once", c_hold, COPY_WCTL_NO_HOLD, "COPY_WCTL_NO_HOLD" },
 		{ "62. a delete's full bar held, and given up at once", c_hold, COPY_WCTL_HOLD_ALL, "COPY_WCTL_HOLD_ALL" },
 		{ "63. no Cancel once a title is being removed", c_removing, COPY_WCTL_MOVE_CANCEL, "COPY_WCTL_MOVE_CANCEL" },
+		{ "64. an install", c_install, COPY_WCTL_NO_BLOCKS, "COPY_WCTL_NO_BLOCKS" },
+		{ "64. an install", c_install, COPY_WCTL_INSTALL_TOAST, "COPY_WCTL_INSTALL_TOAST" },
 	};
 	const size_t nc = sizeof checks / sizeof checks[0];
 	char why[2048], what[2600];

@@ -16,6 +16,8 @@
  *                is inherited through exec, and SIGTERM is the cancel). The pipe's two ends are kept above fd 2 (a
  *                launcher started with stdin or stdout closed would otherwise get them there, and the child's dup2
  *                onto 1 of an fd already 1 keeps its close-on-exec: the helper would start with no stdout)
+ *                An install ("install <package file> <target>", the Package Installer's: launcher/pkg_queue.h, which
+ *                also tells its end) goes the same way
  *   copy_poll    one turn of the menu loop: what the pipe holds now (at most COPY_READS reads, never a wait),
  *                cut into lines (a partial line kept for the next read; a line longer than the buffer dropped
  *                whole), each line taken; then waitpid(WNOHANG). Returns the events of the turn (COPY_EV_*)
@@ -25,7 +27,7 @@
  *                title starts, SIGCONT when it ends, as copy_pause_plan decides (below)
  *
  * The lines (ariel_copy.c's header): "ariel-copy <version> <op> <titleId|-> <source|->" first, then "total <bytes>
- * <files>", "state <word>", "progress <done> <total> <file>", "removed <gone> <files>" (a delete's files), "swept <path>", "why <text>" (the drive's helper refused:
+ * <files>", "state <word>", "progress <done> <total> <file>", "removed <gone> <files>" (a delete's files), "blocks <n> <unchecked>" (a package's), "swept <path>", "why <text>" (the drive's helper refused:
  * its own words, usb-write's stderr line; the run's first one is kept), of a "nested" run "root <path>", "nested
  * <titleId|-> <path>" and, for the game just listed, "name <text>" (copy_nest_line; launcher/copy_nested.h runs it) and "end <status> [detail]" last;
  * fields one space apart. A line of another kind is ignored (a later version may add kinds; a kind's word must be
@@ -95,7 +97,7 @@ int pipe2(int pipefd[2], int flags);
 #define COPY_READS      16      /* a poll's reads at most (16 x the buffer: a turn never drains a flood for long) */
 #define COPY_PATH       4096    /* a path ariel_copy prints: its realpath(3), PATH_MAX at most (ariel_copy.c P) */
 #define COPY_LINE       (COPY_PATH + 256)       /* a line's bytes at most: a path and the line's fixed fields */
-#define COPY_OP_MAX     15      /* the header's op ("copy", "move", "delete", "sweep", "nested"), bytes at most */
+#define COPY_OP_MAX     15      /* the header's op ("copy", "move", "delete", "sweep", "nested", "install"), bytes at most */
 #define COPY_ID_MAX     63      /* the header's titleId, bytes at most (ariel_copy.c: char id[64]) */
 #define COPY_REFUSE_KILL_MS 2000        /* a helper refused for its protocol: SIGTERM, then SIGKILL this much later */
 /* The launcher's exit. ArielOS's PID 1 gives the launcher STOP_MS = 5000 ms from its SIGTERM before it SIGKILLs the
@@ -161,10 +163,14 @@ enum {
 	COPY_WCTL_HOLD_ALL = 1u << 22,          /* copy_hold_over: the hold ends by its time only, whatever the user does */
 	COPY_WCTL_MOVE_CANCEL = 1u << 23,       /* copy_removing: a move never, so its delete part can be "cancelled" */
 	COPY_WCTL_NO_UNCLEAN = 1u << 24,        /* copy_window_of: the SSD's log to replay read as "could not be opened" */
+	COPY_WCTL_NO_BLOCKS = 1u << 25,         /* copy_line: a package's blocks ignored, as before they were a line */
+	COPY_WCTL_INSTALL_TOAST = 1u << 26,     /* copy_end_toast: an install's end told here too, in a copy's words */
 };
 
-enum copy_op { COPY_OP_COPY, COPY_OP_MOVE, COPY_OP_DELETE, COPY_OP_SWEEP, COPY_OP_NESTED, COPY_NOPS };
-static const char *const copy_op_word[COPY_NOPS] = { "copy", "move", "delete", "sweep", "nested" };
+enum copy_op { COPY_OP_COPY, COPY_OP_MOVE, COPY_OP_DELETE, COPY_OP_SWEEP, COPY_OP_NESTED, COPY_OP_INSTALL, COPY_NOPS };
+static const char *const copy_op_word[COPY_NOPS] = { "copy", "move", "delete", "sweep", "nested", "install" };
+/* the op is given a storage to write */
+static inline bool copy_op_to(enum copy_op op) { return op == COPY_OP_COPY || op == COPY_OP_MOVE || op == COPY_OP_INSTALL; }
 enum copy_at { COPY_IDLE, COPY_RUNNING, COPY_ENDED };
 enum {
 	COPY_EV_HEAD = 1u << 0,         /* the first line */
@@ -174,6 +180,7 @@ enum {
 	COPY_EV_SWEPT = 1u << 4,
 	COPY_EV_END = 1u << 5,          /* the run is over: reaped, the pipe read out (status set) */
 	COPY_EV_REMOVED = 1u << 6,
+	COPY_EV_BLOCKS = 1u << 7,
 };
 
 struct copy_run {
@@ -191,6 +198,7 @@ struct copy_run {
 	bool counted;                   /* a "total" line was read */
 	bool removing;                  /* a "removed" line was read: gone of gone_of files, never fewer than before */
 	unsigned long long gone, gone_of;
+	unsigned long long blocks, unchecked;   /* an install's "blocks" line: the package's, and those with no digest to check */
 	char file[1024];                /* the file being written ("-" at the last progress line) */
 	unsigned swept;                 /* swept lines */
 	bool end_line;                  /* an end line was read (or the protocol refused: nothing more is read) */
@@ -376,6 +384,11 @@ static inline unsigned copy_line(struct copy_run *r, const char *l)
 		r->removing = true;
 		return COPY_EV_REMOVED;
 	}
+	if (copy_kind(r, l, "blocks") && sscanf(l + 7, "%llu %llu", &a, &b) == 2 && !(r->wctl & COPY_WCTL_NO_BLOCKS)) {
+		r->blocks = a;
+		r->unchecked = b;
+		return COPY_EV_BLOCKS;
+	}
 	if (copy_kind(r, l, "swept")) {
 		r->swept++;
 		return COPY_EV_SWEPT;
@@ -441,7 +454,7 @@ static inline int copy_start_at(struct copy_run *r, const char *prog, const char
 {
 	copy_init(r);
 	r->ctl = ctl;
-	if (op >= COPY_NOPS || (op != COPY_OP_SWEEP && !folder) || ((op == COPY_OP_COPY || op == COPY_OP_MOVE) && !target)) {
+	if (op >= COPY_NOPS || (op != COPY_OP_SWEEP && !folder) || (copy_op_to(op) && !target)) {
 		snprintf(err, errn, "bad arguments");
 		return -1;
 	}
@@ -486,7 +499,7 @@ static inline int copy_start_at(struct copy_run *r, const char *prog, const char
 	argv[a++] = copy_op_word[op];
 	if (op != COPY_OP_SWEEP)
 		argv[a++] = folder;
-	if (op == COPY_OP_COPY || op == COPY_OP_MOVE)
+	if (copy_op_to(op))
 		argv[a++] = target;
 	argv[a] = NULL;
 	const pid_t pid = fork();
@@ -523,7 +536,7 @@ static inline int copy_start_at(struct copy_run *r, const char *prog, const char
 	r->pid = pid;
 	r->fd = p[0];
 	r->op = op;
-	snprintf(r->target, sizeof r->target, "%s", (op == COPY_OP_COPY || op == COPY_OP_MOVE) ? target : "");
+	snprintf(r->target, sizeof r->target, "%s", copy_op_to(op) ? target : "");
 	return 0;
 }
 static inline int copy_start_with(struct copy_run *r, const char *prog, const char *root, enum copy_op op,
@@ -883,13 +896,13 @@ static inline void copy_toast_text(enum copy_op op, const char *status, const ch
 
 /* ---- The drive's write window (os/.../usr/lib/arielos/usb-write: one writer for the whole board) ---- */
 
-/* Whether a run opens it: a copy to a drive, a move (one of its ends is a drive), a delete on a USB drive, the start's
+/* Whether a run opens it: a copy or an install to a drive, a move (one of its ends is a drive), a delete on a USB drive, the start's
  * sweep (it may). A copy to console storage and a delete there or on the internal SSD (its own helper, ext1-write) do
  * not, and go beside an error report's save. */
 static inline bool copy_writes_drive(enum copy_op op, const char *target, bool title_on_drive)
 {
 	return op == COPY_OP_SWEEP || op == COPY_OP_MOVE || (op == COPY_OP_DELETE && title_on_drive) ||
-	       (op == COPY_OP_COPY && target && !strncmp(target, "usb", 3));
+	       ((op == COPY_OP_COPY || op == COPY_OP_INSTALL) && target && !strncmp(target, "usb", 3));
 }
 
 /* What a run's end says of the window: ariel_copy's "io 0 usb-write <N> begin: exit <k>" and "io 0 usb-write end: exit
@@ -937,7 +950,7 @@ static inline bool copy_win_done(const struct copy_win *w)
 /* The toast of such an end (to, from: copy_toast_text's). An open drive goes read only at the next begin (a dead owner's
  * window is closed first) or when the console is turned off (os/init/init.c unmounts every drive), which is what the
  * line asks for. false: the end is not the window's. */
-static const char *const copy_done_word[COPY_NOPS] = { "copied", "moved", "deleted", "swept", "listed" };
+static const char *const copy_done_word[COPY_NOPS] = { "copied", "moved", "deleted", "swept", "listed", "installed" };
 static inline bool copy_window_text(enum copy_op op, const struct copy_win *w, const char *title, const char *to,
                                     const char *from, char *out, size_t n)
 {
@@ -981,14 +994,16 @@ static inline bool copy_window_text(enum copy_op op, const struct copy_win *w, c
 }
 
 /* Whether this turn shows the end's toast, and its line (copy_window_text, else copy_toast_text): only on the turn whose events hold the end
- * (COPY_EV_END: once a run), never for the start's sweep (it is the system's, not the user's). launcher.c copy_turn calls
+ * (COPY_EV_END: once a run), never for the start's sweep (it is the system's, not the user's) nor an install (launcher/pkg_queue.h
+ * gives its end, in the package's own reasons). launcher.c copy_turn calls
  * it every turn with that turn's events (0 once the run is over). */
 static inline bool copy_end_toast(const struct copy_run *r, unsigned ev, const char *title, const char *to, const char *from,
                                   char *out, size_t n, unsigned ctl)
 {
 	out[0] = 0;
 	const bool end = (ctl & COPY_CTL_TOAST_EVERY) ? r->at == COPY_ENDED : (ev & COPY_EV_END) != 0;
-	if (!end || (r->op == COPY_OP_SWEEP && !(ctl & COPY_CTL_TOAST_SWEEP)))
+	if (!end || (r->op == COPY_OP_SWEEP && !(ctl & COPY_CTL_TOAST_SWEEP)) ||
+	    (r->op == COPY_OP_INSTALL && !(r->wctl & COPY_WCTL_INSTALL_TOAST)))
 		return false;
 	const struct copy_win w = copy_window_of(r->status, r->detail, r->why, r->wctl);
 	if (!copy_window_text(r->op, &w, title, to, from, out, n))

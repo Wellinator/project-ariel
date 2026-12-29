@@ -55,6 +55,8 @@
 #                 library, registered, not called damaged, mounted for its run by a stand-in, with controls
 #   pkg_list_test CPU: launcher/pkg_list.h, the Package Installer's list, on packages of pkg-make through the real pkg-check and
 #                 one that lies, with controls
+#   pkg_queue_test CPU: launcher/pkg_queue.h, the Package Installer's queue, on a stand-in of ariel_copy (the test itself), and
+#                 on the real one with a package of pkg-make, with controls
 #   title_test    CPU: launcher/title.h with stand-in children and a scripted clock,
 #                 ARIEL_DISPLAY_FD in the SDK, and their controls
 # The Home menu over a title (sdk/PROPOSAL-home-menu-over-title.md):
@@ -184,7 +186,7 @@ LDLIBS  += $(SDK)/build/libariel.a $(shell pkg-config --libs $(PKGS)) -lm
 PACK    := python3 ../tools/asb_pack.py
 FONTC   := ../tools/fontc
 
-PROGS   := patches_test patches_tune_test slow_drive_test notify_test notif_draw_test notif_set_test notif_live_test notif_list_test icons_test pad_ctl_test about_test update_screen_test about_data_test usb_sign_test usb_state_test usb_reg_test ariel_copy ariel_report ariel_report_ctl ariel-system-update update_manifest_test update_certs update_run_test report_run_test copy_run_test copy_draw_test copy_show_test copy_store_test wgp_screen_test gclk_row_test pad_test pad_sony_test pad_sdl_test pad_dump ui_cpu_test ui_layout_test ui_test blur_test ariel_launcher title_test title_image_test pkg_list_test lease_test hud_test menu_test osk_test osk_draw_test msg_draw_test save_draw_test dialog_test osk_pad_test osk_move_test msg_pad_test hold_test home_open_test audio_test tone png_test param_test reg_sched_test reg_usb_test run_end_test on_screen_test picture_test power_test played_test title_opts_test title_tune_test appdb_test ariel-dialog-host dialog_host_run_test
+PROGS   := patches_test patches_tune_test slow_drive_test notify_test notif_draw_test notif_set_test notif_live_test notif_list_test icons_test pad_ctl_test about_test update_screen_test about_data_test usb_sign_test usb_state_test usb_reg_test ariel_copy ariel_report ariel_report_ctl ariel-system-update update_manifest_test update_certs update_run_test report_run_test copy_run_test copy_draw_test copy_show_test copy_store_test wgp_screen_test gclk_row_test pad_test pad_sony_test pad_sdl_test pad_dump ui_cpu_test ui_layout_test ui_test blur_test ariel_launcher title_test title_image_test pkg_list_test pkg_queue_test lease_test hud_test menu_test osk_test osk_draw_test msg_draw_test save_draw_test dialog_test osk_pad_test osk_move_test msg_pad_test hold_test home_open_test audio_test tone png_test param_test reg_sched_test reg_usb_test run_end_test on_screen_test picture_test power_test played_test title_opts_test title_tune_test appdb_test ariel-dialog-host dialog_host_run_test
 BLOBS   := ui_vs.asb ui_fs.asb ui_img_fs.asb ui_shafts_fs.asb ui_dust_vs.asb ui_dust_fs.asb ui_move_vs.asb \
           ui_move_fs.asb ui_move_img_fs.asb ui_blur_across.asb ui_blur_comp.asb
 UI_H    := launcher/ui.h launcher/ui_gpu.h launcher/backdrop.h launcher/shafts.h launcher/dust.h launcher/move.h launcher/afn.h launcher/patches.h launcher/patches_sample.h ../tests/graphics/blend_ref.h
@@ -466,6 +468,7 @@ check: all pkg-make pkg-check-fake pkg-try ../system/pkg-check
 	./title_test
 	./title_image_test
 	./pkg_list_test
+	./pkg_queue_test
 	./lease_test
 	./hud_test
 	./menu_test
@@ -593,6 +596,9 @@ title_image_test: title_image_test.c launcher/title_image.h launcher/damaged.h l
 	$(CC) $(CFLAGS) -Wno-format-truncation -o $@ $< -lz -lm
 
 pkg_list_test: pkg_list_test.c launcher/pkg_list.h launcher/pkg_look.h launcher/slow_io.h launcher/slow_at.h launcher/param.h launcher/png.h ../system/libs/pkg_check.h
+	$(CC) $(CFLAGS) -o $@ $< -lz -lpthread
+
+pkg_queue_test: pkg_queue_test.c launcher/pkg_queue.h launcher/pkg_list.h launcher/pkg_look.h launcher/slow_io.h launcher/slow_at.h launcher/copy_run.h launcher/nest_view.h launcher/param.h launcher/png.h ../system/libs/pkg_check.h ariel_copy
 	$(CC) $(CFLAGS) -o $@ $< -lz -lpthread
 
 title_test: title_test.c launcher/title.h ../system/libs/frame_ring.h ../system/libs/dialog_page.h $(SDK)/include/ariel/device.h $(SDK)/include/ariel/title_end.h $(SDK)/build/libariel.a
