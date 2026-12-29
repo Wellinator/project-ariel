@@ -343,8 +343,9 @@ static bool layout(struct pkg_files *f, struct pkg_reader *rd, uint64_t *super, 
 	/* no part is over 2^28 bytes: no sum here can wrap */
 	const uint64_t starts = 16 + 8 * (b & 0xFFFFFF) + 8 * (a >> 28 & 15), groups = starts + 6 * (uint64_t)st.n,
 	               ngroup = (f->units + 8u) >> 3, recs = (groups + 10 * ngroup + 7) & ~UINT64_C(7), end = recs + 9 * (uint64_t)f->nrec;
-	/* F5 has zeros after the last record, up to a multiple of 16; a file that ends at the record is the document's form */
-	if (size != end && size != ((end + 15) & ~UINT64_C(15)))
+	/* zeros after the last record: up to a multiple of 8 and 8 more in every file seen (F5's 14, six add-ons' 11); a file
+	 * that ends at the record is the document's form. Any number under 16 is taken, and must be zeros (below) */
+	if (size < end || size - end >= sizeof tail)
 		return no(e, PKGF_LAYOUT_SIZE, end);
 	if (st.n < 2)
 		return no(e, PKGF_LAYOUT_STARTS, st.n);

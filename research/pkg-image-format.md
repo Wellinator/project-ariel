@@ -183,8 +183,9 @@ So the two outcomes for an unknown passcode are: ask the person, or refuse. Neve
 **Why the change:** KS mounts only the clear form. It checks the superblock's place, version, magic, mode, block
 size and the marker. AL records that on a retail console with it an encrypted image does not mount and a clear one does.
 
-**The author's six add-ons** are the encrypted kind (mode `0x0D`, no marker; `research/pkg-install.md` 3.1).
-Which tool made them and with which passcode: **not known**, and not tried.
+**The author's ten packages** (four PS4, six PS5 add-ons) all open with the default passcode (2026-12-29, with the author's leave):
+they are community packages. The add-ons are the encrypted kind (mode `0x0D`, no marker; `research/pkg-install.md` 3.1) and hold no game file.
+Which tool made them: **not known**.
 
 ### What Ariel's reader does, in this order
 
@@ -316,9 +317,10 @@ LE numbers.
 in the unpacked image, u8 mark: `0x40` = gap, or the end); 10 per group of 8 units, `(units + 8) >> 3` groups (u24 number of the
 first record, 7 × u8 distances from it); padding to 8; 9 per record.
 
-**Observed in F5, in no source** (`pkg_files.c` accepts this and refuses other values):
+**Observed in F5 and in six add-ons the author holds (2026-12-29), in no source** (`pkg_files.c` accepts this and refuses other values):
 
-- After the last record, 14 bytes of zeros: the file's size is rounded up to a multiple of 16.
+- Zeros after the last record: 14 bytes in F5, 11 in the add-ons. Both fit "up to a multiple of 8, then 8 more"; the
+  reader takes any number under 16.
 - The group table's record for a unit is the first block that **starts** in it; for units past the end, the last record.
 - The first record is a position. The one before the last record has 0 as its 64 KiB block number, not its place.
 - Bit 19 is set in the last record and in no other.
@@ -456,7 +458,7 @@ were Kraken-packed too, so a reader without it opens only packages stored throug
 | Clear PS5 image | LP, KS, PU, AL | an Alembic or LP 3 package: check 5 with no decryption |
 | Left-out gaps, repeated and shuffled blocks in the block table | PPT, LP | one package of each; until then refuse what does not add up |
 | Images made by Sony's debug tool | PPT's and PI5's claims | a homebrew package made with it, if one is ever held |
-| The author's six add-ons and PS4 packages: tool, passcode | not known | check 1 with the default passcode, reading entry `0x10` only, **with the author's leave** |
+| The author's ten packages: the tool that made them | not known (the passcode is the default one, section 7) | not needed |
 | First publication of the "fake" PS4 key | not found | not needed: the reader never uses it |
 
 **Not read:** the PS4/PS5 developer wiki (HTTP 403 again), shadPS4's removed package code, MkPFS, OpenOrbis' own

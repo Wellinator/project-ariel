@@ -66,7 +66,7 @@ enum bad {
 	/* the block table of PS5 */
 	L_NONE, L_ZEROS, L_CODEC, L_KEYS, L_PACKED, L_COUNT, L_TAIL, L_TAIL_32, L_ORDER, L_FIRST, L_EDGE, L_MARK, L_GROUP, L_GROUP_BACK, L_GROUP_END, L_NO_POSITION,
 	L_TWO, L_BLOCK, L_FAR, L_KEY, L_SHUFFLED, L_PREDICTOR, L_BIT19, L_MARK_KRAKEN, L_KIND, L_SPLIT, L_REPEAT, L_REPEAT_OTHER, L_GAP, L_GAP_PART,
-	L_LAST, L_INODE, L_IN_GAP, L_OK_STORED, L_OK_NO_TAIL, K_BYTE,
+	L_LAST, L_INODE, L_IN_GAP, L_OK_STORED, L_OK_NO_TAIL, L_OK_TAIL_8, L_OK_TAIL_15, K_BYTE,
 	/* PFSC */
 	Z_MAGIC, Z_VERSION, Z_HALF, Z_PLACE, Z_LENGTH, Z_COUNT, Z_FALL, Z_LAST, Z_BYTE, Z_SHORT, Z_LONG,
 	/* the inner image of both */
@@ -480,6 +480,8 @@ static void hurt_table(struct title *t)
 	case L_GAP: for (uint32_t i = 0; i < t->nstart - 1; i++) s[6 * i + 5] = 0; break;
 	case L_LAST: REC(last)[2] ^= 0x10; break;
 	case L_OK_NO_TAIL: t->ntable = t->at_recs + 9 * t->nrec; break;
+	case L_OK_TAIL_8: t->ntable = (uint32_t)up(t->at_recs + 9 * t->nrec, 8) + 8; break;
+	case L_OK_TAIL_15: t->ntable = t->at_recs + 9 * t->nrec + 15; break;
 	case K_BYTE: t->packed[item_of(t, 'k', 0)->place + 9] ^= 0x60, t->packed[item_of(t, 'k', 0)->place + 8] ^= 0x60; break;
 	default: break;
 	}
@@ -900,6 +902,8 @@ static void hostile(void)
 		{ OK, 0, PKGF_OK, "nothing wrong" },
 		{ L_OK_STORED, 5, PKGF_OK, "the stored mark on a stored block" },
 		{ L_OK_NO_TAIL, 5, PKGF_OK, "a table that ends at its last record" },
+		{ L_OK_TAIL_8, 5, PKGF_OK, "zeros after it to a multiple of 8, then 8 more" },
+		{ L_OK_TAIL_15, 5, PKGF_OK, "15 zeros after it" },
 		{ L_NONE, 5, PKGF_NO_LAYOUT, "no block table" },
 		{ L_ZEROS, 5, PKGF_LAYOUT_FORM, "a block table of zeros" },
 		{ L_CODEC, 5, PKGF_LAYOUT_FORM, "another codec" },
