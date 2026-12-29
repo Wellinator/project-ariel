@@ -277,7 +277,8 @@ bring-up ends (SSH is already up), PID 1 starts the launcher and keeps it runnin
   `launcher FAIL stopped by SIGKILL: ...`); then dropbear, the unmounts, now a marker of their own
   (`unmount ok`, or `unmount FAIL <mount point> (<error>)`; "not mounted" is not a failure), the
   launcher's log to the ESP, `reboot(2)`. The console's storage is written back first (`syncfs`), and
-  again when it stays mounted because a file is open there. The drives and the SSD are unmounted in child processes,
+  again when it stays mounted because a file is open there. The titles' disk images go next (`storage/disk-images.md`,
+  at most 30 s, a marker only when there was one), since each keeps its file's file system busy. The drives and the SSD are unmounted in child processes,
   at most 30 s together, the watchdog fed; when one was left, `reboot(2)` has 20 s, then sysrq `b`
   (`init/in_time.h`, `init/in_time_test.c`, `image/stuck-drive-test.sh`; `shell/docs/slow-drives.md`).
 - **The safe mode**: a file `ARIEL/no-launcher` on the ESP. The bring-up reads it with the ESP,

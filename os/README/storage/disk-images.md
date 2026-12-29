@@ -20,6 +20,13 @@ the PS5 mounts a title's package image (`research/storage-layout-spec.md`, secti
 Test: `os/image/image-mount-test.sh`, 29 checks in QEMU on the build's kernel and busybox, two of them
 controls; run by `os/build.sh test`.
 
-Open: PID 1's shutdown does not unmount these yet, and an image in `/user` left mounted would keep `/user` busy
-(`os/init/init.c`, `shutdown_now`): it comes before the first caller. A drive pulled while an image on it is
-mounted was not tested.
+**At the shutdown** (step P4a-2) PID 1 unmounts every image under `/mnt/sandbox/pfsmnt` (16 at most) after the
+launcher has ended and before the drives, the SSD and `/user`: a mounted image keeps the file system its file is on
+busy (`os/init/init.c`, `unmount_images`). Each is unmounted in a child of its own, left there after 30 s. The
+marker says how many, never which: `shutdown: 2 of 2 disk images unmounted`. Test: `ONLY=images
+os/image/stuck-drive-test.sh IMAGE DIR` in QEMU, one image on `/user` and one on a USB drive: `unmount ok`; the
+init from before this step, as the control: `unmount FAIL /mnt/usb0 /user`. The cases `answers` and `stuck` have an
+image on the USB drive too.
+
+Open: a drive pulled while an image on it is mounted was not tested; an image on the internal SSD at the shutdown
+was not tested.

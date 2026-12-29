@@ -182,7 +182,7 @@ Only Package Installer is in the first version. The other stock entries of the P
 | P1 | Cite the formats, licences included; list the files of one disk image, read only | every field used has a source or is marked observed |
 | P2 | The reader on the PC (`tools/pkg/`): header, kind, name, icon, verdict | the ten files give the table above; controls: wrong magic, cut table, entry past the end, each refused |
 | P3 | Open the image of a community package, PS4 and PS5 | the opened image has a valid file table; controls: a wrong key and a store-marked header, each refused |
-| P4a | (P4a-1, `image-mount`: 2026-12-28, `os/README/storage/disk-images.md`) An exFAT disk image: copied whole, mounted read only when the title runs (loop device) | an image made for the test: the mounted tree equals its listing and sizes; control: a cut image refused |
+| P4a | (P4a-1, `image-mount`, and P4a-2, the shutdown unmounts them: 2026-12-28, `os/README/storage/disk-images.md`) An exFAT disk image: copied whole, mounted read only when the title runs (loop device) | an image made for the test: the mounted tree equals its listing and sizes; control: a cut image refused |
 | P4b | The package image (clear, or opened by P3): walk and read in place, under `/app0` | a package made for the test; control: a damaged inode refused |
 | P5 | This proposal approved | the author |
 | P6 | The board: install, list, start, cancel, delete, pulled drive | the author, one test at a time |

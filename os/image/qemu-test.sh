@@ -152,9 +152,9 @@
 # refused while a held ariel_report owns the window, a killed one's window taken over. Control:
 # usb-write with the owner check of before (only ariel_copy alive) takes a living ariel_report's
 # window over (details at the judgement).
-# 27) a USB drive that does not answer (shell/docs/slow-drives.md): os/image/stuck-drive-test.sh, three
+# 27) a USB drive that does not answer (shell/docs/slow-drives.md): os/image/stuck-drive-test.sh, four
 # boots of its own: a restart with /user busy keeps what was written there, with and without a stuck
-# drive; ext1-write's end does not wait for one.
+# drive; ext1-write's end does not wait for one; disk images left mounted do not keep a file system busy.
 # Controls, each must fail to boot: no disk; BOOTX64.EFI with its MZ zeroed; SSH with a key not
 # in authorized_keys; and two of the boot-log checker (the board's GPU judgements, a missing
 # amdgpu firmware).
