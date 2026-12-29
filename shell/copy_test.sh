@@ -1363,6 +1363,24 @@ export ARIEL_COPY_CTL=one-group; group_int; unset ARIEL_COPY_CTL
 if ! unmounted; then pass; else fail "control: with image-mount in the same group nothing was left"; ctl_bad=1; fi; nctl=$((nctl + 1))
 rm -rf "$IM/install-app0"
 
+# the same while usb-write opens the drive: it is let finish, then the drive is closed
+printf '#!/bin/sh\necho "$1 $2" >> "%s"\n[ "$2" = end ] || sleep 1\necho "$1 $2 done" >> "%s"\n' "$log" "$log" > "$T/usb-slow"; chmod 0755 "$T/usb-slow"
+usb_int() {     # the arguments after the options
+    : > "$log"
+    setsid "$bin" --root "$R" --usb-write "$T/usb-slow" --image-mount "$T/image-mount" "$@" > "$T/out" 2>&1 & p=$!
+    for i in $(seq 1 100); do [ -s "$log" ] && break; sleep 0.02; done; sleep 0.2
+    kill -INT -- -$p; wait $p; rc=$?; last="$(tail -1 "$T/out")"
+}
+title "$A/PPSA00073" PPSA00073 1
+for op in "install $X usb1" "copy $A/PPSA00073 usb1"; do
+    usb_int $op
+    check "${op%% *}, Ctrl-C while the drive is opened: 'end cancelled', the drive closed" \
+        "$([ $rc = 1 ] && [ "$last" = "end cancelled" ] && [ "$(tr '\n' ' ' < "$log")" = "1 begin 1 begin done 1 end 1 end done " ] && unmounted && nostage && [ -z "$(ls "$R/mnt/usb1" | grep 'PPSA0007[23]')" ] && echo ok)" "$(cat "$T/out" "$log")"
+done
+export ARIEL_COPY_CTL=one-group; usb_int copy "$A/PPSA00073" usb1; unset ARIEL_COPY_CTL
+if ! grep -q "begin done" "$log" && [ "$last" != "end cancelled" ]; then pass; else fail "control: with usb-write in the same group it was not cut"; ctl_bad=1; fi; nctl=$((nctl + 1))
+rm -rf "$A/PPSA00073"
+
 # The words launcher/copy_run.h copy_window_of looks for are still the image's usb-write's: a refusal worded anew would
 # lose its reason on the screen.
 uw="$here/../os/br2-external/board/arielos/rootfs-overlay/usr/lib/arielos/usb-write"

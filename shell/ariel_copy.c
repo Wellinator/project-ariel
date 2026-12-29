@@ -186,7 +186,7 @@
  * fail with EIO ("end io 5 fsync"), "fail-dirsync" makes the fsync of the target's folder after
  * the swap fail with EIO (a move: "end io 5 fsync <folder> (the source kept)"), "sync-every=<KiB>"
  * stands for FLUSH_BYTES (the image test's kill mid-copy: the staging folder on disk before it).
- * "no-why" prints no "why" line. "one-group" runs install's image-mount in this program's process group (the tests' control). A delete's lines: "rm-quiet" (none after "state deleting", as before they were added),
+ * "no-why" prints no "why" line. "one-group" runs the helpers in this program's process group (the tests' control). A delete's lines: "rm-quiet" (none after "state deleting", as before they were added),
  * "rm-each" (one a file, no limit), "rm-linger" (20 ms a file: time to see them). "kill-aside" kills the program (SIGKILL) right after a delete's rename (an interrupted delete, or move).
  * The delete's and the sweep's controls: "no-data-roots" (no place under R/data known), "deep-data"
  * (any depth below its roots taken), "copy-data" (copy and move take them too), "aside-beside" (a
@@ -330,9 +330,11 @@ static void helper_said(int fd, bool failed)
 		say("why %s", last);
 }
 
-/* prog a b (b NULL: none) run and waited for: 0, or the program's exit code (1 when it could not run). Its stderr goes to a memory file, not a pipe: a process it leaves behind (its
- * serial line's writer) can neither block it nor be waited for */
-static int helper(const char *prog, const char *a, const char *b, bool own_group)
+/* prog a b (b NULL: none) run and waited for, in a process group of its own: a Ctrl-C at a terminal goes to this
+ * program's whole group and is this program's to act on; a helper cut in its middle would leave a drive writable or an
+ * image mounted. Returns 0, or the program's exit code (1 when it could not run). Its stderr goes to a memory file, not
+ * a pipe: a process it leaves behind (its serial line's writer) can neither block it nor be waited for */
+static int helper(const char *prog, const char *a, const char *b)
 {
 	const int said = memfd_create("helper-stderr", MFD_CLOEXEC);        /* none: its stderr is this one's */
 	const pid_t p = fork();
@@ -342,7 +344,7 @@ static int helper(const char *prog, const char *a, const char *b, bool own_group
 		return 1;
 	}
 	if (!p) {
-		if (own_group)
+		if (!ctl("one-group"))
 			setpgid(0, 0);
 		const int nul = open("/dev/null", O_WRONLY);
 		if (nul >= 0)
@@ -373,26 +375,25 @@ static int usb_write(int drive, const char *what)
 		return 0;
 	char n[8];
 	snprintf(n, sizeof(n), "%d", drive);
-	return drive == ST_EXT1 ? helper(prog, what, NULL, false) : helper(prog, n, what, false);
+	return drive == ST_EXT1 ? helper(prog, what, NULL) : helper(prog, n, what);
 }
 
 /* install's image, mounted under the name "install" (one run at a time: the lock is held) and unmounted. image_up's
- * return is M's exit code. M is in a process group of its own: a Ctrl-C at a terminal, sent to this one's whole group, is
- * this program's to act on, and M is never cut between its mount and its answer */
+ * return is M's exit code. */
 #define INSTALL_NAME "install"
 static void image_down(void)
 {
 	if (g_img_at[0])
-		helper(g_imgm, "-u", INSTALL_NAME, !ctl("one-group"));
+		helper(g_imgm, "-u", INSTALL_NAME);
 	g_img_at[0] = 0;
 }
 static int image_up(const char *file)
 {
 	snprintf(g_img_at, sizeof(g_img_at), "%s/mnt/sandbox/pfsmnt/" INSTALL_NAME "-app0", g_root);
-	const bool own = !ctl("one-group");
 	if (!access(g_img_at, F_OK))        /* left by a run that was killed */
-		helper(g_imgm, "-u", INSTALL_NAME, own);
-	const int rc = helper(g_imgm, file, INSTALL_NAME, own);
+		helper(g_imgm, "-u", INSTALL_NAME);
+	g_why[0] = 0;                       /* that one's words are not this mount's */
+	const int rc = helper(g_imgm, file, INSTALL_NAME);
 	if (rc)
 		g_img_at[0] = 0;
 	return rc;
