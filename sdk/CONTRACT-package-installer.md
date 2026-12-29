@@ -193,9 +193,16 @@ is good until the next `pkg_list_turn`, `pkg_list_show` or `pkg_list_stop`. A ro
 ```c
 enum pkg_job_state { PKG_JOB_NONE, PKG_JOB_QUEUED, PKG_JOB_CHECKING, PKG_JOB_INSTALLING, PKG_JOB_FINISHING, PKG_JOB_PAUSED,
                      PKG_JOB_DONE, PKG_JOB_CANCELLED, PKG_JOB_FAILED };
-struct pkg_job { enum pkg_job_state state; char name[384]; unsigned long long done, total; unsigned char reason; int io; };
-struct pkg_place { char name[48], fs[8]; unsigned long long free; bool missing, read_only; };   /* the Installation Location */
+struct pkg_job { enum pkg_job_state state; char source[24], file[768];      /* the row's identity: its storage and its file */
+                 char name[384], location[48];                              /* the location the job was given, by its name */
+                 unsigned long long done, total, needed, free;              /* needed, free: with `no-space` */
+                 unsigned char reason; int io; };
+enum pkg_place_can { PKG_PLACE_YES, PKG_PLACE_READ_ONLY, PKG_PLACE_NOT_ANSWERING, PKG_PLACE_MISSING };
+struct pkg_place { char name[48], fs[8]; unsigned long long free; enum pkg_place_can can; };   /* the Installation Location */
 ```
+
+The jobs are handed over as an array in the queue's order: the running one first, then the `queued` ones; a job's index among the `queued` is its place.
+Two rows can have the same name: a job is matched to its row by `source` and `file`. (These fields: the UI track's reading of 2026-12-29.)
 
 What the person can ask: show a source, install a row, cancel a job (running or queued), delete a package's file, set the location. Each
 answers at once with accepted or a reason of section 6.
