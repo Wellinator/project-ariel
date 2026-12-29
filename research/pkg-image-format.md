@@ -2,7 +2,7 @@
 
 What a reader needs to open the image inside a package made by the community's tools: PS4 "FPKG", and PS5
 fake-signed and debug packages. Research of 2026-12-29. The outer image's reader is `system/libs/pkg_image.c` (step P3,
-same day; use and limits in `tools/pkg/README.md`); nothing reads the inner image yet. The container around the
+same day), the inner image's `system/libs/pkg_files.c` (P4b); use and limits in `tools/pkg/README.md`. The container around the
 image (header, entry table) is in `research/pkg-install.md`, section 3. All offsets are bytes.
 
 ## 1. The short answer
@@ -17,9 +17,8 @@ image (header, entry table) is in `research/pkg-install.md`, section 3. All offs
   Sony private key), a community package with an unknown passcode unless the person types it, PS5 `\x7FLIH`
   updates.
 - **Tested here** on two public packages, not the author's (section 3): the whole PS4 path down to the inner
-  files, and the PS5 path down to the block table. **Not tested:** unpacking Kraken blocks, so no inner PS5
-  file has been read.
-- **The blocker for PS5 is Kraken**, not the encryption: no permissive decoder with a proven clean origin was
+  files, and the PS5 path too, since Ariel has its own Kraken decoder (`research/kraken-spec.md`).
+- **The blocker for PS5 was Kraken**, not the encryption: no permissive decoder with a proven clean origin was
   found (section 10).
 
 ## 2. Sources
@@ -68,10 +67,10 @@ A throwaway Python script, on two files that are public and not the author's. Ne
 | Inode table decrypts to the digest the superblock holds | yes; wrong passcode: fails | yes; wrong passcode, swapped keys, tweak bit 47 left out: each fails |
 | Every block of the packed inner image against its digest | 200 of 200 | 21 of 21 |
 | Every block of the image against entry `0x40A` | not applicable | 28 of 28 |
-| Inner image | 11 folders, 82 files, all in range; 73 start with the PNG signature and 4 with the SELF magic | block table read; its walk ends exactly at the declared size (13,238,272); contents not unpacked |
+| Inner image | 11 folders, 82 files, all in range; 73 start with the PNG signature and 4 with the SELF magic | block table read; its walk ends exactly at the declared size (13,238,272); later the same day unpacked whole by `pkg_files.c`: 5 folders, 7 files, all read, and the whole image's digest is that of `kraken-spec.md` 9.1 |
 
 Not exercised by these files: zlib blocks (all 199 blocks of F4 are stored), the "new crypt" variant,
-double indirect blocks, folders over one block, a clear PS5 image, Kraken.
+double indirect blocks, folders over one block, a clear PS5 image, gaps, repeated blocks without a size (8.7 step 6).
 
 ## 4. PS4: from the passcode to the clear image (question 1)
 
@@ -317,6 +316,13 @@ LE numbers.
 in the unpacked image, u8 mark: `0x40` = gap, or the end); 10 per group of 8 units, `(units + 8) >> 3` groups (u24 number of the
 first record, 7 × u8 distances from it); padding to 8; 9 per record.
 
+**Observed in F5, in no source** (`pkg_files.c` accepts this and refuses other values):
+
+- After the last record, 14 bytes of zeros: the file's size is rounded up to a multiple of 16.
+- The group table's record for a unit is the first block that **starts** in it; for units past the end, the last record.
+- The first record is a position. The one before the last record has 0 as its 64 KiB block number, not its place.
+- Bit 19 is set in the last record and in no other.
+
 **Record, 72 bits.** Bit 18 tells the kind:
 
 | Block (bit 18 = 0) | | Position (bit 18 = 1) | |
@@ -338,7 +344,9 @@ first record, 7 × u8 distances from it); padding to 8; 9 per record.
 4. Stored: the packed size equals the unpacked one, first kind 1, second kind 1 if over 128 KiB (else 0). A full
    256 KiB block gives a packed size of **0** here; advance by 256 KiB. Leaving this out put the walk on wrong
    bytes in the test.
-5. First kind 1, packed size 16 (8 without a second half), first size 8: a block of zeros.
+5. First kind 1, packed size 16 (8 without a second half), first size 8: a block of **one byte repeated**, zero or not. The sizes
+   do not say which byte: the 8 bytes are a Kraken array of one symbol, so a block of `0xFF` has the same sizes. All 36 of F5 are
+   zeros. Decode it as any other block; "a block of zeros", as this step said until 2026-12-29, gives wrong data silently.
 6. Packed size 0 that is not stored: the same data as the earlier block at that packed place `[PPT]`, not tested.
 7. Else Kraken. Kind bits: `4` = matches present, `2` = literals stored as differences `[2]`.
 8. The unpacked sizes must add up to the last start. If they fall short by whole 256 KiB units, gaps were left
@@ -348,8 +356,8 @@ first record, 7 × u8 distances from it); padding to 8; 9 per record.
 PPT keeps four readings of this table for different writers and picks the one that fits. A shuffled block
 (bits 68-71 not 0) is refused by PPT; LP can undo it. Ariel: refuse, with its own reason.
 
-**The unpacked PS5 image** (PPT, LP; **not tested**, it needs Kraken): PFS version 2; its superblock is not at the
-start but at the next-to-last start of the table (`0xC00000` in F5); the inode table is the block after it; inodes
+**The unpacked PS5 image** (PPT, LP; `[T]` on F5): PFS version 2, mode `0x18` in F5 (bit `0x10` has no source); its superblock is not at the
+start but at the next-to-last start of the table (`0xC00000` in F5); the inode table is the block after it (F5: `0xD8` says so too); inodes
 of `0xA8` bytes whose u64 at `0x60` is the file's **place in bytes** in the unpacked image, not a block count; the
 same folder rows. Files are contiguous. `param.json` and the icons are container entries.
 
@@ -437,9 +445,10 @@ were Kraken-packed too, so a reader without it opens only packages stored throug
 
 | Point | State | The test that proves it |
 |---|---|---|
-| Kraken unpacking, and all of the unpacked PS5 image | PPT, LP only | open F5 with a decoder; superblock at `0xC00000`; SHA-256 of its 8 MiB test file against PPT's recipe |
+| An unpacked PS5 image larger than F5's: over 390 inodes, a folder over one block | as PS4's, our own reading; the reader passes on images our test writes | a real package with more files |
+| A gap's bytes, and the group table beside a gap | no source says; the reader takes the gap only where the starts name it, and refuses a read inside it | a real package with a gap |
 | Whether real packages use array types PPT's decoder refuses | not known | count unsupported blocks over a whole package |
-| PS4 zlib blocks | 2 sources | a PFSC of our own with stored, zlib and zero blocks |
+| PS4 zlib blocks | 2 sources; the reader passes on our own, and refuses bytes left after a stream | a PFSC of our own with stored, zlib and zero blocks |
 | "New crypt" on PS4 | 1 source, 1 real package by AL | a package with the flag: checks 2 and 3; then the same with the step left out |
 | Double indirect blocks | 2 sources; the reader passes on an image our own test writes, from this same document | an outer file over 114 MiB: check 4 on every block |
 | Superblock's place of an inode table over one block | LOP writes these pointers 36 bytes apart, the 64-bit form is 40; PPT reads other places | an outer image with over 92 inodes. Not expected with 4 or 5 inodes |

@@ -719,6 +719,13 @@ static const struct vector vectors[] = {
 	{ "X width", "00 a8 00 00", NULL, 0, KRAKEN_CODE_WIDTH },
 	{ "X sum", "00 8a 09 0a", NULL, 0, KRAKEN_CODE_SUM },
 	{ "X twice", "00 82 0a 08", NULL, 0, KRAKEN_CODE_TWICE },
+	/* one bound each; without it these end in another way, never with this reason */
+	{ "X sum too large", "00 c0 08 10 18", NULL, 0, KRAKEN_CODE_SUM },
+	{ "X runs, length 0", "4e 00 03 00 00 00 00", NULL, 0, KRAKEN_CODE_LENGTH },
+	{ "X runs, length 12", "4e 01 80 00 00 00", NULL, 0, KRAKEN_CODE_LENGTH },
+	{ "X newer, length 0", "80 00 00 08", NULL, 0, KRAKEN_CODE_LENGTH },
+	{ "X newer, length 12", "80 00 04", NULL, 0, KRAKEN_CODE_LENGTH },
+	{ "X newer, last run past 255", "80 17 01 00", NULL, 0, KRAKEN_CODE_RANGE },
 };
 
 static size_t hex(const char *s, uint8_t *p)
@@ -906,8 +913,46 @@ static void base_half(const char *what, const struct opt *o, const struct seq *q
 	free(b.p);
 }
 
+/* A half as large packed as unpacked is stored, whatever its kind: first or second, beside one array of one symbol. */
+static void test_stored_halves(void)
+{
+	static uint8_t p[HALF + 400], right[HALF + 300];
+	static const uint8_t kinds[] = { 1, 4, 5, 6, 7 };
+	for (size_t i = 0; i < COUNT(kinds); i++)
+		for (int second = 0; second < 2; second++) {
+			const uint32_t raw = second ? 300 : HALF, one_size = second ? HALF : 300;
+			uint8_t array[8] = { 0, 0, 0, 0, 0, 0x00, 0x56, 0x80 };       /* S1: 90 */
+			const uint64_t head = 0x20ull << 32 | (uint64_t)(one_size - 1) << 18 | 3;
+			for (int k = 0; k < 5; k++)
+				array[k] = (uint8_t)(head >> 8 * (4 - k));
+			uint8_t *const from = p + (second ? 8 : 0);
+			for (uint32_t k = 0; k < raw; k++)
+				from[k] = right[(second ? HALF : 0) + k] = (uint8_t)rnd(256);
+			memset(right + (second ? 0 : HALF), 90, one_size);
+			memcpy(p + (second ? 0 : HALF), array, 8);
+			const struct kraken_block b = { p, raw + 8, HALF + 300, second ? 8 : HALF, { second ? 1 : kinds[i], second ? kinds[i] : 1 } };
+			const enum kraken_why got = both("stored half", second ? "second" : "first", &b, right);
+			expect("stored half", got == KRAKEN_OK, "%s, kind %d: %s", second ? "second" : "first", kinds[i], kraken_why_code(got));
+		}
+}
+
+/* Two commands, one literal, and 12 bytes of input from it to the end: a copy of 16 would read past the input, though
+ * the output has room for it. `both` puts the input against a closed page. */
+static void test_last_literal(void)
+{
+	uint8_t p[32], right[8 + 1 + 117 + 117];
+	const size_t n = hex("61 62 63 64 65 66 67 68 80 80 01 78 80 02 3d 3c 00 00 00 80 02 64 64", p);
+	memcpy(right, "abcdefghx", 9);
+	for (size_t i = 9; i < sizeof right; i++)
+		right[i] = right[i - 8];
+	const enum kraken_why got = both("hostile", "a literal near the input's end", &(struct kraken_block){ p, n, sizeof right, (uint32_t)n, { 5, 0 } }, right);
+	expect("hostile", got == KRAKEN_OK, "a literal near the input's end: %s", kraken_why_code(got));
+}
+
 static void test_hostile(void)
 {
+	test_stored_halves();
+	test_last_literal();
 	const struct opt plain = { .excess = true, .how = { { .form = 1 }, { .stored = true }, { .stored = true }, { .stored = true }, { .stored = true } } };
 	struct opt open = plain, scaled = plain;
 	open.excess = false, scaled.scale = 3;
@@ -936,6 +981,9 @@ static void test_hostile(void)
 	CHANGED("match at the block's first byte", &plain, q[0].dist = q[1].dist = q[3].dist = 10, KRAKEN_OK);
 	CHANGED("match far before the block", &plain, q[2].dist = 200000, KRAKEN_DISTANCE);
 	CHANGED("distance over 256 KiB", &plain, q[2].dist = 300000, KRAKEN_DISTANCE);
+	struct opt far = plain;
+	far.scale = 128;       /* 2 MiB + 9: 9 in the 21 bits a step has for it */
+	CHANGED("scaled distance over 2 MiB", &far, q[2].dist = (1u << 21) + 9, KRAKEN_DISTANCE);
 	CHANGED("scaled distance 0", &scaled, q[2].dist = 0, KRAKEN_DISTANCE);
 	CHANGED("scaled distance 1", &scaled, q[2].dist = 1, KRAKEN_OK);
 	CHANGED("last match one longer", &plain, q[4].match++, KRAKEN_OVER);
@@ -974,7 +1022,9 @@ static void test_hostile(void)
 	struct buf b = { 0 };
 	uint8_t zero[600] = { 0 };
 	put(&b, zero, 8), put1(&b, 0x80);
-	send_stored(&b, true, zero, 0), send_stored(&b, true, zero, 501), send_stored(&b, false, zero, 0), send_stored(&b, true, zero, 0);
+	uint8_t asks[501];
+	memset(asks, 0xC0, sizeof asks);       /* each asks for an offset that is not there: looked at only after their number */
+	send_stored(&b, true, zero, 0), send_stored(&b, true, asks, 501), send_stored(&b, false, zero, 0), send_stored(&b, true, zero, 0);
 	refused("501 commands in 1,000 bytes", &(struct kraken_block){ b.p, b.n, 1000, (uint32_t)b.n, { 4, 0 } }, KRAKEN_OVER);
 	free(b.p);
 
@@ -1260,6 +1310,32 @@ static int speed(int files, char **name)
 	return 0;
 }
 
+#ifdef TEST_KRAKEN_ENCODER
+/* test_pkg_files.c's use of the encoder: this file is then linked without its main. A block of 16 bytes to 256 KiB;
+ * 0 when it does not get smaller. room for the packed block: size bytes. */
+size_t test_kraken_pack(const uint8_t *p, uint32_t size, uint8_t *to, uint32_t *first, uint8_t kind[2]);
+size_t test_kraken_pack(const uint8_t *p, uint32_t size, uint8_t *to, uint32_t *first, uint8_t kind[2])
+{
+	static struct seq q[HALF];
+	static int32_t head[65536], chain[BLOCK];
+	const struct opt o = { .excess = true, .how = { { .form = 1 }, { .form = 1 }, { .form = 1 }, { .form = 1 }, { .form = 1 } } };
+	struct buf b = { 0 };
+	memset(head, -1, sizeof head);
+	kind[1] = 0;
+	for (uint32_t pos = 0; pos < size; pos += HALF) {
+		const uint32_t h = size - pos < HALF ? size - pos : HALF;
+		send_half(&b, &o, p, pos, h, q, parse(p, pos, h, q, head, chain));
+		kind[pos != 0] = pos ? 4 : 5;
+		if (!pos)
+			*first = (uint32_t)b.n;
+	}
+	const size_t n = b.n < size ? b.n : 0;
+	if (n)
+		memcpy(to, b.p, n);
+	free(b.p);
+	return n;
+}
+#else
 int main(int argc, char **argv)
 {
 	setvbuf(stdout, NULL, _IOLBF, 0);
@@ -1280,3 +1356,4 @@ int main(int argc, char **argv)
 	printf("[kraken] %d checks, %d bad\n", checks, fails);
 	return fails != 0;
 }
+#endif
