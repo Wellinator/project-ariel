@@ -11,7 +11,7 @@
 # every title folder deleted whatever it holds, wherever it is registered from and with no valid
 # param.json, and what is never deleted (8d);
 # ext1 and step 2b's link (Amendment 2; a move links before it deletes); the flush each 64 MiB
-# and a syncfs error (Amendment 1); a delete's count and its closing state (11).
+# and a syncfs error (Amendment 1); a delete's count and its closing state (11); a disk image installed (12).
 # The same folder by another spelling on a drive that ignores case (8i, casefold.c), a move cut after its
 # rename (9b), a pipe where a file is read (before 8f).
 # The other games inside a title and a scan root that is itself one (8d, 8j), with --with-nested as their control.
@@ -1276,6 +1276,75 @@ rm "$A/PPSA00063/x/Inner/sce_sys/param.json"
 run nested "$A/PPSA00063"
 check "no name line for a game with no param.json" "$([ "$last" = "end ok 1 1" ] && ! grep -q '^name ' "$T/out" && echo ok)" "$out"
 rm -rf "$A/PPSA00063"
+
+# 12. install (sdk/PROPOSAL-pkg-install.md 2C): a disk image kept whole as app.exfat, its sce_sys files beside it. The
+# image here is a file with what it holds in "<file>.d", which the stand-in "mounts" by copying it (the real one, a real
+# exFAT image and the kernel: os/image/image-install-test.sh). It refuses while a run's mount is there.
+export IM="$R/mnt/sandbox/pfsmnt" IMLOG="$T/im.log"
+cat > "$T/image-mount" <<'EOF'
+#!/bin/sh
+echo "$*" >> "$IMLOG"
+if [ "$1" = -u ]; then [ -d "$IM/$2-app0" ] && rm -rf "$IM/$2-app0"; exit; fi
+[ ! -e "$IM/$2-app0" ] || { echo "image-mount: the name is already mounted" >&2; exit 1; }
+case "$(head -c 3 "$1")" in cut) echo "image-mount: the image is cut" >&2; exit 3 ;; not) exit 2 ;; odd) exit 1 ;; esac
+mkdir -p "$IM" && cp -r "$1.d" "$IM/$2-app0"
+EOF
+chmod 0755 "$T/image-mount"
+image() {   # $1 file, $2 title id: the image and what it holds
+    head -c "${3:-3000000}" /dev/urandom > "$1"; mkdir -p "$(dirname "$1")"; title "$1.d" "$2" 1
+    mkdir "$1.d/sce_sys/trophy2"; echo t > "$1.d/sce_sys/trophy2/t.ucp"; echo icon > "$1.d/sce_sys/icon0.png"
+}
+inst() { run --ext1-write "$T/ext1-write12" --image-mount "$T/image-mount" install "$@"; }
+unmounted() { [ -z "$(ls -A "$IM" 2>/dev/null)" ]; }
+installed() { cmp -s "$1" "$2/app.exfat" && [ "$(cd "$2" && find . -type f | sort | tr '\n' ' ')" = "./app.exfat ./sce_sys/icon0.png ./sce_sys/param.json " ] &&
+    cmp -s "$1.d/sce_sys/param.json" "$2/sce_sys/param.json"; }
+printf '#!/bin/sh\nmkdir -p "%s/run/ariel"\n[ "$1" = begin ] && mv "%s/mnt/ext1" "%s/run/ariel/ext1-rw" || mv "%s/run/ariel/ext1-rw" "%s/mnt/ext1"\n' "$R" "$R" "$R" "$R" "$R" > "$T/ext1-write12"
+chmod 0755 "$T/ext1-write12"
+mkdir -p "$R/data/pkg" "$R/mnt/ext1"
+I="$R/mnt/usb0/A Game.exfat"; image "$I" PPSA00070
+: > "$log"; inst "$I" console
+check "install: 'end ok', the image whole and its sce_sys files, nothing unpacked, the drive never written" \
+    "$([ $rc = 0 ] && installed "$I" "$A/PPSA00070" && [ ! -s "$log" ] && nostage && unmounted && echo ok)" "$out"
+check "install: the first line, the total and the states of a copy" \
+    "$(head -1 "$T/out" | grep -qx "ariel-copy 1 install PPSA00070 $I" && grep -qx "total $((3000000 + $(cat "$I.d"/sce_sys/*.* | wc -c))) 3" "$T/out" && [ "$(grep '^state' "$T/out" | tr '\n' ' ')" = "state copying state syncing state swapping " ] && echo ok)" "$out"
+check "install: the image unmounted before it is copied: mounted once, unmounted once" "$([ "$(wc -l < "$IMLOG")" = 2 ] && tail -1 "$IMLOG" | grep -qx -- "-u install" && echo ok)" "$(cat "$IMLOG")"
+inst "$I" console
+check "install again: 'end exists', the installed one kept" "$([ $rc = 1 ] && [ "$last" = "end exists $A/PPSA00070" ] && installed "$I" "$A/PPSA00070" && unmounted && echo ok)" "$out"
+: > "$log"; inst "$I" usb0
+check "install onto the drive the image is on: opened and closed once" "$([ $rc = 0 ] && installed "$I" "$R/mnt/usb0/PPSA00070" && [ "$(tr '\n' ' ' < "$log")" = "0 begin 0 end " ] && unmounted && echo ok)" "$out"
+image "$R/data/pkg/b.exfat" PPSA00071
+inst "$R/data/pkg/b.exfat" ext1
+check "install from /data/pkg onto ext1: the library's link points at it" \
+    "$([ $rc = 0 ] && installed "$R/data/pkg/b.exfat" "$R/mnt/ext1/PPSA00071" && [ "$(readlink "$A/PPSA00071")" = "$R/mnt/ext1/PPSA00071" ] && unmounted && echo ok)" "$out"
+# the folder made is a title for the other operations
+run move "$A/PPSA00070" usb1
+check "an installed image moved: whole on the drive, gone from the console" "$([ $rc = 0 ] && installed "$I" "$R/mnt/usb1/PPSA00070" && [ ! -e "$A/PPSA00070" ] && echo ok)" "$out"
+run delete "$R/mnt/usb1/PPSA00070"
+check "an installed image deleted, its source kept" "$([ $rc = 0 ] && [ ! -e "$R/mnt/usb1/PPSA00070" ] && [ -f "$I" ] && nostage && echo ok)" "$out"
+no() {      # what, the end's text (a regular expression), then the arguments
+    local what="$1" end="$2"; shift 2; inst "$@"
+    check "install refused: $what" "$([ $rc = 1 ] && grep -qE "^end $end\$" <<<"$last" && nostage && unmounted && [ ! -e "$A/PPSA00072" ] && echo ok)" "$out"
+}
+X="$R/mnt/usb0/x.exfat"; image "$X" PPSA00072
+no "no such file" "source-gone" "$R/mnt/usb0/none.exfat" console
+mkdir "$R/mnt/usb0/sub"; cp "$X" "$R/mnt/usb0/sub/"; no "a file in a drive's folder" "outside" "$R/mnt/usb0/sub/x.exfat" console
+cp "$X" "$R/data/y.exfat"; no "a file elsewhere under /data" "outside" "$R/data/y.exfat" console
+echo "not an image" > "$R/mnt/usb0/n.exfat"; no "not exFAT" "unknown-format" "$R/mnt/usb0/n.exfat" console
+echo "cut" > "$R/mnt/usb0/c.exfat"; no "a cut image" "damaged" "$R/mnt/usb0/c.exfat" console
+check "install refused: the reason in a 'why' line" "$(grep -qx "why image-mount: the image is cut" "$T/out" && echo ok)" "$out"
+echo "odd" > "$R/mnt/usb0/o.exfat"; no "any other failure" "io 0 image-mount: exit 1" "$R/mnt/usb0/o.exfat" console
+no "NTFS" "read-only ntfs3" "$X" usb2
+ARIEL_COPY_CTL=free=4096 no "no space" "no-space [0-9]+ 4096" "$X" console
+mv "$X.d/eboot.bin" "$X.d/e"; no "an image with no title" "not-a-title no eboot.bin" "$X" console; mv "$X.d/e" "$X.d/eboot.bin"
+ARIEL_COPY_CTL="short=app.exfat" no "written one byte short (control: the length check sees it)" "io 5 app.exfat is .*" "$X" console
+( flock 9; no "another run" "busy" "$X" console; [ $bad = 0 ] ) 9> "$A/.copy.lock" && pass || fail "install beside another run"
+mkdir -p "$IM/install-app0"; inst "$X" console
+check "a mount left by a killed run is undone first" "$([ $rc = 0 ] && installed "$X" "$A/PPSA00072" && unmounted && echo ok)" "$out"
+rm -rf "$A/PPSA00072"; image "$R/mnt/usb0/big.exfat" PPSA00072 20000000
+ARIEL_COPY_CTL=slow "$bin" --root "$R" --image-mount "$T/image-mount" install "$R/mnt/usb0/big.exfat" console > "$T/out" 2>&1 & p=$!
+for i in $(seq 1 100); do [ -s "$A/.copy-PPSA00072/app.exfat" ] && break; sleep 0.02; done
+seen="$([ -s "$A/.copy-PPSA00072/app.exfat" ] && echo yes)"; kill $p; wait $p; rc=$?; last="$(tail -1 "$T/out")"
+check "install cancelled in the middle: 'end cancelled', nothing left" "$([ "$seen" = yes ] && [ $rc = 1 ] && [ "$last" = "end cancelled" ] && nostage && unmounted && [ ! -e "$A/PPSA00072" ] && echo ok)" "$(tail -3 "$T/out")"
 
 # The words launcher/copy_run.h copy_window_of looks for are still the image's usb-write's: a refusal worded anew would
 # lose its reason on the screen.

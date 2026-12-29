@@ -13,7 +13,7 @@
 #   mounted: exit 0, the PS5's place, exfat ro,nosuid,nodev; every file's hash and the list equal to the source's; a
 #   write refused; two images at once; an image on a read only file system; unmounted: nothing in /proc/mounts, no
 #   loop device kept, no folder left; the image file's hash unchanged by all of it;
-#   refused, each with its reason and nothing mounted: cut by one sector, wrong name, wrong signature, a wrong sector
+#   refused, each with its reason, its exit code (2 not exFAT, 3 cut or damaged, else 1) and nothing mounted: cut by one sector, wrong name, wrong signature, a wrong sector
 #   size, a volume length with bit 63 set, an exFAT boot sector with nothing behind it, no file, a folder, a name with
 #   '/', one of 33 letters, a name in use, an unmount of a name in use by a process, an unmount of nothing.
 # Controls: the script without its length check no longer says "cut"; without "ro" the mount is refused by the check
@@ -49,7 +49,8 @@ clean() { ! grep -q pfsmnt /proc/mounts && [ "$(loops)" = 0 ] && [ -z "$(ls $P 2
 no() {   # what, the reason, then the arguments
     what="$1"; why="$2"; shift 2
     im "$@"; rc=$?
-    [ "$rc" = 1 ] && grep -q "$why" /tmp/err && clean; ck $? "refused: $what"
+    want=1; case "$why" in *"not an exFAT"* | "sector size" | "length is 0") want=2 ;; "is cut" | damaged) want=3 ;; esac
+    [ "$rc" = "$want" ] && grep -q "$why" /tmp/err && clean; ck $? "refused: $what"
 }
 put() { printf "$3" | dd of="$1" bs=1 seek="$2" conv=notrunc 2>/dev/null; }
 tree() { (cd "$1" && find . | sort && find . -type f | sort | while read -r f; do sha256sum "$f"; done); }

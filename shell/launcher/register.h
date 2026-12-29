@@ -8,8 +8,8 @@
  * makes one symbolic link, <root>/user/app/<title id>, to the folder; the library reads user/app. That link is all
  * it writes: a real folder already under that name (a dump) is never replaced, nor another title's link.
  *
- * What counts as a title: a folder with a regular sce_sys/param.json that names a title id, and an eboot.bin. It is
- * registered once stable, that is, once sce_sys has not changed for the stability wait.
+ * What counts as a title: a folder with a regular sce_sys/param.json that names a title id, and an eboot.bin (or the
+ * app.exfat of a title installed as a disk image, title_exe.h: so below, wherever eboot.bin is said). It is registered once stable, that is, once sce_sys has not changed for the stability wait.
  *
  * Lost sources: before a scan, a registration under the scanned roots whose folder or eboot.bin is gone is dropped,
  * so the same title can come back from another drive. Gone is "no such file"; a drive that fails or does not answer
@@ -51,6 +51,7 @@
 #include <unistd.h>
 #include "param.h"
 #include "slow_at.h"
+#include "title_exe.h"
 
 #define REG_MAX_ROOTS   32              /* the 29 default roots, room for a scanpath list */
 #define REG_MAX_MANUAL  32
@@ -260,7 +261,7 @@ static inline int reg_app(const char *host, char *id, size_t idn)
 	snprintf(p, sizeof p, "%s/sce_sys/param.json", host);
 	if (!reg_is_file(p))
 		return 0;
-	snprintf(p, sizeof p, "%s/eboot.bin", host);
+	snprintf(p, sizeof p, "%s/%s", host, title_exe_name(host));
 	if (!reg_is_file(p))
 		return 0;
 	snprintf(p, sizeof p, "%s/sce_sys/param.json", host);
@@ -380,9 +381,9 @@ static inline int reg_prune(const struct reg_cfg *c, const char *under)
 			for (unsigned m = 0; m < c->nmanual && !ours; m++)
 				ours = !strcmp(console, c->manual[m]);
 		}
-		snprintf(eboot, sizeof eboot, "%s/eboot.bin", text);
 		if (!ours)
 			continue;
+		snprintf(eboot, sizeof eboot, "%s/%s", text, title_exe_name(text));
 		errno = 0;
 		const bool there = reg_is_file(eboot);
 		const bool unknown = !there && slow_failed(errno);

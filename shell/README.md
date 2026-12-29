@@ -2967,6 +2967,7 @@ ariel_copy [--root R] [--usb-write P] [--ext1-write E] copy   <title folder> con
 ariel_copy [--root R] [--usb-write P] [--ext1-write E] move   <title folder> console|usb<N>|ext1
 ariel_copy [--root R] [--usb-write P] [--ext1-write E] delete <title folder>
 ariel_copy [--root R] nested <title folder>
+ariel_copy [--root R] [--usb-write P] [--ext1-write E] [--image-mount M] install <image file> console|usb<N>|ext1
 ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
 ```
 
@@ -2975,6 +2976,11 @@ ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
   resolved, and the storage it is on found from the resolved path.
 - **The target's name** is the title's `titleId` (`sce_sys/param.json`, the launcher's own parser
   `launcher/param.h`), whatever the source folder is called; on a drive, at its top level.
+- **`install`** (since 2026-12-28, `sdk/PROPOSAL-pkg-install.md` P4a-3): an exFAT disk image with a title, from a
+  drive's top folder or `R/data/pkg` (else `outside`), installed whole: `<titleId>/app.exfat` and the files directly in its
+  `sce_sys`. Same staging, checks, flushes, cancel and end as a copy; the source is kept, and may be on the target's own
+  storage. `app.exfat` stands for `eboot.bin` wherever this program and the launcher look for one
+  (`launcher/title_exe.h`). What is around it: `os/README/storage/disk-images.md`.
 - **How it copies:** into `.copy-<titleId>` on the target (the library and the scanner skip names
   starting with `.`), each file's length compared with the source's right after it is written
   (`fstat`), then one `rename` to the final name. On console storage a link of that name (the title
@@ -3141,7 +3147,9 @@ ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
 | `too-large-for-fat32 <file>` | 1 | a file of 4 GiB or more for a FAT target (`fs/fat/inode.c:1663`, `s_maxbytes = 0xffffffff`, Linux 6.18.62) |
 | `no-space <needed> <free> [console]` | 1 | bytes, the files rounded up to the target's block size; with `console`, it is console storage that has no room for the record, whatever the target (the launcher's toast names it) |
 | `unsupported <file>` | 1 | a copy or a move: not a regular file or a directory (a link, a device); a delete or a move: a mount point at or inside the folder |
-| `source-gone` | 1 | a read failed and the title's `eboot.bin` is no longer there (a drive pulled) |
+| `unknown-format` | 1 | `install`: not an exFAT image |
+| `damaged` | 1 | `install`: the image is cut, or the kernel refuses its file system (the reason in `why`) |
+| `source-gone` | 1 | `install`: no such file; a read failed and the title's `eboot.bin` is no longer there (a drive pulled) |
 | `cancelled` | 1 | a signal |
 | `io <errno> <what>` | 1 | anything else |
 

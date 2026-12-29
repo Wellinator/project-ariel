@@ -958,6 +958,9 @@ cmd_test() {
     # a title's disk image mounted by the build's own kernel and busybox (usr/lib/arielos/image-mount)
     docker run --rm --name "$test_ctr" "${limits[@]}" "${kvm[@]}" "${volumes[@]}" "$image" \
            bash /work/os/image/image-mount-test.sh "$br_out" || rc=1
+    # one installed by ariel_copy, started and ended as the launcher does (shell/launcher/title_image.h)
+    docker run --rm --name "$test_ctr" "${limits[@]}" "${kvm[@]}" "${volumes[@]}" "$image" \
+           bash /work/os/image/image-install-test.sh "$br_out" || rc=1
     # The stamp: the inputs of the image tested (not the tree's now), written only on a PASS; any
     # other result removes it.
     local s=""

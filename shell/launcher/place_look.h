@@ -14,6 +14,7 @@
 
 #include "place.h"
 #include "slow_io.h"
+#include "title_exe.h"
 #include "../../system/libs/title_id_rule.h"
 
 enum place_state { PLACE_WAITS, PLACE_KNOWN, PLACE_SILENT };
@@ -29,7 +30,7 @@ struct place_job {
 struct place_look {
 	struct slow_task task;
 	char dir[512];                  /* "": none wanted */
-	bool touch;                     /* read the first 4 KiB of its eboot.bin too, past every cache: the drive must answer */
+	bool touch;                     /* read the first 4 KiB of its eboot.bin (or disk image) too, past every cache: the drive must answer */
 	bool have;
 	bool failed;                    /* a read of it failed: not known before its drive was tried (slow_ask) */
 	unsigned serial;
@@ -49,7 +50,7 @@ static inline void place_job_run(struct slow_job *j)
 	if (ariel_title_id_dir(p->at.real, p->id))
 		p->id[0] = 0;
 	char f[PATH_MAX + 16];
-	snprintf(f, sizeof f, "%s/eboot.bin", p->at.real);
+	snprintf(f, sizeof f, "%s/%s", p->at.real, title_exe_name(p->at.real));
 	slow_beat();
 	const int fd = open(f, O_RDONLY | O_DIRECT | O_NONBLOCK | O_CLOEXEC);
 	if (fd < 0)                             /* a file system with no O_DIRECT (a test's): the folder's word */

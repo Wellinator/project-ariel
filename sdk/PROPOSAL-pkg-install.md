@@ -162,7 +162,9 @@ Only Package Installer is in the first version. The other stock entries of the P
   be read.
 - **Package row**: file, storage, size, name, version, icon, platform (PS5 / PS4), kind (base / update / add-on /
   disk image), verdict (`ready`, or a reason below).
-  Until P4a a disk image has the PC reader's own verdict `contents-not-read`.
+  `ariel_copy install` ends with `unknown-format`, `damaged`, `no-space`, `source-gone`, `cancelled`, `io`, and `exists` for
+  `already-installed`; also `not-a-title`, `busy`, `outside`, `read-only`, `too-large-for-fat32` (`shell/README.md`).
+  In the PC reader a disk image has its own verdict `contents-not-read`.
 - **Job**: `queued`, `checking`, `installing` (bytes done / total, file), `finishing`, `done`, `cancelled`,
   `failed <reason>`. One job at a time, paused while a title runs, as the copy (`sdk/PROPOSAL-title-copy.md` 3A).
 - **Reasons**: `encrypted-store`, `encrypted-image`, `damaged`, `incomplete-split`, `unknown-format`, `update-not-supported`,
@@ -182,7 +184,7 @@ Only Package Installer is in the first version. The other stock entries of the P
 | P1 | Cite the formats, licences included; list the files of one disk image, read only | every field used has a source or is marked observed |
 | P2 | The reader on the PC (`tools/pkg/`): header, kind, name, icon, verdict | the ten files give the table above; controls: wrong magic, cut table, entry past the end, each refused |
 | P3 | Open the image of a community package, PS4 and PS5 | the opened image has a valid file table; controls: a wrong key and a store-marked header, each refused |
-| P4a | (P4a-1, `image-mount`, and P4a-2, the shutdown unmounts them: 2026-12-28, `os/README/storage/disk-images.md`) An exFAT disk image: copied whole, mounted read only when the title runs (loop device) | an image made for the test: the mounted tree equals its listing and sizes; control: a cut image refused |
+| P4a | (P4a-1, `image-mount`, P4a-2, the shutdown unmounts them, and P4a-3, `ariel_copy install` and the title's start and end: 2026-12-28; open: the screen, the Installation Location setting and the board; `os/README/storage/disk-images.md`) An exFAT disk image: copied whole, mounted read only when the title runs (loop device) | an image made for the test: the mounted tree equals its listing and sizes; control: a cut image refused |
 | P4b | The package image (clear, or opened by P3): walk and read in place, under `/app0` | a package made for the test; control: a damaged inode refused |
 | P5 | This proposal approved | the author |
 | P6 | The board: install, list, start, cancel, delete, pulled drive | the author, one test at a time |

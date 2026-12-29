@@ -237,6 +237,7 @@
 #include "copy_run.h"
 #include "copy_wait.h"           /* an answer kept while the error report is saved; the failed runs' log */
 #include "copy_nested.h"         /* what a title's folder holds besides it, for its Delete question */
+#include "title_image.h"         /* a title installed as a disk image: mounted while it runs */
 #include "damaged.h"             /* the titles that cannot be played, for Settings > Storage */
 #include "ssd_guard.h"           /* nothing reads the internal SSD while a delete works there */
 #include "register.h"
@@ -2608,13 +2609,15 @@ static void dialog_turn(struct open_title *o, const enum osk_act *acts, unsigned
 	}
 }
 
-/* Starts title t (index idx) on a lease. 0, or 5 when it could not be launched. */
+static struct title_image g_image;      /* the open title's disk image, mounted (launcher/title_image.h) */
+
+/* Starts title t (index idx) from the folder run (t's own, or its mounted disk image) on a lease. 0, or 5 when it could not be launched. */
 static int title_start(struct ariel_display *ds, const struct title *t, unsigned idx, const struct auto_cfg *ac,
-                       bool autorun)
+                       bool autorun, const char *run)
 {
 	char cmd[sizeof t->cmd], dir[sizeof t->dir], *argv[TITLE_MAX_ARGS];
 	snprintf(cmd, sizeof cmd, "%s", t->cmd);
-	snprintf(dir, sizeof dir, "%s", t->dir);
+	snprintf(dir, sizeof dir, "%s", run);
 	/* the user's frame-rate cap of a library title (launcher/title_options.h; 0: a titles.conf line, no id, none
 	 * stored): --flip-rate-cap N before the folder, nothing for 0 (sdk/PROPOSAL-frame-rate-cap.md 3A) */
 	const unsigned rate_cap = title_opts_start_cap(&g_topts, t->game, t->id);
@@ -2725,7 +2728,7 @@ static int title_start(struct ariel_display *ds, const struct title *t, unsigned
 	printf("[title] %s: lease %u (crtc %u, connector %u, primary plane %u, cursor plane %u) as fd %d; starting "
 	       "\"%s%s%s%s\"\n", t->name, o->l.lessee, ds->crtc_id, ds->conn_id, objs[2], nobj > 3 ? objs[3] : 0, o->l.fd,
 	       t->cmd, rate_cap == 1 ? " --flip-rate-cap 1" : rate_cap == 2 ? " --flip-rate-cap 2" : "", t->game ? " " : "",
-	       t->game ? t->dir : "");
+	       t->game ? run : "");
 	report_src_take(t);                     /* the error report's facts: the id, the folder, the log's length now */
 	/* the copy stopped before the title's process exists (3A): every check above that fails returns with no stop sent */
 	copy_pause_at(COPY_PEV_SPAWN, true, "a title starts");
@@ -3099,6 +3102,7 @@ static int title_finish(struct ariel_display *ds, struct ariel_pad *pad, const s
 		probe_close(ds, o->pr);
 	if (o->hud)
 		hud_end(ds);
+	title_image_down(&g_image);             /* before a waiting copy or delete goes on (o->active) */
 	if (o->r.menu) {
 		if (o->menu.hud != g_hud_level)
 			printf("[menu] the HUD level %u kept for the next titles\n", o->menu.hud);
@@ -3196,9 +3200,25 @@ static int run_title(struct ariel_display *ds, struct ariel_pad *pad, const stru
                      const struct auto_cfg *ac, bool autorun, char *result, size_t rn, struct ariel_end *end,
                      bool *scan_ok, double *back_ms)
 {
-	const int s = title_start(ds, t, idx, ac, autorun);
-	if (s)
+	char run[sizeof t->dir], why[256] = "";
+	if (t->game && !title_image_up(&g_image, t->dir, t->id, run, sizeof run, why, sizeof why)) {
+		/* nothing was started: the notice of a title that could not be loaded, the launcher still on the screen */
+		printf("[title] %s: its disk image could not be mounted: %s\n", t->name, why);
+		g_open.own = *t;
+		report_src_take(t);
+		end->code = ARIEL_END_LOAD_REFUSED;
+		snprintf(end->subject, sizeof end->subject, "%s", TITLE_IMAGE);
+		snprintf(end->detail, sizeof end->detail, "the disk image could not be mounted: %s", why);
+		snprintf(result, rn, "not started");
+		*scan_ok = true;
+		*back_ms = 0;
+		return 0;
+	}
+	const int s = title_start(ds, t, idx, ac, autorun, t->game ? run : t->dir);
+	if (s) {
+		title_image_down(&g_image);
 		return s;
+	}
 	return title_run_open(ds, pad, ac, result, rn, end, scan_ok, back_ms);
 }
 

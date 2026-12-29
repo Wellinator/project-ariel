@@ -15,7 +15,7 @@ section 5).
 - [x] **P2** (2026-12-28, reviewed at `b863d3f`): the package reader on the PC, `tools/pkg/pkgread.py`, with its test and controls.
 - [ ] **P3**: the image's decryption for packages not bound to console keys.
 - [~] **P4**: P4a, an exFAT image copied whole and mounted (P4a-1, the mount program `image-mount`: done,
-      2026-12-28; P4a-2, PID 1's shutdown unmounts it: done, 2026-12-28; next: the copy, then the library and the title's start); P4b, the PFS file system of a package, read in place.
+      2026-12-28; P4a-2, PID 1's shutdown unmounts it: done, 2026-12-28; P4a-3, `ariel_copy install`, the library and the title's start and end: done, 2026-12-28; next: the Installation Location setting and the Package Installer's state for the UI track; open: a real title on the board); P4b, the PFS file system of a package, read in place.
 - [x] **P5** (2026-12-28): `sdk/PROPOSAL-pkg-install.md`, every point decided by the author.
 - [ ] **P6**: install on the board (homebrew packages made for the test: a PS5 one that starts, a PS4 one
       listed as "cannot run yet").

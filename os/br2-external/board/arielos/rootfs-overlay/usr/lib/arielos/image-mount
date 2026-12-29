@@ -8,8 +8,9 @@
 #   image-mount -u <name>               unmounts it
 #
 # <name>: the title id, or any other name of letters, digits, '_' and '-' (32 at most), such as the
-# one an installer reads a source image under. Exit 0: done; 1: refused or failed, the reason in one
-# line on stderr; nothing is left mounted then.
+# one an installer reads a source image under. Exit 0: done; else refused or failed, the reason in one
+# line on stderr, nothing left mounted: 2 not an exFAT image, 3 a cut or damaged one, 1 anything else (ariel_copy's
+# "install" tells them apart by these).
 #
 # Refused before anything is mounted: a file that is not regular, an image whose boot sector is not
 # exFAT's, and a cut one, whose file is shorter than its volume. The kernel does not promise to see
@@ -31,7 +32,7 @@ say() { echo "ARIEL-IMAGE: $*" >> "$LOG" 2>/dev/null; }
 refuse() {
     echo "image-mount: $*" >&2
     say "refused: $*"
-    exit 1
+    exit "${code:-1}"
 }
 # the system's reason at the end of a message of mount or umount ("...: Device or resource busy")
 reason() { r="${1##*: }"; echo "${r:-no reason given}"; }
@@ -77,24 +78,24 @@ fi
 
 case "$img" in /*) ;; *) img="./$img" ;; esac      # never an option of od or ls
 [ -f "$img" ] && [ -r "$img" ] || refuse "the image is not a file that can be read"
-[ "$(field 3 8)" = 2020205441465845 ] && [ "$(field 510 2)" = aa55 ] || refuse "not an exFAT image"
+[ "$(field 3 8)" = 2020205441465845 ] && [ "$(field 510 2)" = aa55 ] || code=2 refuse "not an exFAT image"
 shift_="$(field 108 1)"; shift_=$((0x$shift_))
-[ "$shift_" -ge 9 ] && [ "$shift_" -le 12 ] || refuse "not an exFAT image (its sector size)"
+[ "$shift_" -ge 9 ] && [ "$shift_" -le 12 ] || code=2 refuse "not an exFAT image (its sector size)"
 sectors=$((0x$(field 72 8)))
 # the file's length without reading it: busybox's wc -c reads the whole file, and there is no stat
 set -- $(ls -lnL -- "$img")
 size="$5"
 # compared in sectors: the length in bytes could pass 63 bits; a length with bit 63 set reads as negative
-[ "$sectors" != 0 ] || refuse "not an exFAT image (its length is 0)"
+[ "$sectors" != 0 ] || code=2 refuse "not an exFAT image (its length is 0)"
 [ "$sectors" -gt 0 ] && [ "$sectors" -le $((size >> shift_)) ] ||
-    refuse "the image is cut: its file is shorter than its volume"
+    code=3 refuse "the image is cut: its file is shorter than its volume"
 [ -z "$(mounted "$mp")" ] || refuse "the name is already mounted"
 
 mkdir -p "$mp" || refuse "the mount point could not be made"
 if ! e="$(mount -t exfat -o loop,ro,nosuid,nodev,iocharset=utf8 "$img" "$mp" 2>&1)"; then
     rmdir "$mp" 2>/dev/null
     case "$e" in
-        *"failed: Invalid argument") refuse "the image is damaged: the exFAT driver refused it" ;;
+        *"failed: Invalid argument") code=3 refuse "the image is damaged: the exFAT driver refused it" ;;
         *) refuse "the image could not be mounted: $(reason "$e")" ;;
     esac
 fi
