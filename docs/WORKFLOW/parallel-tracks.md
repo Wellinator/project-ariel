@@ -24,6 +24,7 @@ added 2026-11-10.)
 | The system update by file from a USB drive, with no network (since 2026-12-28, `sdk/PROPOSAL-system-update.md` point 5): the logic and the state; its screen is the UI track's | `D:\BC-250\Project Ariel-usb-update` | `track/usb-update` | `next_prompt-usb-update.md` |
 | The screen of that update, the UI track's work in a folder of its own on the public history (since 2026-12-29, from `main`; the contract: `shell/UPDATE-USB-UI.md`) | `D:\BC-250\Project Ariel-usb-update-ui` | `track/usb-update-ui` | `next_prompt-usb-update-ui.md` |
 | The release build on GitHub, faster and smaller: the compiler made once, caches from `main`, KVM, no leftovers (since 2026-12-29; approved by the author 2026-12-28) | `D:\BC-250\Project Ariel-release-build` | `track/release-build` | `next_prompt-release-build.md` |
+| Frame generation: what it needs on this board and whether to do it, up to a proposal; nothing implemented in the product before the author approves it (since 2026-12-29, `TODO/frame-gen.md`) | `D:\BC-250\Project Ariel-frame-gen` | `track/frame-gen` | `next_prompt-frame-gen.md` |
 
 ### Rules for every track
 
