@@ -215,6 +215,15 @@ static void begin(unsigned ctl)
 	slow_open(&io, top, NULL, at("mountinfo"), 0);
 }
 
+static bool no_(const char *fmt, ...)
+{
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(why, sizeof why, fmt, ap);
+	va_end(ap);
+	return false;
+}
+
 /* ---- the rows and the locations ---- */
 
 static struct pkg_row row(const char *file, const char *id)
@@ -435,6 +444,66 @@ static bool t_refusals(void)
 	if (got != PKG_R_LOCATION)
 		ok = false, snprintf(why + strlen(why), sizeof why - strlen(why), "a drive not known: \"%s\"; ", pkg_reason_word[got]);
 	return ok;
+}
+/* 7a. The room is what the jobs before it leave on that location: what is copied is taken already, but the internal SSD's, whose room is not read
+ * meanwhile; a deletion takes none */
+static bool t_ahead(void)
+{
+	const struct pkg_row c = row("c.pkg", "PPSA00003");
+	struct pkg_place p = place("console"), o = place("usb1"), s = place("ext1");
+	hold = true;
+	if (ask_delete("d.pkg", 0, "9|ok 300 1") || ask("a.pkg", "PPSA00001", 0, "console", "2|ok 300 3") || ask("b.pkg", "PPSA00002", 0, "console", "2|ok 300 3"))
+		return false;
+	p.free = 2999, o.free = 1000;
+	const enum pkg_reason no = pkg_queue_add(&q, &io, &c, 0, &p), other = pkg_queue_refusal(&q, &io, &c, 0, &o);
+	snprintf(why, sizeof why, "needed %llu; one byte short \"%s\", elsewhere \"%s\"", pkg_queue_needed(&q, &p), pkg_reason_word[no], pkg_reason_word[other]);
+	if (no != PKG_R_NO_SPACE || other || q.n != 3 || pkg_queue_needed(&q, &p) != 2000 || pkg_queue_needed(&q, &o))
+		return false;
+	p.free = 1500;
+	const enum pkg_reason less = pkg_queue_refusal(&q, &io, &c, 0, &p);
+	p.free = 3000;
+	if (less != PKG_R_NO_SPACE || pkg_queue_refusal(&q, &io, &c, 0, &p))
+		return no_("less room than the queue takes: \"%s\"", pkg_reason_word[less]);
+	hold = false;
+	for (const uint64_t end = slow_now() + 5000000000ull; slow_now() < end && !(q.n && !q.job[0].remove && q.job[0].done == 100);)
+		turn();
+	const unsigned long long half = pkg_queue_needed(&q, &p);       /* 100 of a.pkg's 300 are there */
+	snprintf(q.job[0].target, sizeof q.job[0].target, "ext1"), q.job[0].target_id = s.id;
+	const unsigned long long whole = pkg_queue_needed(&q, &s);
+	return (half == 1200 && whole == 300) || no_("while it runs %llu, on the SSD %llu", half, whole);
+}
+/* 7b. How a file's last job failed stays with its row: that very file's, the last failure, until it is asked for again or the page closes */
+static bool t_failed(void)
+{
+	struct pkg_row r = row("a.pkg", ""), there = r, new = r;
+	new.was.st.size = 5;
+	if (ask("a.pkg", "PPSA00001", 0, "console", "-1|damaged") || !until_ends(1))
+		return false;
+	pkg_queue_mark(&q, &r, 0), pkg_queue_mark(&q, &there, 1), pkg_queue_mark(&q, &new, 0);
+	if (r.last.reason != PKG_R_DAMAGED || r.state != PKG_ST_READY || there.last.reason || new.last.reason)
+		return no_("\"%s\"; on another drive \"%s\", another file \"%s\"", pkg_reason_word[r.last.reason], pkg_reason_word[there.last.reason], pkg_reason_word[new.last.reason]);
+	hold = true;
+	if (ask("a.pkg", "PPSA00001", 0, "console", "-1|io 5 x"))
+		return false;
+	r = row("a.pkg", ""), pkg_queue_mark(&q, &r, 0);
+	if (r.last.reason || r.state != PKG_ST_QUEUED)
+		return no_("asked for again: \"%s\"", pkg_reason_word[r.last.reason]);
+	hold = false;
+	if (!until_ends(2))
+		return false;
+	r = row("a.pkg", ""), pkg_queue_mark(&q, &r, 0);
+	if (r.last.reason != PKG_R_IO || r.last.io != 5 || r.last.remove)
+		return no_("the second time: \"%s\" %d", pkg_reason_word[r.last.reason], r.last.io);
+	pkg_queue_forget(&q);
+	r = row("a.pkg", ""), pkg_queue_mark(&q, &r, 0);
+	for (unsigned i = 0; i < PKG_QUEUE_MAX + 3; i++) {      /* more than are kept: the oldest go */
+		struct pkg_queue_job j = { .state = PKG_JOB_FAILED, .reason = PKG_R_DAMAGED };
+		snprintf(j.file, sizeof j.file, "%u.pkg", i);
+		pkg_failed_add(&q, &j);
+	}
+	struct pkg_row a = row("2.pkg", ""), b = row("3.pkg", "");
+	pkg_queue_mark(&q, &a, 0), pkg_queue_mark(&q, &b, 0);
+	return (!r.last.reason && !a.last.reason && b.last.reason && q.nfailed == PKG_QUEUE_MAX) || no_("%u kept", q.nfailed);
 }
 /* 8. Asked for twice: the file, the title; the same name elsewhere is another file */
 static bool t_twice(void)
@@ -1002,6 +1071,8 @@ static const struct { const char *what; bool (*f)(void); unsigned ctl[8]; bool (
 	{ "the pause while a title runs", t_pause, .ctl = { PKG_QCTL_PAUSE, PKG_QCTL_HOLD } },
 	{ "ariel_copy's words as reasons", t_reasons, .ctl = { PKG_QCTL_WORDS, PKG_QCTL_NUMBER } },
 	{ "a drive that was not closed", t_window, .ctl = { PKG_QCTL_WINDOW } },
+	{ "the room the jobs before it take", t_ahead, .ctl = { PKG_QCTL_AHEAD, PKG_QCTL_SPACE } },
+	{ "how a file's last job failed", t_failed, .dctl = { PKG_DCTL_LAST_ANY, PKG_DCTL_LAST_KEPT } },
 	{ "refused before a job", t_refusals, .ctl = { PKG_QCTL_ROW, PKG_QCTL_PLACE, PKG_QCTL_FAT, PKG_QCTL_SPACE, PKG_QCTL_SOURCE, PKG_QCTL_SILENT } },
 	{ "asked for twice", t_twice, .ctl = { PKG_QCTL_FILE, PKG_QCTL_TITLE } },
 	{ "a full queue", t_full, .ctl = { PKG_QCTL_FULL } },

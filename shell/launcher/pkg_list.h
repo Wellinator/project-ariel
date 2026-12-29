@@ -21,6 +21,8 @@
  *             until slow_io.h leaves it behind, SLOW_LIMIT_NS (15 s): `known` is false meanwhile, or the rows are those of last time
  *   deletion  each row says which file it is (pkg_was), read with the folder: a deletion takes that one alone. The file of one that runs is
  *             not looked at (pkg_list_leave, which pkg_queue.h calls): a file deleted while it is open keeps its drive from being closed
+ *   counts    the folder of each source not shown is read once each time the page opens, when nothing is left to look at in the shown one: how many
+ *             files it has that a row would be made for, none looked at
  *   held      the rows of every source, also with the page closed (pkg_list_stop), so that it opens as it was, until pkg_list_free:
  *             before a title starts. The icons (side^2 x 4 bytes each, 64 MiB at most) of the shown source alone, and none once the page
  *             is closed; shown again, each package is looked at again for its icon, and its row stays as it is
@@ -55,12 +57,14 @@ struct pkg_row {
 	int io;                         /* PKG_R_IO: errno; 0: pkg-check failed, or the look did not end */
 	int icon;                       /* the picture's number (pkg_list_icon), never given twice; -1: none (yet), or not now */
 	unsigned place;                 /* PKG_ST_QUEUED: 1 is the next */
+	struct pkg_last { unsigned char reason; bool maybe, remove; int io; } last;     /* how its last job failed (pkg_queue_mark); reason 0: none did */
 	struct pkg_was was;             /* for pkg_queue_delete */
 };
 /* what is drawn; good until the next call that is not pkg_list_icon */
 struct pkg_view {
 	unsigned nsource, source;       /* the sources there now, the one shown */
 	unsigned char at[PKG_SOURCES];  /* each source: a USB drive's number (slow_name has its name), or PKG_CONSOLE */
+	struct pkg_count { bool known, more; unsigned n; } count[PKG_SOURCES];  /* as at[]: its packages, refused ones too; not known: not read, or not lately */
 	unsigned nrow;
 	const struct pkg_row *row;      /* in the list's order */
 	unsigned reading;               /* rows not looked at yet */
@@ -80,13 +84,14 @@ struct pkg_ent {
 	bool again;                     /* its icon was let go: to be looked at for it alone */
 	bool failed;                    /* its last look did: again when the page opens, after the others */
 };
-struct pkg_source { unsigned gen; bool there, known, unread, more; unsigned n; struct pkg_ent *e; uint64_t at; };
+struct pkg_source { unsigned gen; bool there, known, unread, more, counted; unsigned n; struct pkg_ent *e; uint64_t at; };
 
 struct pkg_job {
 	struct slow_job j;
 	int k;
 	unsigned gen;
 	struct pkg_look_cfg cfg;
+	bool count;                     /* the folder of a source not shown */
 	bool look, done;                /* look: one file; else the folder. done: the answer is of use */
 	bool moved;                     /* look: it is not as it was listed */
 	bool failed;                    /* the folder: it, or every file in it, could not be read */
@@ -353,6 +358,7 @@ static inline void pkg_view_make(struct pkg_list *l)
 		if (l->s[k].there) {
 			if (k == l->k)
 				v->source = v->nsource;
+			v->count[v->nsource] = (struct pkg_count){ l->s[k].known && !l->s[k].unread, l->s[k].more, l->s[k].n };
 			v->at[v->nsource++] = (unsigned char)k;
 		}
 	for (; v->nrow < s->n; v->nrow++) {
@@ -402,7 +408,8 @@ static inline void pkg_list_stop(struct pkg_list *l)
 static inline void pkg_opened(struct pkg_list *l)
 {
 	l->closed = false;
-	for (int k = 0; k < PKG_SOURCES; k++)
+	for (int k = 0; k < PKG_SOURCES; k++) {
+		l->s[k].counted = false;
 		for (unsigned i = 0; i < l->s[k].n; i++) {
 			struct pkg_ent *const e = &l->s[k].e[i];
 			if (e->looked && e->r.reason == PKG_R_IO)
@@ -410,6 +417,7 @@ static inline void pkg_opened(struct pkg_list *l)
 			else if (e->looked && e->failed)
 				e->again = true;
 		}
+	}
 }
 static inline void pkg_list_free(struct pkg_list *l)
 {
@@ -419,7 +427,8 @@ static inline void pkg_list_free(struct pkg_list *l)
 	pkg_view_make(l);
 }
 
-static inline void pkg_job_start(struct pkg_list *l, struct slow_io *io, const struct pkg_ent *e)
+/* a look at e, one of the shown source's, or a read of source k's folder */
+static inline void pkg_job_start(struct pkg_list *l, struct slow_io *io, int k, const struct pkg_ent *e)
 {
 	struct pkg_job *const o = calloc(1, sizeof *o);
 	if (!o || !(o->f = calloc(e ? 1 : PKG_ROWS, sizeof *o->f))) {
@@ -427,7 +436,8 @@ static inline void pkg_job_start(struct pkg_list *l, struct slow_io *io, const s
 		return;
 	}
 	o->j.run = pkg_job_run, o->j.drop = pkg_job_drop;
-	o->k = l->k, o->gen = l->s[l->k].gen;
+	o->k = k, o->gen = l->s[k].gen;
+	o->count = k != l->k;
 	o->cfg = l->cfg;
 	l->under[0] = 0;
 	if (e) {
@@ -474,6 +484,8 @@ static inline const struct pkg_view *pkg_list_turn(struct pkg_list *l, struct sl
 				pkg_folder_take(of, o);
 			else if (o->failed)
 				of->unread = true;
+			else if (o->count)              /* told to end */
+				of->counted = false;
 		}
 		pkg_job_drop(&o->j);
 	}
@@ -481,7 +493,8 @@ static inline const struct pkg_view *pkg_list_turn(struct pkg_list *l, struct sl
 		pkg_opened(l);
 	pkg_view_make(l);
 	if (l->task.j) {
-		if (((struct pkg_job *)l->task.j)->k != l->k)   /* another source's: not waited for longer than it must */
+		const struct pkg_job *const other = (struct pkg_job *)l->task.j;
+		if (other->k != l->k && (!other->count || !s->known))   /* another source's: not waited for longer than it must */
 			pkg_job_stop(l);
 		return &l->v;
 	}
@@ -489,7 +502,7 @@ static inline const struct pkg_view *pkg_list_turn(struct pkg_list *l, struct sl
 		return &l->v;
 	if (!s->at || now - s->at >= PKG_EVERY_NS) {
 		s->at = now ? now : 1;
-		pkg_job_start(l, io, NULL);
+		pkg_job_start(l, io, l->k, NULL);
 		return &l->v;
 	}
 	const struct pkg_ent *e = NULL;                 /* one not looked at, else one that is to have its icon again; then those that failed */
@@ -500,8 +513,18 @@ static inline const struct pkg_view *pkg_list_turn(struct pkg_list *l, struct sl
 		if (x->still && (!x->looked || x->again) && rank < best && !leave)
 			e = x, best = rank;
 	}
-	if (e)
-		pkg_job_start(l, io, e);
+	if (e) {
+		pkg_job_start(l, io, l->k, e);
+		return &l->v;
+	}
+	for (int k = 0; k < PKG_SOURCES && !(pkg_ctl & PKG_CTL_COUNT); k++) {
+		struct pkg_source *const c = &l->s[k];
+		if (k == l->k || !c->there || (c->counted && !(pkg_ctl & PKG_CTL_RECOUNT)) || (k != PKG_CONSOLE && shut >> k & 1u))
+			continue;
+		c->counted = true;
+		pkg_job_start(l, io, k, NULL);
+		break;
+	}
 	return &l->v;
 }
 

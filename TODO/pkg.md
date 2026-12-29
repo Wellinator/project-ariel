@@ -41,7 +41,7 @@ Location setting and the Package Installer's state for both formats; the landing
       The Installation Location (`shell/launcher/pkg_place.h`): written 2026-12-29, reviewed three times (PASS at `fca6cc4`), no path left to a wrong drive, not wired. Accepted in it, all low: two drives
       with one serial stay "not chosen" until the person chooses again or the launcher starts again, even with one of them taken out; an SSD first read while `ariel_copy` works on it may have the wrong
       identity until that run ends; an SSD really lost during a run shows as there until the run ends;
-      the SSD's free space does not move during a run, so a package that no longer fits can be accepted and end in `no-space`; a FAT drive first read in the instant a write begins (the mark written, the mount not
+      the SSD's free space does not move during a run (the queue counts the running job whole there for that, `pkg_queue_needed`); a FAT drive first read in the instant a write begins (the mark written, the mount not
       yet read-write) shows read-only until that write is over, or until the next one when it was shorter than a second (the kernel's order not checked). Its wiring: `pkg_loc_open` (it takes the shared run, `g_copy`) after `slow_open`; `pkg_loc_turn` in `drives_turn` after
       `slow_turn`; `view.now` to the queue; its functions in the table of `shell/docs/slow-drives.md` (`menu_calls.py`).
       Accepted in the list for now (review of `7d644cf`, all low): an icon that fails at the first look is not tried again; a `param.json` that cannot be read gives `not-a-title`, not `io`;

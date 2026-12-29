@@ -232,6 +232,16 @@ free bytes, `can`: yes, read-only, not-answering, missing; its `id`, which the q
 drives are still being looked at, so `missing` is not shown yet) and `games` (which choice is `ARIEL-GAMES`). `pkg_loc_set` answers at once: accepted, or
 `location-missing`, `read-only`, `io`. Why a drive is read-only is not told.
 
+Added on 2026-12-29 for the UI track's drawing:
+
+- `pkg_view.count`, one for each source as `at`: `known`, how many packages, and `more` (there are more than the list takes). A source not shown is
+  counted once each time the page opens, by its files' names, refused ones included; draw no number while it is not `known`.
+- `pkg_row.last`: how the last job of that file failed (the reason, `io`, `maybe`, and `remove` when it was its deletion); reason 0: it did not. The row's `state` stays
+  what it is, so it can be asked for again. It goes when that is done, when the file is another, and when the page closes (`pkg_queue_forget`).
+- `pkg_queue_needed`: the bytes the queue still takes of a location. A package that does not fit in what is left is refused at once, `no-space`: needed are
+  its size and that sum, `free` is the location's. A job can still end in `no-space`: something else may fill the drive.
+- `target` of a job and of a location says which kind of place it is: `console`, `ext1` (the internal SSD), `usb0` to `usb7`; empty when there is none.
+
 The jobs are handed over as an array in the queue's order: the running one first, then the `queued` ones; a job's index among the `queued` is its place.
 Two rows can have the same name: a job is matched to its row by `source` and `file`. (These fields: the UI track's reading of 2026-12-29.)
 

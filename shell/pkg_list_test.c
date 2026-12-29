@@ -72,6 +72,7 @@ static const char *t_path(const char *p, char *b, size_t n)
 	snprintf(b, n, "%.*slongest.pkg", (int)(f - p), p);
 	return b;
 }
+static atomic_int usb1_reads;                   /* the folder of USB 1 opened */
 static bool t_bad(atomic_int *e) { return (errno = atomic_load(e)) != 0; }
 static int t_open(const char *p, int flags)
 {
@@ -84,8 +85,10 @@ static int t_open(const char *p, int flags)
 			return -1;
 		if (atomic_exchange(&swap, 0) && rename(swap_with, p))
 			perror(swap_with);
-	} else if (flags & O_DIRECTORY && t_bad(&bad_dir)) {
-		return -1;
+	} else if (flags & O_DIRECTORY) {
+		atomic_fetch_add(&usb1_reads, strstr(p, "/mnt/usb1") != NULL);
+		if (t_bad(&bad_dir))
+			return -1;
 	}
 	return open(t_path(p, b, sizeof b), flags);
 }
@@ -1039,6 +1042,44 @@ static bool t_leave(void)
 	return ok && now && reads && !other && settle(5000) && !pkg_list_reads(&l, 0, "a.pkg") && row("a.pkg")->state == PKG_ST_READY;
 }
 
+/* the other sources' folders are counted, once for each time the page opens, and nothing in them is looked at */
+static bool counted(unsigned usb1, unsigned console)
+{
+	for (int i = 0; i < 400; i++)
+		turn();
+	const struct pkg_count *const c = l.v.count;
+	snprintf(why, sizeof why, "USB 1: known %d, %u; the console: known %d, %u; shown: %u; USB 1 read %d times", c[1].known, c[1].n, c[2].known, c[2].n, c[0].n, atomic_load(&usb1_reads));
+	return l.v.nsource == 3 && c[0].known && c[0].n == l.v.nrow && c[1].known && c[1].n == usb1 && c[2].known && c[2].n == console;
+}
+static bool t_count(void)
+{
+	give("five.pkg", "mnt/usb0/a.pkg"), give("junk.pkg", "mnt/usb1/b.pkg"), give("four.pkg", "mnt/usb1/c.pkg"), sh("touch %s", at("mnt/usb1/no.txt"));
+	mask = 3, ids[1]++, mounts();
+	looks(), atomic_store(&usb1_reads, 0);
+	if (!counted(2, 0) || atomic_load(&usb1_reads) != 1)
+		return false;
+	const unsigned n = looks();
+	if (n != 1)
+		return snprintf(why, sizeof why, "%u files looked at, not 1", n), false;
+	pkg_list_stop(&l);
+	give("four.pkg", "mnt/usb1/d.pkg");
+	if (!counted(3, 0) || atomic_load(&usb1_reads) != 2)
+		return false;
+	pkg_list_stop(&l);
+	atomic_store(&bad_dir, EIO);
+	for (int i = 0; i < 400; i++)
+		turn();
+	const bool none = !l.v.count[1].known;
+	atomic_store(&bad_dir, 0);
+	looks(), pkg_list_stop(&l), pkg_list_show(&l, 1);       /* shown: its rows, each looked at */
+	snprintf(why, sizeof why, "a folder that could not be read: known %d", !none);
+	if (!none || !settle(5000))
+		return false;
+	const unsigned all = looks();
+	snprintf(why, sizeof why, "shown: %u rows, counted %d, %u looked at", l.v.nrow, l.v.count[1].known, all);
+	return l.v.nrow == 3 && l.v.count[1].known && l.v.count[1].n == 3 && all == 3;
+}
+
 static const struct { const char *what; bool (*f)(void); unsigned ctl[4]; } tests[] = {
 	{ "the packages of a source, and no other file", t_files, { PKG_CTL_LINKS, PKG_CTL_CASE } },
 	{ "the console's folder: missing, a link, full", t_folder, { PKG_CTL_LINKS } },
@@ -1069,6 +1110,7 @@ static const struct { const char *what; bool (*f)(void); unsigned ctl[4]; } test
 	{ "a checker's CPU time has an end", t_cpu, { 0 } },
 	{ "a checker that lies costs its row (control inside: one that does not)", t_lies, { 0 } },
 	{ "installed: a base title of the library", t_installed, { PKG_CTL_INSTALLED } },
+	{ "the packages of the sources not shown", t_count, { PKG_CTL_COUNT, PKG_CTL_RECOUNT } },
 	{ "which file a row is", t_was, { PKG_CTL_INODE } },
 	{ "a file being deleted is left alone", t_leave, { PKG_CTL_LEAVE } },
 };
