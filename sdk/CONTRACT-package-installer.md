@@ -125,11 +125,11 @@ A drive that stops answering keeps its rows, and the source says so (`not-answer
 - `failed` with `maybe`: cut in its middle, the file may be gone.
 - A drive marked as damaged, or busy with another write, does not open: `io 0`, nothing deleted.
 
-The texts. The question is **approved by the author**; the others, the ends and the refusals, are **not approved yet** (`<file>`: the file's name; `<source>`: as section 2 names it; `<name>`: the title's):
+The texts. **Approved by the author, 2026-12-29**: the question with the previews, the others as they are here, both as told by the UI track (its `docs/DECISIONS.md`) (`<file>`: the file's name; `<source>`: as section 2 names it; `<name>`: the title's):
 
 | When | Text |
 |---|---|
-| the question (approved) | Delete <file>? Answers: Keep, Delete. Its panel: Deletes this file from <source> and frees <size>. The installed game, <name>, stays. This cannot be undone. |
+| the question | Delete <file>? Answers: Keep, Delete. Its panel: Deletes this file from <source> and frees <size>. The installed game, <name>, stays. This cannot be undone. |
 | `done` | <file> deleted from <source> |
 | `cancelled` | <file> was not deleted. |
 | `changed` | <file> was not deleted: it was removed or changed. |
@@ -139,7 +139,7 @@ The texts. The question is **approved by the author**; the others, the ends and 
 | `io <number>` | <file> was not deleted: a read or write error (io <number>). |
 | `io <number>` with `maybe` | Deleting <file> did not finish. Look in the list: it may still be there. |
 
-Also **not approved yet**, both in the launcher now: Storage's refusal while an install runs, "<name> is installing: one at a time", and the one of a title kept on the internal SSD
+**Not approved yet**, both in the launcher now: Storage's refusal while an install runs, "<name> is installing: one at a time", and the one of a title kept on the internal SSD
 while a package is installed there, "<name> is installing on the internal SSD: try again when it ends" (with a title kept open: "close the open title first").
 
 ## 6. The reasons, with their texts
