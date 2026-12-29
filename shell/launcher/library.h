@@ -7,7 +7,8 @@
  *   lib_scan()        every sub-folder of DIR holding eboot.bin and sce_sys/param.json is a
  *                     title: its name from param.json (launcher/param.h; the folder's name when
  *                     it has none), its cover from sce_sys/icon0.png (launcher/png.h), sorted by
- *                     name. A folder that fails is printed and skipped; a cover that fails leaves
+ *                     name. A title installed whole has app.pkg or app.exfat in the place of
+ *                     eboot.bin (launcher/title_exe.h). A folder that fails is printed and skipped; a cover that fails leaves
  *                     the title with the empty card.
  *   lib_atlas_build() the image atlas, one linear RGBA8 image (rows packed; the GPU copy is
  *                     written at the SDK's pitch). Its first row, three tiles lib_geom.tile px
@@ -65,6 +66,7 @@
 #include "prompt.h"
 #include "param.h"
 #include "place.h"
+#include "title_exe.h"
 #include "usb_sign.h"
 #include "../../system/libs/title_id_rule.h"     /* ARIEL_TITLE_ID_MAX: the runtime's titleId buffer */
 #include "png.h"
@@ -114,6 +116,7 @@ struct lib_title {
 	char id[ARIEL_TITLE_ID_MAX], version[32];       /* param.json's titleId (cut to 63 bytes, the runtime's g_title_id) and contentVersion ("": none) */
 	struct copy_place at;           /* where dir led as the name was read (place.h); mnt 0: it changed meanwhile */
 	unsigned kept;                  /* 1 + its index in the library before: not read again, its storage does not answer */
+	bool ps4;                       /* it cannot run yet: a PS4 package (title_exe.h title_is_ps4), for the page to say */
 	bool has_cover;
 	char note[128];                 /* why there is no cover (for the log) */
 	uint8_t *cover;                 /* small^2 x 4, corners cut; freed by lib_atlas_build */
@@ -428,7 +431,7 @@ static inline int lib_scan_keep(const char *dir, const struct lib_geom *g, struc
 		char path[640], base[512];
 		if (strlen(e->d_name) >= sizeof(t[0].folder) || (size_t)snprintf(base, sizeof base, "%s/%s", dir, e->d_name) >= sizeof base)
 			continue;
-		snprintf(path, sizeof path, "%s/eboot.bin", base);
+		snprintf(path, sizeof path, "%s/%s", base, title_exe_name(base));
 		const int eboot = lib_file_at(path);
 		snprintf(path, sizeof path, "%s/sce_sys/param.json", base);
 		const int json = eboot > 0 ? lib_file_at(path) : eboot;
@@ -455,6 +458,7 @@ static inline int lib_scan_keep(const char *dir, const struct lib_geom *g, struc
 		memset(x, 0, sizeof(*x));
 		memcpy(x->folder, e->d_name, strlen(e->d_name) + 1);
 		snprintf(x->dir, sizeof x->dir, "%s", base);
+		x->ps4 = title_is_ps4(base);
 		copy_place_of(base, &x->at);    /* before the name and after it: the name is that folder's */
 		size_t len = 0;
 		errno = 0;
@@ -535,7 +539,8 @@ static inline uint64_t lib_signature_keep(const char *dir, const struct lib_sigs
 		bool known = true;
 		char p[PATH_MAX + 64];
 		struct stat st;
-		static const char *const files[] = { "eboot.bin", "sce_sys/param.json", "sce_sys/icon0.png" };
+		snprintf(p, sizeof p, "%.3800s/%s", dir, e->d_name);
+		const char *const files[] = { title_exe_name(p), "sce_sys/param.json", "sce_sys/icon0.png" };
 		for (unsigned k = 0; k < 3 && known; k++) {
 			snprintf(p, sizeof p, "%.3800s/%s/%s", dir, e->d_name, files[k]);
 			errno = 0;

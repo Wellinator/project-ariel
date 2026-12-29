@@ -7,9 +7,12 @@
  *   ariel_copy [--root R] [--usb-write P] [--ext1-write E] move   <title folder> console|usb<N>|ext1
  *   ariel_copy [--root R] [--usb-write P] [--ext1-write E] delete <title folder>
  *   ariel_copy [--root R] nested <title folder>
+ *   ariel_copy [--root R] [--usb-write P] [--ext1-write E] [--image-mount M] [--pkg-check C] [--passcode W] install <image or package file> console|usb<N>|ext1
+ *   ariel_copy [--root R] [--usb-write P] [--image-mount M] --is <mount>:<inode>:<size>:<seconds>.<nanoseconds> delete-package <file>
  *   ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
  *   delete and move also take --with-nested N (below, "Other games inside")
  *   copy, move, delete and nested also take --at <mount>:<inode> (below, "The folder that was asked about")
+ *   install also takes --to <mount>:<file system> (below, "The drive that was asked for")
  *
  * R: the console's tree (default $ARIEL_ROOT, else "/"). Console storage is R/user/app, drive N
  * is R/mnt/usb<N> (os/README/storage/usb.md, "Games on a USB drive"). P: the program that makes a drive
@@ -51,6 +54,25 @@
  * tree this program removes goes by openat / unlinkat with O_NOFOLLOW, never onto another device or
  * another mount of the same one, with at most RM_DEPTH folders open.
  *
+ * "install" (sdk/PROPOSAL-pkg-install.md 2C, step P4a-3): a title in an exFAT disk image installed as the PS5 installs a
+ * package, kept whole and mounted when it runs, never unpacked. The image is a file in a drive's top folder or in
+ * R/data/pkg (4A), which is never changed. M (default /usr/lib/arielos/image-mount; "M <file> install" and "M -u
+ * install") mounts it read only at R/mnt/sandbox/pfsmnt/install-app0, where its param.json gives the title id. Then as a
+ * copy, into the same staging folder: the files directly in its sce_sys (what the library shows, launcher/library.h and
+ * backdrop.h; the PS5 keeps its own copy of them too), unmounted, and the image itself as "app.exfat"
+ * (launcher/title_exe.h). So the source may be on the target's own storage. The folder made is a title for every other
+ * operation here.
+ *
+ * A package (.pkg, PS4 or PS5; step P4c) is installed the same way, whole, as "app.pkg", the PS5's own name for it. C (default
+ * /usr/lib/arielos/pkg-check, system/pkg_check.c, spoken to by ../system/libs/pkg_check.h) looks inside it with no rights: this
+ * program is root and never does. It opens both of the package's images before anything is written, so one that cannot run is
+ * refused first; gives the files for sce_sys (the image's and the container's, as the mount shows them; a PS4 title's
+ * param.json is made from its param.sfo); checks each 64 KiB block of the image against the package's own digest from the
+ * memory the copy goes through, so nothing is read twice; and at the end opens the copy, which must have the same digests and
+ * metadata. A block that differs ends "damaged"; a file changed meanwhile "io 116". W: a passcode of 32 characters; when the
+ * package opens with no other it is kept beside it, "app.passcode", readable by root only where the file system knows owners.
+ * It is on this program's command line, which every process of the system can read while it runs (shell/README.md).
+ *
  * The records: before a staging folder or a delete's rename, a link ".copy.rec-<token>" in R/user/app,
  * whose text says what is made and where; dropped once that is gone and synced (the records' comment
  * below). They are how a sweep knows its own. A move's record names its copy too: the source goes only with
@@ -90,6 +112,27 @@
  * folder is held open, before anything is looked at: another one at the same path, a drive changed in its slot or a
  * folder put in its place, ends "changed", nothing touched.
  *
+ * The drive that was asked for: --to M:F says which storage an install goes to, by its mount (as --at's; usb-write's remount
+ * keeps it) or by its file system (statfs(2) f_fsid, for ext1, which its helper mounts anew: launcher/place.h). 0: that one is
+ * not compared. The storage's folder is opened once, before its room is read (ext1's: once its helper opened it), compared, and
+ * held: all that is written, renamed or removed there goes by that descriptor, never by its path again, for a copy and a move
+ * too. With --to the path must also still lead to it once the drive is open and right before the swap. Else, and when an "io"
+ * failure finds it so, "target-gone": nothing is left on the drive that was held, and nothing was written on another.
+ *
+ * "delete-package" (sdk/CONTRACT-package-installer.md section 5) deletes the file a package or a disk image was installed from; what
+ * was installed from it is a copy and stays. The file is one the Package Installer lists (launcher/pkg_list.h): <root>/mnt/usb<N>/<name>
+ * or <root>/data/pkg/<name>, named *.pkg or *.exfat in any case, no dot name. The path is taken by its text, so ".." and a folder below
+ * are refused, "usage"; a link, a folder or a pipe there now is another than the one asked about, "changed". Its content is never read. --is, which it needs, is the file the
+ * question was on, as the list read it: the mount of its folder and the inode as --at's (0: not compared, FAT and exFAT), its size and its
+ * time of change. Its folder is opened without following a link and held, the file too (O_PATH: its inode number is then good on FAT and
+ * exFAT, "The same place" below); they are compared before the drive is opened, and again once it is, right before unlinkat on the folder's
+ * descriptor. Another file, or none: "changed", nothing deleted. unlinkat takes a name: a file swapped for another between that last look
+ * and the call, by a program that writes the same folder, is not seen. A folder that is not there or is on another mount: "source-gone".
+ * An NTFS drive, or one whose device is read-only (BLKROGET), is "read-only" and not opened. A run cut in the middle leaves nothing for a
+ * sweep: the file is whole or gone. A drive it left open is closed by usb-write's next begin, for any drive, or as the console is turned
+ * off. A source is mounted only while its install reads it, under the lock; what an install that was killed left mounted is unmounted
+ * first, as the next install does.
+ *
  * "sweep" finishes what an interrupted run left, and takes only what is known to be ours: what a record
  * names (a delete's folder and its links; a staging folder with its mark beside it; a move's source, once its
  * copy is seen whole and, onto ext1, the library's link to it is made, else it is put back under its name and
@@ -108,10 +151,16 @@
  *
  *   ariel-copy 1 <op> <titleId or -> <source or ->
  *   total <bytes> <files>                    the regular files' lengths, before any writing
+ *   blocks <image blocks> <with no digest>   "install" of a package, after "total": the 64 KiB blocks of its image, and
+ *                                            those the package has no digest for, which the copy cannot check (a kind
+ *                                            added to version 1, as "why")
  *   state <copying|syncing|swapping|deleting|closing|sweeping>
  *                                            "closing" (added to version 1): a delete's, or a move's delete's, last
  *                                            file is gone; what is left is the links, the sync and the drive's
- *                                            window, which may take seconds. None after a removal that failed
+ *                                            window, which may take seconds. None after a removal that failed.
+ *                                            An install's: the title is in its place and that is on the disk, so
+ *                                            whatever comes after it, or nothing, the title is installed.
+ *                                            A delete-package's: the file is gone, and that is on the disk
  *   progress <bytes done> <bytes total> <file being written, relative to the title folder>
  *                                            at most one each 100 ms, and one at the end
  *   removed <files gone> <files>             after "state deleting" (a kind added to version 1, as "why": "progress"
@@ -124,32 +173,39 @@
  *   nested <titleId or -> <path>             "nested": a game inside; the end: "ok <lines printed> <games found>"
  *   name <text>                              "nested": the game of the line before has this name in its param.json
  *                                            (no line: it has none; a kind added to version 1, as "why")
- *   why <text>                               the drive's helper (P or E) refused: the last line it wrote on
- *                                            stderr, before the end line (a kind added to version 1: a reader
+ *   why <text>                               a helper (P, E, M or C) refused or failed: the last line it wrote on
+ *                                            stderr, or what was wrong in C's answer, before the end line (a kind added to version 1: a reader
  *                                            that does not know it ignores it, launcher/copy_run.h)
  *   end <status> [detail]                    the last line, always
  *
  * Statuses, and the exit code: ok (0; detail "<bytes> <files>"); every other exits 1:
  *   usage               (exit 2) the command line; detail says what
  *   busy                another ariel_copy holds R/user/app/.copy.lock
- *   not-a-title         no eboot.bin or no readable titleId (a param.json that is not a regular file or is
+ *   not-a-title         no eboot.bin (nor, in an installed folder, app.pkg or app.exfat) or no readable titleId (a param.json that is not a regular file or is
  *                       over 1 MiB is not read); detail says which. A delete in a title's
  *                       place: nothing says it is a title
  *   outside             the folder is not on console storage nor on a drive of R (nor, for a delete,
  *                       in a title's place under R/data); a delete's or a move's detail "holds <path>": a
  *                       registration root or a title of the library; "system <path>": one the console keeps
- *   changed             the folder is not the one --at names
+ *   changed             the folder is not the one --at names; the file is not the one --is names, or is gone
+ *   target-gone         install: the storage --to names is not there any more, or another is in its place
  *   nested <path>       a delete or a move: a game inside that --with-nested did not count
  *   scan-root <path>    a delete or a move without --with-nested: the folder is a registration root
  *   same-storage        source and target are the same storage
  *   exists              the target name is taken; detail the path
- *   read-only <fs>      the storage to write is NTFS (never written)
+ *   read-only <fs>      the storage to write is NTFS (never written); delete-package: or its device is read-only
  *   too-large-for-fat32 <file>   a file of 4 GiB or more for a FAT target (the kernel's limit,
  *                       fs/fat/inode.c:1663, s_maxbytes 0xffffffff, Linux 6.18.62)
  *   no-space <needed> <free> [console]   on the target; "console": on console storage, for the record
  *   unsupported <file>  a copy or a move: not a regular file or a directory (a link, a device). A
  *                       delete or a move: a mount point at or inside the folder, its path
- *   source-gone         the source stopped answering (a drive pulled)
+ *   unknown-format      install: the file is neither an exFAT image nor a package Ariel knows
+ *   damaged             install: the image or package is cut, its file system is refused by the kernel, or a block of the
+ *                       package is not what its digest says, before the copy or in its middle
+ *   encrypted-store, encrypted-image, incomplete-split, update-not-supported, add-on-not-supported
+ *                       install: a package Ariel does not install (sdk/PROPOSAL-pkg-install.md, "The state contract"); the
+ *                       reason in "why"
+ *   source-gone         the source stopped answering (a drive pulled); delete-package: its folder is not the one --is names
  *   cancelled           SIGTERM, SIGINT or SIGHUP; the staging folder removed
  *   io <errno> <what>   anything else (ext1's helper refusing: "io 0 ext1-write begin: exit 1",
  *                       its reason on stderr)
@@ -174,8 +230,12 @@
  * fail with EIO ("end io 5 fsync"), "fail-dirsync" makes the fsync of the target's folder after
  * the swap fail with EIO (a move: "end io 5 fsync <folder> (the source kept)"), "sync-every=<KiB>"
  * stands for FLUSH_BYTES (the image test's kill mid-copy: the staging folder on disk before it).
- * "no-why" prints no "why" line. A delete's lines: "rm-quiet" (none after "state deleting", as before they were added),
- * "rm-each" (one a file, no limit), "rm-linger" (20 ms a file: time to see them). "kill-aside" kills the program (SIGKILL) right after a delete's rename (an interrupted delete, or move).
+ * "hold=<offset>" stops the program (SIGSTOP) once, before it reads the package at that offset or past it.
+ * "flip=<offset>" changes one byte of the written package, which its second look must see; "no-look" leaves that out, and "no-check" the
+ * blocks' check as they are copied.
+ * "no-why" prints no "why" line. "one-group" runs the helpers in this program's process group (the tests' control). A delete's lines: "rm-quiet" (none after "state deleting", as before they were added),
+ * "rm-each" (one a file, no limit), "rm-linger" (20 ms a file: time to see them). "kill-aside" kills the program (SIGKILL) right after a delete's rename (an interrupted delete, or move),
+ * "kill-swapped" right after a copy's swap, before anything is said of it.
  * The delete's and the sweep's controls: "no-data-roots" (no place under R/data known), "deep-data"
  * (any depth below its roots taken), "copy-data" (copy and move take them too), "aside-beside" (a
  * drive's title renamed beside itself), "top-sweep" (only each storage's top folder swept),
@@ -189,11 +249,14 @@
  * place, a save's too), "no-link-place" (a link in R/user/app makes no place), "follow" (links followed and inodes not compared in a removal),
  * "all-open" (a removal holds every level open), "aside-name" (the folder set aside under its own name),
  * "links-first" (the links dropped before the rename), "no-relink" (the sweep leaves a delete's links),
- * "any-at" (--at not compared), "loose-sweep" (any ".copy-*" taken), "no-mark" (a staging record's name taken with no mark), "stop-on-fail"
+ * "any-at" (--at not compared), "any-to" (--to neither), "any-is" (nor --is), "loose-sweep" (any ".copy-*" taken), "no-mark" (a staging record's name taken with no mark), "stop-on-fail"
  * (the sweep ends at its first failure), "raw-lines" (names printed as they are). Its events:
  * "stop-aside" and "stop-in=<name>" stop the program (SIGSTOP) before a delete opens its folders and before
  * a removal opens a folder of that name, "other-mount=<name>" makes that folder another mount's,
- * "fail-rm=<name>" fails that leftover's removal with EIO, "full-rec" a record's making with ENOSPC.
+ * "fail-rm=<name>" fails that leftover's removal with EIO, "full-rec" a record's making with ENOSPC. delete-package's: "ro-device" (its
+ * drive's device is read-only), "any-type" (NTFS and that not looked at), "any-kind" (a link too), "keep-image" (an install's mount left there), "stop-open"
+ * (SIGSTOP once the drive is open, before the last look), "kill-open" and "kill-gone" (SIGKILL there, and right after the file is gone),
+ * "fail-gone" (the folder's fsync after it fails with EIO).
  */
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -201,7 +264,9 @@
 #include <fcntl.h>
 #include <ftw.h>
 #include <limits.h>
+#include <linux/fs.h>
 #include <mntent.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -209,15 +274,21 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/file.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #include <sys/random.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/vfs.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
+#include "../system/libs/pkg_check.h"
 #include "launcher/param.h"
 #include "launcher/register.h"
 
@@ -239,7 +310,11 @@ static volatile sig_atomic_t g_cancel;
 static char g_root[P], g_app[P];            /* R without a trailing '/', R/user/app */
 static const char *g_usbw = "/usr/lib/arielos/usb-write";
 static const char *g_ext1w = "/usr/lib/arielos/ext1-write";
+static const char *g_imgm = "/usr/lib/arielos/image-mount";
+static const char *g_pkgc = "/usr/lib/arielos/pkg-check";
+static const char *g_pass;                  /* --passcode, NULL: not given */
 static const char *g_ctl = "";
+static char g_img_at[P];                    /* install: where the image is mounted, to unmount on every path; "": it is not */
 static int g_open_drive = ST_NONE;          /* the drive made writable, to close on every path */
 static char g_stage[P];                     /* the staging folder to remove on a failure */
 static int g_sfd = -1;                      /* the staging folder, opened once: syncfs's file */
@@ -247,6 +322,12 @@ static unsigned long long g_flush = FLUSH_BYTES; /* the budget; ctl "sync-every=
 static unsigned g_syncs, g_fsyncs;         /* syncfs / a drive's fsync calls that succeeded (ctl "count-sync") */
 static long g_with_nested = -1;             /* --with-nested: the games inside the user was told of; -1: not given */
 static unsigned long long g_at_mnt, g_at_ino;  /* --at: the folder's mount (0: not given) and inode (0: not compared) */
+static struct {                             /* --is: the file (mnt 0: not given; ino 0: not compared) */
+	unsigned long long mnt, ino, size;
+	long long s;
+	unsigned long ns;
+} g_is;
+static unsigned long long g_to_mnt, g_to_fs;   /* --to: the target's mount and file system (0: not compared) */
 static char g_link_id[64];                  /* step 2b: the id to point R/user/app at ext1 for */
 
 static void on_signal(int s) { (void)s; g_cancel = 1; }
@@ -281,8 +362,27 @@ static int64_t now_ms(void)
 	return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
+/* another program's words: no control character reaches a terminal or a log */
+static void plain(char *b, size_t n)
+{
+	for (size_t i = 0; i < n; i++)
+		if (((unsigned char)b[i] < 0x20 && b[i] && b[i] != '\n' && b[i] != '\t') || b[i] == 0x7F)
+			b[i] = '?';
+}
+
 /* What the helper wrote on its stderr, kept in the memory file fd: passed on to this program's stderr, and
  * after a failure its last line printed as "why <text>", so the launcher can say the reason */
+static bool g_why_wait;                     /* install's first line is not printed yet: a "why" waits for it in g_why */
+static char g_why[240];
+
+static void why_said(const char *text)
+{
+	if (g_why_wait)
+		snprintf(g_why, sizeof(g_why), "%s", text);
+	else if (!ctl("no-why"))
+		say("why %s", text);
+}
+
 static void helper_said(int fd, bool failed)
 {
 	char b[2048], last[240] = "";
@@ -290,6 +390,7 @@ static void helper_said(int fd, bool failed)
 	bool fresh = true;                  /* the next byte starts a line */
 	off_t at = 0;
 	for (ssize_t got; (got = pread(fd, b, sizeof(b), at)) > 0; at += got) {
+		plain(b, (size_t)got);
 		if (write(STDERR_FILENO, b, (size_t)got) < 0) {
 			/* a closed stderr loses the copy only */
 		}
@@ -307,21 +408,16 @@ static void helper_said(int fd, bool failed)
 			}
 		}
 	}
-	if (failed && last[0] && !ctl("no-why"))
-		say("why %s", last);
+	if (failed && last[0])
+		why_said(last);
 }
 
-/* "P <N> begin|end" (a drive) or "E begin|end" (ext1): 0, or the program's exit code (1 when
- * it could not run). Its stderr goes to a memory file, not a pipe: a process it leaves behind (its
- * serial line's writer) can neither block it nor be waited for */
-static int usb_write(int drive, const char *what)
+/* prog a b (b NULL: none) run and waited for, in a process group of its own: a Ctrl-C at a terminal goes to this
+ * program's whole group and is this program's to act on; a helper cut in its middle would leave a drive writable or an
+ * image mounted. Returns 0, or the program's exit code (1 when it could not run). Its stderr goes to a memory file, not
+ * a pipe: a process it leaves behind (its serial line's writer) can neither block it nor be waited for */
+static int helper(const char *prog, const char *a, const char *b)
 {
-	const bool ext1 = drive == ST_EXT1;
-	const char *prog = ext1 ? g_ext1w : g_usbw;
-	if (!strcmp(prog, "none"))
-		return 0;
-	char n[8];
-	snprintf(n, sizeof(n), "%d", drive);
 	const int said = memfd_create("helper-stderr", MFD_CLOEXEC);        /* none: its stderr is this one's */
 	const pid_t p = fork();
 	if (p < 0) {
@@ -330,15 +426,14 @@ static int usb_write(int drive, const char *what)
 		return 1;
 	}
 	if (!p) {
+		if (!ctl("one-group"))
+			setpgid(0, 0);
 		const int nul = open("/dev/null", O_WRONLY);
 		if (nul >= 0)
 			dup2(nul, 1);       /* its lines are not this protocol's */
 		if (said >= 0)
 			dup2(said, 2);
-		if (ext1)
-			execl(prog, prog, what, (char *)NULL);
-		else
-			execl(prog, prog, n, what, (char *)NULL);
+		execl(prog, prog, a, b, (char *)NULL);
 		_exit(127);
 	}
 	int st, rc = -1;
@@ -352,6 +447,198 @@ static int usb_write(int drive, const char *what)
 		close(said);
 	}
 	return rc;
+}
+
+/* "P <N> begin|end" (a drive) or "E begin|end" (ext1) */
+static int usb_write(int drive, const char *what)
+{
+	const char *prog = drive == ST_EXT1 ? g_ext1w : g_usbw;
+	if (!strcmp(prog, "none"))
+		return 0;
+	char n[8];
+	snprintf(n, sizeof(n), "%d", drive);
+	return drive == ST_EXT1 ? helper(prog, what, NULL) : helper(prog, n, what);
+}
+
+/* install's image, mounted under the name "install" (one run at a time: the lock is held) and unmounted. image_up's
+ * return is M's exit code. */
+#define INSTALL_NAME "install"
+static void image_down(void)
+{
+	if (g_img_at[0])
+		helper(g_imgm, "-u", INSTALL_NAME);
+	g_img_at[0] = 0;
+}
+static int image_up(const char *file)
+{
+	snprintf(g_img_at, sizeof(g_img_at), "%s/mnt/sandbox/pfsmnt/" INSTALL_NAME "-app0", g_root);
+	if (!access(g_img_at, F_OK))        /* left by a run that was killed */
+		helper(g_imgm, "-u", INSTALL_NAME);
+	g_why[0] = 0;                       /* that one's words are not this mount's */
+	const int rc = helper(g_imgm, file, INSTALL_NAME);
+	if (rc)
+		g_img_at[0] = 0;
+	return rc;
+}
+
+/* ---- a package: pkg-check, which looks inside it (the program's comment above) ---- */
+struct pkg {
+	pid_t pid;                          /* 0: not running */
+	int fd, ask, say, err;              /* the package; pkg-check's pipes; its stderr, kept in memory (helper_said) */
+	bool lost;                          /* it failed: its own words are the reason, */
+	const char *wrong;                  /* or this, what was not right in its answer */
+	struct stat st;                     /* the package as it was opened */
+	struct pkgc_head h;
+	struct pkgc_meta m[PKGC_METAS];
+};
+static struct pkg g_pkg, g_copied;          /* the package; its copy, looked at again */
+static char *g_room = MAP_FAILED;           /* the memory shared with both: the copy's buffer */
+static int g_room_fd = -1;
+enum { PKG_LOST = -1, PKG_CANCELLED = -2, PKG_BAD = -3 };
+#define PKG_WORDS (64u << 10)               /* its stderr at most: it may not fill the memory */
+
+static int pkg_lost(struct pkg *p, const char *wrong)
+{
+	p->lost = true;
+	p->wrong = wrong;
+	return PKG_LOST;
+}
+
+static void pkg_stop(struct pkg *p)
+{
+	if (!p->pid)
+		return;
+	kill(p->pid, SIGKILL);              /* it has nothing to finish: it writes no file */
+	while (waitpid(p->pid, NULL, 0) < 0 && errno == EINTR)
+		;
+	if (p->err >= 0) {
+		helper_said(p->err, p->lost && !p->wrong);
+		close(p->err);
+	}
+	if (p->wrong)
+		why_said(p->wrong);
+	close(p->fd), close(p->ask), close(p->say);
+	p->pid = 0;
+}
+
+/* n bytes of its answer: 0, PKG_LOST, PKG_CANCELLED */
+static int pkg_hear(struct pkg *p, void *to, size_t n)
+{
+	for (char *b = to; n;) {
+		struct pollfd f = { .fd = p->say, .events = POLLIN };
+		if (g_cancel)
+			return PKG_CANCELLED;
+		if (poll(&f, 1, 100) <= 0)
+			continue;
+		const ssize_t r = read(p->say, b, n);
+		if (r < 0 && errno == EINTR)
+			continue;
+		if (r <= 0)
+			return pkg_lost(p, NULL);
+		b += r;
+		n -= (size_t)r;
+	}
+	return 0;
+}
+
+/* takes fd, the package, open; 0: p->h is its answer (h.ready: it can be installed) */
+static int pkg_start(struct pkg *p, int fd, const char *name)
+{
+	int in[2] = { -1, -1 }, out[2] = { -1, -1 };
+	char pass[PKGC_PASSCODE] = "";
+	p->fd = fd;
+	p->lost = false, p->wrong = NULL;
+	const pid_t me = getpid();
+	p->err = memfd_create("pkg-check-stderr", MFD_CLOEXEC);     /* none: its stderr is this one's */
+	if (fstat(fd, &p->st) || (g_room_fd < 0 && ((g_room_fd = memfd_create("pkg-room", MFD_CLOEXEC)) < 0 || ftruncate(g_room_fd, PKGC_ROOM))) ||
+	    (g_room == MAP_FAILED && (g_room = mmap(NULL, PKGC_ROOM, PROT_READ | PROT_WRITE, MAP_SHARED, g_room_fd, 0)) == MAP_FAILED) ||
+	    pipe2(in, O_CLOEXEC) || pipe2(out, O_CLOEXEC) || (p->pid = fork()) < 0) {
+		char b[160];
+		snprintf(b, sizeof(b), "pkg-check: it could not be started: %s", strerror(errno));
+		why_said(b);
+		close(fd), close(in[0]), close(in[1]), close(out[0]), close(out[1]);
+		if (p->err >= 0)
+			close(p->err);
+		p->pid = 0;
+		return PKG_LOST;
+	}
+	if (!p->pid) {
+		setpgid(0, 0);              /* a Ctrl-C is this program's to act on (helper) */
+		prctl(PR_SET_PDEATHSIG, SIGKILL);       /* killed, this program leaves none, not even one in a loop; pkg-check asks again after its change of user */
+		if (getppid() != me)
+			_exit(127);
+		const int from[] = { in[0], out[1], fd, g_room_fd }, to[] = { 0, 1, 3, 4 };
+		int high[4];
+		for (int i = 0; i < 4; i++)
+			high[i] = fcntl(from[i], F_DUPFD_CLOEXEC, 10);
+		for (int i = 0; i < 4; i++)
+			if (high[i] < 0 || dup2(high[i], to[i]) < 0)
+				_exit(127);
+		if (p->err >= 0)
+			dup2(p->err, 2);
+		setrlimit(RLIMIT_FSIZE, &(struct rlimit){ PKG_WORDS, PKG_WORDS });      /* that file is all it can write to */
+		execl(g_pkgc, g_pkgc, name, (char *)NULL);
+		dprintf(2, "pkg-check: it could not run: %s\n", strerror(errno));
+		_exit(127);
+	}
+	close(in[0]), close(out[1]);
+	p->ask = in[1], p->say = out[0];
+	if (g_pass)
+		memcpy(pass, g_pass, sizeof(pass));
+	int rc = write(p->ask, pass, sizeof(pass)) == sizeof(pass) ? pkg_hear(p, &p->h, sizeof(p->h)) : pkg_lost(p, NULL);
+	if (!rc && (p->h.word != PKGC_WORD || p->h.nmeta > PKGC_METAS))
+		rc = pkg_lost(p, "pkg-check: not an answer of this version");
+	p->h.verdict[sizeof(p->h.verdict) - 1] = p->h.why[sizeof(p->h.why) - 1] = 0;
+	plain(p->h.why, sizeof(p->h.why));
+	for (uint32_t i = 0; !rc && i < p->h.nmeta; i++) {
+		char *const nm = p->m[i].name;
+		rc = pkg_hear(p, &p->m[i], sizeof(p->m[i]));
+		/* it gives file names to a program that is root: only ones that stay in the folder, one file each on any
+		 * drive (case ignored), and of a size that pkg-check itself would take */
+		nm[sizeof(p->m[i].name) - 1] = 0;
+		if (!rc && (!nm[0] || nm[0] == '.' || nm[strspn(nm, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-")]))
+			rc = pkg_lost(p, "pkg-check: it named a file outside sce_sys");
+		for (uint32_t k = 0; !rc && k < i; k++)
+			if (!strcasecmp(p->m[k].name, nm))
+				rc = pkg_lost(p, "pkg-check: it named one file twice");
+		if (!rc && p->m[i].size > PKGC_LARGEST)
+			rc = pkg_lost(p, "pkg-check: a file of sce_sys over 32 MiB");
+	}
+	return rc;
+}
+
+static bool pkg_ask(struct pkg *p, uint32_t op, uint32_t meta, uint64_t at, uint32_t n)
+{
+	const struct pkgc_ask a = { .op = op, .meta = meta, .n = n, .at = at };
+	if (write(p->ask, &a, sizeof(a)) == sizeof(a))
+		return true;
+	pkg_lost(p, NULL);
+	return false;
+}
+/* 0, PKG_LOST, PKG_CANCELLED, or PKG_BAD with its reason in why */
+static int pkg_answer(struct pkg *p, char *why, size_t n)
+{
+	struct pkgc_say s;
+	const int rc = pkg_hear(p, &s, sizeof(s));
+	if (!rc && !s.ok) {
+		s.why[sizeof(s.why) - 1] = 0;
+		plain(s.why, sizeof(s.why));
+		snprintf(why, n, "%s", s.why);
+	}
+	return rc ? rc : s.ok ? 0 : PKG_BAD;
+}
+
+/* the file is a package, or is named as one: 1, 0, -1 with errno set. An exFAT image is one whatever its name */
+static int is_package(int fd, const char *name)
+{
+	char b[12] = "";
+	const size_t l = strlen(name);
+	if (pread(fd, b, 11, 0) < 0)
+		return -1;
+	if (!memcmp(b + 3, "EXFAT   ", 8))
+		return 0;
+	return !memcmp(b, "\x7f" "CNT", 4) || !memcmp(b, "\x7f" "FIH", 4) || !memcmp(b, "\x7f" "LIH", 4) ||
+	       (l > 4 && !strcasecmp(name + l - 4, ".pkg"));
 }
 
 /* the folder a storage is read at */
@@ -480,22 +767,26 @@ static bool mount_id(int fd, uint64_t *id)
 	return true;
 }
 
-/* --at: the folder held open is the one named (the launcher's place.h copy_place_of reads the same two) */
-static bool at_same(int fd)
+/* the inode a descriptor is of and its mount's identity, as the launcher's place.h copy_mount_of reads it */
+static bool place_id(int fd, struct statx *x)
 {
-	struct statx x;
 #ifdef STATX_MNT_ID_UNIQUE
 	const unsigned unique = STATX_MNT_ID_UNIQUE;
 #else
 	const unsigned unique = 0x4000u;    /* include/uapi/linux/stat.h, Linux 6.8 */
 #endif
+	if (statx(fd, "", AT_EMPTY_PATH, STATX_INO | unique, x))
+		return false;
+	return (x->stx_mask & unique) || (!statx(fd, "", AT_EMPTY_PATH, STATX_INO | STATX_MNT_ID, x) && (x->stx_mask & STATX_MNT_ID));
+}
+
+/* --at: the folder held open is the one named (the launcher's place.h copy_place_of reads the same two) */
+static bool at_same(int fd)
+{
+	struct statx x;
 	if (!g_at_mnt || ctl("any-at"))
 		return true;
-	if (statx(fd, "", AT_EMPTY_PATH, STATX_INO | unique, &x))
-		return false;
-	if (!(x.stx_mask & unique) && (statx(fd, "", AT_EMPTY_PATH, STATX_INO | STATX_MNT_ID, &x) || !(x.stx_mask & STATX_MNT_ID)))
-		return false;
-	return x.stx_mnt_id == g_at_mnt && (!g_at_ino || x.stx_ino == g_at_ino);
+	return place_id(fd, &x) && x.stx_mnt_id == g_at_mnt && (!g_at_ino || x.stx_ino == g_at_ino);
 }
 
 /* ---- the same place: by device and inode, never by a path's text ----
@@ -510,6 +801,69 @@ enum { NOT_BELOW = -1, UNKNOWN = -2 };
 static bool same_inode(const struct stat *a, const struct stat *b)
 {
 	return a->st_dev == b->st_dev && a->st_ino == b->st_ino;
+}
+
+/* ---- the target's folder, opened once and held: what is made there goes by it ---- */
+static int g_to = -1;                       /* closed before its drive's "end" */
+static char g_to_path[P];
+
+static void target_close(void)
+{
+	if (g_to >= 0)
+		close(g_to);
+	g_to = -1;
+}
+
+/* --to was given, and the target's path does not lead to the folder held any more. (Held, its mount keeps its number.) */
+static bool target_gone(void)
+{
+	struct stat a, b;
+	uint64_t ma, mb;
+	if ((!g_to_mnt && !g_to_fs) || g_to < 0 || ctl("any-to"))
+		return false;
+	const int fd = open(g_to_path, LOOK_FLAGS);
+	const bool same = fd >= 0 && !fstat(fd, &a) && !fstat(g_to, &b) && same_inode(&a, &b) && mount_id(fd, &ma) &&
+	                  mount_id(g_to, &mb) && ma == mb;
+	if (fd >= 0)
+		close(fd);
+	return !same;
+}
+
+/* the folder held is the storage --to names */
+static bool to_same(void)
+{
+	struct statx x;
+	struct statfs fs;
+	uint64_t id;
+	if (ctl("any-to"))
+		return true;
+	if (g_to_mnt && (!place_id(g_to, &x) || x.stx_mnt_id != g_to_mnt))
+		return false;
+	_Static_assert(sizeof(id) == sizeof(fs.f_fsid), "f_fsid is 64 bits");
+	if (!g_to_fs)
+		return true;
+	if (fstatfs(g_to, &fs))
+		return false;
+	memcpy(&id, &fs.f_fsid, sizeof(id));
+	return id == g_to_fs;
+}
+
+static int finish(const char *fmt, ...);
+
+/* 0, or 1 and the end said */
+static int target_open(const char *dir)
+{
+	snprintf(g_to_path, sizeof(g_to_path), "%s", dir);
+	g_to = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	if (g_to < 0 && !((g_to_mnt || g_to_fs) && (errno == ENOENT || errno == ENOTDIR)))
+		return finish("io %d %s", errno, dir);
+	return g_to < 0 || !to_same() ? finish("target-gone") : 0;
+}
+
+/* a storage's top folder, to work in: the target's is the one held */
+static int top_open(const char *dir)
+{
+	return g_to >= 0 ? openat(g_to, ".", DIR_FLAGS) : open_real(dir);
 }
 
 /* how many folders p is below base: 0 the same one, NOT_BELOW, or UNKNOWN with errno set */
@@ -747,7 +1101,7 @@ static bool has_eboot(const char *folder)
 {
 	char p[P + 32];
 	struct stat st;
-	snprintf(p, sizeof(p), "%s/eboot.bin", folder);
+	snprintf(p, sizeof(p), "%s/%s", folder, title_exe_name(folder));
 	return !lstat(p, &st) && !S_ISDIR(st.st_mode);
 }
 
@@ -1624,7 +1978,7 @@ static int sweep_set_aside(int at, const char *dir, int st, const struct rec *r)
 /* a storage's top folder (dir), as sweep_names; a record's folders are known by its token */
 static int sweep_top(int st, const char *dir, const char *only, bool look)
 {
-	const int at = open_real(dir);
+	const int at = top_open(dir);
 	if (at < 0)
 		return 0;
 	int n = 0;
@@ -1758,7 +2112,7 @@ static int stage_make(int st, const char *dir, const char *id)
 {
 	struct stat s;
 	char mark[64];
-	if ((g_top = open_real(dir)) < 0)
+	if ((g_top = top_open(dir)) < 0)
 		return -1;
 	snprintf(g_stage_name, sizeof(g_stage_name), STAGE "%s", id);
 	if (!fstatat(g_top, g_stage_name, &s, AT_SYMLINK_NOFOLLOW) && !new_token(g_stage_name + strlen(STAGE)))
@@ -1847,7 +2201,7 @@ static int point_app_link(const char *id, char *why, size_t wn)
 /* ---- the end: clean up, close the drive, print the last line ---- */
 static int finish(const char *fmt, ...)
 {
-	const bool ok = !strncmp(fmt, "ok", 2);
+	const bool ok = !strncmp(fmt, "ok", 2), gone = !strncmp(fmt, "io ", 3) && target_gone();
 	/* the staging folder's descriptor closed first, on every way out: held open it keeps the
 	 * drive's read-only remount busy (a removed folder still open) and ext1's writable bind mount
 	 * in use, so the helper's "end" would fail */
@@ -1855,9 +2209,13 @@ static int finish(const char *fmt, ...)
 		close(g_sfd);
 		g_sfd = -1;
 	}
+	image_down();
+	pkg_stop(&g_pkg);
+	pkg_stop(&g_copied);
 	if (g_top >= 0)
 		stage_done(!ok && g_stage[0] && !rm_at(g_top, g_stage_name, 0));
 	let_go();
+	target_close();
 	if (g_open_drive != ST_NONE) {
 		drive_sync(g_open_drive);
 		const bool ext1 = g_open_drive == ST_EXT1;
@@ -1875,6 +2233,10 @@ static int finish(const char *fmt, ...)
 		fprintf(stderr, "ariel_copy: the link user/app/%s not pointed at ext1: %s\n", g_link_id, why);
 	if (ctl("count-sync"))
 		fprintf(stderr, "ariel_copy: syncfs calls %u fsync calls %u\n", g_syncs, g_fsyncs);
+	if (gone) {
+		say("end target-gone");
+		return 1;
+	}
 	va_list ap;
 	va_start(ap, fmt);
 	line("end ", fmt, ap);
@@ -1900,7 +2262,9 @@ static int try_drive(int st, char *why, size_t n)
 static int open_drive(int st)
 {
 	char why[64];
-	return try_drive(st, why, sizeof(why)) ? finish("%s", why) : 0;
+	if (!try_drive(st, why, sizeof(why)))
+		return 0;
+	return target_gone() ? finish("target-gone") : finish("%s", why);
 }
 
 /* a path on ext1's read-only view as the same path in its writable folder (the helper open) */
@@ -1918,7 +2282,9 @@ static void ext1_writable(const char *real, char *out, size_t n)
 
 /* ---- the source's walk: sizes, then the copy ---- */
 static struct {
-	const char *src;                    /* resolved source folder */
+	const char *src;                    /* resolved source folder (install: where its image is mounted) */
+	const char *image;                  /* install: the image or package file (NULL: not an install) */
+	const char *as;                     /* install: its name in the title's folder */
 	const char *id;                     /* its titleId ("": none, a delete only) */
 	bool del;                           /* a delete's walk: links and special files taken */
 	bool list;                          /* "nested": the games inside printed, none refused */
@@ -1965,12 +2331,31 @@ static int open_file(const char *path, struct stat *st, int flags)
 	return fd;
 }
 
+/* the last piece's answer. A file that changed since it was opened is said as that, whatever its bytes are now */
+static int pkg_checked(struct pkg *p)
+{
+	struct stat now;
+	const int rc = pkg_answer(p, W.what, sizeof(W.what));
+	if (rc == PKG_CANCELLED)
+		return -2;
+	if (rc == PKG_LOST)
+		return walk_fail(EIO, false, "pkg-check stopped");
+	if (fstat(p->fd, &now))
+		return walk_fail(errno, true, "read " TITLE_PACKAGE);
+	if (now.st_size != p->st.st_size || now.st_mtim.tv_sec != p->st.st_mtim.tv_sec || now.st_mtim.tv_nsec != p->st.st_mtim.tv_nsec)
+		return walk_fail(ESTALE, false, "the package changed while it was copied");
+	return rc ? -5 : 0;
+}
+
 static int copy_file(const char *from, const char *rel, const struct stat *st)
 {
 	char to[P * 2];
 	snprintf(to, sizeof(to), "%s/%s", W.dst, rel);
 	struct stat now;
-	const int in = open_file(from, &now, O_NOFOLLOW);
+	/* a package: the file pkg-check has open, never another of that name */
+	struct pkg *const pkg = g_pkg.pid && from == W.image ? &g_pkg : NULL;
+	const bool chk = pkg && !ctl("no-check");
+	const int in = pkg ? fcntl(pkg->fd, F_DUPFD_CLOEXEC, 3) : open_file(from, &now, O_NOFOLLOW);
 	if (in < 0)
 		return walk_fail(errno, true, "open %s", rel);
 	const int out = open(to, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, st->st_mode & 0777);
@@ -1982,22 +2367,35 @@ static int copy_file(const char *from, const char *rel, const struct stat *st)
 	char key[P + 16];
 	snprintf(key, sizeof(key), "short=%s", rel);
 	const bool cut = ctl(key);          /* the control: this file written one byte short */
-	unsigned long long wrote = 0;
+	const char *const stop = pkg ? strstr(g_ctl, "hold=") : NULL;
+	unsigned long long wrote = 0, at = 0, hold_at = stop ? strtoull(stop + 5, NULL, 10) : ULLONG_MAX;
 	int rc = 0;
 	for (;;) {
+		if (at >= hold_at) {
+			hold_at = ULLONG_MAX;
+			raise(SIGSTOP);
+		}
 		if (g_cancel) {
 			rc = -2;
 			break;
 		}
-		const ssize_t r = read(in, W.buf, CHUNK);
+		const ssize_t r = pkg ? pread(in, W.buf, CHUNK, (off_t)at) : read(in, W.buf, CHUNK);
 		if (r < 0 && errno == EINTR)
 			continue;
 		if (r < 0) {
 			rc = walk_fail(errno, true, "read %s", rel);
 			break;
 		}
-		if (!r)
+		/* checked by pkg-check while it is written here */
+		if (chk && !pkg_ask(pkg, PKGC_DATA, 0, at, (uint32_t)r)) {
+			rc = walk_fail(EIO, false, "pkg-check stopped");
 			break;
+		}
+		at += (unsigned long long)r;
+		if (!r) {
+			rc = chk ? pkg_checked(pkg) : 0;
+			break;
+		}
 		size_t len = (size_t)r;
 		if (cut && wrote + len == (unsigned long long)st->st_size && len)
 			len--;
@@ -2011,6 +2409,8 @@ static int copy_file(const char *from, const char *rel, const struct stat *st)
 			}
 			off += (size_t)w;
 		}
+		if (!rc && chk)
+			rc = pkg_checked(pkg);
 		if (rc)
 			break;
 		wrote += len;
@@ -2077,9 +2477,28 @@ static int visit_nested(const char *path, const struct stat *st, int flag, struc
 	return 0;
 }
 
+/* a sum that stops at the largest length a file may have, never past it: sizes that a drive or pkg-check says could wrap
+ * it to a small one, and the space check would pass. A delete goes on: its total is only shown */
+static void add_size(unsigned long long *sum, unsigned long long n)
+{
+	*sum = n > LLONG_MAX - *sum ? LLONG_MAX : *sum + n;
+}
+
+static int count_file(const char *rel, unsigned long long size)
+{
+	W.files++;
+	add_size(&W.total, size);
+	add_size(&W.need, (size + W.block - 1) / W.block * W.block);
+	if (size >= W.largest) {
+		W.largest = size;
+		snprintf(W.largest_file, sizeof(W.largest_file), "%s", rel);
+	}
+	return 0;
+}
+
 static int visit(const char *path, const struct stat *st, int flag, struct FTW *fw)
 {
-	const char *rel = path[W.src_len] ? path + W.src_len + 1 : "";
+	const char *rel = path == W.image ? W.as : path[W.src_len] ? path + W.src_len + 1 : "";
 	if (g_cancel)
 		return -2;
 	if (flag == FTW_DNR || flag == FTW_NS)
@@ -2103,15 +2522,137 @@ static int visit(const char *path, const struct stat *st, int flag, struct FTW *
 	}
 	if (W.copying)
 		return copy_file(path, rel, st);
-	const unsigned long long size = (unsigned long long)st->st_size;
-	W.files++;
-	W.total += size;
-	W.need += (size + W.block - 1) / W.block * W.block;
-	if (size >= W.largest) {
-		W.largest = size;
-		snprintf(W.largest_file, sizeof(W.largest_file), "%s", rel);
+	return count_file(rel, (unsigned long long)st->st_size);
+}
+
+/* install's two passes (as visit's: the sizes, then the copy): the files directly in the image's sce_sys, then the image,
+ * which is unmounted first. A folder in sce_sys and anything but a regular file is not taken: the title reads its own
+ * from the mounted image */
+static int visit_image(void)
+{
+	char sys[P + 32], to[P + 32], p[P * 2], rel[300];
+	struct stat st;
+	snprintf(sys, sizeof(sys), "%s/sce_sys", W.src);
+	snprintf(to, sizeof(to), "%s/sce_sys", W.dst);
+	if (W.copying && mkdir(to, 0755))
+		return walk_fail(errno, false, "mkdir sce_sys");
+	W.dirs += 2;
+	DIR *d = opendir(sys);
+	if (!d)
+		return walk_fail(errno, true, "read sce_sys");
+	int rc = 0;
+	const struct dirent *e;
+	while (!rc && (errno = 0, e = readdir(d))) {
+		snprintf(p, sizeof(p), "%s/%s", sys, e->d_name);
+		snprintf(rel, sizeof(rel), "sce_sys/%s", e->d_name);
+		if (lstat(p, &st))
+			rc = walk_fail(errno, true, "read %s", rel);
+		else if (S_ISREG(st.st_mode))
+			rc = W.copying ? copy_file(p, rel, &st) : visit(p, &st, FTW_F, NULL);
 	}
-	return 0;
+	if (!rc && errno)
+		rc = walk_fail(errno, true, "read sce_sys");
+	closedir(d);
+	if (rc)
+		return rc;
+	if (W.copying)
+		image_down();
+	if (lstat(W.image, &st))
+		return walk_fail(errno, true, "read " TITLE_IMAGE);
+	return W.copying ? copy_file(W.image, TITLE_IMAGE, &st) : visit(W.image, &st, FTW_F, NULL);
+}
+
+/* a small file of the title's folder: n bytes of b, or (b NULL) metadata i from pkg-check */
+static int write_small(const char *rel, mode_t mode, const char *b, uint32_t i, uint64_t n)
+{
+	char to[P * 2], why[256];
+	snprintf(to, sizeof(to), "%s/%s", W.dst, rel);
+	const int out = open(to, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode);
+	if (out < 0)
+		return walk_fail(errno, false, "create %s", rel);
+	int rc = 0;
+	for (uint64_t at = 0; !rc && at < n;) {
+		const uint32_t part = n - at < PKGC_ROOM ? (uint32_t)(n - at) : PKGC_ROOM;
+		if (!b) {
+			const int a = pkg_ask(&g_pkg, PKGC_META, i, at, part) ? pkg_answer(&g_pkg, why, sizeof(why)) : PKG_LOST;
+			if (a)
+				rc = a == PKG_CANCELLED ? -2 : walk_fail(EIO, true, "read %s", rel);
+		}
+		for (uint32_t off = 0; !rc && off < part;) {
+			const ssize_t w = write(out, (b ? b + at : g_room) + off, part - off);
+			if (w < 0 && errno != EINTR)
+				rc = walk_fail(errno, false, "write %s", rel);
+			else if (w > 0)
+				off += (uint32_t)w;
+		}
+		at += part;
+		W.done += part;
+		W.pending += part;
+	}
+	if (close(out) && !rc)
+		rc = walk_fail(errno, false, "close %s", rel);
+	return rc;
+}
+
+/* the same two passes for a package: its files for sce_sys, its passcode when it needs one, the package. Then the copy is
+ * looked at as the package was: what a mount will read of it before its first file is what was checked */
+static int visit_package(void)
+{
+	char p[P * 2], rel[96];
+	W.dirs += 2;
+	if (W.copying) {
+		snprintf(p, sizeof(p), "%s/sce_sys", W.dst);
+		if (mkdir(p, 0755))
+			return walk_fail(errno, false, "mkdir sce_sys");
+	}
+	int rc = 0;
+	for (uint32_t i = 0; !rc && i < g_pkg.h.nmeta; i++) {
+		snprintf(rel, sizeof(rel), "sce_sys/%s", g_pkg.m[i].name);
+		rc = W.copying ? write_small(rel, 0644, NULL, i, g_pkg.m[i].size) : count_file(rel, g_pkg.m[i].size);
+	}
+	if (!rc && g_pkg.h.passcode)
+		rc = W.copying ? write_small(TITLE_PASSCODE, 0600, g_pass, 0, PKGC_PASSCODE) : count_file(TITLE_PASSCODE, PKGC_PASSCODE);
+	if (rc)
+		return rc;
+	if (!W.copying)
+		return count_file(TITLE_PACKAGE, (unsigned long long)g_pkg.st.st_size);
+	rc = copy_file(W.image, TITLE_PACKAGE, &g_pkg.st);
+	if (rc)
+		return rc;
+	snprintf(p, sizeof(p), "%s/" TITLE_PACKAGE, W.dst);
+	if (strstr(g_ctl, "flip=")) {
+		const off_t at = strtoll(strstr(g_ctl, "flip=") + 5, NULL, 10);
+		const int f = open(p, O_RDWR | O_CLOEXEC);
+		char c;
+		if (f < 0 || pread(f, &c, 1, at) != 1 || (c ^= 64, pwrite(f, &c, 1, at)) != 1)
+			return walk_fail(errno, false, "flip");
+		close(f);
+	}
+	if (ctl("no-look"))
+		return 0;
+	const int fd = open(p, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return walk_fail(errno, false, "open the copy");
+	rc = pkg_start(&g_copied, fd, TITLE_PACKAGE);
+	const bool same = !rc && g_copied.h.ready && !memcmp(g_copied.h.print, g_pkg.h.print, sizeof(g_pkg.h.print));
+	pkg_stop(&g_copied);
+	return rc == PKG_CANCELLED ? -2 : same ? 0 : walk_fail(EIO, false, "the copy is not the package that was checked");
+}
+
+/* where an installable file may be (4A): directly in a drive's top folder or in R/data/pkg */
+static bool install_place(const char *file)
+{
+	char up[P], at[P], real[P];
+	snprintf(up, sizeof(up), "%.*s", (int)(strrchr(file, '/') - file), file);
+	for (int st = 0; st <= USB_DRIVES; st++) {
+		if (st < USB_DRIVES)
+			storage_dir(st, at);
+		else
+			snprintf(at, sizeof(at), "%s/data/pkg", g_root);
+		if (realpath(at, real) && !strcmp(up, real))
+			return true;
+	}
+	return false;
 }
 
 /* a walk's failure as the last line */
@@ -2123,12 +2664,20 @@ static int walk_end(int rc)
 		return finish("unsupported %s", W.bad);
 	if (rc == -4)
 		return finish("nested %s", W.bad);
+	if (rc == -5) {
+		if (!ctl("no-why"))
+			say("why pkg-check: %s", W.what);
+		return finish("damaged");
+	}
 	if (!W.err)                         /* nftw itself failed (a folder gone under it) */
 		walk_fail(errno, true, "walk the title folder");
 	/* a drive pulled: the read fails and the title's own executable is no longer there (a delete of
 	 * a folder that may never have had one: the folder) */
 	char eb[P + 16];
-	snprintf(eb, sizeof(eb), "%s%s", W.src, W.id[0] ? "/eboot.bin" : "");
+	if (W.image)
+		snprintf(eb, sizeof(eb), "%s", W.image);
+	else
+		snprintf(eb, sizeof(eb), "%s%s%s", W.src, W.id[0] ? "/" : "", W.id[0] ? title_exe_name(W.src) : "");
 	if (W.src_side && access(eb, R_OK))
 		return finish("source-gone");
 	if (W.err == ENOSPC)
@@ -2146,13 +2695,15 @@ static int fsync_dir(const char *dir)
 	return r;
 }
 
+static void title_id_of(const char *json, size_t len, char *id, size_t n, char *why, size_t wn);
+
 /* the title's id from its param.json; "" and a reason on failure */
 static void title_id(const char *folder, char *id, size_t n, char *why, size_t wn)
 {
 	id[0] = 0;
 	g_param_ok = false;
 	char p[P + 32];
-	snprintf(p, sizeof(p), "%s/eboot.bin", folder);
+	snprintf(p, sizeof(p), "%s/%s", folder, title_exe_name(folder));
 	if (access(p, F_OK)) {
 		snprintf(why, wn, "no eboot.bin");
 		return;
@@ -2171,8 +2722,16 @@ static void title_id(const char *folder, char *id, size_t n, char *why, size_t w
 		if ((got = read(fd, json + len, sizeof(json) - len)) > 0)
 			len += (size_t)got;
 	close(fd);
+	title_id_of(got < 0 ? NULL : json, len, id, n, why, wn);
+}
+
+/* the same from the bytes of a param.json (NULL: they could not be read) */
+static void title_id_of(const char *json, size_t len, char *id, size_t n, char *why, size_t wn)
+{
+	id[0] = 0;
+	g_param_ok = false;
 	char err[128] = "over 1 MiB, or not readable";
-	if (got < 0 || param_parse(json, len, &g_param, err, sizeof(err))) {
+	if (!json || param_parse(json, len, &g_param, err, sizeof(err))) {
 		snprintf(why, wn, "sce_sys/param.json: %s", err);
 		return;
 	}
@@ -2188,6 +2747,50 @@ static void title_id(const char *folder, char *id, size_t n, char *why, size_t w
 		return;
 	}
 	snprintf(id, n, "%s", g_param.title_id);
+}
+
+/* a package opened and looked at, and its title's id. 0: g_pkg.h says whether it can be installed; PKG_LOST, PKG_CANCELLED */
+static int package_begin(int fd, const char *name, char *id, size_t n, char *why, size_t wn)
+{
+	int rc = pkg_start(&g_pkg, fd, name);
+	if (rc || !g_pkg.h.ready) {
+		if (rc == PKG_LOST)
+			pkg_stop(&g_pkg);
+		else if (!rc)
+			snprintf(g_why, sizeof(g_why), "pkg-check: %s", g_pkg.h.why);
+		return rc;
+	}
+	snprintf(why, wn, "no " TITLE_EXE);
+	uint32_t i = 0;
+	while (i < g_pkg.h.nmeta && strcmp(g_pkg.m[i].name, "param.json"))
+		i++;
+	if (!g_pkg.h.eboot)
+		return 0;
+	snprintf(why, wn, "sce_sys/param.json: %s", strerror(ENOENT));
+	if (i == g_pkg.h.nmeta)
+		return 0;
+	const bool fits = g_pkg.m[i].size <= PKGC_ROOM;
+	char no[256];
+	if (fits && (rc = pkg_ask(&g_pkg, PKGC_META, i, 0, (uint32_t)g_pkg.m[i].size) ? pkg_answer(&g_pkg, no, sizeof(no)) : PKG_LOST) && rc != PKG_BAD)
+		return rc;
+	static char json[PKGC_ROOM];        /* parsed here, not in the memory pkg-check can still write to */
+	if (fits)
+		memcpy(json, g_room, (size_t)g_pkg.m[i].size);
+	title_id_of(fits && !rc ? json : NULL, (size_t)g_pkg.m[i].size, id, n, why, wn);
+	return 0;
+}
+
+/* a package that is not installed: the end, in the state contract's words */
+static int package_refused(int rc, const char *real)
+{
+	static const char *const words[] = { "encrypted-store", "encrypted-image", "damaged", "incomplete-split", "unknown-format",
+	                                     "update-not-supported", "add-on-not-supported" };
+	if (rc)
+		return finish("io 0 pkg-check stopped");
+	for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++)
+		if (!strcmp(g_pkg.h.verdict, words[i]))
+			return finish("%s", words[i]);
+	return access(real, R_OK) ? finish("source-gone") : finish("io %d read the package", (int)g_pkg.h.sys);
 }
 
 /* the source's folder and the one it is in, as they were before anything was checked, and held open until its
@@ -2337,7 +2940,148 @@ static int delete_title(const char *real, int st, unsigned long long total, unsi
 	return finish("ok %llu %llu", total, files);
 }
 
-#define USAGE "copy|move <title folder> console|usb<N>|ext1, delete|nested <title folder>, sweep"
+/* ---- a package's file deleted (the program's comment, "delete-package") ---- */
+
+/* the source a file is in and one of whose files it is, by the path's text: ST_CONSOLE, a drive, or ST_NONE. The names are those of
+ * launcher/pkg_list.h pkg_named. root: as it was given, the launcher's paths begin with that one */
+static int package_source(const char *file, const char *root)
+{
+	const char *const name = strrchr(file, '/'), *const dot = strrchr(file, '.');
+	if (!name || name[1] == '.' || !dot || dot < name || (strcasecmp(dot, ".pkg") && strcasecmp(dot, ".exfat")))
+		return ST_NONE;
+	for (int k = 0; k < 2; k++) {
+		const char *const r = k ? g_root : root;
+		size_t l = strlen(r);
+		while (l && r[l - 1] == '/')
+			l--;
+		const char *const s = file + l;
+		if (strncmp(file, r, l) || name - s != 9)       /* both folders' length: nothing below them */
+			continue;
+		if (!strncmp(s, "/data/pkg", 9))
+			return ST_CONSOLE;
+		if (!strncmp(s, "/mnt/usb", 8) && s[8] >= '0' && s[8] < '0' + USB_DRIVES)
+			return s[8] - '0';
+	}
+	return ST_NONE;
+}
+
+/* that source's folder, itself no link */
+static int source_open(int st)
+{
+	char up[P], name[8] = "pkg";
+	snprintf(up, sizeof(up), "%s/%s", g_root, st == ST_CONSOLE ? "data" : "mnt");
+	if (st != ST_CONSOLE)
+		snprintf(name, sizeof(name), "usb%d", st);
+	const int at = open_real(up), fd = at < 0 ? -1 : openat(at, name, DIR_FLAGS), e = errno;
+	if (at >= 0)
+		close(at);
+	errno = e;
+	return fd;
+}
+
+/* the descriptor is on the mount --is names */
+static bool is_mount(int fd)
+{
+	struct statx x;
+	return ctl("any-is") || (place_id(fd, &x) && x.stx_mnt_id == g_is.mnt);
+}
+
+/* the source is still that one, whatever is held */
+static bool source_there(int st)
+{
+	const int fd = source_open(st);
+	const bool there = fd >= 0 && is_mount(fd);
+	if (fd >= 0)
+		close(fd);
+	return there;
+}
+
+static bool is_file(const struct stat *st)
+{
+	return ctl("any-is") || ((!g_is.ino || st->st_ino == g_is.ino) && (unsigned long long)st->st_size == g_is.size &&
+	                         st->st_mtim.tv_sec == g_is.s && (unsigned long)st->st_mtim.tv_nsec == g_is.ns);
+}
+
+/* the drive's device takes no writes (BLKROGET, include/uapi/linux/fs.h), as launcher/pkg_place.h asks it */
+static bool device_locked(int st)
+{
+	char dir[P], rd[P], dev[P] = "";
+	int ro = 0;
+	storage_dir(st, dir);
+	FILE *m = realpath(dir, rd) ? setmntent("/proc/self/mounts", "r") : NULL;
+	for (const struct mntent *e; m && (e = getmntent(m));)
+		if (!strcmp(e->mnt_dir, rd))
+			snprintf(dev, sizeof(dev), "%s", e->mnt_fsname);
+	if (m)
+		endmntent(m);
+	const int fd = dev[0] == '/' ? open(dev, O_RDONLY | O_NONBLOCK | O_CLOEXEC) : -1;
+	if (fd >= 0 && ioctl(fd, BLKROGET, &ro))
+		ro = 0;                     /* not a device */
+	if (fd >= 0)
+		close(fd);
+	return ro || ctl("ro-device");
+}
+
+static int delete_package(const char *file, int st)
+{
+	const char *const name = strrchr(file, '/') + 1;
+	char lock[P + 32], type[32];
+	struct stat was, now;
+	say("ariel-copy 1 delete-package - %s", file);
+	snprintf(lock, sizeof(lock), "%s/.copy.lock", g_app);
+	const int lfd = open(lock, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+	if (lfd < 0)
+		return finish("io %d %s", errno, lock);
+	if (flock(lfd, LOCK_EX | LOCK_NB))
+		return finish("busy");
+	fs_type(st, type, sizeof(type));
+	if (st != ST_CONSOLE && (is_ntfs(type) || device_locked(st)) && !ctl("any-type"))
+		return finish("read-only %s", type);
+	const int dir = hold(source_open(st));
+	if (dir < 0 && errno != ENOENT && errno != ENOTDIR && errno != ELOOP)
+		return finish("io %d open the folder of %s", errno, name);
+	if (dir < 0 || !is_mount(dir))
+		return finish("source-gone");
+	const int fd = hold(openat(dir, name, O_PATH | O_NOFOLLOW | O_CLOEXEC));
+	if (fd < 0 || fstat(fd, &was))
+		return errno == ENOENT ? finish("changed") : finish("io %d open %s", errno, name);
+	if (!S_ISREG(was.st_mode) && !ctl("any-kind"))
+		return finish("changed");
+	if (!is_file(&was) || !is_mount(fd))
+		return finish("changed");
+	say("total %llu 1", (unsigned long long)was.st_size);
+	snprintf(g_img_at, sizeof(g_img_at), "%s/mnt/sandbox/pfsmnt/" INSTALL_NAME "-app0", g_root);
+	if (access(g_img_at, F_OK) || ctl("keep-image"))
+		g_img_at[0] = 0;
+	image_down();                       /* a killed install's: it may be this file */
+	if (st != ST_CONSOLE && open_drive(st))
+		return 1;
+	if (ctl("stop-open"))
+		raise(SIGSTOP);
+	if (ctl("kill-open"))
+		raise(SIGKILL);
+	if (g_cancel)
+		return finish("cancelled");
+	if (!source_there(st))
+		return finish("source-gone");
+	if (fstatat(dir, name, &now, AT_SYMLINK_NOFOLLOW))
+		return errno == ENOENT ? finish("changed") : finish("io %d look at %s", errno, name);
+	if (!ctl("any-is") && (!same_inode(&now, &was) || !is_file(&now)))
+		return finish("changed");
+	say("state deleting");
+	if (unlinkat(dir, name, 0)) {
+		const int e = errno;
+		return source_there(st) ? finish("io %d remove %s", e, name) : finish("source-gone");
+	}
+	if (ctl("kill-gone"))
+		raise(SIGKILL);
+	if (ctl("fail-gone") ? (errno = EIO, 1) : fsync(dir))
+		return finish("io %d fsync the folder of %s", errno, name);
+	say("state closing");
+	return finish("ok %llu 1", (unsigned long long)was.st_size);
+}
+
+#define USAGE "copy|move <title folder> console|usb<N>|ext1, install <image or package file> console|usb<N>|ext1, delete|nested <title folder>, --is <file> delete-package <file>, sweep"
 
 static int usage(const char *why)
 {
@@ -2364,10 +3108,23 @@ int main(int argc, char **argv)
 			g_usbw = argv[a + 1];
 		else if (!strcmp(argv[a], "--ext1-write"))
 			g_ext1w = argv[a + 1];
+		else if (!strcmp(argv[a], "--image-mount"))
+			g_imgm = argv[a + 1];
+		else if (!strcmp(argv[a], "--pkg-check"))
+			g_pkgc = argv[a + 1];
+		else if (!strcmp(argv[a], "--passcode"))
+			g_pass = argv[a + 1];
 		else if (!strcmp(argv[a], "--with-nested") && reg_u32(argv[a + 1], 0, 1000000, &with))
 			g_with_nested = with;
 		else if (!strcmp(argv[a], "--at") && sscanf(argv[a + 1], "%llu:%llu%n", &g_at_mnt, &g_at_ino, &used) == 2 &&
 		         g_at_mnt && !argv[a + 1][used])
+			continue;
+		else if (!strcmp(argv[a], "--to") && sscanf(argv[a + 1], "%llu:%llu%n", &g_to_mnt, &g_to_fs, &used) == 2 &&
+		         (g_to_mnt || g_to_fs) && !argv[a + 1][used])
+			continue;
+		else if (!strcmp(argv[a], "--is") &&
+		         sscanf(argv[a + 1], "%llu:%llu:%llu:%lld.%lu%n", &g_is.mnt, &g_is.ino, &g_is.size, &g_is.s, &g_is.ns, &used) == 5 &&
+		         g_is.mnt && !argv[a + 1][used])
 			continue;
 		else
 			return usage("unknown option");
@@ -2377,8 +3134,9 @@ int main(int argc, char **argv)
 	const char *op = argv[a++];
 	/* "nested" is a delete's checks and its walk, with nothing done */
 	const bool copy = !strcmp(op, "copy"), move = !strcmp(op, "move"), list = !strcmp(op, "nested"),
-	           del = list || !strcmp(op, "delete"), sweep = !strcmp(op, "sweep");
-	if (!(copy || move || del || sweep) || argc - a != (sweep ? 0 : del ? 1 : 2))
+	           del = list || !strcmp(op, "delete"), sweep = !strcmp(op, "sweep"),
+	           inst = !strcmp(op, "install"), file = !strcmp(op, "delete-package");
+	if (!(copy || move || del || sweep || inst || file) || argc - a != (sweep ? 0 : del || file ? 1 : 2))
 		return usage(USAGE);
 	if (!root || !root[0])
 		root = "/";
@@ -2404,7 +3162,71 @@ int main(int argc, char **argv)
 	int from = ST_NONE, to = ST_NONE;
 	bool direct = false;
 	int pinned = 0;                     /* why the source is not a folder to work on */
-	if (!sweep) {
+	int lfd = -1, img = 0;
+	char lock[P + 32];
+	snprintf(lock, sizeof(lock), "%s/.copy.lock", g_app);
+	if (inst && g_at_mnt)
+		return usage("--at names a title's folder, not an image");
+	if (!inst && (g_to_mnt || g_to_fs))
+		return usage("--to is install's");
+	bool form = !g_pass || (inst && strlen(g_pass) == PKGC_PASSCODE);
+	for (const char *c = g_pass; form && c && *c; c++)
+		form = (unsigned char)*c < 0x80;
+	if (!form)
+		return usage("--passcode is install's: 32 ASCII characters");
+	if (file != (g_is.mnt != 0) || (file && (g_at_mnt || g_with_nested >= 0)))
+		return usage("--is is delete-package's, which needs it and no other of its kind");
+	if (file) {
+		const int st = package_source(argv[a], root);
+		return st == ST_NONE ? usage("not a .pkg or .exfat file of a drive's top folder or of /data/pkg") : delete_package(argv[a], st);
+	}
+	int pkg = 0, pkg_rc = 0;
+	if (inst) {
+		/* the lock first: the id is in the image, and its mount is one for every run */
+		const bool there = realpath(argv[a], real);
+		const bool here = there && install_place(real);
+		const int e = errno;
+		const bool held = here && ((lfd = open(lock, O_RDWR | O_CREAT | O_CLOEXEC, 0600)) < 0 || flock(lfd, LOCK_EX | LOCK_NB));
+		const int le = errno;
+		const int fd = here && !held ? open(real, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY) : -1;
+		struct stat fst;
+		g_why_wait = true;
+		if (fd >= 0 && !fstat(fd, &fst) && S_ISREG(fst.st_mode) && (pkg = is_package(fd, strrchr(real, '/') + 1)) > 0) {
+			pkg_rc = package_begin(fd, strrchr(real, '/') + 1, id, sizeof(id), why, sizeof(why));
+		} else if (fd >= 0) {
+			close(fd);
+			pkg = 0;                    /* one that cannot be read: image-mount says how */
+		}
+		if (pkg)
+			;
+		else if (here && !held && !(img = image_up(real)) && !strcmp(title_exe_name(g_img_at), TITLE_EXE))
+			title_id(g_img_at, id, sizeof(id), why, sizeof(why));
+		else if (!img)                      /* an image in the image is no title */
+			snprintf(why, sizeof(why), "no " TITLE_EXE);
+		g_why_wait = false;
+		say("ariel-copy 1 install %s %s", id[0] ? id : "-", there ? real : argv[a]);
+		if (g_why[0] && !ctl("no-why"))
+			say("why %s", g_why);
+		if (g_cancel)
+			return finish("cancelled");
+		if (!there)
+			return e == ENOENT ? finish("source-gone") : finish("io %d %s", e, argv[a]);
+		if (!here)
+			return finish("outside");
+		if (held)
+			return lfd < 0 ? finish("io %d %s", le, lock) : finish("busy");
+		if (pkg && (pkg_rc || !g_pkg.h.ready))
+			return package_refused(pkg_rc, real);
+		if (g_pass && !pkg)
+			return finish("usage --passcode is for a package");
+		if (img)
+			return img == 2 ? finish("unknown-format") : img == 3 ? finish("damaged") :
+			                  finish("io 0 image-mount: exit %d", img);
+		if (!id[0])
+			return finish("not-a-title %s", why);
+		if (strlen(id) > 32)                /* image-mount's names, when the title starts */
+			return finish("not-a-title titleId longer than 32");
+	} else if (!sweep) {
 		if (!realpath(argv[a], real)) {
 			say("ariel-copy 1 %s - %s", op, argv[a]);
 			say("end not-a-title %s", strerror(errno));
@@ -2416,10 +3238,11 @@ int main(int argc, char **argv)
 			from = storage_of(g_dir, &direct);
 		title_id(real, id, sizeof(id), why, sizeof(why));
 	}
-	say("ariel-copy 1 %s %s %s", op, id[0] ? id : "-", sweep ? "-" : real);
+	if (!inst)
+		say("ariel-copy 1 %s %s %s", op, id[0] ? id : "-", sweep ? "-" : real);
 	if (pinned)
 		return finish("not-a-title %s", strerror(pinned));
-	if (!sweep && !at_same(g_dir.fd))
+	if (!sweep && !inst && !at_same(g_dir.fd))
 		return finish("changed");
 	int place = AT_NONE;                /* a title's place, where a delete needs no readable titleId */
 	int linked = 0;                     /* a link in R/user/app leads to it: a title, wherever it stands */
@@ -2456,14 +3279,14 @@ int main(int argc, char **argv)
 		return finish("%s %s", held_word[h], held);
 	if (h && list)
 		say("root %s", held);
-	if (!sweep && !id[0] && (move || (!place && !linked) || ctl("need-param")))
+	if (!sweep && !inst && !id[0] && (move || (!place && !linked) || ctl("need-param")))
 		return finish("not-a-title %s", why);
 	if (del && !id[0] && !linked && !title_evidence(real, place))
 		return finish("not-a-title no %s, no link in user/app",
 		              place == AT_ONE ? "eboot.bin, no sce_sys" : "eboot.bin and sce_sys");
-	if (!sweep && out)
+	if (!sweep && !inst && out)
 		return finish("outside");
-	if (copy || move) {
+	if (copy || move || inst) {
 		const char *t = argv[a + 1];
 		if (!strcmp(t, "console"))
 			to = ST_CONSOLE;
@@ -2473,17 +3296,16 @@ int main(int argc, char **argv)
 			to = ST_EXT1;
 		else
 			return finish("usage the target is console, usb<N> or ext1");
-		if (to == from)
+		if (to == from)                     /* an install's from is none: it may be installed where it is */
 			return finish("same-storage");
 	}
 
 	/* one at a time */
-	char lock[P + 32];
-	snprintf(lock, sizeof(lock), "%s/.copy.lock", g_app);
-	const int lfd = list ? -1 : open(lock, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+	if (!inst)
+		lfd = list ? -1 : open(lock, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
 	if (lfd < 0 && !list)
 		return finish("io %d %s", errno, lock);
-	if (!list && flock(lfd, LOCK_EX | LOCK_NB))
+	if (!list && !inst && flock(lfd, LOCK_EX | LOCK_NB))
 		return finish("busy");
 
 	recs_load();
@@ -2516,11 +3338,13 @@ int main(int argc, char **argv)
 		return finish("ok 0 0");
 	}
 
-	W.src = real;
+	W.src = inst ? g_img_at : real;
+	W.image = inst ? real : NULL;
+	W.as = g_pkg.pid ? TITLE_PACKAGE : TITLE_IMAGE;
 	W.id = id;
 	W.del = del;
 	W.list = list;
-	W.src_len = strlen(real);
+	W.src_len = strlen(W.src);
 	int rc = 0;
 	/* what stops a removal, before any storage is opened */
 	if ((del || move) && !ctl("skip-mounts")) {
@@ -2537,23 +3361,27 @@ int main(int argc, char **argv)
 	/* the source's sizes */
 	char tdir[P] = "", type[32] = "?";
 	struct statvfs vfs = { .f_frsize = 4096 };
-	if (copy || move) {
+	if (copy || move || inst) {
 		write_dir(to, tdir);
 		fs_type(to, type, sizeof(type));
+		if (to != ST_EXT1 && target_open(tdir))
+			return 1;
 		if (to >= 0 && is_ntfs(type))
 			return finish("read-only %s", type);
 		/* ext1's folder to write exists only once its helper opened it: opened here, before
 		 * its free space is read; every refusal below closes it again (finish) */
-		if (to == ST_EXT1 && open_drive(to))
+		if (to == ST_EXT1 && (open_drive(to) || target_open(tdir)))
 			return 1;
-		if (statvfs(tdir, &vfs))
+		if (fstatvfs(g_to, &vfs))
 			return finish("io %d %s", errno, tdir);
 	}
 	W.block = vfs.f_frsize ? vfs.f_frsize : 4096;
-	rc = nftw(real, visit, 32, FTW_PHYS | FTW_MOUNT);
+	rc = g_pkg.pid ? visit_package() : inst ? visit_image() : nftw(real, visit, 32, FTW_PHYS | FTW_MOUNT);
 	if (rc)
 		return walk_end(rc);
 	say("total %llu %llu", W.total, W.files);
+	if (g_pkg.pid)
+		say("blocks %u %u", g_pkg.h.image_blocks, g_pkg.h.unchecked);
 	if (del)
 		return delete_title(real, from, W.total, W.files, NULL);
 
@@ -2571,13 +3399,15 @@ int main(int argc, char **argv)
 	snprintf(final, sizeof(final), "%s/%s", tdir, id);
 	snprintf(stage_name, sizeof(stage_name), STAGE "%s", id);
 	struct stat fst;
-	const bool taken = !lstat(final, &fst);
+	const bool taken = !fstatat(g_to, id, &fst, AT_SYMLINK_NOFOLLOW);
 	const bool link = taken && S_ISLNK(fst.st_mode) && to == ST_CONSOLE;
 	if (taken && !link)
 		return finish("exists %s", final);
 
 	if (open_drive(to))
 		return 1;
+	if (target_gone())
+		return finish("target-gone");
 	if (sweep_top(to, tdir, stage_name, false) < 0)
 		return finish("%s", g_fail);
 	if (stage_make(to, tdir, id)) {
@@ -2590,17 +3420,18 @@ int main(int argc, char **argv)
 	}
 	snprintf(stage_name, sizeof(stage_name), "%s", g_stage_name);
 	snprintf(g_stage, sizeof(g_stage), "%s/%s", tdir, stage_name);
-	snprintf(W.dst, sizeof(W.dst), "%s", g_stage);
-	g_sfd = open(g_stage, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	g_sfd = openat(g_top, g_stage_name, DIR_FLAGS);
 	if (g_sfd < 0)
 		return finish("io %d open %s", errno, stage_name);
-	W.buf = malloc(CHUNK);
+	snprintf(W.dst, sizeof(W.dst), "/proc/self/fd/%d", g_sfd);     /* open until the swap */
+	_Static_assert(CHUNK == PKGC_ROOM, "a piece of the copy: the memory shared with pkg-check");
+	W.buf = g_pkg.pid ? g_room : malloc(CHUNK);
 	if (!W.buf)
 		return finish("io %d memory", ENOMEM);
 	say("state copying");
 	W.copying = true;
 	W.last = now_ms();
-	rc = nftw(real, visit, 32, FTW_PHYS | FTW_MOUNT);
+	rc = g_pkg.pid ? visit_package() : inst ? visit_image() : nftw(real, visit, 32, FTW_PHYS | FTW_MOUNT);
 	if (rc)
 		return walk_end(rc);
 	say("progress %llu %llu -", W.done, W.total);
@@ -2622,11 +3453,15 @@ int main(int argc, char **argv)
 	if (g_cancel)
 		return finish("cancelled");
 
+	if (target_gone())
+		return finish("target-gone");
 	say("state swapping");
-	if (link && !ctl("keep-link") && unlink(final))
+	if (link && !ctl("keep-link") && unlinkat(g_to, id, 0))
 		return finish("io %d unlink the link %s", errno, id);
-	if (rename(g_stage, final))
+	if (renameat(g_top, g_stage_name, g_to, id))
 		return finish("io %d rename %s to %s", errno, stage_name, id);
+	if (ctl("kill-swapped"))
+		raise(SIGKILL);
 	g_stage[0] = 0;                     /* from here the copy stands */
 	close(g_sfd);
 	g_sfd = -1;
@@ -2635,7 +3470,9 @@ int main(int argc, char **argv)
 	 * power loss could leave only the staging folder, which the sweep removes). A plain copy keeps
 	 * its source whatever happens, so at worst the copy is lost, never the title: its result is
 	 * not judged */
-	const int dsync = ctl("fail-dirsync") ? (errno = EIO, -1) : fsync_dir(tdir), derr = errno;
+	const int dsync = ctl("fail-dirsync") ? (errno = EIO, -1) : fsync(g_to), derr = errno;
+	if (inst && !dsync)
+		say("state closing");
 	stage_done(true);
 	if (dsync && move)
 		return finish("io %d fsync %s (the source kept)", derr, tdir);
@@ -2649,6 +3486,7 @@ int main(int argc, char **argv)
 	if (!move)
 		return finish("ok %llu %llu", W.total, W.files);
 	/* the target's drive closed (read only again) before the source goes */
+	target_close();
 	if (g_open_drive != ST_NONE) {
 		drive_sync(g_open_drive);
 		const bool ext1 = g_open_drive == ST_EXT1;

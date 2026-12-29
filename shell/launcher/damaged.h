@@ -94,13 +94,13 @@ static inline bool dmg_is(const char *folder, const char *name, bool dir)
 /* Why a folder cannot be played, or NULL (it can, or nothing says it is a title). one: one mark is enough. */
 static inline const char *dmg_why(const char *folder, bool one)
 {
-	const bool eboot = dmg_is(folder, "eboot.bin", false), sys = dmg_is(folder, "sce_sys", true);
+	const bool eboot = dmg_is(folder, title_exe_name(folder), false), sys = dmg_is(folder, "sce_sys", true);
 	const bool save = dmg_is(folder, "sce_sys/param.sfo", false) && !dmg_is(folder, "sce_sys/param.json", false);
 	if (!(eboot && sys) && !(one && (eboot || (sys && !save))))
 		return NULL;
 	char p[PATH_MAX + 32];
 	struct param_info pi;
-	snprintf(p, sizeof p, "%s/eboot.bin", folder);
+	snprintf(p, sizeof p, "%s/%s", folder, title_exe_name(folder));
 	if (!reg_is_file(p))
 		return "No eboot.bin";
 	snprintf(p, sizeof p, "%s/sce_sys/param.json", folder);

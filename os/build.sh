@@ -976,6 +976,15 @@ cmd_test() {
     docker run --rm --name "$test_ctr" "${limits[@]}" "${kvm[@]}" "${volumes[@]}" \
            -e ARIEL_QEMU_TIMEOUT="${ARIEL_QEMU_TIMEOUT:-120}" "$image" \
            bash /work/os/image/qemu-test.sh "$br_out/images/$img_name" "$linux_version" || rc=$?
+    # a title's disk image mounted by the build's own kernel and busybox (usr/lib/arielos/image-mount)
+    docker run --rm --name "$test_ctr" "${limits[@]}" "${kvm[@]}" "${volumes[@]}" "$image" \
+           bash /work/os/image/image-mount-test.sh "$br_out" || rc=1
+    # a package mounted by this tree's pkg-mount (system/pkg_mount.c) on the same kernel
+    docker run --rm --name "$test_ctr" "${limits[@]}" "${kvm[@]}" "${volumes[@]}" "$image" \
+           bash /work/os/image/pkg-mount-test.sh "$br_out" || rc=1
+    # one installed by ariel_copy, started and ended as the launcher does (shell/launcher/title_image.h)
+    docker run --rm --name "$test_ctr" "${limits[@]}" "${kvm[@]}" "${volumes[@]}" "$image" \
+           bash /work/os/image/image-install-test.sh "$br_out" || rc=1
     # The stamp: the inputs of the image tested (not the tree's now), written only on a PASS; any
     # other result removes it.
     local s=""

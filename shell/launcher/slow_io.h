@@ -48,7 +48,8 @@
 
 enum { SLOW_CTL_NEVER = 1u << 0,        /* control: no call is ever too long */
        SLOW_CTL_LATE = 1u << 1,         /* control: a job on a storage mounted anew is kept, its result used */
-       SLOW_CTL_FLAP = 1u << 2 };       /* control: one probe that succeeds ends the state, each one is told of */
+       SLOW_CTL_FLAP = 1u << 2,         /* control: one probe that succeeds ends the state, each one is told of */
+       SLOW_CTL_TYPE = 1u << 3 };       /* control: another file system with the same mount ID and device not seen */
 
 /* The menu's hold on one job. */
 struct slow_task {
@@ -60,7 +61,8 @@ struct slow_store {
 	bool mounted;
 	unsigned gen;                   /* another number for each mount */
 	unsigned long id;               /* mountinfo's mount ID */
-	char dev[SLOW_DEV];             /* and its source */
+	char dev[SLOW_DEV];             /* its source */
+	char type[16];                  /* and its file system, the kernel's name for it ("exfat") */
 	struct slow_task probe;
 	bool ask;                       /* slow_ask */
 	uint64_t again;                 /* the next probe not before */
@@ -295,7 +297,7 @@ static inline void slow_probe_turn(struct slow_io *io, int k, uint64_t now)
 
 /* ---- the mounts ---- */
 
-struct slow_mount { unsigned long id; char dev[SLOW_DEV]; };
+struct slow_mount { unsigned long id; char dev[SLOW_DEV], type[16]; };
 /* mountinfo's text: "ID parent major:minor root mount-point options [fields] - type source ..." (proc_pid_mountinfo(5));
  * the last line of a mount point is the one seen there. */
 static inline void slow_mounts_parse(const char *text, const char *root, struct slow_mount m[SLOW_N])
@@ -303,7 +305,7 @@ static inline void slow_mounts_parse(const char *text, const char *root, struct 
 	memset(m, 0, sizeof m[0] * SLOW_N);
 	for (const char *l = text; *l;) {
 		const size_t n = strcspn(l, "\n");
-		char line[1024], mp[PATH_MAX], dev[SLOW_DEV] = "";
+		char line[1024], mp[PATH_MAX], dev[SLOW_DEV] = "", type[16] = "";
 		unsigned long id;
 		snprintf(line, sizeof line, "%.*s", (int)(n < sizeof line - 1 ? n : sizeof line - 1), l);
 		l += n + (l[n] == '\n');
@@ -313,10 +315,13 @@ static inline void slow_mounts_parse(const char *text, const char *root, struct 
 		if (k < 0 || strlen(mp) != strlen(root) + 9)    /* the mount point itself, "/mnt/usb<k>" or "/mnt/ext1" */
 			continue;
 		const char *dash = strstr(line, " - ");
-		if (dash)
+		if (dash) {                             /* apart: a longer type is cut, and what is left of it is not the source */
+			sscanf(dash, " - %15s", type);
 			sscanf(dash, " - %*s %127s", dev);
+		}
 		m[k].id = id;
 		snprintf(m[k].dev, sizeof m[k].dev, "%s", dev);
+		snprintf(m[k].type, sizeof m[k].type, "%s", type);
 	}
 }
 static inline void slow_mounts_turn(struct slow_io *io, uint64_t now)
@@ -337,11 +342,13 @@ static inline void slow_mounts_turn(struct slow_io *io, uint64_t now)
 	slow_mounts_parse(text, io->set.root, m);
 	for (int k = 0; k < SLOW_N; k++) {
 		struct slow_store *s = &io->s[k];
-		if (s->mounted == (m[k].id != 0) && s->id == m[k].id && !strcmp(s->dev, m[k].dev))
+		if (s->mounted == (m[k].id != 0) && s->id == m[k].id && !strcmp(s->dev, m[k].dev) &&
+		    (!strcmp(s->type, m[k].type) || io->ctl & SLOW_CTL_TYPE))
 			continue;
 		s->mounted = m[k].id != 0;
 		s->id = m[k].id;
 		snprintf(s->dev, sizeof s->dev, "%s", m[k].dev);
+		snprintf(s->type, sizeof s->type, "%s", m[k].type);
 		s->ask = false;
 		s->again = 0;
 		io->news |= 1u << k;

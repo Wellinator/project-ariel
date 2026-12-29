@@ -1770,6 +1770,9 @@ class Ariel:
         step("claims_test", subprocess.call([sys.executable, "-I", str(ROOT / "tools" / "claims_test.py")]))
         step("claims_test --control", subprocess.call(
             [sys.executable, "-I", str(ROOT / "tools" / "claims_test.py"), "--control"]))
+        step("pkgread_test", subprocess.call([sys.executable, "-I", str(ROOT / "tools" / "pkg" / "pkgread_test.py")]))
+        step("pkgread_test --control", subprocess.call(
+            [sys.executable, "-I", str(ROOT / "tools" / "pkg" / "pkgread_test.py"), "--control"]))
         vol = os_build_volume() if self.image_exists(OS_BUILDER_IMAGE) else None
         if vol and not self.volume_exists(vol):
             Out.warn(f"no build volume {vol} (this worktree's, os/build.sh volume-name): the ArielOS "

@@ -55,7 +55,9 @@ unmodified (Ariel's own loader and libraries, no conversion).
     `D:\BC-250\Project Ariel-power` on `power` (hand-off `next_prompt-power.md` there); its sub-track for the automatic
     clock (S9, opened 2026-12-14) works in
     `D:\BC-250\Project Ariel-power-clock` on `power-clock` (hand-off `next_prompt-power-clock.md`
-    there) and merges back into `power`, not into `main`.
+    there) and merges back into `power`, not into `main`;
+    the package track (installing packages, opened 2026-12-28) works in `D:\BC-250\Project Ariel-pkg` on
+    `track/pkg` (hand-off `next_prompt-pkg.md` there).
     The USB update track (the system updated by file, with no network, opened 2026-12-28) works in
     `D:\BC-250\Project Ariel-usb-update` on `track/usb-update` (hand-off `next_prompt-usb-update.md` there); its screen is
     done on the UI track (the author, 2026-12-29; the folder `D:\BC-250\Project Ariel-usb-update-ui`, `track/usb-update-ui`, opened for it that day, is not used).

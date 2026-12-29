@@ -239,9 +239,11 @@
 #include "copy_run.h"
 #include "copy_wait.h"           /* an answer kept while the error report is saved; the failed runs' log */
 #include "copy_nested.h"         /* what a title's folder holds besides it, for its Delete question */
+#include "title_image.h"         /* a title installed as a disk image: mounted while it runs */
 #include "damaged.h"             /* the titles that cannot be played, for Settings > Storage */
 #include "patches_sample.h"      /* made-up patches, for --dump-patches only */
 #include "ssd_guard.h"           /* nothing reads the internal SSD while a delete works there */
+#include "pkg_wire.h"            /* the Package Installer's list, queue and location */
 #include "register.h"
 #include "usb_reg.h"
 #include "slow_io.h"           /* no file call on a drive or the internal SSD on this thread: shell/docs/slow-drives.md */
@@ -1001,6 +1003,7 @@ static void settings_refresh(struct state *st)
  * of the menu loop (never waiting); while a title runs the launcher reads none of it, so the helper waits at its next
  * line. Without the default library (--games, --no-games) there is no console storage to copy to: no run. */
 static struct copy_run g_copy;
+static struct pkg_wire g_pkg;           /* its installs and deletions run there too, one at a time with Storage's */
 /* The launcher's stop with a copy going (launcher/copy_run.h, the exit): SIGTERM to the helper once, at the first
  * of the places the stop is seen (the title loop before it closes a running title, the menu loop's end before it
  * closes a title kept open, the exit), so its COPY_EXIT_BUDGET_MS run alongside the title's close, never after it:
@@ -1029,6 +1032,7 @@ static void copy_stop_begin(void)
 	if (g_copy_stopping)
 		return;
 	g_copy_stopping = true;
+	pkg_wire_stop(&g_pkg);
 	copy_nest_stop(&g_nest);        /* a question's list: it changes nothing, so it just goes */
 	dmg_stop(&g_dmg, 0);
 	g_copy_was_running = g_copy.at == COPY_RUNNING;
@@ -1070,8 +1074,10 @@ static bool ssd_clear_now(void)
 static void copy_pause_at(enum copy_pause_ev ev, bool title_open, const char *why)
 {
 	const pid_t pid = g_copy.pid;
-	if (ev == COPY_PEV_SPAWN)
+	if (ev == COPY_PEV_SPAWN) {
 		dmg_stop(&g_dmg, 0);               /* Storage's look for damaged titles reads no drive under a title */
+		pkg_wire_title(&g_pkg);            /* nor does the Package Installer's list */
+	}
 	const enum copy_pause_do d = copy_pause(&g_copy, ev, title_open);
 	if (d != COPY_PAUSE_NONE) {
 		printf("[copy] %s to %d (%s %s): %s\n", copy_pause_word[d], (int)pid, copy_op_word[g_copy.op], g_copy_name, why);
@@ -1576,7 +1582,8 @@ static void copy_log_run(void)
 		return;
 	snprintf(end, sizeof end, "end %s%s%.300s", g_copy.status[0] ? g_copy.status : "none: killed at the launcher's end",
 	         g_copy.detail[0] ? " " : "", g_copy.detail);
-	copy_log_failed(g_copy.op, g_copy.id[0] ? g_copy.id : g_copy.op == COPY_OP_SWEEP ? "" : g_ask.id, end, g_copy.why);
+	copy_log_failed(g_copy.op, g_copy.id[0] ? g_copy.id : g_copy.op == COPY_OP_SWEEP ? ""
+	                           : pkg_wire_run(&g_copy) ? pkg_wire_log_id(&g_pkg.q.job[0]) : g_ask.id, end, g_copy.why);
 }
 
 /* The storages the run works on (Settings' ids, a bit each). The start's sweep: any of them. */
@@ -1584,6 +1591,8 @@ static unsigned copy_stores(void)
 {
 	if (g_copy.op == COPY_OP_SWEEP && !g_ask.on)
 		return ~0u;
+	if (pkg_wire_run(&g_copy) && !g_ask.on)
+		return pkg_queue_stores(&g_pkg.q) << 1;
 	const char *t = g_ask.target;
 	return 1u << (g_ask.store < SET_STORES ? g_ask.store : 0) |
 	       (!strncmp(t, "usb", 3) && t[3] >= '0' && t[3] < '0' + SET_DRIVES ? 2u << (t[3] - '0') : 0);
@@ -1753,9 +1762,41 @@ static void copy_turn(struct state *st, const struct title *titles, int nt)
 			printf("[copy] %s: what its folder holds changed since the question: asked again\n", g_copy_name);
 		return;
 	}
-	if (g_copy.op == COPY_OP_SWEEP)        /* the start's sweep: no title, no progress drawn */
+	if (g_copy.op == COPY_OP_SWEEP || pkg_wire_run(&g_copy))        /* the start's sweep, a package: no title, no progress drawn */
 		return;
 	copy_show(st, titles, nt);
+}
+
+/* The Package Installer's queue (launcher/pkg_wire.h), after copy_turn's poll of the run it shares: its next job started when
+ * nothing holds it, under the names the lines, the refusals and the report's save go by; each job's end told once. */
+static void pkg_turn(struct state *st)
+{
+	const struct pkg_wire_now is = { .stop = g_stop, .title = title_is_open() || st->launch_a, .report = g_report.at == REPORT_RUNNING,
+		                         .ask = g_ask.on, .told = g_hold.on, .sweep = !g_copy_sweep_done, .update = upd_holds(&g_upd),
+		                         .library = g_copy_plan.reload || g_reg_copied };
+	const struct pkg_queue_job *const e = pkg_wire_turn(&g_pkg, &is), *const j = &g_pkg.q.job[0];
+	char line[NOTIF_TEXT_MAX];
+	if (g_pkg.clears || g_pkg.began) {
+		pkg_wire_name(&g_pkg, g_copy_name, sizeof g_copy_name);
+		pkg_text(g_copy_dir, sizeof g_copy_dir, j->file);
+		g_copy_from[0] = 0;
+	}
+	if (g_pkg.began) {
+		g_copy_writes = pkg_wire_writes(&g_pkg);
+		g_copy_t0 = ariel_now_ns();
+		g_copy_tenth = 0;
+		printf("[copy] start: %s %s (%s)%s%s, root %s, pid %d\n", copy_op_word[g_copy.op], g_copy_name, g_copy_dir,
+		       j->remove ? "" : " to ", j->target, g_copy_root, (int)g_copy.pid);
+		fflush(stdout);
+	}
+	if (!e)
+		return;
+	if (e->state == PKG_JOB_FAILED && !e->ran) {    /* one that ran is in the log by copy_log_run */
+		snprintf(line, sizeof line, "not started: %s", pkg_reason_word[e->reason]);
+		copy_log_failed(e->remove ? COPY_OP_DELETE_PACKAGE : COPY_OP_INSTALL, pkg_wire_log_id(e), line, "");
+	}
+	pkg_end_text(e, line, sizeof line, 0);
+	notif_show(st, NOTIF_T_COPIES, NOTIF_RESULT, line);
 }
 
 /* The run g_ask starts: ariel_copy on the folder its question was on, its page from now. No title is open
@@ -2722,18 +2763,21 @@ static void dialog_turn(struct open_title *o, const enum osk_act *acts, unsigned
 	}
 }
 
+static struct title_image g_image;      /* the open title's disk image, mounted (launcher/title_image.h) */
+
 static void argv_free(char ***v)
 {
 	free(*v);
 }
 
-/* Starts title t (index idx) on a lease, with the words of g_tune.run. 0, or 5 when it could not be launched. */
+/* Starts title t (index idx) from the folder run (t's own, or its mounted disk image) on a lease, with the words of g_tune.run. 0, or 5 when
+ * it could not be launched. */
 static int title_start(struct ariel_display *ds, const struct title *t, unsigned idx, const struct auto_cfg *ac,
-                       bool autorun)
+                       bool autorun, const char *run)
 {
 	char cmd[sizeof t->cmd], dir[sizeof t->dir];
 	snprintf(cmd, sizeof cmd, "%s", t->cmd);
-	snprintf(dir, sizeof dir, "%s", t->dir);
+	snprintf(dir, sizeof dir, "%s", run);
 	/* the user's frame-rate cap of a library title (launcher/title_options.h; 0: a titles.conf line, no id, none
 	 * stored): --flip-rate-cap N before the folder, nothing for 0 (sdk/PROPOSAL-frame-rate-cap.md 3A); before it
 	 * --title-option for each of its Patches not at the default (launcher/title_tune.h) */
@@ -2851,7 +2895,7 @@ static int title_start(struct ariel_display *ds, const struct title *t, unsigned
 	printf("[title] %s: lease %u (crtc %u, connector %u, primary plane %u, cursor plane %u) as fd %d; starting "
 	       "\"%s%s%s%s\"\n", t->name, o->l.lessee, ds->crtc_id, ds->conn_id, objs[2], nobj > 3 ? objs[3] : 0, o->l.fd,
 	       t->cmd, rate_cap == 1 ? " --flip-rate-cap 1" : rate_cap == 2 ? " --flip-rate-cap 2" : "", t->game ? " " : "",
-	       t->game ? t->dir : "");
+	       t->game ? run : "");
 	report_src_take(t);                     /* the error report's facts: the id, the folder, the log's length now */
 	/* the copy stopped before the title's process exists (3A): every check above that fails returns with no stop sent */
 	copy_pause_at(COPY_PEV_SPAWN, true, "a title starts");
@@ -3228,6 +3272,7 @@ static int title_finish(struct ariel_display *ds, struct ariel_pad *pad, const s
 		probe_close(ds, o->pr);
 	if (o->hud)
 		hud_end(ds);
+	title_image_down(&g_image);             /* before a waiting copy or delete goes on (o->active) */
 	if (o->r.menu) {
 		if (o->menu.hud != g_hud_level)
 			printf("[menu] the HUD level %u kept for the next titles\n", o->menu.hud);
@@ -3326,6 +3371,24 @@ static int run_title(struct ariel_display *ds, struct ariel_pad *pad, const stru
                      const struct auto_cfg *ac, bool autorun, char *result, size_t rn, struct ariel_end *end,
                      bool *scan_ok, double *back_ms)
 {
+	char run[sizeof t->dir], why[256] = "";
+	if (t->game && !title_image_up(&g_image, t->dir, t->id, run, sizeof run, why, sizeof why)) {
+		/* nothing was started: the notice of a title that could not be loaded, the launcher still on the screen */
+		printf("[title] %s: not started, its %s: %s\n", t->name, title_file_word(t->dir), why);
+		g_open.own = *t;
+		report_src_take(t);
+		end->code = ARIEL_END_LOAD_REFUSED;
+		const bool ps4 = !strcmp(why, TITLE_PS4_WHY);   /* its state in the library: lib_title.ps4 */
+		snprintf(end->subject, sizeof end->subject, "%s", ps4 ? why : title_exe_name(t->dir));
+		if (ps4)
+			snprintf(end->detail, sizeof end->detail, "%s", why);
+		else
+			snprintf(end->detail, sizeof end->detail, "the %s could not be mounted: %s", title_file_word(t->dir), why);
+		snprintf(result, rn, "not started");
+		*scan_ok = true;
+		*back_ms = 0;
+		return 0;
+	}
 	/* its Patches: the choices now, and its files looked at again for the rows over it */
 	if (title_tune_start(&g_tune, t->game ? t->id : "") < 0)
 		printf("[options] %s: out of memory: started without its patches\n", t->id);
@@ -3333,8 +3396,9 @@ static int run_title(struct ariel_display *ds, struct ariel_pad *pad, const stru
 		printf("[options] %s: started with %s\n", t->id, g_tune.run.word[i]);
 	if (t->game)
 		title_tune_ask(&g_tune, t->id, t->dir);
-	const int s = title_start(ds, t, idx, ac, autorun);
+	const int s = title_start(ds, t, idx, ac, autorun, t->game ? run : t->dir);
 	if (s) {
+		title_image_down(&g_image);
 		title_tune_ended(&g_tune);
 		return s;
 	}
@@ -3367,6 +3431,7 @@ static void space_first(void)
 static void drives_turn(struct state *st, uint64_t now, struct back_fade *fade)
 {
 	slow_turn(&g_io, now);
+	pkg_wire_drives(&g_pkg, now, title_is_open() || st->launch_a);
 	title_tune_turn(&g_tune, &g_tune_look, now);
 	const unsigned news = slow_news(&g_io), tell = slow_tell(&g_io);
 	look_news(&g_look, news, now);
@@ -3385,6 +3450,16 @@ static void drives_turn(struct state *st, uint64_t now, struct back_fade *fade)
 		storage_refresh();
 		settings_refresh(st);
 	}
+}
+
+/* The library now has a title of this id, on any storage (a storage that does not answer keeps its titles: lib_look.h). */
+static bool pkg_installed(const void *ctx, const char *id)
+{
+	(void)ctx;
+	for (int i = 0; g_titles && g_nt && i < *g_nt; i++)
+		if (g_titles[i].game && !strcmp(g_titles[i].id, id))
+			return true;
+	return false;
 }
 
 int main(int argc, char **argv)
@@ -3727,6 +3802,12 @@ int main(int argc, char **argv)
 	const bool reload = by_default && !ac.name && !dump;    /* the library followed (not under --auto: a plan's index
 	                                                         * must not move) */
 	slow_open(&g_io, by_default ? games_root : "/", games, NULL, 0);
+	if (by_default) {
+		static char prog[PATH_MAX];
+		copy_prog(prog, sizeof prog);
+		pkg_wire_open(&g_pkg, &(struct pkg_wire_cfg){ .io = &g_io, .run = &g_copy, .prog = prog, .root = g_copy_root, .dir = g_gclk.data_dir,
+		                                              .installed = pkg_installed, .ssd = &g_ssd, .clear = ssd_clear_now }, 0);
+	}
 	/* the device's texture is made once at its largest, so the library can be read again */
 	const unsigned min_tiles = dump ? 0 : LIB_TILE_COVER + LIB_MAX_TITLES;
 	g_look = (struct look){ .io = &g_io, .geom = geom, .min_tiles = min_tiles, .games = games ? games : "",
@@ -4366,6 +4447,7 @@ int main(int argc, char **argv)
 		                                     .flips = ds.flips_completed }, now);      /* launcher/pad_ctl.h */
 		drives_turn(&st, now, &fade);   /* the drives that do not answer, the room on the others (launcher/slow_io.h) */
 		copy_turn(&st, titles, nt);     /* the title copy's lines, never waiting (launcher/copy_run.h) */
+		pkg_turn(&st);                  /* the packages' queue, on the same run: before anything else can start one there */
 		report_turn(&st);               /* the error report's helper, never waiting (launcher/report_run.h) */
 		if (reload) {
 			update_turn(&st, shown_said && !st.boot_a, now);        /* the system update (launcher/update_run.h) */
@@ -4701,7 +4783,7 @@ int main(int argc, char **argv)
 				sound_beep(&snd);
 				if (r == NAV_COPY)
 					copy_begin(&st, titles, nt);
-				else if (!copy_wait_cancel(&st, titles, nt) && !copy_user_cancel(&g_copy, 0))
+				else if (!copy_wait_cancel(&st, titles, nt) && !pkg_wire_run(&g_copy) && !copy_user_cancel(&g_copy, 0))
 					printf("[copy] cancel: SIGTERM sent to %d\n", (int)g_copy.pid);
 				fflush(stdout);
 			}

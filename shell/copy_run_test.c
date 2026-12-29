@@ -87,6 +87,11 @@
  *  34. the start's sweep: once, never beside a run, a report or a waiting answer (SWEEP_ANY)
  *  43 to 60, what holds an answer, the very folder it is about, the internal SSD kept free and the log's thread (each
  *      says itself above its function): 45 to 47 run the real ariel_copy on a scratch tree
+ *  64. an install: its command line, its "blocks" line, the storage it writes, no toast of a copy at its end
+ *      (NO_BLOCKS, INSTALL_TOAST)
+ *  65. an install's --to on its command line, none when no drive is named (the option left out)
+ *  66. a cancel right after the start, the launcher with a handler of its own: "cancelled" each time (TERM_LOST)
+ *  67. whether an install's title is in its place, by its last state and its end, and the library read again then (PLACED_OK)
  *
  * Exit: 0 every check passes and every control fails, 1 otherwise.
  */
@@ -151,6 +156,11 @@ static int fake(int argc, char **argv)
 		piece("progress 300 300 -\nstate syncing\n");
 		piece("state swapping\nend o");
 		piece("k 300 3\n");
+		return 0;
+	}
+	if (!strcmp(sc, "install")) {
+		piece("ariel-copy 1 install PPSA00001 /R/mnt/usb0/a b.pkg\ntotal 900 4\nblocks 12 3\nstate copying\nprogress 900 900 -\n");
+		piece("state syncing\nstate swapping\nstate closing\nend ok 900 4\n");
 		return 0;
 	}
 	if (!strcmp(sc, "error")) {
@@ -1609,9 +1619,11 @@ static bool c_refuse_op(unsigned ctl, char *why, size_t n)
 		{ COPY_OP_COPY, "Astro Bot is copying: one copy at a time" },
 		{ COPY_OP_MOVE, "Astro Bot is moving: one at a time" },
 		{ COPY_OP_DELETE, "Astro Bot is being deleted: one at a time" },
+		{ COPY_OP_INSTALL, "Astro Bot is installing: one at a time" },
+		{ COPY_OP_DELETE_PACKAGE, "Astro Bot is being deleted: one at a time" },
 	};
 	char t[256];
-	for (unsigned k = 0; k < 3; k++) {
+	for (unsigned k = 0; k < sizeof tab / sizeof *tab; k++) {
 		copy_refusal_toast(COPY_REFUSE_BUSY, "Astro Bot", ctl ? COPY_OP_COPY : tab[k].op, t, sizeof t, 0);
 		snprintf(why, n, "%s: \"%s\"", copy_op_word[tab[k].op], t);
 		if (strcmp(t, tab[k].want))
@@ -2576,6 +2588,139 @@ static bool c_log_post(unsigned ctl, char *why, size_t n)
 	return posted && took < 50 && !early && all && a1 && a2 && a3 && a1 < a2 && a2 < a3;
 }
 
+/* 64. */
+static bool c_install(unsigned ctl, char *why, size_t n)
+{
+	static struct copy_run r;
+	char err[256], a[512], line[512];
+	unsigned evs = 0, ev = 0;
+	bool toast = false;
+	setenv("COPY_FAKE", "install", 1);
+	setenv("COPY_FAKE_ARGS", args_path, 1);
+	if (copy_start(&r, self, "/R", COPY_OP_INSTALL, "/R/mnt/usb0/a b.pkg", "usb1", 0, err, sizeof err)) {
+		snprintf(why, n, "%s", err);
+		return false;
+	}
+	r.wctl = ctl;
+	for (const double t0 = now_ms(); !(ev & COPY_EV_END) && now_ms() - t0 < 3000; usleep(1000)) {
+		evs |= ev = copy_poll(&r);
+		toast |= copy_end_toast(&r, ev, "A title", "USB drive 2", "", line, sizeof line, 0);
+	}
+	read_args(a, sizeof a);
+	snprintf(why, n, "\"%s\", to %s, blocks %llu, %llu unchecked, end %s, toast %d", a, r.target, r.blocks, r.unchecked, r.status, toast);
+	const bool ok = !strcmp(a, "--root /R install /R/mnt/usb0/a b.pkg usb1") && !strcmp(r.target, "usb1") && (evs & COPY_EV_BLOCKS) &&
+	                r.blocks == 12 && r.unchecked == 3 && r.total == 900 && !strcmp(r.status, "ok") && !toast && copy_end_plan_of(&r, false, 0).reload &&
+	                copy_writes_drive(COPY_OP_INSTALL, "usb1", false) && !copy_writes_drive(COPY_OP_INSTALL, "console", true) &&
+	                copy_start(&r, self, "/R", COPY_OP_INSTALL, "/x", NULL, 0, err, sizeof err);
+	cleanup(&r);
+	return ok;
+}
+
+/* 65. ctl: the option left out */
+static bool c_to(unsigned ctl, char *why, size_t n)
+{
+	static struct copy_run r;
+	static const char *const want[] = { "--root /R --to 7:0 install /R/a.pkg usb1", "--root /R --to 0:9 install /R/a.pkg usb1",
+		                            "--root /R install /R/a.pkg usb1" };
+	char err[256], a[512];
+	bool ok = true;
+	why[0] = 0;
+	setenv("COPY_FAKE", "install", 1);
+	setenv("COPY_FAKE_ARGS", args_path, 1);
+	for (unsigned k = 0; k < 3 && ok; k++) {
+		ok = !copy_start_to(&r, self, "/R", COPY_OP_INSTALL, "/R/a.pkg", "usb1", -1, 0, 0, k || ctl ? 0 : 7, k == 1 && !ctl ? 9 : 0, 0, err, sizeof err);
+		for (const double t0 = now_ms(); ok && r.at == COPY_RUNNING && now_ms() - t0 < 3000; usleep(1000))
+			copy_poll(&r);
+		read_args(a, sizeof a);
+		snprintf(why + strlen(why), n - strlen(why), "\"%s\" ", a);
+		ok = ok && !strcmp(a, want[k]);
+		cleanup(&r);
+	}
+	return ok;
+}
+
+/* 66. */
+static bool c_cancel_at_once(unsigned ctl, char *why, size_t n)
+{
+	static struct copy_run r;
+	char err[256];
+	unsigned good = 0, lost = 0, deaf = 0;
+	struct sigaction own = { .sa_handler = fake_on_term }, was;
+	sigaction(SIGTERM, &own, &was);         /* as launcher.c's */
+	setenv("COPY_FAKE", "slow", 1);         /* 400 ms, SIGTERM not taken: it dies of it */
+	unsetenv("COPY_FAKE_ARGS");
+	for (unsigned k = 0; k < 60; k++) {
+		if (copy_start(&r, self, "/R", COPY_OP_COPY, "/x", "console", 0, err, sizeof err))
+			break;
+		r.wctl = ctl;
+		copy_cancel(&r);
+		while (r.at == COPY_RUNNING) {
+			copy_poll(&r);
+			usleep(200);
+		}
+		good += !strcmp(r.status, "cancelled");
+		lost += !strcmp(r.status, "lost");
+		deaf += !strcmp(r.status, "ok");
+		cleanup(&r);
+	}
+	sigaction(SIGTERM, &was, NULL);
+	snprintf(why, n, "of 60: cancelled %u, lost %u, the cancel never seen %u", good, lost, deaf);
+	return good == 60;
+}
+
+/* 67. */
+static bool c_placed(unsigned ctl, char *why, size_t n)
+{
+	static const struct { const char *state, *status, *detail, *why; enum copy_placed at; } t[] = {
+		{ "closing", "ok", "9 1", "", COPY_PLACED_YES }, { "closing", "lost", "signal 9", "", COPY_PLACED_YES },
+		{ "closing", "io", "0 usb-write end: exit 1", "usb-write: /mnt/usb1: the drive is gone (sdb1)", COPY_PLACED_YES },
+		{ "swapping", "io", "0 usb-write end: exit 1", "usb-write: FAIL not read only", COPY_PLACED_YES },
+		{ "swapping", "io", "0 usb-write end: exit 1", "usb-write: /mnt/usb1: the drive is gone (sdb1)", COPY_PLACED_MAYBE },
+		{ "swapping", "lost", "signal 9", "", COPY_PLACED_MAYBE }, { "swapping", "io", "5 rename a to b", "", COPY_PLACED_NO },
+		{ "syncing", "lost", "signal 9", "", COPY_PLACED_NO }, { "copying", "cancelled", "", "", COPY_PLACED_NO },
+		{ "", "io", "0 usb-write 1 begin: exit 1", "usb-write: is marked dirty", COPY_PLACED_NO }, { "", "lost", "exit 127", "", COPY_PLACED_NO },
+	};
+	/* a package's file deleted: the same, and its folder's fsync; the library is not read again, and no toast */
+	static const struct { const char *state, *status, *detail, *why; enum copy_placed at; } d[] = {
+		{ "closing", "ok", "9 1", "", COPY_PLACED_YES }, { "closing", "lost", "signal 9", "", COPY_PLACED_YES },
+		{ "closing", "io", "0 usb-write end: exit 1", "usb-write: FAIL not read only", COPY_PLACED_YES },
+		{ "deleting", "lost", "signal 9", "", COPY_PLACED_MAYBE }, { "deleting", "io", "5 fsync the folder of a", "", COPY_PLACED_MAYBE },
+		{ "deleting", "io", "5 remove a", "", COPY_PLACED_NO }, { "", "changed", "", "", COPY_PLACED_NO }, { "", "lost", "exit 127", "", COPY_PLACED_NO },
+	};
+	static struct copy_run r;
+	bool ok = true;
+	char toast[256];
+	why[0] = 0;
+	for (unsigned k = 0; k < sizeof d / sizeof d[0]; k++) {
+		copy_init(&r);
+		r.op = COPY_OP_DELETE_PACKAGE, r.wctl = ctl;
+		snprintf(r.state, sizeof r.state, "%s", d[k].state), snprintf(r.status, sizeof r.status, "%s", d[k].status);
+		snprintf(r.detail, sizeof r.detail, "%s", d[k].detail), snprintf(r.why, sizeof r.why, "%s", d[k].why);
+		const enum copy_placed at = copy_placed_of(&r);
+		const struct copy_end_plan p = copy_end_plan_of(&r, true, 0);
+		if (at != d[k].at || p.reload || p.accept_empty || p.close_page || copy_end_toast(&r, COPY_EV_END, "A", "", "", toast, sizeof toast, 0))
+			ok = false, snprintf(why + strlen(why), n - strlen(why), "a file: %s, \"%s %s\": %d, reload %d; ", d[k].state, d[k].status, d[k].detail, at, p.reload);
+	}
+	ok = ok && copy_writes_drive(COPY_OP_DELETE_PACKAGE, NULL, true) && !copy_writes_drive(COPY_OP_DELETE_PACKAGE, NULL, false);
+	for (unsigned k = 0; k < sizeof t / sizeof t[0]; k++) {
+		copy_init(&r);
+		r.op = COPY_OP_INSTALL;
+		r.wctl = ctl;
+		snprintf(r.state, sizeof r.state, "%s", t[k].state);
+		snprintf(r.status, sizeof r.status, "%s", t[k].status);
+		snprintf(r.detail, sizeof r.detail, "%s", t[k].detail);
+		snprintf(r.why, sizeof r.why, "%s", t[k].why);
+		const enum copy_placed at = copy_placed_of(&r);
+		const bool reload = copy_end_plan_of(&r, false, 0).reload;
+		r.op = COPY_OP_COPY;            /* a copy's plan is as it was */
+		const struct copy_win w = copy_window_of(r.status, r.detail, r.why, 0);
+		const bool as_was = copy_end_plan_of(&r, false, 0).reload == (!strcmp(r.status, "ok") || copy_win_done(&w));
+		if (at != t[k].at || reload != (at != COPY_PLACED_NO) || !as_was)
+			ok = false, snprintf(why + strlen(why), n - strlen(why), "%s, \"%s %s\": %d, reload %d; ", t[k].state, t[k].status, t[k].detail, at, reload);
+	}
+	return ok;
+}
+
 int main(int argc, char **argv)
 {
 	if (argc > 1 && !strcmp(argv[1], "--root"))
@@ -2691,6 +2836,11 @@ int main(int argc, char **argv)
 		{ "62. a delete's full bar held, and given up at once", c_hold, COPY_WCTL_NO_HOLD, "COPY_WCTL_NO_HOLD" },
 		{ "62. a delete's full bar held, and given up at once", c_hold, COPY_WCTL_HOLD_ALL, "COPY_WCTL_HOLD_ALL" },
 		{ "63. no Cancel once a title is being removed", c_removing, COPY_WCTL_MOVE_CANCEL, "COPY_WCTL_MOVE_CANCEL" },
+		{ "64. an install", c_install, COPY_WCTL_NO_BLOCKS, "COPY_WCTL_NO_BLOCKS" },
+		{ "64. an install", c_install, COPY_WCTL_INSTALL_TOAST, "COPY_WCTL_INSTALL_TOAST" },
+		{ "65. an install told which drive", c_to, 1, "the option left out" },
+		{ "66. a cancel right after the start", c_cancel_at_once, COPY_WCTL_TERM_LOST, "COPY_WCTL_TERM_LOST" },
+		{ "67. an install in its place or not", c_placed, COPY_WCTL_PLACED_OK, "COPY_WCTL_PLACED_OK" },
 	};
 	const size_t nc = sizeof checks / sizeof checks[0];
 	char why[2048], what[2600];

@@ -151,6 +151,19 @@ CONFIG_DEVTMPFS=y
 CONFIG_EXFAT_FS=y
 CONFIG_NTFS3_FS=y
 CONFIG_NTFS3_LZX_XPRESS=y
+# A title kept as an exFAT disk image (usr/lib/arielos/image-mount). x86_64_defconfig has it already
+# (the final config of 2026-12-28); stated here so check-config.sh fails if it goes.
+CONFIG_BLK_DEV_LOOP=y
+# A title kept as a package (image-mount again): Linux has no driver for its file system, so our own program, pkg-mount
+# (system/pkg_mount.c), answers the kernel's file system requests on /dev/fuse. FUSE_FS selects FS_POSIX_ACL and FS_IOMAP
+# (fs/fuse/Kconfig, 6.18.62), both on already. Its two options that default to y are not used and stay out: requests
+# over io_uring, and passing a file through to another one.
+CONFIG_FUSE_FS=y
+# CONFIG_FUSE_PASSTHROUGH is not set
+# CONFIG_FUSE_IO_URING is not set
+# pkg-mount's server keeps no system call it does not need, and does not start without this (on by default; stated so that
+# losing it fails the build).
+CONFIG_SECCOMP_FILTER=y
 
 # Serial log (the QEMU test reads its markers there, point 10).
 CONFIG_SERIAL_8250=y

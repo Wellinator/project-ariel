@@ -2975,6 +2975,8 @@ ariel_copy [--root R] [--usb-write P] [--ext1-write E] copy   <title folder> con
 ariel_copy [--root R] [--usb-write P] [--ext1-write E] move   <title folder> console|usb<N>|ext1
 ariel_copy [--root R] [--usb-write P] [--ext1-write E] delete <title folder>
 ariel_copy [--root R] nested <title folder>
+ariel_copy [--root R] [--usb-write P] [--ext1-write E] [--image-mount M] [--pkg-check C] [--passcode W] [--to <mount>:<file system>] install <image or package file> console|usb<N>|ext1
+ariel_copy [--root R] [--usb-write P] [--image-mount M] --is <mount>:<inode>:<size>:<seconds>.<nanoseconds> delete-package <file>
 ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
 ```
 
@@ -2983,6 +2985,35 @@ ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
   resolved, and the storage it is on found from the resolved path.
 - **The target's name** is the title's `titleId` (`sce_sys/param.json`, the launcher's own parser
   `launcher/param.h`), whatever the source folder is called; on a drive, at its top level.
+- **`install`** (since 2026-12-28, `sdk/PROPOSAL-pkg-install.md` P4a-3): an exFAT disk image with a title, from a
+  drive's top folder or `R/data/pkg` (else `outside`), installed whole: `<titleId>/app.exfat` and the files directly in its
+  `sce_sys`. Same staging, checks, flushes, cancel and end as a copy; the source is kept, and may be on the target's own
+  storage. `app.exfat` stands for `eboot.bin` wherever this program and the launcher look for one
+  (`launcher/title_exe.h`). What is around it: `os/README/storage/disk-images.md`.
+- **`delete-package`** (since 2026-12-29, `sdk/CONTRACT-package-installer.md` section 5): the `*.pkg` or `*.exfat` file directly in a
+  drive's top folder or in `R/data/pkg`; what was installed from it stays. `--is` is the file the question was on: another one there, or none, ends
+  `changed`; its drive gone or another, `source-gone`; NTFS and a read-only device, `read-only`; any other path, a link or a folder, `usage`.
+- **`install` of a package** (since 2026-12-29, P4c): the same with a community `.pkg`, PS4 or PS5, kept whole as `app.pkg`.
+  In a folder with more than one of them the order is `eboot.bin`, `app.pkg`, `app.exfat`. This program is root and
+  never looks inside a package: `pkg-check` (`system/pkg_check.c`) does, with no rights. It opens both of the package's images before
+  anything is written, gives the files directly in `sce_sys` (the image's, then the container's; a PS4 title gets a
+  `param.json` made from its `param.sfo`), checks each 64 KiB block of the image against its digest from the memory the copy
+  goes through, and at the end opens the copy, which must have the same digests and metadata. A PS4 image's superblock (it
+  has its own digest) and the blocks no file uses have none and are not checked, nor are bytes outside the image that no one reads.
+  A PS4 title is listed with `lib_title.ps4` set and its start is refused with "Ariel cannot run PS4 titles yet", in the launcher's notice.
+- **`--passcode`** (32 ASCII characters, `install` only): tried when the community's own does not open the package, and then
+  kept beside it as `app.passcode`, mode 0600 (a FAT or exFAT drive keeps no modes). **`pkg-mount` does not read it yet**,
+  so such a title is installed and its start is refused (`encrypted-image`). It is an argument, so any process of the system can
+  read it (`/proc/<pid>/cmdline`) while the copy runs: a community passcode guards nothing of the user's, but do not give it another secret.
+- **`pkg-check` is not trusted** (since 2026-12-29): a package could have taken it over. Refused, with `io 0 pkg-check stopped` and the reason in
+  `why`: a name that is not a plain one or that comes twice (case ignored, as a drive does), more than 256 files, a file of `sce_sys` over 32 MiB. The
+  sums of the sizes stop at 2^63 - 1 and never wrap, for every operation. Its stderr is kept in memory, 64 KiB at most, and printed like a
+  helper's: control characters as `?`, its last line in `why` when it failed.
+- **`--to`** (`install` only, since 2026-12-29): the very drive it was asked for, by its mount (`usb-write`'s remount keeps it) or, for `ext1`, which
+  its helper mounts anew, by its file system (`statfs` `f_fsid`; both as `launcher/place.h` reads them; 0: not compared). Compared once the target's folder is open,
+  once its drive is, and right before the swap. Another drive there, or none, ends `target-gone`: nothing is written on it.
+- **The target's folder is opened once** (since 2026-12-29, every operation that writes one) and all that is made, renamed or removed there goes by that
+  descriptor, so a drive changed in its slot while a copy is paused gets none of it. It is closed before the drive's `end`.
 - **How it copies:** into `.copy-<titleId>` on the target (the library and the scanner skip names
   starting with `.`), each file's length compared with the source's right after it is written
   (`fstat`), then one `rename` to the final name. On console storage a link of that name (the title
@@ -3124,12 +3155,13 @@ ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
 |---|---|
 | `ariel-copy 1 <op> <titleId or -> <resolved source or ->` | first |
 | `total <bytes> <files>` | the regular files' lengths, before any writing |
-| `state copying` / `syncing` / `swapping` / `deleting` / `closing` / `sweeping` | at each phase; `closing` (since 2026-12-23): the last file of a delete, or of a move's delete, is gone, and what is left is the drive's sync and close |
+| `blocks <image blocks> <with no digest>` | `install` of a package, after `total` (since 2026-12-29): the 64 KiB blocks of its image, and those it has no digest for, which the copy cannot check (0 for PS5). A kind added to version 1: a reader that does not know it ignores it |
+| `state copying` / `syncing` / `swapping` / `deleting` / `closing` / `sweeping` | at each phase; `closing` (since 2026-12-23): the last file of a delete, or of a move's delete, is gone, and what is left is the drive's sync and close. An `install`'s (since 2026-12-29): the title is in its place and on the disk, whatever comes after |
 | `removed <files gone> <files>` | since 2026-12-23, after `state deleting`: 0 first, then at most one each 100 ms, the last one where the removal stopped (all of them before `closing`). A sweep prints none |
 | `progress <bytes done> <bytes total> <file, relative to the title folder>` | at most one each 100 ms while copying, and `progress <total> <total> -` at its end |
 | `swept <path>` | a leftover removed |
 | `root <path>`, `nested <titleId or -> <path>` | `nested` only: the folder is a registration root; a game inside |
-| `why <text>` | the drive's helper (`usb-write`, `ext1-write`) refused: its last stderr line, before the end line (since 2026-12-23) |
+| `why <text>` | a helper (`usb-write`, `ext1-write`, `image-mount`, `pkg-check`) refused or failed: its last stderr line, or what was wrong in `pkg-check`'s answer, before the end line (since 2026-12-23) |
 | `end <status> [detail]` | last, always |
 
 | Status | Exit | Meaning |
@@ -3149,7 +3181,11 @@ ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
 | `too-large-for-fat32 <file>` | 1 | a file of 4 GiB or more for a FAT target (`fs/fat/inode.c:1663`, `s_maxbytes = 0xffffffff`, Linux 6.18.62) |
 | `no-space <needed> <free> [console]` | 1 | bytes, the files rounded up to the target's block size; with `console`, it is console storage that has no room for the record, whatever the target (the launcher's toast names it) |
 | `unsupported <file>` | 1 | a copy or a move: not a regular file or a directory (a link, a device); a delete or a move: a mount point at or inside the folder |
-| `source-gone` | 1 | a read failed and the title's `eboot.bin` is no longer there (a drive pulled) |
+| `unknown-format` | 1 | `install`: neither an exFAT image nor a package Ariel knows |
+| `damaged` | 1 | `install`: the image or package is cut, the kernel refuses its file system, or a block of the package is not what its digest says, before the copy or in its middle (the reason in `why`) |
+| `encrypted-store`, `encrypted-image`, `incomplete-split`, `update-not-supported`, `add-on-not-supported` | 1 | `install`: a package Ariel does not install, before anything is written (`sdk/PROPOSAL-pkg-install.md`, "The state contract") |
+| `target-gone` | 1 | `install` with `--to`: that storage is not there any more, or another is in its place |
+| `source-gone` | 1 | `install`: no such file; a read failed and the title's `eboot.bin` is no longer there (a drive pulled) |
 | `cancelled` | 1 | a signal |
 | `io <errno> <what>` | 1 | anything else |
 
@@ -4735,3 +4771,111 @@ frame rate cap), HUD (level, opacity, size, position), Patches. A group with no 
   the question, L1 / R1, every string drawn; the prototype measured again,
   `design/measure/hmenu-1920.txt`) and `patches_test` (the categories' rows, one category's rows, the panels,
   a category opened on its first patch, the three lists' edges and ring, the strings), a control each. Not judged: the board.
+
+### The Package Installer's list (2026-12-29, `sdk/PROPOSAL-pkg-install.md` 4A, `sdk/CONTRACT-package-installer.md`)
+
+`launcher/pkg_list.h`, the state only: no drawing, no queue, no Installation Location. In the launcher: `launcher/pkg_wire.h`, below.
+
+- **For the page:** once a turn, after `slow_turn`, `pkg_list_turn` gives a `struct pkg_view`: the sources, the shown one, its rows in
+  order. `pkg_list_show` changes the source, `pkg_list_icon` gives a row's picture (RGBA, the side in `cfg.side`, 256 at most), `pkg_focus_set` and
+  `pkg_focus_turn` keep the focus on its file, `pkg_list_stop` is the page's end, `pkg_list_free` gives the memory back before a title starts.
+- **Sources:** each USB drive's top folder, then `/data/pkg`. Regular files named `*.pkg` or `*.exfat`, no links, no hidden ones, 256 at most.
+- **Icons:** only the shown source's are held (64 MiB at most), none with the page closed. Shown again, each package is looked at again for its
+  icon alone; the row does not change meanwhile.
+- **Another source** waits for the job under way, which is told to end: up to 15 s when it is stuck in the kernel. `known` is false meanwhile
+  when that source was never read.
+- **The menu's thread touches no file:** one job at a time (`docs/slow-drives.md`) reads the folder every 2 s or looks at one file. A file is
+  looked at once, and again only when its size, time or inode changes and then stands still for one read of the folder.
+- **`launcher/pkg_look.h`** looks at one: an exFAT image by its first bytes; anything else by `pkg-check --list`, the program that
+  `ariel_copy` runs, without what only a copy needs. It also gives the kind, and what a refused package has in clear: `param.json`, `icon0.png`.
+- **`pkg-check` is not trusted:** 10 s for a package, `param.json` 1 MiB, the icon 4 MiB and 1024 px a side. One that hangs, ends or
+  says what cannot be costs its own row: `refused`, `io`. It ends with the launcher, even in a loop, and has 10 s of CPU.
+- **A file that cannot be opened** is `refused`, `io`, with its errno in `pkg_row.io`, and is looked at again once each time the page opens,
+  after the files that did not fail. So is one whose look did not end in the drive's 15 s (`io` 0), and an icon that could not be read again (its row stays).
+- **One damaged file** (its `fstatat` fails, another's does not) does not stop the list: its row stays as it was, or, with none, it is left out,
+  because neither its size nor that it is a file is known. A folder that cannot be read, or whose every file fails, keeps the rows of the last read, and
+  the drive is tried (`slow_ask`).
+- **Names** go up to 765 bytes: vfat, exFAT and NTFS give 255 UTF-16 units. A longer one is left out.
+- **Which file a row is** (`pkg_row.was`): its folder's mount, its inode (not on FAT and exFAT), its size and time, for its deletion. The file of a deletion that runs is not looked at.
+- `not-a-title` is told in the list for a package: `pkg-check` knows it. For an exFAT image only the install does.
+
+`pkg_list_test`: 35 tests, 34 controls and no descriptor or icon left after each, packages of `os/image/pkg-make.c` through the real `pkg-check`, and `pkg_check_fake.c` for the lies.
+A drive that stops while a file is opened is imitated (an `open` that does not return). Not judged: a real one (state D), the board.
+
+### The Package Installer's queue (2026-12-29, `sdk/CONTRACT-package-installer.md` sections 5, 6 and 9)
+
+`launcher/pkg_queue.h`, the state only: no drawing and no text. In the launcher: `launcher/pkg_wire.h`, below. `launcher/copy_run.h` runs
+`ariel_copy install <file> <storage>` as it runs a copy, and reads its `blocks` line; an install shows no toast of a copy.
+
+- **Ask:** `pkg_queue_add` with a row of the list, its source and the location (`struct pkg_place`): 0, or the reason (`enum pkg_reason`). It
+  looks at no file. A location or a source that does not answer is `location-missing` or `source-gone`. The room compared is the location's now, without what
+  the jobs before it will take: `ariel_copy` looks again at the job's turn.
+- **Asked for twice:** a file or a title id that is in the queue is `busy`, and the job there stays as it was. So is a full queue (64), and a row still `reading`.
+- **Turn:** `pkg_queue_turn`, after `slow_turn` and right after the `copy_poll` of the launcher's one `struct copy_run`, before Storage can start one there. It starts the next job when nothing
+  runs there and the caller does not `hold` it (a title open, the report being saved, the start's sweep, an answer of Storage that waits, a delete's end held
+  on the screen for a second, the launcher's stop, the library being read again), one turn after the last run ended, so that the mounts are read in between. It returns each job that ended, once.
+  Two things do not depend on the caller: a run that is not the job's is never read or signalled, and nothing starts for a second after a delete that ended ok.
+- **What is drawn:** `job[0 .. n - 1]`, the running one first; `pkg_queue_mark` gives a row its `queued` (with its place) or `installing`.
+- **Cancel:** `pkg_queue_cancel`, by source and file. No for a job that is `finishing`, unless it is paused. The end comes from a turn. A cancel that comes before
+  `ariel_copy` takes signals is `cancelled` too (`copy_run.h`, for a copy as well).
+- **A drive changed in its slot** is not the one the job was given: `location-missing` at its turn, `source-gone` at once. The internal SSD is only looked for,
+  because each write there mounts it anew. While the job runs or is paused that is `ariel_copy`'s to see: it is given `pkg_place.id` as `--to`. A location with no `id` is refused.
+- **A disk image's title id** is known only once it is mounted. When the library has it, on any storage, the install is stopped before its copy: `already-installed`.
+- **The title in its place** is `done`, whatever came after `state closing`: `ariel_copy` killed, its drive not closed, or pulled. Cut between `state swapping` and
+  that line, or its end not seen, the job is `failed`, `io 0`, with `maybe`: the title may be there, and the text may not say that nothing was installed.
+- **A package's file deleted:** `pkg_queue_delete`, on a row of any state: a job with `remove`, before the installs that wait. Refused, `busy`, while the shared run goes or the
+  file is in the queue. It begins once the list's look at that file ended (`pkg_queue.list`): a deleted file that is still open would keep its drive from being closed.
+- **A drive that stops answering under the running job:** `pkg_queue_stores` gives the job's drives, for the launcher's probes (`slow_ask_all`). The queue times nothing.
+
+`pkg_queue_test`: 42 tests and 65 controls, no child or descriptor left after each. 31 use a stand-in of `ariel_copy` (the test itself); eleven the real one with the
+real `pkg-check`: a package installed, one cancelled in the middle and as it starts, one with a damaged block, the target changed before it is opened and in the middle
+(another folder on another mount: no drive is mounted), the SSD by its file system, and one cut after its swap; a file deleted, one changed since, a drive not closed after it. Not judged: an exFAT image through the real `ariel_copy`, the board.
+
+### The Installation Location (2026-12-29, `sdk/CONTRACT-package-installer.md` section 4)
+
+`launcher/pkg_place.h`, the state only: no drawing. In the launcher: `launcher/pkg_wire.h`, below. It gives the `struct pkg_place` that the queue takes.
+
+- **For the page:** `pkg_loc_turn`, once a turn after `slow_turn`, keeps `pkg_loc.view`: the choices, which one is the location (`at`, -1 when it is not there), which one
+  is `ARIEL-GAMES` (`games`), and the location itself (`now`). `known` is false until every storage there was read: `missing` is not to be shown then.
+- **Choices**, in Storage's order and with its names: Console storage, the internal SSD when mounted, each USB drive by its slot. `ARIEL-GAMES` is `USB drive 8`, as in Storage.
+  NTFS is never one. `can` is `read-only` for a drive marked as not closed or a read-only device (`usb-write` refuses it), and for the SSD after `ext1-write` left its BLOCKED file.
+- **Setting:** `pkg_loc_set` with a choice as it was drawn: 0, or `location-missing`, `read-only`, `io` (not written), and then nothing changed. It is `install-location` beside the HUD's files, one line,
+  written as they are, on the menu's thread too (two `fsync`s on the system's disk; a power cut leaves the old line or the new one). No file, or one that is not one of its lines, whole, is the
+  default. One that is there and cannot be read chooses nothing: `missing`, named "The chosen location", until one is chosen; the same after a write that failed (`io`) when the file cannot be read then.
+- **Which drive:** a USB drive is its file system and its volume's serial, the UUID `blkid` shows, read from the device's first sector once for each mount, and once more when a write there is over
+  (it may have left the drive marked). Not every second, so that a hard disk can sleep, nor while it is written: the mark is then the write's own. A drive replaced with no change in mountinfo's id
+  and device is told by the mount's own identity, and a serial is kept only with the identity it was read under. Console storage and the internal SSD are remembered as places (`console`, `ext1`),
+  whichever disk is in the console.
+- **Default:** `ARIEL-GAMES` when `/mnt/usb7` is a partition of the disk in `/run/ariel/system-disk`, else Console storage: an installed system, and a live disk too small or too old to have it.
+- **Not there:** `missing`, or `not-answering`; the setting stays and nothing takes its place. The same volume in another slot is found again.
+- **Two volumes with one serial** (a disk copied block by block): the one chosen since the launcher started, while it is mounted. One only found by its serial is the location while it is alone;
+  once two were seen none is, `missing`, until one is chosen again.
+  A FAT volume with no serial is the location until it is unmounted.
+- **The internal SSD while it is written:** `ext1-write` takes it off and puts it back at both ends of a write. While a delete works there or the launcher's `ariel_copy` goes (`pkg_loc_open` is given
+  its `struct copy_run`), the SSD stays as it was.
+- **The menu's thread touches no drive:** one job a second (`docs/slow-drives.md`), for the room and the identity.
+
+`pkg_place_test`: 28 tests and 40 controls, no descriptor left after each. Drives said by a file, one that does not return, the setting's write cut at each step, the place handed to the queue and installed by the real
+`ariel_copy`, on the SSD too, taken off and put back by a stand-in of `ext1-write`; the first sectors read are counted. Two tests mount FAT volumes from loop devices, one compares the serial with `blkid`'s; they need
+`docker run --privileged` and say `[not run]` without it. Not judged: a mounted exFAT volume (the
+PC's kernel has no exFAT; the serial's place was compared once with `blkid` on an image of `mkfs.exfat`), the board.
+
+### The Package Installer in the launcher (2026-12-29, `sdk/CONTRACT-package-installer.md` sections 5, 6 and 9)
+
+`launcher/pkg_wire.h`: the list, the queue and the location as one thing that `launcher.c` turns and the page asks. No drawing and no input: no page calls it yet. Its first
+comment says when each call is made.
+
+- **Opened** with the default library alone, after `slow_open`. Without it (`--games`, `--no-games`) every call does nothing.
+- **One turn:** `slow_turn`, `pkg_wire_drives` (the location, then the list), `copy_turn` (the shared run's poll), `pkg_wire_turn` (the queue), then what else can start a run there: Storage's answer, the
+  start's sweep. With the queue after them, a job's end would be read from another's run.
+- **What holds the queue** (`struct pkg_wire_now`): the launcher's stop, a title open or its launch screen, the report being saved, an answer of Storage, its end still on the screen, the start's sweep not done,
+  the system update, the library being read after a run. Only a new job waits; the one that runs goes on.
+- **A run of the queue is not a title's copy:** Storage's bar, the title's page and its Options show nothing for it. Its lines, its refusals and the failed runs' log name the job: the package's name, a deletion's
+  file. A job that never started has its own line there, "not started: <reason>".
+- **The internal SSD:** an install there is a guarded run (`launcher/ssd_guard.h`), as a delete, because `ext1-write` takes the SSD off at both ends of it. Its readers go first, and for the whole install, minutes, the
+  library is not read again, the SSD's pictures and sizes wait, and a title kept there does not start: it says why.
+- **A title starts:** the list's memory is given back and its jobs end; none begins until the title is over, with Home in front too. The run is paused and goes on as a copy. The sources still follow the mounts.
+- **An end** is told once by a notification, of a copy's kind, in the contract's words. A long name is cut, never the words after it.
+
+`pkg_wire_test`: 15 tests, 26 controls, no child, job or descriptor left after each, on a stand-in of `ariel_copy` (the test itself). Its texts are looked for in the contract's file, and the order of the calls in
+`launcher.c`'s text. Not judged: `launcher.c`'s loop itself (it needs the screen), the board.

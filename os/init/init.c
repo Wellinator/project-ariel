@@ -921,6 +921,58 @@ static unsigned wait_fed(struct in_time *j, unsigned n, int ms)
 	feed();
 	return left;
 }
+/* The titles' disk images still mounted (usr/lib/arielos/image-mount, sdk/PROPOSAL-pkg-install.md 2C): each holds the
+ * file system its file is on (the loop device keeps the file open), so they go before the drives, the SSD and the
+ * console's storage. Each in a child, as the drives below: an image can be on a drive that does not answer. The count
+ * left there at DRIVES_MS. The marker names no image, its mount point says which title it is.
+ * A package's mount has a server that keeps the package open until it sees the unmount (system/pkg_mount.c): it holds
+ * the lock IMAGES_RUN<name>, its pid inside, so it is waited for, 3 s, then killed. A mount whose server is gone is
+ * detached even when something still holds it: nothing of it can be read. */
+#define IMAGES_TOP "/mnt/sandbox/pfsmnt/"
+#define IMAGES_RUN "/run/ariel/pkg-mount/"
+static int unmount_image(const void *at)
+{
+	char lock[sizeof(IMAGES_RUN) + 40], pid[16] = "";
+	const char *const name = (const char *)at + strlen(IMAGES_TOP);
+	const size_t len = strlen(name), end = strlen("-app0");
+	snprintf(lock, sizeof(lock), IMAGES_RUN "%.*s", (int)(len > end ? len - end : 0), name);
+	const int f = len > end ? open(lock, O_RDONLY | O_CLOEXEC) : -1;
+	if (f >= 0 && !flock(f, LOCK_SH | LOCK_NB))
+		return umount2(at, MNT_DETACH) ? errno : 0;
+	const int e = unmount_do(at);
+	if (f < 0 || e)
+		return e;
+	for (int i = 0; flock(f, LOCK_SH | LOCK_NB); i++) {
+		if (i == 300 && pread(f, pid, sizeof(pid) - 1, 0) > 0 && atoi(pid) > 1)
+			kill(atoi(pid), SIGKILL);
+		sleep_ms(10);
+	}
+	return 0;
+}
+static unsigned unmount_images(char *failed, size_t len)
+{
+	static char at[16][sizeof(IMAGES_TOP) + 40];    /* a name is 32 letters at most, then "-app0" */
+	struct in_time off[16];
+	unsigned n = 0;
+	char line[1024];
+	FILE *f = fopen("/proc/mounts", "re");
+	if (!f)
+		return 0;
+	while (n < 16 && fgets(line, sizeof(line), f))
+		if (sscanf(line, "%*s %60s", at[n]) == 1 && !strncmp(at[n], IMAGES_TOP, strlen(IMAGES_TOP)))
+			n++;
+	fclose(f);
+	for (unsigned i = 0; i < n; i++)
+		in_time_start(&off[i], unmount_image, at[i]);
+	const unsigned left = n ? wait_fed(off, n, DRIVES_MS) : 0;
+	unsigned bad = 0;
+	for (unsigned i = 0; i < n; i++)
+		if (off[i].rc && !bad++)        /* the first reason alone: the drives and /user need the line's room */
+			unmount_said("a title's disk image", off[i].rc, failed, len);
+	if (n)
+		mark("shutdown: %u of %u disk images unmounted", n - bad, n);
+	return left;
+}
 static const char *const own[] = { "/data", "/system_data", "/user", "/mnt/ariel" };      /* the console's storage */
 static int write_back_own(const void *unused)
 {
@@ -956,15 +1008,17 @@ static void shutdown_now(const char *what, int how)
 	in_time_start(&saves, write_back_own, NULL);
 	if (wait_fed(&saves, 1, DRIVES_MS))
 		mark("shutdown: the console's storage is still being written after %d s", DRIVES_MS / 1000);
+	char failed[512] = "";
+	unsigned left = unmount_images(failed, sizeof(failed));
 	/* the drives and the SSD each in a child, together, and left there at DRIVES_MS */
-	char m[8][16], failed[512] = "";
+	char m[8][16];
 	struct in_time off[9];
 	for (int i = 0; i < 8; i++) {
 		snprintf(m[i], sizeof(m[i]), "/mnt/usb%d", i);
 		in_time_start(&off[i], unmount_do, m[i]);
 	}
 	in_time_start(&off[8], unmount_ssd, NULL);
-	const unsigned left = wait_fed(off, 9, DRIVES_MS);
+	left += wait_fed(off, 9, DRIVES_MS);
 	for (int i = 0; i < 9; i++)
 		unmount_said(i < 8 ? m[i] : "the internal SSD", off[i].rc, failed, sizeof(failed));
 	for (unsigned i = 0; i < sizeof(own) / sizeof(own[0]); i++)
@@ -982,6 +1036,7 @@ static void shutdown_now(const char *what, int how)
 			/* emergency_restart: no device is waited for (drivers/tty/sysrq.c, CONFIG_MAGIC_SYSRQ=y); a power off
 			 * ends as a restart then, the console storage is written back and unmounted already */
 			mark("shutdown: a drive holds the kernel's %s: restarted without it", what);
+			sleep_ms(200);          /* the restart drops what the serial port has not sent: this line was cut short */
 			const int f = open("/proc/sysrq-trigger", O_WRONLY | O_CLOEXEC);
 			if (f >= 0) {
 				put(f, "b", 1);

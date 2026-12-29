@@ -123,7 +123,7 @@ on the board), `--keep-going`, `--no-visual`, `--lead N` (the shared-monitor cou
   disassembly (llvm-mc gfx1013) and by a raw dword scan; counts only, never code. Run in
   `ariel-mesa:26.2.6-f44`; `--control` plants one instruction per file and both counts must see it.
 - **`ariel check`**: `plan_lint` and its self-test, `tools/ariel_test.py`, `tools/claims_test.py`
-  and its control, `tools/remote/ariel-run-os-test.sh` and its control (when the image
+  and `tools/pkg/pkgread_test.py` (the package reader, `tools/pkg/README.md`), each with its control, `tools/remote/ariel-run-os-test.sh` and its control (when the image
   `ariel-os-builder` exists), a build of every area,
   `make check` in `sdk`, `system`, `shell`, `tests/{agc,graphics,loader,perf}`,
   `tools/radv-compare`, `make test` in `tools/fontc` (ariel-dev); `make test` and `make radv-cmp`

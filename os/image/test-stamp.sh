@@ -28,6 +28,7 @@
 # (sdk/), and the test's own files under os/ (qemu-test.sh, first-boot-check.py, disk-grown.py,
 # nvme-disk.py...). So the list is: os/ (its README files excepted), sdk/, the launcher package's
 # folders, and the builder image. Markdown files anywhere are excluded (no package reads one).
+# pkg-mount-test.sh and image-install-test.sh build pkg-mount, pkg-check and packages from system/: those sources are in it too.
 # ariel-run is run for its fonts alone (judgement 28, boot-fonts-test.sh: --check-fonts), beside the titles' option files:
 # system/libs/font_files.c, system/title-options and what reads them, system/loader/option_file.c.
 # Not in it, on purpose: the rest of system/ (no title runs in QEMU; ariel-run's bytes are judged by the selftest,
@@ -43,6 +44,7 @@ pathspecs() {      # ROOT: git pathspecs of the inputs
     local root="$1" c
     printf '%s\n' os ':(exclude)os/README' ':(exclude)os/README.md' sdk shell tests/graphics \
         tests/perf tests/compute tools/fontc tools/asb_pack.py tools/texc/tex_pattern.h \
+        system/pkg_mount.c system/pkg_check.c ':(glob)system/libs/pkg_*.c' system/libs/kraken.c 'system/test_pkg_*' system/test_kraken.c \
         ':(glob)system/libs/*.h' system/libs/font_files.c system/loader/option_file.c system/title-options ':(exclude,glob)**/*.md'
     # The system/libs sources the launcher compiles in (shell/Makefile, e.g. PAD_CTL_SRC).
     if [ -f "$root/shell/Makefile" ]; then

@@ -43,8 +43,12 @@ struct copy_place { uint64_t mnt, ino, fs; char real[PATH_MAX]; };
 #define COPY_PLACE_NO_INO(type) ((type) == 0x4d44 || (type) == 0x2011BAB0)
 #endif
 
-/* The mount a path is on, links followed. 0: the path does not answer. */
-static inline uint64_t copy_mount_of(const char *path)
+#ifndef AT_EMPTY_PATH
+#define AT_EMPTY_PATH 0x1000            /* include/uapi/linux/fcntl.h; glibc gives it with _GNU_SOURCE alone */
+#endif
+
+/* The mount of path from the folder open at `at`, by statx(2)'s flags. 0: it does not answer. */
+static inline uint64_t copy_mount_at(int at, const char *path, int flags)
 {
 #ifdef STATX_MNT_ID_UNIQUE
 	const unsigned want = STATX_MNT_ID_UNIQUE;
@@ -52,13 +56,16 @@ static inline uint64_t copy_mount_of(const char *path)
 	const unsigned want = 0x4000u;          /* include/uapi/linux/stat.h, Linux 6.8 */
 #endif
 	struct statx x;
-	if (!slow_at(path))
-		return 0;
-	if (!syscall(SYS_statx, AT_FDCWD, path, 0, want, &x) && (x.stx_mask & want))
+	if (!syscall(SYS_statx, at, path, flags, want, &x) && (x.stx_mask & want))
 		return x.stx_mnt_id;
-	if (!syscall(SYS_statx, AT_FDCWD, path, 0, STATX_MNT_ID, &x) && (x.stx_mask & STATX_MNT_ID))
+	if (!syscall(SYS_statx, at, path, flags, STATX_MNT_ID, &x) && (x.stx_mask & STATX_MNT_ID))
 		return x.stx_mnt_id;    /* an older kernel (the dev PC) */
 	return 0;
+}
+/* The mount a path is on, links followed. 0: the path does not answer. */
+static inline uint64_t copy_mount_of(const char *path)
+{
+	return slow_at(path) ? copy_mount_at(AT_FDCWD, path, 0) : 0;
 }
 
 /* statfs(2) f_fsid as a number */

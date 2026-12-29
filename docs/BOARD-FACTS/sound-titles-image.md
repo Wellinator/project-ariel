@@ -273,3 +273,22 @@ showed `space_cache=v2`. Space: 235.9 GiB, 112.5 GiB used, 121.7 GiB free.
 Note (2026-11-25, `sdk/PROPOSAL-nvme-games.md` Amendment 2): ArielOS shows this volume's
 `home/ariel` at `/mnt/ext1` (the PS5's M.2 path), first planned at `/mnt/ext0`; the reads above are
 unchanged.
+- **Packages read on the board** (2026-12-29, over ssh, the image `v0.1.1-15-g4095911`, `pkg_outer` of `4839207` run from `/tmp`; no
+  capture folder: the commands are `pkg_outer FILE --files` and `--read`). Eleven community packages in the root of a USB 3 hard disk
+  (exFAT, mounted read only by the image): all open with the default passcode, in 0.01 to 0.41 s each (nine PS5, 1 MiB to 101 GiB, three
+  of them games in clear and six add-ons encrypted; two PS4). Read whole, every block's digest checked, none bad, the package already in memory, **one
+  thread**: a PS5 game nearly all Kraken (5.7 GB, 28.7 GB of files) 48.5 s, 591 MB/s of files; one mostly stored (6.9 GB) 18.0 s,
+  383 MB/s. The disk itself gives 111 MB/s. The largest one (over 100 GB, 272.6 GB of files, read from the disk with the reader of
+  `4325669`): 1582 s, 172 MB/s of files, 277 files, none bad. One run each. Not measured: the mount (this image's kernel has no FUSE), several
+  threads, small reads, the SSD.
+- **A package installed and mounted on the board** (2026-12-29, over ssh, the package track's test image `v0.1.1-87-g1f78760`, FUSE in the kernel, authorized for this
+  test). A 4.8 MB package of `pkg-make`, on console storage (the system's USB drive): installed, mounted by `image-mount`, its six files equal to the
+  source by SHA-256, read only, unmounted, deleted; no mount, process or file left. A PS5 game of 6.9 GB mounted from the USB hard disk, not installed: 0.92 s to mount, 1108 files
+  seen, read for 62 s through the mount with no error, about 109 MB/s from the disk (6.7 GB since the start, the disk's own rate); the server used 14.7 MB of memory, with no
+  capability and its seccomp filter on. **The internal SSD refused the write**: `ext1-write` found a log to replay in Bazzite's volume (its log_root is not 0), as it did on
+  2026-12-24 and on 2026-12-28 local time for the deletes asked for on the screen; Bazzite must be started and shut down once.
+- **A title started from its installed package** (the same day and image). The internal SSD had been erased at the author's request (one GPT partition, btrfs, label
+  `ARIEL-SSD`, `home/ariel`), and `ext1-write` then accepted it. The 6.9 GB game installed from the USB hard disk onto it in 37.5 s (part of it was already in memory), nothing refused; mounted from the
+  SSD in 0.16 s; all its files, 6.94 GB, read through the mount with `cat` in 46 s, 150 MB/s, no error (one run; not the SSD's limit). Started by the author from the launcher:
+  the package was mounted, the executable and 5 modules loaded from it, the title ran 2.8 s and crashed in its own code (AR-301, `TODO/part3-title-j.md` on `main`), and the package was
+  unmounted. The report could be saved. Afterwards the board went back to `v0.1.1-15-g4095911`, which does not list that title. Not measured: small random reads.

@@ -12,6 +12,11 @@
 # ariel-ffmpeg), OpenSSL 3 (libSceSsl, sdk/PROPOSAL-net.md 5A) and nghttp2 (libSceHttp2's HTTP/2,
 # sdk/PROPOSAL-http2.md, amendment 2): its pkg-config calls find their staging .pc files through
 # Buildroot's pkg-config wrapper (first on TARGET_MAKE_ENV's PATH).
+# pkg-mount (system/pkg_mount.c, sdk/PROPOSAL-pkg-install.md P4b) is built with it: a title kept as a package, mounted while
+# it runs. usr/lib/arielos/image-mount runs it from beside itself. Its server has the user ariel-pkg, whose number is also in
+# pkg_mount.c (SERVER_ID); it needs zlib and OpenSSL's libcrypto.
+# pkg-check (system/pkg_check.c, P4c), with the same user and libraries: a package looked at before it is installed and checked
+# while it is copied; ariel_copy (package ariel-launcher) runs it.
 # Installed under /system/ariel in the repository's layout, beside the launcher, so the image's
 # titles.conf names it as shell/titles.conf does on Bazzite.
 ARIEL_RUN_SITE = $(BR2_EXTERNAL_ARIELOS_PATH)/../../tree
@@ -20,11 +25,16 @@ ARIEL_RUN_SITE_METHOD = local
 ARIEL_RUN_OVERRIDE_SRCDIR_RSYNC_EXCLUSIONS = \
 	--files-from=$(BR2_EXTERNAL_ARIELOS_PATH)/../out/src-lists/tree --from0 --ignore-missing-args
 ARIEL_RUN_LICENSE = MIT
-ARIEL_RUN_DEPENDENCIES = ariel-sdk libdrm ariel-ffmpeg openssl nghttp2 host-pkgconf
+ARIEL_RUN_DEPENDENCIES = ariel-sdk libdrm ariel-ffmpeg openssl nghttp2 zlib host-pkgconf
 
 ARIEL_RUN_INSTALL_IMAGES = YES
 
 ARIEL_RUN_DEST = $(TARGET_DIR)/system/ariel/system
+
+define ARIEL_RUN_USERS
+	ariel-pkg 990 ariel-pkg 990 * - - - ArielOS package server
+endef
+
 
 # libSceFont's engine and the system's fonts (system/fonts.mk, sdk/PROPOSAL-font.md 1A, 2A, 4A), kept in
 # Buildroot's download cache: this package is removed and built again on every build (os/build.sh).
@@ -39,13 +49,13 @@ ARIEL_RUN_FETCH = PATH="/usr/bin:$$PATH" python3 -I $(@D)/tools/fetch_pinned.py 
 # build may have left in the copied tree are removed first, so the program is made by this build.
 define ARIEL_RUN_BUILD_CMDS
 	rm -rf $(@D)/sdk
-	rm -f $(@D)/system/ariel-run $(@D)/system/ariel-savedata-migrate $(@D)/system/libs/sys_blobs.c \
+	rm -f $(@D)/system/ariel-run $(@D)/system/pkg-mount $(@D)/system/pkg-check $(@D)/system/ariel-savedata-migrate $(@D)/system/libs/sys_blobs.c \
 		$(@D)/tests/graphics/tri_vs.asb $(@D)/tests/graphics/tri_fs.asb
 	$(INSTALL) -D -m 0644 $(STAGING_DIR)/usr/lib/libariel.a $(@D)/sdk/build/libariel.a
 	mkdir -p $(@D)/sdk/include
 	cp -a $(STAGING_DIR)/usr/include/ariel $(@D)/sdk/include/
 	$(HOST_MAKE_ENV) $(MAKE) -C $(@D)/tests/graphics tri_vs.asb tri_fs.asb
-	$(TARGET_MAKE_ENV) $(MAKE) CC="$(TARGET_CC)" FT_CACHE=$(ARIEL_RUN_CACHE) -o ../sdk/build/libariel.a -C $(@D)/system ariel-run ariel-savedata-migrate
+	$(TARGET_MAKE_ENV) $(MAKE) CC="$(TARGET_CC)" FT_CACHE=$(ARIEL_RUN_CACHE) -o ../sdk/build/libariel.a -C $(@D)/system ariel-run ariel-savedata-migrate pkg-mount pkg-check
 endef
 
 # The CJK fonts compressed for the system file, and usr/lib/arielos/boot-fonts.list ("<sha256>  <name>  <bytes>
@@ -74,6 +84,8 @@ define ARIEL_RUN_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/system/ariel-run $(ARIEL_RUN_DEST)/ariel-run
 	$(INSTALL) -D -m 0644 $(@D)/system/libs/nid_names.tsv $(ARIEL_RUN_DEST)/libs/nid_names.tsv
 	$(INSTALL) -D -m 0755 $(@D)/system/ariel-savedata-migrate $(ARIEL_RUN_DEST)/ariel-savedata-migrate
+	$(INSTALL) -D -m 0755 $(@D)/system/pkg-mount $(TARGET_DIR)/usr/lib/arielos/pkg-mount
+	$(INSTALL) -D -m 0755 $(@D)/system/pkg-check $(TARGET_DIR)/usr/lib/arielos/pkg-check
 	mkdir -p $(ARIEL_RUN_DEST)/title-options
 	$(INSTALL) -m 0644 $(@D)/system/title-options/*.json $(ARIEL_RUN_DEST)/title-options/
 	$(ARIEL_RUN_FETCH)

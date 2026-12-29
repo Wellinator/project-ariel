@@ -11,7 +11,8 @@
 # every title folder deleted whatever it holds, wherever it is registered from and with no valid
 # param.json, and what is never deleted (8d);
 # ext1 and step 2b's link (Amendment 2; a move links before it deletes); the flush each 64 MiB
-# and a syncfs error (Amendment 1); a delete's count and its closing state (11).
+# and a syncfs error (Amendment 1); a delete's count and its closing state (11); a disk image installed (12); a package (13);
+# a package's file deleted (14).
 # The same folder by another spelling on a drive that ignores case (8i, casefold.c), a move cut after its
 # rename (9b), a pipe where a file is read (before 8f).
 # The other games inside a title and a scan root that is itself one (8d, 8j), with --with-nested as their control.
@@ -33,7 +34,7 @@ pass() { n=$((n + 1)); }
 fail() { echo "FAIL copy: $*"; bad=$((bad + 1)); }
 check() { if [ "$2" = ok ]; then pass; else fail "$1"; [ -n "${3:-}" ] && echo "$3" | tail -6; fi; }
 
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)"; S="$(mktemp -d /dev/shm/copy-test-XXXXXX)"; trap 'rm -rf "$T" "$S"' EXIT
 R="$T/root"; A="$R/user/app"; log="$T/usb-write.log"
 mkdir -p "$A" "$R"/mnt/usb{0,1,2,3}
 # its "end" fails (logged "held") while ariel_copy, its parent, still holds a descriptor under a
@@ -1276,6 +1277,486 @@ rm "$A/PPSA00063/x/Inner/sce_sys/param.json"
 run nested "$A/PPSA00063"
 check "no name line for a game with no param.json" "$([ "$last" = "end ok 1 1" ] && ! grep -q '^name ' "$T/out" && echo ok)" "$out"
 rm -rf "$A/PPSA00063"
+
+# 12. install (sdk/PROPOSAL-pkg-install.md 2C): a disk image kept whole as app.exfat, its sce_sys files beside it. The
+# image here is a file with what it holds in "<file>.d", which the stand-in "mounts" by copying it (the real one, a real
+# exFAT image and the kernel: os/image/image-install-test.sh). It refuses while a run's mount is there.
+export IM="$R/mnt/sandbox/pfsmnt" IMLOG="$T/im.log"
+cat > "$T/image-mount" <<'EOF'
+#!/bin/sh
+echo "$*" >> "$IMLOG"
+if [ "$1" = -u ]; then [ -d "$IM/$2-app0" ] && rm -rf "$IM/$2-app0"; exit; fi
+[ ! -e "$IM/$2-app0" ] || { echo "image-mount: the name is already mounted" >&2; exit 1; }
+case "$(head -c 3 "$1" | tr -d '\0')" in cut) echo "image-mount: the image is cut" >&2; exit 3 ;; not) exit 2 ;; odd) exit 1 ;; esac
+mkdir -p "$IM" && cp -r "$1.d" "$IM/$2-app0"; [ ! -e "$IMLOG.slow" ] || sleep 1
+EOF
+chmod 0755 "$T/image-mount"
+image() {   # $1 file, $2 title id: the image and what it holds
+    head -c "${3:-3000000}" /dev/urandom > "$1"; mkdir -p "$(dirname "$1")"; title "$1.d" "$2" 1
+    mkdir "$1.d/sce_sys/trophy2"; echo t > "$1.d/sce_sys/trophy2/t.ucp"; echo icon > "$1.d/sce_sys/icon0.png"
+}
+inst() { run --ext1-write "$T/ext1-write12" --image-mount "$T/image-mount" install "$@"; }
+unmounted() { [ -z "$(ls -A "$IM" 2>/dev/null)" ]; }
+installed() { cmp -s "$1" "$2/app.exfat" && [ "$(cd "$2" && find . -type f | sort | tr '\n' ' ')" = "./app.exfat ./sce_sys/icon0.png ./sce_sys/param.json " ] &&
+    cmp -s "$1.d/sce_sys/param.json" "$2/sce_sys/param.json"; }
+printf '#!/bin/sh\nmkdir -p "%s/run/ariel"\n[ "$1" = begin ] && mv "%s/mnt/ext1" "%s/run/ariel/ext1-rw" || mv "%s/run/ariel/ext1-rw" "%s/mnt/ext1"\n' "$R" "$R" "$R" "$R" "$R" > "$T/ext1-write12"
+chmod 0755 "$T/ext1-write12"
+mkdir -p "$R/data/pkg" "$R/mnt/ext1"
+I="$R/mnt/usb0/A Game.exfat"; image "$I" PPSA00070
+: > "$log"; inst "$I" console
+check "install: 'end ok', the image whole and its sce_sys files, nothing unpacked, the drive never written" \
+    "$([ $rc = 0 ] && installed "$I" "$A/PPSA00070" && [ ! -s "$log" ] && nostage && unmounted && echo ok)" "$out"
+check "install: the first line, the total and the states of a copy" \
+    "$(head -1 "$T/out" | grep -qx "ariel-copy 1 install PPSA00070 $I" && grep -qx "total $((3000000 + $(cat "$I.d"/sce_sys/*.* | wc -c))) 3" "$T/out" && [ "$(grep '^state' "$T/out" | tr '\n' ' ')" = "state copying state syncing state swapping state closing " ] && echo ok)" "$out"
+check "install: the image unmounted before it is copied: mounted once, unmounted once" "$([ "$(wc -l < "$IMLOG")" = 2 ] && tail -1 "$IMLOG" | grep -qx -- "-u install" && echo ok)" "$(cat "$IMLOG")"
+inst "$I" console
+check "install again: 'end exists', the installed one kept" "$([ $rc = 1 ] && [ "$last" = "end exists $A/PPSA00070" ] && installed "$I" "$A/PPSA00070" && unmounted && echo ok)" "$out"
+: > "$log"; inst "$I" usb0
+check "install onto the drive the image is on: opened and closed once" "$([ $rc = 0 ] && installed "$I" "$R/mnt/usb0/PPSA00070" && [ "$(tr '\n' ' ' < "$log")" = "0 begin 0 end " ] && unmounted && echo ok)" "$out"
+image "$R/data/pkg/b.exfat" PPSA00071
+inst "$R/data/pkg/b.exfat" ext1
+check "install from /data/pkg onto ext1: the library's link points at it" \
+    "$([ $rc = 0 ] && installed "$R/data/pkg/b.exfat" "$R/mnt/ext1/PPSA00071" && [ "$(readlink "$A/PPSA00071")" = "$R/mnt/ext1/PPSA00071" ] && unmounted && echo ok)" "$out"
+# the folder made is a title for the other operations
+run move "$A/PPSA00070" usb1
+check "an installed image moved: whole on the drive, gone from the console" "$([ $rc = 0 ] && installed "$I" "$R/mnt/usb1/PPSA00070" && [ ! -e "$A/PPSA00070" ] && echo ok)" "$out"
+run delete "$R/mnt/usb1/PPSA00070"
+check "an installed image deleted, its source kept" "$([ $rc = 0 ] && [ ! -e "$R/mnt/usb1/PPSA00070" ] && [ -f "$I" ] && nostage && echo ok)" "$out"
+no() {      # what, the end's text (a regular expression), then the arguments
+    local what="$1" end="$2"; shift 2; inst "$@"
+    check "install refused: $what" "$([ $rc = 1 ] && grep -qE "^end $end\$" <<<"$last" && nostage && unmounted && [ ! -e "$A/PPSA00072" ] && echo ok)" "$out"
+}
+X="$R/mnt/usb0/x.exfat"; image "$X" PPSA00072
+no "no such file" "source-gone" "$R/mnt/usb0/none.exfat" console
+mkdir "$R/mnt/usb0/sub"; cp "$X" "$R/mnt/usb0/sub/"; no "a file in a drive's folder" "outside" "$R/mnt/usb0/sub/x.exfat" console
+cp "$X" "$R/data/y.exfat"; no "a file elsewhere under /data" "outside" "$R/data/y.exfat" console
+echo "not an image" > "$R/mnt/usb0/n.exfat"; no "not exFAT" "unknown-format" "$R/mnt/usb0/n.exfat" console
+echo "cut" > "$R/mnt/usb0/c.exfat"; no "a cut image" "damaged" "$R/mnt/usb0/c.exfat" console
+check "install refused: the reason in a 'why' line, after the first line" \
+    "$([ "$(grep -v '^image-mount: ' "$T/out")" = "ariel-copy 1 install - $R/mnt/usb0/c.exfat
+why image-mount: the image is cut
+end damaged" ] && echo ok)" "$out"
+echo "odd" > "$R/mnt/usb0/o.exfat"; no "any other failure" "io 0 image-mount: exit 1" "$R/mnt/usb0/o.exfat" console
+no "NTFS" "read-only ntfs3" "$X" usb2
+ARIEL_COPY_CTL=free=4096 no "no space" "no-space [0-9]+ 4096" "$X" console
+mv "$X.d/eboot.bin" "$X.d/e"; no "an image with no title" "not-a-title no eboot.bin" "$X" console; mv "$X.d/e" "$X.d/app.exfat"
+no "an image that holds only an image" "not-a-title no eboot.bin" "$X" console; mv "$X.d/app.exfat" "$X.d/eboot.bin"
+ARIEL_COPY_CTL="short=app.exfat" no "written one byte short (control: the length check sees it)" "io 5 app.exfat is .*" "$X" console
+( flock 9; no "another run" "busy" "$X" console; [ $bad = 0 ] ) 9> "$A/.copy.lock" && pass || fail "install beside another run"
+mkdir -p "$IM/install-app0"; inst "$X" console
+check "a mount left by a killed run is undone first" "$([ $rc = 0 ] && installed "$X" "$A/PPSA00072" && unmounted && echo ok)" "$out"
+rm -rf "$A/PPSA00072"; image "$R/mnt/usb0/big.exfat" PPSA00072 20000000
+ARIEL_COPY_CTL=slow "$bin" --root "$R" --image-mount "$T/image-mount" install "$R/mnt/usb0/big.exfat" console > "$T/out" 2>&1 & p=$!
+for i in $(seq 1 100); do [ -s "$A/.copy-PPSA00072/app.exfat" ] && break; sleep 0.02; done
+seen="$([ -s "$A/.copy-PPSA00072/app.exfat" ] && echo yes)"; kill $p; wait $p; rc=$?; last="$(tail -1 "$T/out")"
+check "install cancelled in the middle: 'end cancelled', nothing left" "$([ "$seen" = yes ] && [ $rc = 1 ] && [ "$last" = "end cancelled" ] && nostage && unmounted && [ ! -e "$A/PPSA00072" ] && echo ok)" "$(tail -3 "$T/out")"
+
+# Ctrl-C at a terminal: SIGINT to the whole process group, while image-mount is between its mount and its end
+group_int() {
+    : > "$IMLOG.slow"
+    setsid "$bin" --root "$R" --image-mount "$T/image-mount" install "$X" console > "$T/out" 2>&1 & p=$!
+    for i in $(seq 1 100); do [ -e "$IM/install-app0/sce_sys/param.json" ] && break; sleep 0.02; done; sleep 0.2
+    kill -INT -- -$p; wait $p; rc=$?; last="$(tail -1 "$T/out")"; rm -f "$IMLOG.slow"
+}
+group_int
+check "install, Ctrl-C during the mount: 'end cancelled', unmounted" "$([ $rc = 1 ] && [ "$last" = "end cancelled" ] && unmounted && nostage && [ ! -e "$A/PPSA00072" ] && echo ok)" "$(cat "$T/out")"
+export ARIEL_COPY_CTL=one-group; group_int; unset ARIEL_COPY_CTL
+if ! unmounted; then pass; else fail "control: with image-mount in the same group nothing was left"; ctl_bad=1; fi; nctl=$((nctl + 1))
+rm -rf "$IM/install-app0"
+
+# the same while usb-write opens the drive: it is let finish, then the drive is closed
+printf '#!/bin/sh\necho "$1 $2" >> "%s"\n[ "$2" = end ] || sleep 1\necho "$1 $2 done" >> "%s"\n' "$log" "$log" > "$T/usb-slow"; chmod 0755 "$T/usb-slow"
+usb_int() {     # the arguments after the options
+    : > "$log"
+    setsid "$bin" --root "$R" --usb-write "$T/usb-slow" --image-mount "$T/image-mount" "$@" > "$T/out" 2>&1 & p=$!
+    for i in $(seq 1 100); do [ -s "$log" ] && break; sleep 0.02; done; sleep 0.2
+    kill -INT -- -$p; wait $p; rc=$?; last="$(tail -1 "$T/out")"
+}
+title "$A/PPSA00073" PPSA00073 1
+for op in "install $X usb1" "copy $A/PPSA00073 usb1"; do
+    usb_int $op
+    check "${op%% *}, Ctrl-C while the drive is opened: 'end cancelled', the drive closed" \
+        "$([ $rc = 1 ] && [ "$last" = "end cancelled" ] && [ "$(tr '\n' ' ' < "$log")" = "1 begin 1 begin done 1 end 1 end done " ] && unmounted && nostage && [ -z "$(ls "$R/mnt/usb1" | grep 'PPSA0007[23]')" ] && echo ok)" "$(cat "$T/out" "$log")"
+done
+export ARIEL_COPY_CTL=one-group; usb_int copy "$A/PPSA00073" usb1; unset ARIEL_COPY_CTL
+if ! grep -q "begin done" "$log" && [ "$last" != "end cancelled" ]; then pass; else fail "control: with usb-write in the same group it was not cut"; ctl_bad=1; fi; nctl=$((nctl + 1))
+rm -rf "$A/PPSA00073"
+
+# 13. install of a package (step P4c): kept whole as app.pkg, looked at and checked by the real system/pkg-check. The packages
+# are written by os/image/pkg-make.c; mounted and started with the kernel in os/image/image-install-test.sh.
+PC="$here/../system/pkg-check"; PM="$here/pkg-make"; PF="$here/pkg-check-fake"; PT="$here/pkg-try"; K="$T/pkg"; U="$R/mnt/usb0"
+for f in "$PC" "$PM" "$PF" "$PT"; do [ -x "$f" ] || { echo "FAIL copy: $f missing (make pkg-make pkg-check-fake pkg-try ../system/pkg-check)"; exit 1; }; done
+mkdir -p "$K"/{g/sce_sys/about,g/data,e5,e4,none,noparam,case}
+head -c 300000 /dev/urandom > "$K/g/eboot.bin"; head -c 5000000 /dev/urandom > "$K/g/data/blob"
+echo own > "$K/g/sce_sys/icon0.png"; echo r > "$K/g/sce_sys/about/right.sprx"; echo x > "$K/none/x"
+printf '{"titleId":"PPSA00080","localizedParameters":{"defaultLanguage":"en-US","en-US":{"titleName":"A package"}}}\n' > "$K/e5/param.json"
+echo entry > "$K/e5/icon0.png"; echo pic > "$K/e5/pic0.png"; echo pic > "$K/noparam/pic0.png"; echo pic > "$K/e4/pic0.png"
+cp "$K/e5/param.json" "$K/case/"; echo entry > "$K/case/ICON0.PNG"
+sfo() { "$PM" sfo "$1/param.sfo" "$2" CUSA00080 "A \"PS4\" title" 01.02; }
+sfo "$K/e4" gd
+at5="$("$PM" 5 "$K/g" "$U/five.pkg" entries="$K/e5" block=data/blob)"
+at4="$("$PM" 4 "$K/g" "$U/four.pkg" entries="$K/e4" shift block=data/blob)"
+[ -n "$at5" ] && [ -n "$at4" ] || fail "the packages were not made"
+pinst() { run --ext1-write "$T/ext1-write12" --image-mount "$T/image-mount" --pkg-check "${CHECKER:-$PC}" install "$@"; }
+files() { (cd "$1" && find . -type f | sort | tr '\n' ' '); }
+checkers() { for q in /proc/[0-9]*; do case "$(tr '\0' ' ' 2>/dev/null < "$q/cmdline")" in "$PC "*) echo "${q#/proc/}" ;; esac; done; }
+alone() { for i in $(seq 1000); do [ -n "$(checkers)" ] || return 0; sleep 0.02; done; return 1; }       # no pkg-check left
+: > "$IMLOG"; : > "$log"; pinst "$U/five.pkg" console; D="$A/PPSA00080"
+check "package PS5: 'end ok', whole, its sce_sys files, the image's own before the container's; nothing mounted, the drive never written" \
+    "$([ $rc = 0 ] && cmp -s "$U/five.pkg" "$D/app.pkg" && [ "$(files "$D")" = "./app.pkg ./sce_sys/icon0.png ./sce_sys/param.json ./sce_sys/pic0.png " ] &&
+       cmp -s "$K/e5/param.json" "$D/sce_sys/param.json" && [ "$(cat "$D/sce_sys/icon0.png" "$D/sce_sys/pic0.png")" = "own
+pic" ] && [ ! -s "$IMLOG" ] && [ ! -s "$log" ] && nostage && alone && echo ok)" "$out"
+sz=$(($(wc -c < "$U/five.pkg") + $(cat "$D"/sce_sys/* | wc -c)))
+u5="$(sed -n 's/^blocks [1-9][0-9]* //p' "$T/out")"
+check "package: the lines of a copy" "$(head -1 "$T/out" | grep -qx "ariel-copy 1 install PPSA00080 $U/five.pkg" && grep -qx "total $sz 4" "$T/out" && [ "$last" = "end ok $sz 4" ] && grep -qx "progress $sz $sz -" "$T/out" &&
+    [ "$(grep '^state' "$T/out" | tr '\n' ' ')" = "state copying state syncing state swapping state closing " ] && echo ok)" "$out"
+pinst "$U/five.pkg" console
+check "package again: 'end exists', the installed one kept" "$([ $rc = 1 ] && [ "$last" = "end exists $D" ] && cmp -s "$U/five.pkg" "$D/app.pkg" && nostage && echo ok)" "$out"
+pinst "$U/four.pkg" console; F="$A/CUSA00080"
+check "package PS4 (its image not at a 64 KiB edge): param.sfo kept, and a param.json made from it; its blocks with no digest counted, a PS5 one has none" \
+    "$([ $rc = 0 ] && cmp -s "$U/four.pkg" "$F/app.pkg" && [ "$(files "$F")" = "./app.pkg ./sce_sys/icon0.png ./sce_sys/param.json ./sce_sys/param.sfo ./sce_sys/pic0.png " ] && cmp -s "$K/e4/param.sfo" "$F/sce_sys/param.sfo" &&
+       [ "$u5" = 0 ] && grep -qE "^blocks [1-9][0-9]* [1-9][0-9]*$" "$T/out" &&
+       python3 -I -c 'import json,sys; j=json.load(open(sys.argv[1])); assert (j["titleId"], j["contentVersion"], j["localizedParameters"]["en-US"]["titleName"]) == ("CUSA00080", "01.02", "A \"PS4\" title")' "$F/sce_sys/param.json" && echo ok)" "$out"
+: > "$log"; pinst "$U/five.pkg" usb0
+check "package onto the drive it is on: opened and closed once" "$([ $rc = 0 ] && cmp -s "$U/five.pkg" "$U/PPSA00080/app.pkg" && [ "$(tr '\n' ' ' < "$log")" = "0 begin 0 end " ] && echo ok)" "$out"
+cp "$U/five.pkg" "$R/data/pkg/"; rm -rf "$D"; pinst "$R/data/pkg/five.pkg" ext1
+check "package from /data/pkg onto ext1, the library's link" "$([ $rc = 0 ] && cmp -s "$U/five.pkg" "$R/mnt/ext1/PPSA00080/app.pkg" && [ "$(readlink "$D")" = "$R/mnt/ext1/PPSA00080" ] && echo ok)" "$out"
+run move "$F" usb1; a=$rc; run copy "$R/mnt/usb1/CUSA00080" console; b=$rc; run delete "$R/mnt/usb1/CUSA00080"
+check "an installed package moved, copied, deleted" "$([ $a$b$rc = 000 ] && cmp -s "$U/four.pkg" "$F/app.pkg" && [ ! -e "$R/mnt/usb1/CUSA00080" ] && [ -f "$U/four.pkg" ] && nostage && echo ok)" "$out"
+rm -rf "$F" "$D" "$R/mnt/ext1/PPSA00080" "$U/PPSA00080"
+
+pno() {     # what, the end, a part of the reason ("": none), then the arguments
+    local what="$1" end="$2" w="$3"; shift 3; pinst "$@"
+    check "package refused: $what" "$([ $rc = 1 ] && grep -qE "^end $end\$" <<<"$last" && { [ -z "$w" ] || grep -q "^why pkg-check: .*$w" "$T/out"; } && ! grep -q "^state" "$T/out" && nostage && alone && [ ! -e "$A/PPSA00080" ] && [ ! -e "$A/CUSA00080" ] && echo ok)" "$out"
+}
+put() { printf "$3" | dd of="$1" bs=1 seek="$2" conv=notrunc 2>/dev/null; }
+flip() { put "$1" "$2" "\\$(printf %o $(( $(od -A n -t u1 -j "$2" -N 1 "$1") ^ 64 )))"; }
+X="$U/x.pkg"
+cp "$U/five.pkg" "$X"; put "$X" 5 '\200'; pno "a store package" encrypted-store "PlayStation Store" "$X" console
+"$PM" 5 "$K/none" "$X" add-on; put "$X" 5 '\200'; pno "a store add-on: the store before the kind" encrypted-store "" "$X" console
+cp "$U/five.pkg" "$X"; put "$X" 1 L; pno "an update of changed blocks" update-not-supported "changed blocks" "$X" console
+"$PM" 5 "$K/g" "$U/up.pkg" entries="$K/e5" update; pno "an update" update-not-supported "an update" "$U/up.pkg" console
+"$PM" 5 "$K/g" "$U/add.pkg" entries="$K/e5" add-on; pno "an add-on" add-on-not-supported "an add-on" "$U/add.pkg" console
+"$PM" 5 "$K/g" "$U/odd.pkg" entries="$K/e5" odd; pno "an unknown kind" unknown-format "kind" "$U/odd.pkg" console
+for c in gp:update-not-supported ac:add-on-not-supported xx:unknown-format; do
+    sfo "$K/e4" "${c%:*}"; "$PM" 4 "$K/g" "$U/ps4-${c%:*}.pkg" entries="$K/e4"; pno "PS4 CATEGORY ${c%:*}" "${c#*:}" "" "$U/ps4-${c%:*}.pkg" console
+done
+sfo "$K/e4" gd; put "$K/e4/param.sfo" 16 '\377\377'; "$PM" 4 "$K/g" "$X" entries="$K/e4"; pno "PS4, a param.sfo whose rows pass its end" damaged "param.sfo" "$X" console; sfo "$K/e4" gd
+"$PM" 5 "$K/g" "$U/pass.pkg" entries="$K/e5" pass; pno "another passcode" encrypted-image "passcode" "$U/pass.pkg" console
+"$PM" 5 "$K/g" "$X" entries="$K/e5" wrong-digest; pno "a container's file that is not its digest's" damaged "container" "$X" console
+head -c 4000000 "$U/five.pkg" > "$X"; pno "a cut package" damaged "" "$X" console
+cp "$X" "$U/game_0.pkg"; pno "the first part of a split one" incomplete-split "" "$U/game_0.pkg" console
+head -c 9999 /dev/urandom > "$U/game_1.pkg"; pno "a later part of a split one" incomplete-split "" "$U/game_1.pkg" console
+tail -c +$(($(od -A n -t u8 -j 88 -N 8 "$U/five.pkg") + 1)) "$U/five.pkg" > "$X"; pno "a PS5 container alone" incomplete-split "" "$X" console
+echo "hello, this is no package" > "$X"; pno "a file only named .pkg" unknown-format "not a package" "$X" console
+: > "$X"; pno "an empty file" unknown-format "" "$X" console
+"$PM" 5 "$K/none" "$X" entries="$K/e5"; pno "an image with no eboot.bin" "not-a-title no eboot.bin" "" "$X" console
+"$PM" 5 "$K/g" "$X" entries="$K/noparam"; pno "no param.json" "not-a-title sce_sys/param.json: .*" "" "$X" console
+mkdir -p "$U/sub"; cp "$U/five.pkg" "$U/sub/"; pno "a file in a drive's folder" outside "" "$U/sub/five.pkg" console
+pno "NTFS" "read-only ntfs3" "" "$U/five.pkg" usb2
+ARIEL_COPY_CTL=free=4096 pno "no space" "no-space [0-9]+ 4096" "" "$U/five.pkg" console
+cp "$U/five.pkg" "$X"; truncate -s 4294967296 "$X"; pno "4 GiB for FAT32" "too-large-for-fat32 app.pkg" "" "$X" usb3
+CHECKER=/none pno "no pkg-check" "io 0 pkg-check stopped" "it could not run: No such file" "$U/five.pkg" console
+
+# two names that are one on a drive that ignores case: the image's own is kept
+"$PM" 5 "$K/g" "$U/case.pkg" entries="$K/case"; pinst "$U/case.pkg" console
+check "a name of the image and one of the container that differ in case: one file" "$([ $rc = 0 ] && [ "$(files "$D")" = "./app.pkg ./sce_sys/icon0.png ./sce_sys/param.json " ] && [ "$(cat "$D/sce_sys/icon0.png")" = own ] && echo ok)" "$out"; rm -rf "$D"
+
+# a pkg-check that was taken over (pkg_check_fake.c): root believes none of it
+fake() { export PKG_FAKE="$1"; CHECKER="$PF"; shift; "$@"; unset PKG_FAKE CHECKER; }
+fake plain pinst "$U/five.pkg" console
+if [ $rc = 0 ] && cmp -s "$U/five.pkg" "$D/app.pkg" && grep -qx "blocks 7 2" "$T/out"; then pass; else fail "control: the stand-in that does not lie installs"; echo "$out"; ctl_bad=1; fi; nctl=$((nctl + 1)); rm -rf "$D"
+fake slash pno "a name outside the folder" "io 0 pkg-check stopped" "outside sce_sys" "$U/five.pkg" console
+fake case pno "a name twice, in another case" "io 0 pkg-check stopped" "one file twice" "$U/five.pkg" console
+fake huge pno "a size that makes the sum small" "io 0 pkg-check stopped" "over 32 MiB" "$U/five.pkg" console
+fake many pno "more files than there may be" "io 0 pkg-check stopped" "not an answer" "$U/five.pkg" console
+fake print pinst "$U/five.pkg" console
+check "a copy whose digests are not the package's: refused" "$([ "$last" = "end io 5 the copy is not the package that was checked" ] && nostage && [ ! -e "$D" ] && echo ok)" "$out"
+fake gone pinst "$U/five.pkg" console
+check "pkg-check ends in the middle: its last words are the why, no control character in them" "$([ "$last" = "end io 5 pkg-check stopped" ] && grep -qxF "why pkg-check: the block's?[2J reason" "$T/out" && ! grep -q $'\033' "$T/out" && nostage && [ ! -e "$D" ] && echo ok)" "$out"
+fake loud pinst "$U/five.pkg" console
+check "pkg-check writes on stderr without end: stopped at 64 KiB" "$([ "$last" = "end io 5 pkg-check stopped" ] && [ "$(wc -c < "$T/out")" -lt 70000 ] && nostage && [ ! -e "$D" ] && echo ok)" "$(tail -c 500 "$T/out")"
+# one in a loop reads no more, so the end of its pipe does not end it: ariel_copy's end must, or it holds the drive
+looping() { for q in /proc/[0-9]*; do case "$(tr '\0' ' ' 2>/dev/null < "$q/cmdline")" in "$PF "*) echo "${q#/proc/}" ;; esac; done; }
+PKG_FAKE=loop setsid "$bin" --root "$R" --usb-write "$T/usb-write" --pkg-check "$PF" install "$U/five.pkg" console > "$T/out" 2>&1 & p=$!
+for i in $(seq 1 1000); do grep -q "^state copying" "$T/out" && [ -n "$(looping)" ] && break; sleep 0.01; done
+sleep 0.2; q="$(looping)"; kill -KILL $p; wait $p 2>/dev/null; for i in $(seq 1 100); do [ -n "$(looping)" ] || break; sleep 0.02; done
+check "pkg-check in a loop, ariel_copy killed: it ends too" "$([ -n "$q" ] && [ -z "$(looping)" ] && echo ok)" "it was $q, now $(looping)"; for q in $(looping); do kill -KILL $q; done; run sweep
+
+# sizes whose sum does not fit in 64 bits (sparse files, on a file system that has them): no copy, and a delete all the same
+mkdir -p "$S/user/app" "$S/mnt/usb0"; title "$S/mnt/usb0/Big" PPSA00081 0
+truncate -s 9223372036854775807 "$S/mnt/usb0/Big/data/"{a,b}
+ARIEL_COPY_CTL=free=1000000,fail-sync,sync-every=1024 "$bin" --root "$S" --usb-write none copy "$S/mnt/usb0/Big" console > "$T/out" 2>&1; rc=$?
+check "sizes that would wrap their sum: 'end no-space'" "$([ $rc = 1 ] && grep -qx "total 9223372036854775807 5" "$T/out" && grep -qE "^end no-space 92233720368[0-9]* 1000000$" "$T/out" && ! grep -q "^state" "$T/out" && echo ok)" "$(cat "$T/out")"
+"$bin" --root "$S" --usb-write none delete "$S/mnt/usb0/Big" > "$T/out" 2>&1; rc=$?
+check "the same title deleted" "$([ $rc = 0 ] && [ ! -e "$S/mnt/usb0/Big" ] && echo ok)" "$(cat "$T/out")"
+
+# the kinds: one rule here and in tools/pkg/pkgread.py
+seen=0; bad13=""
+for f in "$U"/*.pkg; do
+    a="$("$PC" --kind "$f" | cut -d' ' -f1,2)"; case "$a" in "?"*) continue ;; esac
+    b="$(python3 -I "$here/../tools/pkg/pkgread.py" "$f" | tail -1 | awk '{print $3, $4}')"; seen=$((seen + 1))
+    [ "$a" = "$b" ] || bad13="$bad13 $(basename "$f"): $a, pkgread $b;"
+done
+check "the kinds of $seen packages are pkgread.py's" "$([ -z "$bad13" ] && [ $seen -ge 8 ] && echo ok)" "$bad13"
+
+# a passcode
+pc=Ariel-test-passcode-0123456789AB
+run --pkg-check "$PC" --passcode "$pc" install "$U/pass.pkg" console
+check "--passcode: installed, the passcode beside it for root alone" "$([ $rc = 0 ] && [ "$(cat "$D/app.passcode")" = $pc ] && [ "$(stat -c %a "$D/app.passcode")" = 600 ] && cmp -s "$U/pass.pkg" "$D/app.pkg" && echo ok)" "$out"
+rm -rf "$D"; run --pkg-check "$PC" --passcode "$pc" install "$U/five.pkg" console
+check "--passcode not needed: nothing kept" "$([ $rc = 0 ] && [ ! -e "$D/app.passcode" ] && [ -f "$D/app.pkg" ] && echo ok)" "$out"
+rm -rf "$D"; run --pkg-check "$PC" --passcode "${pc%B}C" install "$U/pass.pkg" console
+check "a wrong passcode: encrypted-image" "$([ "$last" = "end encrypted-image" ] && nostage && [ ! -e "$D" ] && echo ok)" "$out"
+run --passcode short install "$U/pass.pkg" console; check "a passcode of another length: usage" "$([ $rc = 2 ] && echo ok)" "$out"
+
+# the copy itself: a damaged block in the middle, a copy that is not what was checked, a source that changes
+for k in 5:five:PPSA00080 4:four:CUSA00080; do
+    IFS=: read -r k f id <<<"$k"; cp "$U/$f.pkg" "$X"; eval "flip '$X' \$at$k"
+    pinst "$X" console
+    check "PS$k, a damaged block in the middle: 'damaged' while it is copied, nothing installed" \
+        "$([ $rc = 1 ] && [ "$last" = "end damaged" ] && grep -q "^state copying" "$T/out" && ! grep -q "^state syncing" "$T/out" && grep -q "^why pkg-check: a block does not match" "$T/out" && nostage && alone && [ ! -e "$A/$id" ] && echo ok)" "$out"
+    ARIEL_COPY_CTL=no-check pinst "$X" console
+    if [ $rc = 0 ] && [ -e "$A/$id/app.pkg" ]; then pass; else fail "control: PS$k, without the blocks' check the damaged package is installed"; ctl_bad=1; fi; nctl=$((nctl + 1)); rm -rf "$A/$id"
+done
+c=$(($(od -A n -t u8 -j 88 -N 8 "$U/five.pkg") + 0x2A00 + 40))       # in entry 0x40A
+ARIEL_COPY_CTL=flip=$c pinst "$U/five.pkg" console
+check "a copy that is not the package that was checked: refused" "$([ "$last" = "end io 5 the copy is not the package that was checked" ] && nostage && [ ! -e "$D" ] && echo ok)" "$out"
+ARIEL_COPY_CTL=flip=$c,no-look pinst "$U/five.pkg" console
+if [ $rc = 0 ] && [ -f "$D/app.pkg" ] && ! cmp -s "$U/five.pkg" "$D/app.pkg"; then pass; else fail "control: without the second look the changed copy is installed"; ctl_bad=1; fi; nctl=$((nctl + 1)); rm -rf "$D"
+# the copy held at a place of the package (ariel_copy's "hold=", SIGSTOP): what the test does then is always at that place
+hold() {    # the place, the arguments
+    ARIEL_COPY_CTL="hold=$1" setsid "$bin" --root "$R" --usb-write "$T/usb-write" --pkg-check "${CHECKER:-$PC}" install "$X" "${2:-console}" > "$T/out" 2>&1 & p=$!
+    for i in $(seq 1 6000); do case "$(sed 's/.*) //' /proc/$p/stat 2>/dev/null)" in T*) return 0 ;; Z* | "") break ;; esac; sleep 0.01; done
+    fail "the copy was not held at $1: $(tail -1 "$T/out")"; return 1
+}
+ended() { kill -CONT $p 2>/dev/null; wait $p; rc=$?; last="$(tail -1 "$T/out")"; }
+for how in "touch '$X'" "truncate -s 3000000 '$X'"; do
+    cp "$U/five.pkg" "$X"; hold 1048576; eval "$how"; ended
+    check "a source that changes in the middle (${how%% *})" "$([ "$last" = "end io 116 the package changed while it was copied" ] && nostage && alone && [ ! -e "$D" ] && echo ok)" "$(cat "$T/out")"
+done
+# the image's first and last blocks with a digest, damaged after pkg-check looked and before the copy reads them, the file's time put
+# back: only the check of the bytes copied can see it. PS4's block 0 is the superblock, which has none
+be64() { od -A n -t u8 --endian=big -j "$2" -N 8 "$1" | tr -d ' '; }
+for k in 5:five:0 4:four:1; do
+    IFS=: read -r k f first <<<"$k"; h=0; [ $k = 4 ] || h=$(($(od -A n -t u8 -j 88 -N 8 "$U/$f.pkg")))
+    base=$(be64 "$U/$f.pkg" $((h + 0x410))); blocks=$(($(be64 "$U/$f.pkg" $((h + 0x418))) / 65536))
+    for b in $first $((blocks - 1)); do
+        cp "$U/$f.pkg" "$X"; touch -r "$X" "$T/time"; hold 0; flip "$X" $((base + b * 65536 + 40000)); touch -r "$T/time" "$X"; ended
+        check "PS$k, block $b of 0 to $((blocks - 1)) damaged: 'damaged' while it is copied" "$([ "$last" = "end damaged" ] && grep -q "^why pkg-check: a block does not match.*(block $b)$" "$T/out" && nostage && alone && [ -z "$(ls "$A" | grep 00080)" ] && echo ok)" "$(cat "$T/out")"
+    done
+done
+
+# --to: the drive an install was asked for. Another in its slot is never written, whenever it came there: before the start, while
+# usb-write opens it, in the middle of the copy (then even with a whole copy of that name on it, left by a run before). (A mount of
+# its own as the option gives it: pkg_queue_test, which reads the mount id. Here the file system's: statfs's f_fsid)
+to="$(mktemp -d /dev/shm/copy-test-XXXXXX)"; trap 'rm -rf "$T" "$S" "$to"' EXIT
+other="$to/other"; fsid() { python3 -I -c 'import os,sys; print(os.statvfs(sys.argv[1]).f_fsid)' "$1"; }
+to1="0:$(fsid "$R/mnt/usb1")"; cp "$U/five.pkg" "$X"
+fresh() { rm -rf "$other" "$R/was"; mkdir -p "$other"; [ ! -L "$R/mnt/usb1" ] || rm "$R/mnt/usb1"; rm -rf "$R/mnt/usb1"; mkdir "$R/mnt/usb1"; }
+taken() { mv "$R/mnt/usb1" "$R/was" && ln -s "$other" "$R/mnt/usb1"; }
+tinst() { run --pkg-check "$PC" --to "$1" install "$X" "$2"; }
+clear1() { [ -z "$(ls -A "$other")" ] && [ -z "$(ls -A "$R/was" 2>/dev/null)" ] && nostage && alone; }
+[ "$(fsid "$R/mnt/usb1")" != "$(fsid "$to")" ] || fail "--to: both folders are on one file system: nothing would be judged"
+fresh; : > "$log"; tinst "$to1" usb1
+check "--to, the right one: installed, the drive opened and closed once" "$([ $rc = 0 ] && cmp -s "$X" "$R/mnt/usb1/PPSA00080/app.pkg" && [ "$(tr '\n' ' ' < "$log")" = "1 begin 1 end " ] && echo ok)" "$out"
+gone_before() { fresh; taken; : > "$log"; tinst "$to1" usb1; seen="$([ $rc = 1 ] && [ "$last" = "end target-gone" ] && clear1 && [ ! -s "$log" ] && echo ok)"; }
+gone_before; check "--to, another drive there: 'end target-gone', it is not even opened" "$seen" "$out"
+ARIEL_COPY_CTL=any-to gone_before
+if [ -z "$seen" ] && [ -f "$other/PPSA00080/app.pkg" ]; then pass; else fail "control: with --to not compared the title is on the other drive"; echo "$out"; ctl_bad=1; fi; nctl=$((nctl + 1))
+fresh; rmdir "$R/mnt/usb1"; tinst "$to1" usb1; check "--to, no drive there: 'end target-gone'" "$([ "$last" = "end target-gone" ] && echo ok)" "$out"
+fresh; tinst 1:0 usb1; check "--to another mount: 'end target-gone', nothing written" "$([ "$last" = "end target-gone" ] && [ -z "$(ls -A "$R/mnt/usb1")" ] && echo ok)" "$out"
+printf '#!/bin/sh\necho "$1 $2" >> "%s"\n[ $2 = end ] || { mv "%s/mnt/usb1" "%s/was"; ln -s "%s" "%s/mnt/usb1"; }\n' "$log" "$R" "$R" "$other" "$R" > "$T/usb-swap"; chmod 0755 "$T/usb-swap"
+fresh; : > "$log"; "$bin" --root "$R" --usb-write "$T/usb-swap" --pkg-check "$PC" --to "$to1" install "$X" usb1 > "$T/out" 2>&1; last="$(tail -1 "$T/out")"
+check "--to, the drive changed while it is opened: 'end target-gone', the window closed" "$([ "$last" = "end target-gone" ] && clear1 && [ "$(tr '\n' ' ' < "$log")" = "1 begin 1 end " ] && echo ok)" "$(cat "$T/out")"
+for c in "" ",fail-sync,sync-every=2048"; do      # the drive that was held still takes the writes, and one that does not
+    fresh; mkdir -p "$other/.copy-PPSA00080/sce_sys"; cp "$X" "$other/.copy-PPSA00080/app.pkg"; before="$(files "$other")"
+    ARIEL_COPY_CTL="hold=1048576$c" setsid "$bin" --root "$R" --usb-write "$T/usb-write" --pkg-check "$PC" --to "$to1" install "$X" usb1 > "$T/out" 2>&1 & p=$!
+    for i in $(seq 1 6000); do case "$(sed 's/.*) //' /proc/$p/stat 2>/dev/null)" in T* | Z* | "") break ;; esac; sleep 0.01; done
+    there="$(ls -A "$R/mnt/usb1" | grep -cx .copy-PPSA00080)"; taken; ended
+    check "--to, the drive changed in the middle${c:+, its writes failing}: 'end target-gone', the other as it was, nothing left on the first" \
+        "$([ "$there" = 1 ] && [ "$last" = "end target-gone" ] && [ "$(files "$other")" = "$before" ] && [ ! -e "$other/PPSA00080" ] && [ -z "$(ls -A "$R/was")" ] && echo ok)" "$(cat "$T/out")"
+done
+fresh; tinst "0:$(fsid "$R/mnt/ext1")" usb2; check "--to and NTFS: read-only as ever" "$([ "$last" = "end read-only ntfs3" ] && echo ok)" "$out"
+for o in 5 0:0 1:2x; do tinst $o usb1; check "--to $o is no drive: usage" "$([ $rc = 2 ] && echo ok)" "$out"; done
+run --to "$to1" copy "$R/mnt/usb0/none" usb1; check "--to is install's alone: usage" "$([ $rc = 2 ] && echo ok)" "$out"
+ARIEL_COPY_CTL=fail-dirsync tinst "$to1" usb1
+check "the title's entry not known to be on the disk: no 'state closing'" "$([ $rc = 0 ] && ! grep -q "^state closing" "$T/out" && echo ok)" "$out"
+fresh; rm -rf "$to"
+
+# its rights, while it works
+cp "$U/five.pkg" "$X"; hold 1048576; s="$(cat "/proc/$(checkers | head -1)/status")"; kill $p; ended
+check "pkg-check has its own user, no capability, no new privileges, a system call filter" "$(grep -q "^Uid:.990.990.990.990" <<<"$s" && grep -q "^CapPrm:.0*$" <<<"$s" && grep -q "^CapBnd:.0*$" <<<"$s" && grep -q "^NoNewPrivs:.1" <<<"$s" && grep -q "^Seccomp:.2" <<<"$s" && echo ok)" "$s"
+# and what its code may ask of the kernel, made to try (os/image/pkg-try.c). Here both have one user with no rights and the one that
+# drives is the other's parent, which needs no right either; with root's given up: os/image/image-install-test.sh
+mkfifo "$T/ask"; exec 7<>"$T/ask"; head -c 32 /dev/zero >&7; truncate -s 1M "$T/room"; chmod 0666 "$T/room"; cp "$PC" "$PT" "$T/"; chmod 0711 "$T"
+low=(); [ "$(id -u)" != 0 ] || low=(setpriv --reuid 990 --regid 990 --clear-groups)
+cat > "$T/drive" <<'EOF'
+# drive <folder> <program...>: starts it as ariel_copy does, waits until it asks for its next request, and becomes pkg-try
+t="$1"; shift
+"$@" < "$t/ask" 7>&- 5>&- & p=$!
+for i in $(seq 1 6000); do [ -s "$t/head" ] && [ "$(sed 's/.*) //; s/ .*//' /proc/$p/stat)" = S ] && break; sleep 0.01; done
+exec "$t/pkg-try" calls $p >&5 7>&-
+EOF
+tried="$("${low[@]}" bash "$T/drive" "$T" "$T/pkg-check" five.pkg 5>&1 > "$T/head" 3< "$U/five.pkg" 4<> "$T/room")"; rc=$?
+free="$("${low[@]}" bash "$T/drive" "$T" sleep 5 5>&1 > /dev/null 3>&-)"
+exec 7>&-; [ $rc = 0 ] || tried="$tried (exit $rc)"
+if grep -q "cannot be driven" <<<"$free"; then echo "copy_test: not judged here, no ptrace: pkg-check's system calls (os/image/image-install-test.sh does)"
+else
+    check "pkg-check, made to try: no file, process, socket or executable memory" "$([ -z "$tried" ] && echo ok)" "$tried"
+    if [ "$(wc -l <<<"$free")" = 15 ]; then pass; else fail "control: a process without the filter fails the same check"; echo "$free"; ctl_bad=1; fi; nctl=$((nctl + 1))
+fi
+
+# a cancel and a kill in each phase: the look and the second look (a pkg-check that waits for "go" before it starts), the copy
+cat > "$T/slow-check" <<EOF
+#!/bin/sh
+i=0
+[ "\$1" != "\$SLOW_AT" ] || { echo \$\$ > "$T/slow"; while [ ! -e "$T/go" ] && [ \$i -lt 1200 ]; do i=\$((i + 1)); sleep 0.05; done; }
+exec "$PC" "\$@"
+EOF
+chmod 0755 "$T/slow-check"
+for phase in look copy second; do
+    for sig in INT KILL; do
+        rm -f "$T/slow" "$T/go"; CHECKER="$T/slow-check"
+        case $phase in look) export SLOW_AT=x.pkg ;; copy) export SLOW_AT=none ;; second) export SLOW_AT=app.pkg ;; esac
+        if [ $phase = copy ]; then hold 1048576 usb1
+        else
+            setsid "$bin" --root "$R" --usb-write "$T/usb-write" --pkg-check "$CHECKER" install "$X" usb1 > "$T/out" 2>&1 & p=$!
+            for i in $(seq 1 6000); do [ -s "$T/slow" ] && break; sleep 0.01; done
+        fi
+        : > "$log"; kill -$sig $p; ended 2>/dev/null; left="$(find "$R" -name '.copy-*' ! -name .copy.lock | wc -l)"
+        if [ $sig = INT ]; then
+            check "package, SIGINT in the $phase: 'end cancelled', nothing left, the drive closed" "$([ "$last" = "end cancelled" ] && nostage && alone && [ ! -e "$R/mnt/usb1/PPSA00080" ] && { [ $phase = look ] || [ "$(cat "$log")" = "1 end" ]; } && echo ok)" "$(cat "$T/out" "$log")"
+        else
+            : > "$T/go"; q="$(cat "$T/slow" 2>/dev/null)"           # the one that waited starts now, with no one to answer to
+            [ -z "$q" ] || for i in $(seq 1 1000); do [ -n "$(tr -d '\0' 2>/dev/null < /proc/$q/cmdline)" ] || break; sleep 0.02; done
+            run sweep
+            check "package, killed in the $phase ($left left): the sweep takes it all, no pkg-check stays" "$([ $rc = 0 ] && { [ $phase = look ] || [ "$left" -gt 0 ]; } && nostage && alone && [ ! -e "$R/mnt/usb1/PPSA00080" ] && { [ -z "$q" ] || [ -z "$(tr -d '\0' 2>/dev/null < /proc/$q/cmdline)" ]; } && echo ok)" "$out"
+        fi
+    done
+done
+unset CHECKER SLOW_AT
+pinst "$X" usb1; check "control: the same package installs when it is let" "$([ $rc = 0 ] && cmp -s "$X" "$R/mnt/usb1/PPSA00080/app.pkg" && echo ok)" "$out"
+
+# 14. delete-package (sdk/CONTRACT-package-installer.md section 5): the file goes, and it alone. --is as launcher/pkg_list.h reads it.
+cat > "$T/isof.py" <<'EOF'
+import ctypes, os, sys
+b = ctypes.create_string_buffer(256)
+for want in (0x4000, 0x1000):           # STATX_MNT_ID_UNIQUE, STATX_MNT_ID: ariel_copy's place_id; 332: statx on x86-64
+    if not ctypes.CDLL(None).syscall(332, -100, os.path.dirname(sys.argv[1]).encode(), 0, want, b) and int.from_bytes(b[0:4], "little") & want:
+        break
+s = os.lstat(sys.argv[1])
+print("%d:%d:%d:%d.%09d" % (int.from_bytes(b[144:152], "little"), 0 if sys.argv[2:] else s.st_ino, s.st_size, *divmod(s.st_mtime_ns, 10**9)))
+EOF
+isof() { python3 -I "$T/isof.py" "$@"; }
+# its "end" says "held" while ariel_copy holds anything of the drive: a deleted file still open keeps the real remount busy
+cat > "$T/usb-del" <<EOF
+#!/bin/sh
+held=""
+for f in /proc/\$PPID/fd/*; do case "\$(readlink "\$f")" in "$R"/mnt/usb*) held=" held";; esac; done
+echo "\$1 \$2\$held" >> "$log"
+[ "\$2" = end ] || eval "\$AT_BEGIN"
+EOF
+chmod 0755 "$T/usb-del"
+U1="$R/mnt/usb1"; rm -rf "$U1"; mkdir -p "$U1/sub"; G="$U1/a game.pkg"; opened="1 begin held 1 end "
+fill() { rm -rf "$G"; echo "the package" > "$G"; echo "another one" > "$U1/b.pkg"; : > "$log"; }
+del() { "$bin" --root "$R" --usb-write "$T/usb-del" --image-mount "$T/image-mount" --is "$@" > "$T/out" 2>&1; rc=$?; out="$(cat "$T/out")"; last="$(tail -1 "$T/out")"; }
+asked() { del "$(isof "$1")" delete-package "$1"; }
+logged() { [ "$(tr '\n' ' ' < "$log")" = "$1" ]; }
+kept() { [ "$last" = "end $1" ] && [ -e "$G" ] && logged "${2-}"; }
+control() { if [ -n "$2" ]; then pass; else fail "control: $1 (rc $rc, '$last')"; echo "$out" | tail -4; ctl_bad=1; fi; nctl=$((nctl + 1)); }
+
+fill; asked "$G"
+check "delete-package: the file alone, its lines, the drive opened and closed with nothing of it held" \
+    "$([ $rc = 0 ] && [ ! -e "$G" ] && [ -f "$U1/b.pkg" ] && logged "$opened" && [ "$(tr '\n' '|' < "$T/out")" = "ariel-copy 1 delete-package - $G|total 12 1|state deleting|state closing|end ok 12 1|" ] && nostage && echo ok)" "$out$(cat "$log")"
+fill; is="$(isof "$G" fat)"; del "$is" delete-package "$G"; check "an inode of 0 is not compared (FAT, exFAT)" "$([ $rc = 0 ] && [ ! -e "$G" ] && echo ok)" "$is: $out"
+for f in "$U1/B.PKG" "$U1/c.ExFat" "$R/data/pkg/d.pkg" "$R/mnt/usb3/e.exfat"; do
+    echo x > "$f"; : > "$log"; asked "$f"
+    check "deleted: ${f#"$R"}" "$([ $rc = 0 ] && [ ! -e "$f" ] && { [ "$(wc -l < "$log")" = 2 ] || { [ ! -s "$log" ] && [ "${f%/*}" = "$R/data/pkg" ]; }; } && echo ok)" "$out"
+done
+echo x > "$R/data/pkg/d.pkg"; is="$(isof "$R/data/pkg/d.pkg")"; (cd "$R" && "$bin" --root . --is "$is" delete-package ./data/pkg/d.pkg > "$T/out" 2>&1)
+check "the root as it was given" "$([ ! -e "$R/data/pkg/d.pkg" ] && echo ok)" "$(cat "$T/out")"
+
+# another file of that name: told apart by its inode, its size or its time alone
+other_ino() { mv "$G" "$G.was"; echo "the pakcage" > "$G"; touch -r "$G.was" "$G"; }
+other_size() { cp -p "$G" "$T/was"; echo more >> "$G"; touch -r "$T/was" "$G"; }
+other_time() { touch -d "2001-01-01" "$G"; }
+export G T; export -f other_ino other_size other_time
+for how in other_ino other_size other_time; do
+    fill; is="$(isof "$G")"; $how; del "$is" delete-package "$G"
+    check "another file ($how): 'end changed', it stays, the drive not opened" "$(kept changed && echo ok)" "$out"
+    fill; is="$(isof "$G")"; AT_BEGIN="bash -c $how" del "$is" delete-package "$G"
+    check "the same as the drive is opened ($how): 'end changed', it stays, the drive closed" "$(kept changed "$opened" && echo ok)" "$out$(cat "$log")"
+    fill; is="$(isof "$G")"; $how; ARIEL_COPY_CTL=any-is del "$is" delete-package "$G"
+    control "--is not compared, and the other file stays" "$([ $rc = 0 ] && [ ! -e "$G" ] && echo ok)"
+    fill; is="$(isof "$G")"; ARIEL_COPY_CTL=any-is AT_BEGIN="bash -c $how" del "$is" delete-package "$G"
+    control "--is not compared again, and the other file stays" "$([ $rc = 0 ] && [ ! -e "$G" ] && echo ok)"
+done
+rm -f "$G.was"; export -n G T
+fill; is="$(isof "$G")"; rm "$G"; del "$is" delete-package "$G"; check "no such file: 'end changed'" "$([ "$last" = "end changed" ] && [ ! -s "$log" ] && echo ok)" "$out"
+fill; is="$(isof "$G")"; AT_BEGIN="rm '$G'" del "$is" delete-package "$G"; check "gone as the drive is opened: 'end changed', closed" "$([ "$last" = "end changed" ] && logged "$opened" && echo ok)" "$out"
+
+# the drive pulled, or another there
+fill; is="$(isof "$G")"; del "1:${is#*:}" delete-package "$G"; check "its folder on another mount: 'end source-gone', not opened" "$(kept source-gone && echo ok)" "$out"
+ARIEL_COPY_CTL=any-is del "1:${is#*:}" delete-package "$G"; control "the mount not compared, and it stays" "$([ $rc = 0 ] && [ ! -e "$G" ] && echo ok)"
+fill; is="$(isof "$G")"; mv "$U1" "$R/was"; del "$is" delete-package "$G"; check "no such drive: 'end source-gone'" "$([ "$last" = "end source-gone" ] && [ -f "$R/was/a game.pkg" ] && [ ! -s "$log" ] && echo ok)" "$out"
+ln -s ../was "$U1"; del "$is" delete-package "$G"; check "the source's folder a link: 'end source-gone'" "$(kept source-gone && echo ok)" "$out"; rm "$U1"; mv "$R/was" "$U1"
+fill; is="$(isof "$G")"; AT_BEGIN="mv '$U1' '$R/was'" del "$is" delete-package "$G"
+check "pulled as it is opened: 'end source-gone', nothing deleted by the folder held" "$([ "$last" = "end source-gone" ] && [ -f "$R/was/a game.pkg" ] && echo ok)" "$out"; mv "$R/was" "$U1"
+
+# not a source's file: refused by the path, the file whole; the same file in its place goes (the control)
+usage() { [ $rc != 0 ] && [[ "$last" = "end usage "* ]] && [ ! -s "$log" ]; }
+fill; mkdir -p "$R/data/pkg/sub" "$R/mnt/usb8" "$R/mnt/ext1"
+for f in "$U1/sub/in.pkg" "$U1/sub/../a game.pkg" "$U1/./a game.pkg" "$U1//a game.pkg" "$R/mnt/usb0/../usb1/a game.pkg" "$U1/note.txt" "$U1/pkg" "$U1/.hid.pkg" "$U1/x.pkg.d" \
+    "$R/data/x.pkg" "$R/data/pkg/sub/x.pkg" "$R/user/app/x.pkg" "$R/mnt/ext1/x.pkg" "$R/mnt/usb8/x.pkg" "$R/x.pkg" "$T/x.pkg"; do
+    [ -e "$f" ] || echo x > "$f"; asked "$f"
+    check "not a source's file, ${f#"$R"}: 'end usage'" "$(usage && [ $rc = 2 ] && [ -e "$f" ] && echo ok)" "$out"
+done
+rm -rf "$R/mnt/usb8" "$R/data/x.pkg" "$R/data/pkg/sub" "$A/x.pkg" "$R/mnt/ext1/x.pkg" "$R/x.pkg" "$U1"/{note.txt,pkg,.hid.pkg,x.pkg.d}
+asked "$G"; control "a file in its place is refused too" "$(! usage && [ ! -e "$G" ] && echo ok)"
+ln -s "b.pkg" "$U1/l.pkg"; mkdir "$U1/d.pkg"; mkfifo "$U1/p.pkg"
+for f in l d p; do
+    : > "$log"; asked "$U1/$f.pkg"; check "a link, a folder, a pipe ($f.pkg): 'end changed', not opened" "$([ "$last" = "end changed" ] && [ ! -s "$log" ] && { [ -L "$U1/$f.pkg" ] || [ -e "$U1/$f.pkg" ]; } && [ -f "$U1/b.pkg" ] && echo ok)" "$out"
+done
+ARIEL_COPY_CTL=any-kind asked "$U1/l.pkg"; control "a link taken, and it stays" "$([ ! -L "$U1/l.pkg" ] && [ -f "$U1/b.pkg" ] && echo ok)"; rm -rf "$U1"/{l,d,p}.pkg
+fill; is="$(isof "$G")"
+for o in "" "--is 5" "--is 0:${is#*:}" "--is ${is}x" "--at 1:0 --is $is" "--with-nested 0 --is $is" "--to 1:0 --is $is"; do
+    run $o delete-package "$G"; check "delete-package with '${o%%:*}': 'end usage'" "$(usage && [ -f "$G" ] && echo ok)" "$out"
+done
+run --is "$is" delete "$G"; check "--is is delete-package's alone" "$(usage && [ -f "$G" ] && echo ok)" "$out"
+
+# another run; NTFS; a device that takes no writes
+exec 8> "$A/.copy.lock"; flock -n 8; asked "$G"; check "another run works: 'end busy'" "$(kept busy && echo ok)" "$out"
+exec 8>&-; asked "$G"; control "the lock free, and it is busy" "$([ $rc = 0 ] && [ ! -e "$G" ] && echo ok)"
+N="$R/mnt/usb2/n.pkg"; echo x > "$N"; : > "$log"; asked "$N"; check "NTFS: 'end read-only ntfs3', never opened" "$([ "$last" = "end read-only ntfs3" ] && [ -f "$N" ] && [ ! -s "$log" ] && echo ok)" "$out"
+ARIEL_COPY_CTL=any-type asked "$N"; control "NTFS not looked at, and it stays" "$([ ! -e "$N" ] && echo ok)"
+fill; ARIEL_COPY_CTL=ro-device asked "$G"; check "a read-only drive: 'end read-only exfat', never opened" "$(kept "read-only exfat" && echo ok)" "$out"
+ARIEL_COPY_CTL=ro-device,any-type asked "$G"; control "its device not looked at, and it stays" "$([ ! -e "$G" ] && echo ok)"
+
+# the drive refuses to open, and to close
+fill; is="$(isof "$G")"; echo begin > "$T/refuse"; rrun --is "$is" delete-package "$G"
+check "a refused begin: nothing deleted, its reason" "$([ "$last" = "end io 0 usb-write 1 begin: exit 1" ] && grep -qx "why usb-write: begin refused here" "$T/out" && ! grep -q ^state "$T/out" && [ -f "$G" ] && echo ok)" "$out"
+echo end > "$T/refuse"; rrun --is "$is" delete-package "$G"
+check "a refused end: the file gone and said so, the drive not closed" "$([ $rc = 1 ] && [ "$last" = "end io 0 usb-write end: exit 1" ] && grep -qx "state closing" "$T/out" && grep -qx "why usb-write: end refused here" "$T/out" && [ ! -e "$G" ] && echo ok)" "$out"
+fill; ARIEL_COPY_CTL=fail-gone asked "$G"; check "gone, and not known to be on the disk: 'end io 5 fsync', no 'state closing'" "$([[ "$last" = "end io 5 fsync "* ]] && ! grep -q "^state closing" "$T/out" && [ ! -e "$G" ] && logged "$opened" && echo ok)" "$out"
+
+# cut between begin and end: the file is whole or gone, a sweep has nothing to do, and the next run opens and closes as ever
+for at in kill-open kill-gone; do
+    fill; ARIEL_COPY_CTL=$at asked "$G" 2>/dev/null; was="$([ -e "$G" ] && echo whole || echo gone)"; cut="$(cat "$log")"; before="$(cd "$R" && find mnt data | sort)"
+    run sweep; swept="$out"
+    check "$at, then the sweep: the file $was, nothing else touched" "$([ "$cut" = "1 begin held" ] && [ $was = "$([ $at = kill-open ] && echo whole || echo gone)" ] && ! grep -q "^swept" <<<"$swept" && [ $rc = 0 ] && [ "$(cd "$R" && find mnt data | sort)" = "$before" ] && [ -f "$U1/b.pkg" ] && nostage && echo ok)" "$cut / $swept"
+    : > "$log"; asked "$U1/b.pkg"; check "$at: the next deletion goes" "$([ $rc = 0 ] && logged "$opened" && echo ok)" "$out"
+done
+fill; is="$(isof "$G")"; usb_int --is "$is" delete-package "$G"
+check "Ctrl-C while the drive is opened: 'end cancelled', the file whole, the drive closed" "$([ "$last" = "end cancelled" ] && [ -f "$G" ] && logged "1 begin 1 begin done 1 end 1 end done " && echo ok)" "$(cat "$T/out" "$log")"
+
+# an install that was killed left its image mounted: unmounted before the drive is opened
+for c in "" keep-image; do
+    fill; mkdir -p "$IM/install-app0"; : > "$IMLOG"; AT_BEGIN="[ ! -e '$IM/install-app0' ] || echo mounted >> '$log'" ARIEL_COPY_CTL=$c asked "$G"
+    if [ -z "$c" ]; then check "a killed install's mount: taken away first" "$([ $rc = 0 ] && [ ! -e "$G" ] && unmounted && [ "$(cat "$IMLOG")" = "-u install" ] && logged "$opened" && echo ok)" "$out$(cat "$log")"
+    else control "it is left there, and not seen" "$(! unmounted && grep -q mounted "$log" && echo ok)"; fi
+done
+rm -rf "$IM/install-app0" "$U1"; mkdir "$U1"
 
 # The words launcher/copy_run.h copy_window_of looks for are still the image's usb-write's: a refusal worded anew would
 # lose its reason on the screen.

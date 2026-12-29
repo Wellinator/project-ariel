@@ -43,7 +43,7 @@ plus tmpfs mounts. `/system_ex` is named by ps5-pkg-manager and by title H (4).
 
 | Path | What | Rank, source |
 |---|---|---|
-| `/user/app/<title id>/` | An installed title (base application): `sce_sys/param.json` or `param.sfo`, `eboot.bin` are checked there | 4: ps5-pkg-manager. A dump tool's changelog names `/user/app/<title id>/app.pkg` (seen in a search summary only, not counted): whether the title's files sit there as files or inside a package image is **not settled** (see section 3) |
+| `/user/app/<title id>/` | An installed title (base application): `sce_sys/param.json` or `param.sfo`, `eboot.bin` are checked there | 4: ps5-pkg-manager. A dump tool's changelog names `/user/app/<title id>/app.pkg` (seen in a search summary only, not counted): whether the title's files sit there as files or inside a package image was **not settled** here; since 2026-12-28 two more sources (4) name an `app.pkg` there: `sdk/PROPOSAL-pkg-install.md`, "What the PS5 does" |
 | `/system_ex/app/<title id>/` | Another place for installed applications | 4: ps5-pkg-manager; title H names it for its own id. Which titles go here (system apps, homebrew) is not stated |
 | `/user/patch/`, `/user/patch0/` | Installed updates | 4: ps5-pkg-manager (scanned for orphans) |
 | `/user/addcont/<title id>/` | Installed add-on content | 4: ps5-pkg-manager |
