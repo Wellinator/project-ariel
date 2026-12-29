@@ -2,8 +2,8 @@
 /*
  * Project Ariel - a title installed as a disk image (launcher/title_exe.h), mounted while it runs
  * (sdk/PROPOSAL-pkg-install.md 2C, step P4a-3): what the PS5 does with an installed title's package, at the same place,
- * /mnt/sandbox/pfsmnt/<title id>-app0 (research/storage-layout-spec.md section 2). No display and no GPU: title_test runs
- * it with a stand-in for the mount program.
+ * /mnt/sandbox/pfsmnt/<title id>-app0 (research/storage-layout-spec.md section 2). No display and no GPU:
+ * title_image_test runs it with a stand-in for the mount program.
  *
  *   title_image_up    before the title's process: its image mounted by usr/lib/arielos/image-mount, the folder to run in
  *                     run[]. A title that is a plain folder runs from it, nothing mounted. A mount of that name left by

@@ -186,7 +186,7 @@
  * fail with EIO ("end io 5 fsync"), "fail-dirsync" makes the fsync of the target's folder after
  * the swap fail with EIO (a move: "end io 5 fsync <folder> (the source kept)"), "sync-every=<KiB>"
  * stands for FLUSH_BYTES (the image test's kill mid-copy: the staging folder on disk before it).
- * "no-why" prints no "why" line. A delete's lines: "rm-quiet" (none after "state deleting", as before they were added),
+ * "no-why" prints no "why" line. "one-group" runs install's image-mount in this program's process group (the tests' control). A delete's lines: "rm-quiet" (none after "state deleting", as before they were added),
  * "rm-each" (one a file, no limit), "rm-linger" (20 ms a file: time to see them). "kill-aside" kills the program (SIGKILL) right after a delete's rename (an interrupted delete, or move).
  * The delete's and the sweep's controls: "no-data-roots" (no place under R/data known), "deep-data"
  * (any depth below its roots taken), "copy-data" (copy and move take them too), "aside-beside" (a
@@ -297,6 +297,9 @@ static int64_t now_ms(void)
 
 /* What the helper wrote on its stderr, kept in the memory file fd: passed on to this program's stderr, and
  * after a failure its last line printed as "why <text>", so the launcher can say the reason */
+static bool g_why_wait;                     /* install's first line is not printed yet: a "why" waits for it in g_why */
+static char g_why[240];
+
 static void helper_said(int fd, bool failed)
 {
 	char b[2048], last[240] = "";
@@ -321,13 +324,15 @@ static void helper_said(int fd, bool failed)
 			}
 		}
 	}
-	if (failed && last[0] && !ctl("no-why"))
+	if (failed && last[0] && g_why_wait)
+		snprintf(g_why, sizeof(g_why), "%s", last);
+	else if (failed && last[0] && !ctl("no-why"))
 		say("why %s", last);
 }
 
 /* prog a b (b NULL: none) run and waited for: 0, or the program's exit code (1 when it could not run). Its stderr goes to a memory file, not a pipe: a process it leaves behind (its
  * serial line's writer) can neither block it nor be waited for */
-static int helper(const char *prog, const char *a, const char *b)
+static int helper(const char *prog, const char *a, const char *b, bool own_group)
 {
 	const int said = memfd_create("helper-stderr", MFD_CLOEXEC);        /* none: its stderr is this one's */
 	const pid_t p = fork();
@@ -337,6 +342,8 @@ static int helper(const char *prog, const char *a, const char *b)
 		return 1;
 	}
 	if (!p) {
+		if (own_group)
+			setpgid(0, 0);
 		const int nul = open("/dev/null", O_WRONLY);
 		if (nul >= 0)
 			dup2(nul, 1);       /* its lines are not this protocol's */
@@ -366,24 +373,26 @@ static int usb_write(int drive, const char *what)
 		return 0;
 	char n[8];
 	snprintf(n, sizeof(n), "%d", drive);
-	return drive == ST_EXT1 ? helper(prog, what, NULL) : helper(prog, n, what);
+	return drive == ST_EXT1 ? helper(prog, what, NULL, false) : helper(prog, n, what, false);
 }
 
 /* install's image, mounted under the name "install" (one run at a time: the lock is held) and unmounted. image_up's
- * return is M's exit code */
+ * return is M's exit code. M is in a process group of its own: a Ctrl-C at a terminal, sent to this one's whole group, is
+ * this program's to act on, and M is never cut between its mount and its answer */
 #define INSTALL_NAME "install"
 static void image_down(void)
 {
 	if (g_img_at[0])
-		helper(g_imgm, "-u", INSTALL_NAME);
+		helper(g_imgm, "-u", INSTALL_NAME, !ctl("one-group"));
 	g_img_at[0] = 0;
 }
 static int image_up(const char *file)
 {
 	snprintf(g_img_at, sizeof(g_img_at), "%s/mnt/sandbox/pfsmnt/" INSTALL_NAME "-app0", g_root);
+	const bool own = !ctl("one-group");
 	if (!access(g_img_at, F_OK))        /* left by a run that was killed */
-		helper(g_imgm, "-u", INSTALL_NAME);
-	const int rc = helper(g_imgm, file, INSTALL_NAME);
+		helper(g_imgm, "-u", INSTALL_NAME, own);
+	const int rc = helper(g_imgm, file, INSTALL_NAME, own);
 	if (rc)
 		g_img_at[0] = 0;
 	return rc;
@@ -2512,9 +2521,17 @@ int main(int argc, char **argv)
 		const int e = errno;
 		const bool held = here && ((lfd = open(lock, O_RDWR | O_CREAT | O_CLOEXEC, 0600)) < 0 || flock(lfd, LOCK_EX | LOCK_NB));
 		const int le = errno;
-		if (here && !held && !(img = image_up(real)))
+		g_why_wait = true;
+		if (here && !held && !(img = image_up(real)) && !strcmp(title_exe_name(g_img_at), TITLE_EXE))
 			title_id(g_img_at, id, sizeof(id), why, sizeof(why));
+		else if (!img)                      /* an image in the image is no title */
+			snprintf(why, sizeof(why), "no " TITLE_EXE);
+		g_why_wait = false;
 		say("ariel-copy 1 install %s %s", id[0] ? id : "-", there ? real : argv[a]);
+		if (g_why[0] && !ctl("no-why"))
+			say("why %s", g_why);
+		if (g_cancel)
+			return finish("cancelled");
 		if (!there)
 			return e == ENOENT ? finish("source-gone") : finish("io %d %s", e, argv[a]);
 		if (!here)

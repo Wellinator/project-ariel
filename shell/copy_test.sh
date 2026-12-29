@@ -1287,7 +1287,7 @@ echo "$*" >> "$IMLOG"
 if [ "$1" = -u ]; then [ -d "$IM/$2-app0" ] && rm -rf "$IM/$2-app0"; exit; fi
 [ ! -e "$IM/$2-app0" ] || { echo "image-mount: the name is already mounted" >&2; exit 1; }
 case "$(head -c 3 "$1")" in cut) echo "image-mount: the image is cut" >&2; exit 3 ;; not) exit 2 ;; odd) exit 1 ;; esac
-mkdir -p "$IM" && cp -r "$1.d" "$IM/$2-app0"
+mkdir -p "$IM" && cp -r "$1.d" "$IM/$2-app0"; [ ! -e "$IMLOG.slow" ] || sleep 1
 EOF
 chmod 0755 "$T/image-mount"
 image() {   # $1 file, $2 title id: the image and what it holds
@@ -1331,11 +1331,15 @@ mkdir "$R/mnt/usb0/sub"; cp "$X" "$R/mnt/usb0/sub/"; no "a file in a drive's fol
 cp "$X" "$R/data/y.exfat"; no "a file elsewhere under /data" "outside" "$R/data/y.exfat" console
 echo "not an image" > "$R/mnt/usb0/n.exfat"; no "not exFAT" "unknown-format" "$R/mnt/usb0/n.exfat" console
 echo "cut" > "$R/mnt/usb0/c.exfat"; no "a cut image" "damaged" "$R/mnt/usb0/c.exfat" console
-check "install refused: the reason in a 'why' line" "$(grep -qx "why image-mount: the image is cut" "$T/out" && echo ok)" "$out"
+check "install refused: the reason in a 'why' line, after the first line" \
+    "$([ "$(grep -v '^image-mount: ' "$T/out")" = "ariel-copy 1 install - $R/mnt/usb0/c.exfat
+why image-mount: the image is cut
+end damaged" ] && echo ok)" "$out"
 echo "odd" > "$R/mnt/usb0/o.exfat"; no "any other failure" "io 0 image-mount: exit 1" "$R/mnt/usb0/o.exfat" console
 no "NTFS" "read-only ntfs3" "$X" usb2
 ARIEL_COPY_CTL=free=4096 no "no space" "no-space [0-9]+ 4096" "$X" console
-mv "$X.d/eboot.bin" "$X.d/e"; no "an image with no title" "not-a-title no eboot.bin" "$X" console; mv "$X.d/e" "$X.d/eboot.bin"
+mv "$X.d/eboot.bin" "$X.d/e"; no "an image with no title" "not-a-title no eboot.bin" "$X" console; mv "$X.d/e" "$X.d/app.exfat"
+no "an image that holds only an image" "not-a-title no eboot.bin" "$X" console; mv "$X.d/app.exfat" "$X.d/eboot.bin"
 ARIEL_COPY_CTL="short=app.exfat" no "written one byte short (control: the length check sees it)" "io 5 app.exfat is .*" "$X" console
 ( flock 9; no "another run" "busy" "$X" console; [ $bad = 0 ] ) 9> "$A/.copy.lock" && pass || fail "install beside another run"
 mkdir -p "$IM/install-app0"; inst "$X" console
@@ -1345,6 +1349,19 @@ ARIEL_COPY_CTL=slow "$bin" --root "$R" --image-mount "$T/image-mount" install "$
 for i in $(seq 1 100); do [ -s "$A/.copy-PPSA00072/app.exfat" ] && break; sleep 0.02; done
 seen="$([ -s "$A/.copy-PPSA00072/app.exfat" ] && echo yes)"; kill $p; wait $p; rc=$?; last="$(tail -1 "$T/out")"
 check "install cancelled in the middle: 'end cancelled', nothing left" "$([ "$seen" = yes ] && [ $rc = 1 ] && [ "$last" = "end cancelled" ] && nostage && unmounted && [ ! -e "$A/PPSA00072" ] && echo ok)" "$(tail -3 "$T/out")"
+
+# Ctrl-C at a terminal: SIGINT to the whole process group, while image-mount is between its mount and its end
+group_int() {
+    : > "$IMLOG.slow"
+    setsid "$bin" --root "$R" --image-mount "$T/image-mount" install "$X" console > "$T/out" 2>&1 & p=$!
+    for i in $(seq 1 100); do [ -e "$IM/install-app0/sce_sys/param.json" ] && break; sleep 0.02; done; sleep 0.2
+    kill -INT -- -$p; wait $p; rc=$?; last="$(tail -1 "$T/out")"; rm -f "$IMLOG.slow"
+}
+group_int
+check "install, Ctrl-C during the mount: 'end cancelled', unmounted" "$([ $rc = 1 ] && [ "$last" = "end cancelled" ] && unmounted && nostage && [ ! -e "$A/PPSA00072" ] && echo ok)" "$(cat "$T/out")"
+export ARIEL_COPY_CTL=one-group; group_int; unset ARIEL_COPY_CTL
+if ! unmounted; then pass; else fail "control: with image-mount in the same group nothing was left"; ctl_bad=1; fi; nctl=$((nctl + 1))
+rm -rf "$IM/install-app0"
 
 # The words launcher/copy_run.h copy_window_of looks for are still the image's usb-write's: a refusal worded anew would
 # lose its reason on the screen.
