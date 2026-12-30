@@ -52,7 +52,7 @@ Location setting and the Package Installer's state for both formats; the landing
       writable until the next write anywhere or the console's end, as a title's delete killed before its rename does; a drive not closed after it is `done`, told in the log alone, as for an install.
       The queue's second review: PASS at `c354b1a`; two low points left: an install whose last folder `fsync` fails is told `done` where `maybe` would be honest; a move
       without `--to` relies on `usb-write end` alone to see a swapped drive before its source goes. The test image's boot test: 398 passed, 1 not reached in its 120 s on a busy PC (`twob`), to run again.
-      The deletion's review: PASS at `5aa3f29` (real FAT32, 13 deletions, ro again after each), its findings fixed after. Not tested: exFAT (no driver on the PC: on the board, list, drop the caches,
+      The deletion's review: PASS at `5aa3f29` (real FAT32, 13 deletions, ro again after each), its findings fixed after. exFAT passed on the board on 2026-12-30 (was: no driver on the PC: on the board, list, drop the caches,
       delete, look that the drive is read-only and clean), the `fsync` before `state closing` being made, and the real `BLKROGET` answer in `copy_test.sh`.
       Accepted in the queue: for about a second after an install on the SSD ends its free space is the old one, so a package that no longer fits can be taken and end in `no-space` at its turn (`ariel_copy` looks again).
       An install on the internal SSD keeps the launcher off it to its end (`ssd_guard.h`: a file open there at `ext1-write end` blocks the SSD until a restart): meanwhile no title there starts and no library folder is read again.
@@ -65,6 +65,7 @@ Location setting and the Package Installer's state for both formats; the landing
       a drive failing midway through its folder shows only the files that were read; a look under way when another job finds the drive silent becomes `io 0` until the page opens again.
 - [x] **A drive pulled during an install** ended `io 5 read app.pkg` on the board (2026-12-30): now `source-gone`, once its device is seen gone (`pulled`, `shell/ariel_copy.c`).
       To repeat on the board, a `.pkg` and a `.exfat`. A copy or a move of a title keeps the old look; an image whose mount fails as the drive goes still says what `image-mount` said.
+      Review PASS at `a31dc4c`. Left, all low: a pull during the first look can still say `damaged` (a `sce_sys` read, `pkg_check.c`) or `not-a-title` (`param.json`); a real read error is told up to 2 s later.
 - [~] **The UI contract**: `sdk/CONTRACT-package-installer.md`, a draft; the author reads it, answers its section 10, then it goes to the UI track.
 - [ ] **Add-ons** (before updates, the author, 2026-12-29): a `.pkg` add-on installed and tied to its title by title id, an exFAT
       title included, and reported to it. Six add-ons in hand hold no game file: they only grant access. The libraries that
