@@ -292,3 +292,9 @@ unchanged.
   SSD in 0.16 s; all its files, 6.94 GB, read through the mount with `cat` in 46 s, 150 MB/s, no error (one run; not the SSD's limit). Started by the author from the launcher:
   the package was mounted, the executable and 5 modules loaded from it, the title ran 2.8 s and crashed in its own code (AR-301, `TODO/part3-title-j.md` on `main`), and the package was
   unmounted. The report could be saved. Afterwards the board went back to `v0.1.1-15-g4095911`, which does not list that title. Not measured: small random reads.
+- **The Package Installer on the board, by the author with the pad** (2026-12-30, image `v0.1.1-133-gf07427f`, of `track/ui`; the launcher's log kept locally in `captures/`). All
+  eight cases passed. A USB hard disk plugged again: one notification, 8 games and 12 packages, right. A PS5 package of 5.7 GB from it onto the internal SSD: 79 s, 72 MB/s, blocks checked.
+  Cancelled at 32 %: ended in under 1 s, the SSD's free space as before. The disk pulled while a 108.7 GB one was copied: ended at once, `io 5 read app.pkg` (the kernel told of the
+  disconnection 100 ms after the first read error; `a31dc4c` makes it `source-gone`, not run on the board), nothing left. A game played 58 s in the middle of an installation: paused, then went on
+  to its end. A PS4 base installs and Play stays dim. **The deletion on a real exFAT drive**: 2.7 GB in 0.39 s, gone after the caches were dropped, the drive read only again, `vol_flags` 0.
+  The Home menu in groups over a title, and Close game: right. `[error] the atomic flip: No such file or directory` was written once at each of the two titles' closes; the launcher came back.
