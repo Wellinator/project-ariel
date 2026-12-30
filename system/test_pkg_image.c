@@ -337,6 +337,9 @@ static void hostile(void)
 			{ 0x418, 8, UINT64_MAX - 0xFFFF, PKG_CUT, "an image size that wraps" },
 			{ 0x430, 8, UINT64_MAX, PKG_CUT, "a package size of 2^64 - 1" },
 			{ 0x04, 4, 7, PKG_TYPE, "container type 7" },
+			{ 0x04, 4, 0x40000007, PKG_TYPE, "container type 7 with the INTERNAL bit" },
+			{ 0x04, 4, 0x20000001, PKG_TYPE, "a bit of the type that is not known" },
+			{ 0x04, 4, 0x40020001, PKG_TYPE, "a PS5 container with the INTERNAL bit" },
 		};
 		for (size_t i = 0; i < sizeof c / sizeof *c; i++) {
 			uint8_t keep[8];
@@ -361,6 +364,10 @@ static void hostile(void)
 				memcpy(v.head + f[i].at, keep, 8);
 			}
 		} else {
+			b32(v.head + 4, 0x40000001);
+			im = open_w(&v, NULL, &e);
+			expect("hostile", im, "%s: the INTERNAL bit of the type: %s", label(&v), pkg_why_code(e.why));
+			pkg_close(im);
 			b32(v.head + 4, 0x20001);
 			refuses("hostile", &v, NULL, PKG_ALONE, "a PS5 container alone");
 		}

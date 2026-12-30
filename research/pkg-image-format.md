@@ -276,7 +276,8 @@ Then the block pointers. The kind follows from the mode:
 ### 8.4 Folders
 
 A folder's blocks hold rows: u32 inode, u32 type (2 file, 3 folder, 4 `.`, 5 `..`), u32 name length, u32 row size,
-name `[2, T]`. Row size = (name length + 17) rounded up to 8. Row size 0 ends **that block**; reading goes on with
+name `[2, T]`. Row size = (name length + 17) rounded up to 8; a block's last row may be longer, to the block's end, when
+under 16 bytes were left (observed 2026-12-30 on one PS4 package, title Q: 64 for 56; no source says it). Row size 0 ends **that block**; reading goes on with
 the folder's next block (LP and OR; PPT stops at the first zero: a folder over 64 KiB must be tested).
 
 A reader refuses: a row past the block's end, a name with `/` or `\0`, `..` as a name of type 2 or 3, a folder met

@@ -775,7 +775,10 @@ static bool rows(struct open *o, uint32_t folder, const uint8_t *b, uint32_t siz
 		const uint32_t n = le32(r), type = le32(r + 4), len = le32(r + 8), row = le32(r + 12);
 		if (!row)
 			return true;            /* ends this block, not the folder */
-		if (len > left || row != ((len + 17 + 7) & ~7u) || row > left || type < 2 || type > 5)
+		const uint32_t need = (len + 17 + 7) & ~7u;
+		/* the last row takes what is left of its block when that is too little for a row's 16 bytes (observed: title Q, 64 for 56) */
+		const bool fills = row == left && row > need && row - need < 16;
+		if (len > left || (row != need && !fills) || row > left || type < 2 || type > 5)
 			return no(e, PKGF_ROW, folder);
 		const uint8_t *const name = r + 16;
 		if (type <= 3) {
