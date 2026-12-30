@@ -59,10 +59,11 @@ static const char *const set_src_text[SET_NSRC] = { "Read from the board", "Set 
 	                                            "Set by the design", "Done by ArielOS",
 	                                            "Sample data: the image does not carry it yet" };
 
-#define SET_CATS        9
+#define SET_CATS        10
 #define SET_ROWS_MAX    9       /* DESIGN.md: nine rows fit above the hints (no category here has more: no scroll) */
 #define SET_DRIVES      8       /* /mnt/usb0 .. /mnt/usb7 (usb-mount's slots); Storage: the console + the SSD + 7 = 9
-                                 * rows (an eighth drive beside the SSD has none) */
+                                 * rows (an eighth drive beside the SSD has none); one fewer under "Installation
+                                 * Location" (sys_facts loc_row), which is no storage: launcher/pkg_draw.h has its place */
 /* A storage's id: 0 the console's, 1 + slot a USB drive's, SET_SSD the internal SSD's (/mnt/ext1). Not a row: the rows
  * are the storages there now, in Storage's order (struct settings store_id) */
 #define SET_SSD         (1 + SET_DRIVES)
@@ -108,6 +109,9 @@ struct settings {
 	unsigned ncat;
 	struct set_cat cat[SET_CATS];
 	unsigned store_cat;                     /* Storage's category (ncat: none) */
+	bool loc_row;                           /* "Installation Location" stands over Storage's rows (launcher/pkg_draw.h): not
+	                                         * one of them, so a row's number is its storage's in every array below */
+	unsigned dbg_cat, dbg_game_row;         /* "Debug Settings": its row "Game" (its page, the Package Installer's row) */
 	unsigned power_cat;                     /* Power's category: its rows are launcher/power.h's actions, in order */
 	unsigned adv_cat;                       /* Advanced's category: the WGP map (launcher/wgp_screen.h), then the GPU clock
 	                                         * and the temperature limit (launcher/gclk_row.h) */
@@ -217,6 +221,7 @@ struct sys_facts {
 	const struct about_data *about;
 	const struct upd_run *upd;      /* the system update (launcher/update_run.h; NULL: none, the version alone) */
 	bool power_held;                /* an install goes: power_can is false for that, and the rows say so */
+	bool loc_row;                   /* the Package Installer is there: Storage has its "Installation Location" */
 };
 
 /* Settings > Power's own words (home.html SPW): each row's note, the one when the system cannot be signalled, and
@@ -621,6 +626,7 @@ static inline void settings_build(const struct sys_facts *f, struct settings *s)
 	} else
 		snprintf(r->value, sizeof r->value, "Not known");
 	s->store_cat = s->ncat - 1;
+	s->loc_row = f->loc_row;
 	set_store_make(&f->tsum[0], f->disk_total, f->disk_free, f->disk_fs, false, &s->store[0]);
 	s->ngames = f->ngames < SET_GAMES ? f->ngames : SET_GAMES;
 	memcpy(s->game, f->game, sizeof s->game[0] * s->ngames);
@@ -651,7 +657,7 @@ static inline void settings_build(const struct sys_facts *f, struct settings *s)
 		} else
 			snprintf(r->value, sizeof r->value, "Not known");
 	}
-	for (unsigned k = 0; k < f->ndrives && k < SET_DRIVES && c->n < SET_ROWS_MAX; k++) {
+	for (unsigned k = 0; k < f->ndrives && k < SET_DRIVES && c->n + f->loc_row < SET_ROWS_MAX; k++) {
 		const struct set_drive *d = &f->drive[k];
 		const char *fs = set_fs_name(d->fs);
 		const bool ntfs = fs && !strcmp(fs, "NTFS");
@@ -716,6 +722,15 @@ static inline void settings_build(const struct sys_facts *f, struct settings *s)
 		else
 			snprintf(r->value, sizeof r->value, "Not known");
 	}
+
+	/* Debug Settings (after Advanced; the author, 2026-12-29): "Game", a chevron: confirm opens its page in the rows'
+	 * place, the Package Installer's row (launcher/pkg_draw.h; the words are pkg_screen.h's PKS_DEBUG, _GAME, _GAME_NOTE,
+	 * which reads this file: shell/pkg_draw_test holds them equal) */
+	c = &s->cat[s->ncat++];
+	c->name = "Debug Settings";
+	s->dbg_cat = s->ncat - 1;
+	s->dbg_game_row = c->n;
+	set_add(c, "Game", SET_SRC_NONE, "Installs games from package files.");
 
 	/* Power (DESIGN.md "Power", Settings; launcher/power.h): the power button's two items as rows, in power_act's
 	 * order, the rail's last category. Where PID 1 is not ArielOS's init they say so and cannot run. */

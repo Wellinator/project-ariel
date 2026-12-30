@@ -5,12 +5,17 @@
  * cross (never read from prompt_shapes), laid out from the right margin (home.html .hints: right 96, top 964, gap 40; .hint:
  * gap 14, the 48 px circle, its 24 px svg centred). Every pixel of the 24 x 24 is the veil, the disc and the ink under the
  * shape's coverage (launcher/prompt.h prompt_shape_cover, judged against Edge by ui_layout_test), in the canvas' own
- * arithmetic: exactly equal. 1080 lines, the grid's left at x 0.
+ * arithmetic: exactly equal. 1080 lines, the grid's left at x 0. The veil is the dialogs' (72 %) unless HINT_VEIL is defined
+ * before this file (menu_test: the Home menu's HMD_VEIL).
  */
 #ifndef ARIEL_SHELL_HINT_JUDGE_H
 #define ARIEL_SHELL_HINT_JUDGE_H
 
 #include "launcher/home_menu_draw.h"
+
+#ifndef HINT_VEIL
+#define HINT_VEIL 0.72f         /* msg_draw.h, save_draw.h */
+#endif
 
 /* The controls: the circle and the cross wanted in each other's place; each shape looked for one pixel to the left. */
 enum { HINT_J_SWAP = 1, HINT_J_MOVED = 2 };
@@ -18,7 +23,7 @@ enum { HINT_J_SWAP = 1, HINT_J_MOVED = 2 };
 /* The pixels of the 24 x 24 at (x, y) that are not the shape's. */
 static unsigned hint_shape_off(const struct canvas *c, const struct ui_theme *th, enum prompt_shape shape, int x, int y)
 {
-	const struct cv_rgba veil = hmd_tok(th->deep, 0.72f), disc = hmd_tok(th->glass_strong, 1.0f), ink = hmd_tok(th->ink, 1.0f);
+	const struct cv_rgba veil = hmd_tok(th->deep, HINT_VEIL), disc = hmd_tok(th->glass_strong, 1.0f), ink = hmd_tok(th->ink, 1.0f);
 	unsigned off = 0;
 	for (int j = 0; j < 24; j++)
 		for (int i = 0; i < 24; i++) {

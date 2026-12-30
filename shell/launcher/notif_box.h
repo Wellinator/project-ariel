@@ -35,7 +35,8 @@ enum { NB_CTL_HUD_BLIND = 1u << 0, NB_CTL_NO_CUT = 1u << 1, NB_CTL_PREVIEW_LEAK 
        NB_CTL_ROWS_BY_LINES = 1u << 18, NB_CTL_TITLE_BLIND = 1u << 19, NB_CTL_WORD_ELLIPSIS = 1u << 20,
        NB_CTL_SPLIT_BLIND = 1u << 21, NB_CTL_PREVIEW_FIXED = 1u << 22,
        NB_CTL_ICON_DROP = 1u << 23, NB_CTL_HUD_OFF_NONE = 1u << 24, NB_CTL_HAND_EVERY = 1u << 25,
-       NB_CTL_SOURCE_REPEAT = 1u << 26, NB_CTL_SHADOW_STEPS = 1u << 27 };
+       NB_CTL_SOURCE_REPEAT = 1u << 26, NB_CTL_SHADOW_STEPS = 1u << 27,
+       NB_CTL_WARN_BLIND = 1u << 28, NB_CTL_ICON_EMPTY = 1u << 29 };
 static unsigned nb_ctl;
 
 #define NB_SRC_STYLE    UI_LABEL        /* the source line: the smaller tier, tide-dim */
@@ -46,7 +47,7 @@ static unsigned nb_ctl;
                                  * profile (launcher/shadow.h) */
 
 enum nb_mark { NB_MARK_NONE, NB_MARK_INFO, NB_MARK_USB, NB_MARK_POWER, NB_MARK_TRI, NB_MARK_DOWNLOAD, NB_MARK_GEAR,
-               NB_MARK_DOCUMENT, NB_MARK_TROPHY, NB_MARK_CARD /* the source's own: a title's icon, or the empty card */ };
+               NB_MARK_DOCUMENT, NB_MARK_TROPHY, NB_MARK_WARN, NB_MARK_CARD /* the source's own: a title's icon, or the empty card */ };
 
 struct nb_box {
 	int x0, y0, x1, y1;             /* the plate, px */

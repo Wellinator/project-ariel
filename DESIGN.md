@@ -290,4 +290,6 @@ by the names other files cite (`DESIGN.md "Section"`).
 - [`DESIGN/overlays.md`](DESIGN/overlays.md): over a running title: On-screen keyboard (Buttons
   by position, Layers, Variants), Home menu, Power, Message dialog (Save data list, Text field), Why a
   title ended, Performance HUD.
+- [`DESIGN/package-installer.md`](DESIGN/package-installer.md): the Package Installer and Installation Location: layout,
+  components (Package row, Position bar, Padlock disc), states, notifications, a game Ariel cannot run.
 - [`DESIGN/dos-and-donts.md`](DESIGN/dos-and-donts.md): Do's and Don'ts (Do:, Don't:).

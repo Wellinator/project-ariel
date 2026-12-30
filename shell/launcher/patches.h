@@ -18,12 +18,15 @@
  *                    drew is on the screen
  *   patches_handed(), patches_drawn()   the same where another thread draws (the HUD's, over a title): a state handed to
  *                    it with this number; the last number it drew. The focus is lost until a state handed since is drawn
- *   patches_open()   the screen opened: the categories focused when there are two or more, else the first row
+ *   patches_open()   the screen opened: the categories focused when there are two or more, else the first row (the Home
+ *                    menu then puts it on a category's first patch: home_menu.h)
  *   patches_nav()    one input: PTN_LEAVE is the caller's cue to close the screen
  *   patches_stick()  one turn of the right stick, every turn: a long note moves by whole lines
  *   patches_view()   what the screen shows now (p->v): only what is in view, already cut and wrapped, so both
  *                    drawings place the same strings. The Home menu copies it (struct home_menu ptv): the HUD's thread
- *                    never reads the source nor struct patches
+ *                    never reads the source nor struct patches. v->g: the categories again, as the rows of the Home
+ *                    menu's Patches group (its column and row height, so its own scroll; pt_grow_y), with how many of
+ *                    each one's patches are not at their default; their names whole, the drawing cuts them
  *
  * The rules: a patch's category is its file's text, else Speed or Picture by its kind; the categories stand in the
  * order they first appear, each one's patches in the file's order. In the categories: up / down, right or confirm into
@@ -112,8 +115,13 @@ struct patch_src {
 enum { PTV_ROWS = 12, PTV_NOTE = 16, PTV_HEAD = 3, PTV_FACTS = 3, PTV_SAY = 4 };
 struct patch_view {
 	bool rail, many;                /* the focus in the categories; two categories or more */
+	bool headed;                    /* "Patches" over the rows: the screen has it, the Home menu's group with one category not */
 	struct { char name[128], num[16]; bool cur; } c[PTV_ROWS];      /* the categories in view */
 	unsigned nc, c0;                /* how many, the first one's place */
+	struct { char name[128]; unsigned n, changed; bool cur; } g[PTV_ROWS];  /* the categories as the Home menu's rows, in view */
+	unsigned ng, g0;
+	int gscroll;
+	bool gless, gmore;
 	int cscroll, scroll;            /* each list moved up by (grid px) */
 	bool cless, cmore, less, more;  /* rows hidden past the top, past the foot */
 	struct { char name[128], val[192]; bool on; } r[PTV_ROWS];      /* the category's rows in view */
@@ -133,7 +141,8 @@ struct patches {
 	const struct ui_font *f;        /* the launcher's atlas and the grid's lines it was made for: set once */
 	unsigned h;
 	const struct patch_src *src;
-	bool from_page;                 /* the title page's: every change there counts from the next start (the contract) */
+	bool from_page;                 /* the title page's: every change there counts from the next start (the contract), and its
+	                                 * sentences say "title"; the Home menu's say "game" (the author, 2026-12-29) */
 	char id[64], at_id[64], at_cat[64];     /* the title; the focused row's id and category (the source's strings do not last) */
 	unsigned src_gen;               /* the source's, as last read */
 	unsigned n, ncat;
@@ -158,13 +167,18 @@ struct patches {
 static inline int pt_s(const struct patches *p, int v) { return (int)((long)v * (long)p->h / 1080); }
 static inline int pt_row_h(void) { return 2 * SET_ROW_PAD_Y + (int)ui_styles[UI_BODY].line; }
 static inline int pt_cat_h(void) { return 2 * SET_CAT_PAD_Y + (int)ui_styles[UI_BODY].line; }
+static inline int pt_head_h(const struct patch_view *v) { return v->headed ? PTG_HEAD_H + SET_GAP : 0; }      /* the heading's room */
 static inline int pt_row_y(const struct patch_view *v, unsigned k)      /* the k-th row in view's top (grid) */
 {
-	return SET_ROWS_Y + PTG_HEAD_H + SET_GAP + (int)(v->r0 + k) * (pt_row_h() + SET_GAP) - v->scroll;
+	return SET_ROWS_Y + pt_head_h(v) + (int)(v->r0 + k) * (pt_row_h() + SET_GAP) - v->scroll;
 }
 static inline int pt_cat_y(const struct patch_view *v, unsigned k)
 {
 	return SET_RAIL_Y + (int)(v->c0 + k) * (pt_cat_h() + SET_GAP) - v->cscroll;
+}
+static inline int pt_grow_y(const struct patch_view *v, unsigned k)     /* the k-th category as a row (v->g) */
+{
+	return SET_ROWS_Y + (int)(v->g0 + k) * (pt_row_h() + SET_GAP) - v->gscroll;
 }
 static inline int pt_text_x(void) { return SET_PREV_X + SET_PREV_BORDER + SET_PREV_PAD; }
 static inline int pt_text_w(void) { return SET_PREV_W - 2 * (SET_PREV_BORDER + SET_PREV_PAD); }
@@ -299,6 +313,21 @@ static inline void pt_window(unsigned n, unsigned at, int top, int row_h, unsign
 	*more = PTG_BOX_PAD + top + (int)n * step - SET_GAP + PTG_BOX_PAD > *scroll + PTG_BOX_H;
 }
 
+/* How many of category c's patches are not at their default; *bad (NULL: not asked): not applied at the last start. */
+static inline unsigned pt_changed(const struct patches *p, unsigned c, unsigned *bad)
+{
+	unsigned ch = 0;
+	for (unsigned k = p->cat0[c]; k < p->cat0[c + 1]; k++) {
+		struct patch_row q;
+		if (p->src->row(p->src->ctx, p->id, p->ord[k], &q)) {
+			ch += q.v != q.def;
+			if (bad)
+				*bad += patch_failed(&q);
+		}
+	}
+	return ch;
+}
+
 static inline void pt_panel(struct patches *p, const struct patch_row *r, unsigned i)
 {
 	struct patch_view *v = &p->v;
@@ -309,14 +338,8 @@ static inline void pt_panel(struct patches *p, const struct patch_row *r, unsign
 	char sum[160];
 	if (p->rail) {                  /* a category: what it holds */
 		const unsigned a = p->cat0[p->cat], b = p->cat0[p->cat + 1];
-		unsigned ch = 0, bad = 0;
-		for (unsigned k = a; k < b; k++) {
-			struct patch_row q;
-			if (p->src->row(p->src->ctx, p->id, p->ord[k], &q)) {
-				ch += q.v != q.def;
-				bad += patch_failed(&q);
-			}
-		}
+		unsigned bad = 0;
+		const unsigned ch = pt_changed(p, p->cat, &bad);
 		int k = snprintf(sum, sizeof sum, "%u %s, ", b - a, b - a == 1 ? "patch" : "patches");
 		k += ch ? snprintf(sum + k, sizeof sum - (size_t)k, "%u changed.", ch)
 		        : snprintf(sum + k, sizeof sum - (size_t)k, "%s", b - a == 1 ? "at its default." : "all at their default.");
@@ -331,6 +354,7 @@ static inline void pt_panel(struct patches *p, const struct patch_row *r, unsign
 	v->nfact = v->nsay = 0;
 	if (!p->rail) {
 		char a[64], b[64], say[200];
+		const char *const it = p->from_page ? "title" : "game";
 		v->fact[v->nfact].key = r->range ? "Range" : "Choice";
 		if (r->range) {
 			p->src->value(p->src->ctx, p->id, i, 0, a, sizeof a);
@@ -354,12 +378,13 @@ static inline void pt_panel(struct patches *p, const struct patch_row *r, unsign
 		else if (r->unsaved)
 			snprintf(say, sizeof say, "The last changes could not be saved. They are kept until the console restarts.");
 		else if (patch_failed(r))
-			snprintf(say, sizeof say, "Not applied at the last start%s. The title ran without it.",
-			         r->why == PATCH_WHY_FILES ? ": it does not fit this title's files"
-			         : r->why == PATCH_WHY_BOTH ? ": another patch changes the same thing" : "");
+			snprintf(say, sizeof say, "Not applied at the last start%s%s%s. The %s ran without it.",
+			         r->why == PATCH_WHY_FILES ? ": it does not fit this " : r->why == PATCH_WHY_BOTH ? ": another patch changes the same thing" : "",
+			         r->why == PATCH_WHY_FILES ? it : "", r->why == PATCH_WHY_FILES ? "'s files" : "", it);
+		else if (r->live && r->run >= 0 && (!p->from_page || (p->ctl & PTC_LIVE)))
+			snprintf(say, sizeof say, "A change counts at once.");
 		else
-			snprintf(say, sizeof say, "%s", r->live && r->run >= 0 && (!p->from_page || (p->ctl & PTC_LIVE)) ? "A change counts at once."
-			                                                      : "A change counts from the title's next start.");
+			snprintf(say, sizeof say, "A change counts from the %s's next start.", it);
 		v->nsay = pt_wrap(p->f, UI_LABEL, say, w, 0, PTV_SAY, v->say);
 		v->nsay = v->nsay < PTV_SAY ? v->nsay : PTV_SAY;
 		v->say_y = foot - (int)v->nsay * line;
@@ -394,6 +419,7 @@ static inline void patches_view(struct patches *p)
 	if (!p->n)
 		return;
 	v->many = p->ncat > 1;
+	v->headed = v->many || p->from_page;
 	v->rail = p->rail;
 	bool m, l;
 	pt_window(p->ncat, p->cat, 0, pt_cat_h(), p->ctl, &v->cscroll, &v->c0, &v->nc, &l, &m);
@@ -407,8 +433,19 @@ static inline void patches_view(struct patches *p)
 			pt_fit(p->f, UI_BODY, patch_cat(&r), pt_s(p, SET_RAIL_W - 2 * SET_CAT_PAD_X - SET_ROW_VGAP) -
 			       ui_text_width(p->f, UI_BODY, v->c[k].num), v->c[k].name, sizeof v->c[k].name);
 	}
+	pt_window(p->ncat, p->cat, 0, pt_row_h(), p->ctl, &v->gscroll, &v->g0, &v->ng, &l, &m);
+	v->gless = l;
+	v->gmore = m;
+	for (unsigned k = 0; k < v->ng; k++) {
+		const unsigned c = v->g0 + k;
+		v->g[k].n = p->cat0[c + 1] - p->cat0[c];
+		v->g[k].changed = pt_changed(p, c, NULL);
+		v->g[k].cur = c == p->cat;
+		if (p->src->row(p->src->ctx, p->id, p->ord[p->cat0[c]], &r))
+			snprintf(v->g[k].name, sizeof v->g[k].name, "%.127s", patch_cat(&r));
+	}
 	const unsigned a = p->cat0[p->cat], n = p->cat0[p->cat + 1] - a;
-	pt_window(n, p->at - a, PTG_HEAD_H + SET_GAP, pt_row_h(), p->ctl, &v->scroll, &v->r0, &v->nr, &l, &m);
+	pt_window(n, p->at - a, pt_head_h(v), pt_row_h(), p->ctl, &v->scroll, &v->r0, &v->nr, &l, &m);
 	v->less = l;
 	v->more = m;
 	for (unsigned k = 0; k < v->nr; k++) {

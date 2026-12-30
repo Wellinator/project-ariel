@@ -382,7 +382,8 @@ static inline void wgd_map(struct layers *L, const struct ui_font *f, const stru
 		for (unsigned k = 0; k < l.nq; k++)
 			ui_text(&L->over, f, UI_TITLE, ox + S(lx),
 			        S(ui_baseline(f, UI_TITLE, l.q_top + (int)k * (int)ui_styles[UI_TITLE].line)), l.ql[k], c.ink);
-		for (unsigned k = 0; k < 2; k++) {
+		for (unsigned j = 0; j < 2; j++) {
+			const unsigned k = set_row_last(j, 2, v->ask_sel);
 			const bool on = k == v->ask_sel;
 			set_row_draw(L, f, g, h, ox, l.ans_y[k], on, on ? c.focus : c.glass, c.focus, l.ans[k], "",
 			             on ? c.ground : c.ink, on ? c.ground : c.dim, false);
@@ -391,7 +392,8 @@ static inline void wgd_map(struct layers *L, const struct ui_font *f, const stru
 	}
 	float off[4];
 	wgd_mix(c.glass, 55, off);      /* .srow.off: color-mix(glass 55%, transparent) */
-	for (unsigned i = 0; i < l.nrow; i++) {
+	for (unsigned j = 0; j < l.nrow; j++) {
+		const unsigned i = set_row_last(j, l.nrow, focus && v->z == WGS_ROWS ? v->r : l.nrow);
 		const struct wgs_row *r = &l.row[i];
 		const bool on = focus && v->z == WGS_ROWS && v->r == i && !r->off;
 		set_row_draw(L, f, g, h, ox, l.row_y[i], on, on ? c.focus : r->off ? off : c.glass, c.focus, r->label, r->value,

@@ -54,6 +54,8 @@
  *  17. the type's name once: a system post (its line the type's name) opened shows no type under the line, the
  *      message in its place; focused, its foot does not open with the type's name its row shows; a title's post keeps
  *      its type under its name and in the foot. Control NL_CTL_SOURCE_REPEAT
+ *  18. a drive's packages in the list: the row's text begins with what was found, its type's name at the right, and the
+ *      opened one has the whole of both. Control NL_CTL_LEAD_BLIND (the finding at the row's right, cut)
  * --png DIR: see previews() (each written file's path printed).
  *
  * Exit: 0 every check passes and every control fails, 1 otherwise.
@@ -642,7 +644,7 @@ static bool check14(unsigned ctl, char *why, size_t n)
 	settings_build(&F, &S2);
 	if (ctl)                        /* the control: the removed category put back */
 		S2.cat[S2.ncat++].name = "Notification list";
-	bool cat = S2.ncat == 9 && SET_CATS == 9;
+	bool cat = S2.ncat == 10 && SET_CATS == 10;
 	for (unsigned c = 0; c < S2.ncat; c++)
 		cat &= strcmp(S2.cat[c].name, "Notification list") != 0;
 	bool rows = HM_ROWS == 8 && HM_ROW_CLOSE == 7;
@@ -741,6 +743,20 @@ static bool check17(unsigned ctl, char *why, size_t n)
 	         "a title's opened \"Sample\" over \"Title\" %d, its foot \"%s\" (%d)", head, facts, sys_open, sys_row, foot,
 	         sys_foot, ttl_open, tfoot, ttl_foot);
 	return sys_open && sys_row && sys_foot && ttl_open && ttl_foot;
+}
+
+static bool check18(unsigned ctl, char *why, size_t n)
+{
+	fresh_store(0);
+	const uint32_t a = notif_post(&st, NOTIF_T_STORAGE, NOTIF_RESULT, 0, NULL, "11 packages on USB drive 1", PKS_PATH, now);
+	notif_mark(&st, a, NOTIF_M_LEAD);
+	static struct nl_view v;
+	static struct nlp_lay l;
+	panel_of(a, false, ctl, &v, &l);
+	const bool row = !strncmp(l.it[1].text, "11 packages on USB drive", 24) && !strcmp(l.it[1].src, "Storage");
+	const bool all = !strcmp(v.row[0].text, "11 packages on USB drive 1: " PKS_PATH);
+	snprintf(why, n, "the row \"%s\" beside \"%s\", whole \"%s\"", l.it[1].text, l.it[1].src, v.row[0].text);
+	return row && all;
 }
 
 static bool check15(unsigned ctl, char *why, size_t n)
@@ -1058,6 +1074,7 @@ int main(int argc, char **argv)
 		{ check16, "16. the keys once, in the hint row", NLP_CTL_FOOT_KEYS, "foot-keys (the foot repeats the keys)" },
 		{ check17, "17. the type's name once", NL_CTL_SOURCE_REPEAT,
 		  "source-repeat (the line never marked as the type's name)" },
+		{ check18, "18. a drive's packages in the list", NL_CTL_LEAD_BLIND, "lead-blind (what was found at the row's right)" },
 	};
 	const unsigned nc = sizeof checks / sizeof checks[0];
 	char what[1200], why[1000];

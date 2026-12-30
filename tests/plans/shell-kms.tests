@@ -17,8 +17,8 @@
 #                       starts a title: title-pad below).
 #   title-pad           sdk/PROPOSAL-title-launch.md step 3, with the pad: 40 s of menu time
 #                       (the titles' time is not counted). The author starts Cube with the
-#                       bottom button and leaves it from the Home menu (Home, Close title, Close
-#                       title in the question; since 2026-11-18, M3), then starts Triangle and
+#                       bottom button and leaves it from the Home menu (Home, Close game, Close
+#                       game in the question; since 2026-11-18, M3), then starts Triangle and
 #                       lets it end by itself (30 s).
 #   launcher-games      sdk/PROPOSAL-game-library.md step 3: the launcher on the board's folder of
 #                       titles, the default library ~/ariel-lab/root/user/app (no --games: the
@@ -28,8 +28,8 @@
 #                       runs through system/ariel-run until its first missing import, or until
 #                       closed from the Home menu), and comes back to the launcher.
 #   launcher-game-auto  first, with no pad needed: title A (private/gameA/title) run by --auto 2 s
-#                       after the launcher, Home held for it 30 s later (the Home menu opened and
-#                       Close title chosen in it by --auto-home's presses). The first PS5 title on the
+#                       after the launcher, Home pressed for it 30 s later (the Home menu opened and
+#                       Close game chosen in it by --auto-home's presses). The first PS5 title on the
 #                       lease: ariel-run's display takes the leased primary plane with atomic
 #                       commits (ariel_display_place), never run under a lease before (cube_kms
 #                       used legacy SetCrtc). Objective: ariel-run's [videoout] / flip lines in the
@@ -65,12 +65,12 @@
 pad-acl-no-session | kms | 20 | getfacl -p /dev/input/by-id/usb-*-event-joystick |
 launcher-no-draw   | kms | 50 | sudo ./shell/ariel_launcher --no-games --control no-draw --seconds 8 |
 launcher           | kms | 80 | sudo ./shell/ariel_launcher --no-games --seconds 40 | For ~40 s: a dark screen with the lowercase wordmark ariel (its i's dot mint) at the top left, a row of two empty cards named Triangle and Cube, a mint ring around the selected one that moved with the D-pad and the left stick (and repeated while held), its name large under the row, and at the bottom left a round button prompt (four dots as a diamond, the bottom one large and light) beside the word Play; clean text and no flicker?
-title-pad          | kms | 200 | sudo ./shell/ariel_launcher --no-games --seconds 40 | The bottom button started Cube; Home opened the Home menu over it, and Close title, then Close title again in its question, brought the launcher back; then Triangle ran its 30 s and the launcher came back by itself; each time "Last played" under that title's name, and the menu did not move by itself after a return?
+title-pad          | kms | 200 | sudo ./shell/ariel_launcher --no-games --seconds 40 | The bottom button started Cube; Home opened the Home menu over it, and Close game, then Close game again in its question, brought the launcher back; then Triangle ran its 30 s and the launcher came back by itself; each time "Last played" under that title's name, and the menu did not move by itself after a return?
 launcher-game-auto | kms | 120 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --auto "$HOME/ariel-lab/private/gameA/title" --auto-home 30 | The launcher with three covers, then title A's opening on screen for about 30 s, then the Home menu over it for about 3 s (the focus moving down, the question), then the launcher back by itself?
 launcher-games     | kms | 900 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --seconds 60 | The three PS5 titles first, each with its own cover (rounded corners) and its name under the row when selected, then Triangle and Cube as named empty cards; the mint ring followed Left / Right; the bottom button started the selected PS5 title (its picture, until it stopped or you closed it from the Home menu) and the launcher came back with "Last played" under it?
 launcher-library   | kms | 300 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --seconds 90 | On Home: square cards, the focused one larger with the mint ring, the focused title's art sharp behind with no green regions, and the art changing about half a second after each move; Up put the focus on the Home tab (mint, the ring gone); Right on the bar opened the Library; Down entered a grid of square covers, the focused one slightly larger with a ring and the others dimmed, its name and facts at the foot over a dark fade; Left / Right / Up moved in the grid and Up from the top row went back to the tab; L1 / R1 switched Home and Library; the bottom button on a Home card started that title at once and the launcher came back; on a Library cover it opened its title page (the tabs gone, "< Library" in their place, the art sharp with a dark fade from the left and at the foot, the icon and the name, the facts, a mint Play pill with its ring, the hints Back and Play), the east button went back with the same title focused, Right on the page moved the focus to a round Information button (mint, its ring round, the hint Select), the bottom button there opened a glass sheet at the right with Information, the name, Title ID, Version, Size on disk (Counting... then a size) and Folder, and the bottom or east button closed it; Left back to Play, and the bottom button on Play started the title and the launcher came back?
 launcher-settings  | kms | 240 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --seconds 45 | Up to the bar and Right twice reached Settings (the tab mint); Down put the focus on the rail at the left (Display, Sound, Controllers, Performance, System; the focused one mint), with glass rows in the middle and a glass panel at the right with the row's name, a line of explanation and "Read from the board" or "Set by ..." at its foot; Up / Down changed the category and its rows; Right or the bottom button moved into the rows (the focused row mint with a ring), Up / Down moved between them and the panel followed; the values were this board's (DP-1 and 2560 x 1080 at 60 Hz, the pad's name, the GPU with 24 compute units, the memory, Bazzite and the kernel, the disk's free space); Left or the east button went back to the rail and the east button again to the tab?
-launcher-play      | kms | 3600 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --seconds 60 | Play as long as you like from the launcher, then close the title from the Home menu (Home, Close title, Close title). Did the title answer the controller without freezing until you left it, and did the launcher come back?
+launcher-play      | kms | 3600 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --seconds 60 | Play as long as you like from the launcher, then close the title from the Home menu (Home, Close game, Close game). Did the title answer the controller without freezing until you left it, and did the launcher come back?
 
 # sdk/PROPOSAL-home-menu-over-title.md, step 3: the overlay plane kept by the launcher, committed
 # while the leased title flips (shell/launcher/overlay_probe.h). No pad needed (--auto). The
@@ -131,23 +131,23 @@ overlay-hud-on-b | kms | 150 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_de
 # TODO/now.md M3 (2026-11-18): the Home menu over the title, drawn by the same thread on the same
 # plane (launcher/hud_live.h), the HUD under its veil. --auto-home presses Home (a hold goes to
 # Home with the title open since 2026-11-18), then makes the
-# presses Down, Down, Cross (the question), Down, Cross (Close title), 0.5 s apart: hud-a / hud-b
+# presses Down, Cross (the question), Down, Cross (Close game), over 3.5 s: hud-a / hud-b
 # end through the menu. Printed: "[menu] opened / asks / Close title at T s", "[title] Close
 # title ...", "[hud] the Home menu drawn N times, the longest drawing and writing of the screen
 # X ms" (the full-screen write into VRAM: not measured before).
 #   home-menu  with the pad, the default library, 60 s of menu time: the menu by hand over title A.
 hud-a | kms | 120 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --auto "$HOME/ariel-lab/private/gameA/title" --auto-home 30 | The HUD at the top left over title A from its first picture: the FPS and the four frame-time values, no graph (level 2); did it keep up with A and did A move as smoothly as without it; at the end, the Home menu over A for about 3 s (the rows over a dark veil, the HUD dimmed under it, the focus moving down, then the question "Close ...?"); did the launcher come back with no HUD or veil left on its screen?
 hud-b | kms | 150 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --auto "$HOME/ariel-lab/private/gameB/title" --auto-home 45 --hud 3 | The HUD with the graph over title B: "--" before B's first picture, then the values; during B's loading stalls the head time and the line's end in coral, foam-ink again after; at the end the Home menu over B for about 3 s; did the launcher come back with no HUD or veil left on its screen?
-home-menu | kms | 900 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --seconds 60 | Start title A. Press Home (short): did the menu open over A (Resume, Performance HUD: FPS + frame time, Close title, the game dimmed behind and still moving, the HUD dimmed under the veil)? On the HUD row, did Left / Right change the HUD at once (Off, FPS, FPS + frame time, Graph), and did the game ignore the D-pad and buttons while the menu was up? Circle: did the menu close and the game answer the pad again? Hold Home 1 s: did Home come (the launcher) with A kept open behind it, and Cross on A bring A back where it was, still moving? Close title, then Keep playing: back to the game? Then Close title, Close title: the launcher back, and the next title started with the level you chose?
+home-menu | kms | 900 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_device.sh sudo --preserve-env=ARIEL_AUDIO_DEVICE ./shell/ariel_launcher --seconds 60 | Start title A. Press Home (short): did the menu open over A (A's name at the top; on the left Game, HUD and, when A has them, Performance and Patches; Resume focused over Close game; the game dimmed behind and still moving, the HUD dimmed under the veil)? R1 until HUD: on its first row, Performance HUD: FPS + frame time, did Left / Right change the HUD at once (Off, FPS, FPS + frame time, Graph), and did the game ignore the D-pad and buttons while the menu was up? Circle: did the focus go to HUD on the left, the menu still open? Circle again: did the menu close and the game answer the pad again? Hold Home 1 s: did Home come (the launcher) with A kept open behind it, and Cross on A bring A back where it was, still moving? Home, Close game, then Keep playing: back to the game? Then Home, Close game, Close game: the launcher back, and the next title started with the level you chose?
 # sdk/PROPOSAL-home-with-title-open.md step 2 (2026-11-18): Home held over a title goes to the
 # launcher's Home with the title kept open: the launcher sets the status page's hold, the title's
 # flip worker stands aside (its flips on the vblank clock) and answers, then the launcher modesets
 # its own picture (the owner's commit on a CRTC leased to a live title: NOT measured before). The
 # give back: the overlay on again (one commit), the hold cleared, the title's modeset of its latest
 # buffer. --auto-home-open T: Home held from T s, 5 s on Home (on it, step 2b: the Home menu over
-# Home at 1 s, dismissed at 2 s; the Close title question of Options on the open title at 3 s,
+# Home at 1 s, dismissed at 2 s; the Close game question of Options on the open title at 3 s,
 # dismissed at 4 s; the launcher's overlay riding on its flips), the title resumed, 5 s later the
-# Home menu and Close title through it. Printed: "[home] hold N answered in X ms", "[home] ...
+# Home menu and Close game through it. Printed: "[home] hold N answered in X ms", "[home] ...
 # resumed: the screen given back in X ms"; the title's "[videoout] the screen: held by the
 # system", "given back after N ms", "back after ... the modeset N ms"; its summary "held by the
 # system 1 time(s)". The title's result is not judged (printed); the launcher's exit code still
@@ -167,9 +167,9 @@ home-open-load | kms | 180 | ARIEL_AUDIO_DEVICE=0,3 bash ./shell/with_audio_devi
 #   title-exit         Cube5 twice: each run "exit 0" with the cube's own frame checks passing on
 #                      the lease, the launcher's scanout check after each return
 #   title-crash        Cube30 sent SIGSEGV after 3 s: "signal 11", the launcher back
-#   title-hang         Cube30 sent SIGSTOP after 3 s, Home held from 3 s: the Home menu at 4 s
-#                      over the stopped title, Close title through it at 6.5 s (the lease
-#                      revoked, SIGTERM), SIGKILL at 8.5 s: "signal 9", the launcher back
+#   title-hang         Cube30 sent SIGSTOP after 3 s, Home pressed at 3 s: the Home menu at about 3.3 s
+#                      over the stopped title, Close game through it at about 6.8 s (the lease
+#                      revoked, SIGTERM), SIGKILL at about 8.8 s: "signal 9", the launcher back
 #   title-no-modeset   the control: the crash case without the launcher's modeset; the scanout
 #                      check after the return must see the launcher's buffer missing
 title-exit         | kms | 90 | sudo ./shell/ariel_launcher --no-games --titles shell/titles-test.conf --auto Cube5 --auto-count 2 | The launcher, then the spinning cube for about 5 s, the launcher again, the cube again, the launcher again; no console text in between?
@@ -207,3 +207,25 @@ picture-up     | kms | 60 | sudo ./shell/ariel_launcher --no-games --size 1280x5
 picture-down   | kms | 60 | sudo ./shell/ariel_launcher --no-games --size 3840x1620 --seconds 20 | Does the picture fill the whole screen, steady, with no black bars, flicker or torn lines?
 picture-title  | kms | 90 | sudo ./shell/ariel_launcher --no-games --size 1280x540 --titles shell/titles-test.conf --auto Cube5 --auto-count 2 | The launcher, the cube for about 5 s, twice: did the launcher fill the whole screen again each time?
 picture-screen | kms | 200 | sudo ./shell/ariel_launcher --no-games --seconds 40 | On a 4K, 1440p or 720p screen: did the launcher fill the screen with its usual proportions; after starting Cube, was it right on return; and was the Home menu over it in place and readable?
+
+# DESIGN/package-installer.md (2026-12-29): the Package Installer's notifications, a drive's banner, a PS4 game. For the author, with
+# the pad, one case at a time, the default library. Needed: a USB drive with a small package that is not installed yet, in its root.
+# Objective: exit 0 and no "[error]" line. In every case a failure is: a notification twice or not at all, one with a wrong
+# picture or a cut end, or a screen that stops while a drive is read.
+#   pkg-drive       expected: one banner, "N packages on USB drive 1" with the page's path under it; when the drive has games too, "N games
+#                   and N packages on USB drive 1" in one sentence. Failure: two banners for one plug, or a wrong number
+#   pkg-install     expected: the question first, the row's bar moving, then the game's name, its picture and "Installed on <location>"; the
+#                   same in the bell's panel. Failure: the box or an empty square in place of the picture once the game is in the Library
+#   pkg-cancel      expected: "Installation cancelled: nothing was kept", the row back to its size. Failure: the game in the Library
+#   pkg-pulled      the drive is pulled out during the installation. Expected: the warning triangle and "Not installed: USB drive 1 was
+#                   removed" (or a read error, with its number). Failure: no end told, or the queue stuck
+#   pkg-over-title  a title started while an installation runs. Expected: it pauses while the game runs, goes on when the game is closed, and its
+#                   end is told once. Failure: the title does not start, or the installation stays paused or starts from zero
+#   pkg-ps4         needs a PS4 game installed. Expected: Play dim and never focused, "Ariel cannot run PS4 games yet."; from Home, one
+#                   notification with the same sentence. Failure: the launch screen opens
+pkg-drive      | kms | 900 | sudo ./shell/ariel_launcher --seconds 90 | On Home, plug in the USB drive with packages: one banner only, with the right number of packages (and of games, if it has any)? Pull it out and plug it in again: one banner again?
+pkg-install    | kms | 1800 | sudo ./shell/ariel_launcher --seconds 300 | Settings > Debug Settings > Game > Package Installer: install the small package. Did it ask first, did the bar move, and did the end come once with the game's name, its picture and where it was installed? Is it the same in the bell's panel, and is the game in the Library?
+pkg-cancel     | kms | 900 | sudo ./shell/ariel_launcher --seconds 180 | Start an installation and cancel it in the middle: one notification that says nothing was kept, the row back to its size, and no game in the Library?
+pkg-pulled     | kms | 900 | sudo ./shell/ariel_launcher --seconds 180 | Start an installation and pull the USB drive out in the middle: one notification with the warning triangle and a reason that fits, and the launcher still answering?
+pkg-over-title | kms | 1800 | sudo ./shell/ariel_launcher --seconds 300 | Start an installation, then a game you already have; play a minute and close it: did the game run as usual, did the installation go on from where it was once the game was closed, and was its end told once?
+pkg-ps4        | kms | 900 | sudo ./shell/ariel_launcher --seconds 120 | With a PS4 game installed: on its page, is Play dim and never focused, with "Ariel cannot run PS4 games yet." over it? On Home, does the line under its name say it too, and does the bottom button only show that notification?

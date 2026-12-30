@@ -110,7 +110,7 @@ static bool menu_holds_pad(unsigned ctl)
 	const uint32_t none = 0;
 	bool ok = frame(&m, &ti, (struct ho_in){ .home = true, .ctl = ctl }, &none, 1, &t).busy;
 	const struct ho_out d = press(&m, &ti, (struct ho_in){ .ctl = ctl }, ARIEL_PAD_BUTTON_DOWN, &t);
-	ok &= d.ev == HM_EV_FOCUS && d.busy && m.focus == HM_ROW_HUD;
+	ok &= d.ev == HM_EV_FOCUS && d.busy && m.focus == HM_ROW_CLOSE;
 	const struct ho_out c = press(&m, &ti, (struct ho_in){ .ctl = ctl }, ARIEL_PAD_BUTTON_CIRCLE, &t);
 	ok &= c.ev == HM_EV_DISMISS && c.busy;          /* the closing frame too: its Circle is not Home's Back */
 	ok &= !frame(&m, &ti, (struct ho_in){ .ctl = ctl }, &none, 1, &t).busy;
@@ -223,10 +223,10 @@ static void session(void)
 	{       /* a press and its release inside one frame: both states seen */
 		home_on_home(&m, t);
 		frame(&m, &ti, (struct ho_in){ .home = true }, NULL, 0, &t);
-		const uint32_t two[] = { ARIEL_PAD_BUTTON_DOWN, 0, ARIEL_PAD_BUTTON_DOWN, 0 };
+		const uint32_t two[] = { ARIEL_PAD_BUTTON_LEFT, 0, ARIEL_PAD_BUTTON_DOWN, 0 };
 		frame(&m, &ti, (struct ho_in){ 0 }, two, 4, &t);
-		expect(m.focus == HM_ROW_HUD_OPACITY, "two presses inside one frame: each counted (Resume -> HUD -> HUD "
-		       "opacity)");
+		expect(m.rail && m.group == HM_GROUP_HUD, "two presses inside one frame: each counted (Resume -> the rail "
+		       "-> HUD)");
 	}
 	{       /* the notice holds the pad */
 		home_on_home(&m, t);

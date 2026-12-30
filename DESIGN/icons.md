@@ -45,7 +45,7 @@ The banner's type icons (the "banner's ... type" rows below) mark the **system's
 | bell | `shell/launcher/icons.h:176` | the notification bell beside the power button (`home.h` `bell_draw` in `notif_list_draw.h`; over a title `home_menu_draw.h` `hmd_bell`, sampled there on the CPU) |
 | star | `shell/launcher/icons.h:186` (`home.html` STAR_LINE :1434) | none in C yet (prototype: the title page's Favorite button) |
 | star-filled | `shell/launcher/icons.h:187` (`home.html` STAR :1264) | none in C yet (prototype: a favourite's card and facts) |
-| warning | `shell/launcher/icons.h:190` (`home.html` WG_WARN :1950, 2.2 there) | none in C yet (prototype: the WGP map's uneven note) |
+| warning | `shell/launcher/icons.h:190` (`home.html` WG_WARN :1950, 2.2 there) | the banner of an installation that failed (DESIGN/package-installer.md); the prototype: the WGP map's uneven note |
 | check | `shell/launcher/icons.h:197` (`home.html` CHECK :3642) | none in C yet (prototype: First run's done steps) |
 | home | `shell/launcher/icons.h:201` (`home.html` HOMEG :3209, 3 in the `.gb` prompt) | the banner's Home cue (on since step 5) |
 | chevron-down | `shell/launcher/icons.h:208` (`home.html` :777) | none in C yet (prototype: the Library's sort pill) |

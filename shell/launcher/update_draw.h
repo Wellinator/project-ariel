@@ -26,7 +26,8 @@ static inline void upp_rows_draw(struct layers *L, const struct ui_font *f, cons
 		snprintf(q, sizeof q, "Install the new version?");
 	ui_text(&L->over, f, UI_TITLE, ox + S(SET_ROWS_X + SET_ROW_PAD_X),
 	        S(ui_baseline(f, UI_TITLE, SET_ROWS_Y + SET_SQ_PAD_TOP)), u->ask ? q : UPP_LABEL, ink);
-	for (unsigned i = 0; i < n; i++) {
+	for (unsigned j = 0; j < n; j++) {
+		const unsigned i = set_row_last(j, n, u->sel);
 		const bool on = i == u->sel, off = !u->ask && w[i].off, fill = on && !off;
 		set_row_draw(L, f, g, h, ox, set_list_row_y(i, 0), on, fill ? focus : rest, focus,
 		             u->ask ? (i ? UPP_INSTALL : UPP_NOT_NOW) : w[i].label, u->ask ? "" : w[i].value,

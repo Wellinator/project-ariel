@@ -72,6 +72,7 @@
  *      launcher's drawing (nb_scene, the GPU's
  *      reference) and the HUD thread's (nb8_render); over white and the ground the two within SH_AGREE (1/255) outside
  *      the card (controls: NB_CTL_SHADOW_STEPS on both, the 8 stepped layers; the HUD thread's alone stepped)
+ *  17. the Package Installer's ends over a title: another game's picture out of the library, the failure's triangle
  *
  * --png DIR writes the banner over a stand-in title picture with the HUD at level 3 at each of its four corners
  * (banner-hud-<corner>-1920.png) and the Home menu open over both (banner-menu-1920.png), the top right at
@@ -751,6 +752,41 @@ static bool check11(char *why, size_t n)
 	return one && px == (unsigned)tpx && !icon_bad && opaque > 1000u && !scr_bad && !whole && sys;
 }
 
+/* 17. the Package Installer's ends over a title: another game's picture out of the library, the failure's triangle */
+static bool check17(char *why, size_t n)
+{
+	unsigned px = 0, ink = 0, bad[2] = { 0, 0 }, mark[2] = { 0, 0 };
+	for (unsigned k = 0; k < 2; k++) {
+		if (!world(1920, 1080, HUD_TIMES, HUDS_DEFAULT, HUD_TOP_LEFT, 0))
+			return snprintf(why, n, "no world"), false;
+		W.titles = tt;
+		W.nt = 1;
+		title_on(true, false);
+		run_ms(20, true);
+		const uint32_t id = notif_post(&W.s, NOTIF_T_COPIES, NOTIF_RESULT, 0, k ? NULL : tt[0].id, "Astro Bot", k ? "Not installed: a read or write error (io 5)"
+		                               : "Installed on the internal SSD", W.now);
+		notif_mark(&W.s, id, k ? NOTIF_M_WARN : NOTIF_M_ICON);
+		W.gen++;
+		run_ms(400, true);
+		mark[k] = W.t.b.mark;
+		ref_layer(NULL, NULL, true, 2048, 0, NULL, W.now);
+		bad[k] = screen_bad(false);
+		if (!k) {
+			px = live.nb_icon.px;
+			continue;
+		}
+		static uint32_t pic0[NB8_PIC_W * NB8_PIC_H];
+		struct nb_box bn = W.t.b;
+		int pw, ph, pw0, ph0;
+		bn.mark = NB_MARK_NONE;
+		if (nb8_render(pic, &pw, &ph, &W.t.b, NULL, &uf, TH, W.h) && nb8_render(pic0, &pw0, &ph0, &bn, NULL, &uf, TH, W.h))
+			for (int i = 0; i < pw * ph; i++)
+				ink += pic[i] != pic0[i];
+	}
+	snprintf(why, n, "installed: mark %u, its picture %u px, %u pixels wrong; failed: mark %u, %u ink pixels, %u wrong", mark[0], px, bad[0], mark[1], ink, bad[1]);
+	return mark[0] == NB_MARK_CARD && px == 64u && mark[1] == NB_MARK_WARN && ink >= 40u && !bad[0] && !bad[1];
+}
+
 /* 12. the loop hands the banner over once per change */
 static bool check12(char *why, size_t n)
 {
@@ -1255,6 +1291,9 @@ int main(int argc, char **argv)
 	ok = check16(0, why, sizeof why);
 	snprintf(what, sizeof what, "16. the shadow smooth on both drawings, never darker outward, the two alike: %s", why);
 	expect(ok, what);
+	ok = check17(why, sizeof why);
+	snprintf(what, sizeof what, "17. a package's end over a title: the installed game's picture, a failure's triangle: %s", why);
+	expect(ok, what);
 
 	printf("== controls (each check must fail)\n");
 #define CONTROL(call, name) do { const bool c_ = (call); printf("        %s: %s\n", name, why); \
@@ -1288,6 +1327,8 @@ int main(int argc, char **argv)
 	CONTROL(check15(true, why, sizeof why), "the house drawn alone: the cue's box outside it the plate's");
 	nb_ctl = NB_CTL_SHADOW_STEPS;
 	CONTROL(check16(0, why, sizeof why), "the 8 stepped layers on both drawings (NB_CTL_SHADOW_STEPS)");
+	nb_ctl = NB_CTL_WARN_BLIND;
+	CONTROL(check17(why, sizeof why), "a failure under its type's icon (NB_CTL_WARN_BLIND)");
 	nb_ctl = 0;
 	CONTROL(check16(NB_CTL_SHADOW_STEPS, why, sizeof why), "the HUD thread's drawing alone stepped (NB_CTL_SHADOW_STEPS)");
 	if (png_dir) {

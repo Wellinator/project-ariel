@@ -127,7 +127,8 @@ static inline void about_list_draw(struct layers *L, const struct ui_font *f, co
 	ui_text(&L->over, f, UI_TITLE, ox + S(SET_ROWS_X + SET_ROW_PAD_X),
 	        S(ui_baseline(f, UI_TITLE, SET_ROWS_Y + SET_SQ_PAD_TOP - scroll)), people ? ABOUT_BY_LABEL : ABOUT_OSS_LABEL,
 	        ink);
-	for (unsigned i = 0; i < n; i++) {
+	for (unsigned j = 0; j < n; j++) {
+		const unsigned i = set_row_last(j, n, sel);
 		const bool on = i == sel;
 		set_row_draw(L, f, g, h, ox, set_list_row_y(i, scroll), on, on ? focus : rest, focus,
 		             people ? d->contrib[i].name : d->proj[i].name,

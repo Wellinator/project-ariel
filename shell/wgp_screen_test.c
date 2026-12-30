@@ -400,14 +400,14 @@ static float INK[4], GROUND[4], FOCUS[4], DIM[4];
 static bool check1(unsigned ctl, char *why, size_t n)
 {
 	static const char *const want[SET_CATS] = { "Display", "Sound", "Controllers", "Performance", "Notifications",
-		                                     "System", "Storage", "Advanced", "Power" };
+		                                     "System", "Storage", "Advanced", "Debug Settings", "Power" };
 	scn(SC_VALIDATED, ctl);
 	for (unsigned c = 0; c < SET_CATS; c++)
 		if (c >= S.ncat || strcmp(S.cat[c].name, want[c])) {
 			snprintf(why, n, "category %u is \"%s\"", c, c < S.ncat ? S.cat[c].name : "-");
 			return false;
 		}
-	if (S.adv_cat != 7 || S.power_cat != 8 || S.cat[7].n != 3 || strcmp(S.cat[7].row[0].label, "WGP map") ||
+	if (S.adv_cat != 7 || S.power_cat != 9 || S.cat[7].n != 3 || strcmp(S.cat[7].row[0].label, "WGP map") ||
 	    strcmp(S.cat[7].row[1].label, "GPU clock") || strcmp(S.cat[7].row[2].label, "Temperature limit")) {
 		snprintf(why, n, "Advanced at %u, Power at %u, %u rows", S.adv_cat, S.power_cat, S.cat[7].n);
 		return false;

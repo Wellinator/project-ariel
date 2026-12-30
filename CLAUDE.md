@@ -59,8 +59,9 @@ unmodified (Ariel's own loader and libraries, no conversion).
     the package track (installing packages, opened 2026-12-28) works in `D:\BC-250\Project Ariel-pkg` on
     `track/pkg` (hand-off `next_prompt-pkg.md` there).
     The USB update track (the system updated by file, with no network, opened 2026-12-28) works in
-    `D:\BC-250\Project Ariel-usb-update` on `track/usb-update` (hand-off `next_prompt-usb-update.md` there); its screen, the UI track's work (opened 2026-12-29), in
-    `D:\BC-250\Project Ariel-usb-update-ui` on `track/usb-update-ui` (hand-off `next_prompt-usb-update-ui.md` there).
+    `D:\BC-250\Project Ariel-usb-update` on `track/usb-update` (hand-off `next_prompt-usb-update.md` there); its screen is
+    done on the UI track (the author, 2026-12-29; the folder `D:\BC-250\Project Ariel-usb-update-ui`, `track/usb-update-ui`, opened for it that day, is not used).
+    **All graphical interface work, of any track, is done and reviewed on the UI track** (the author, 2026-12-29); each track keeps its logic.
     The release build track (GitHub's build faster and smaller, opened 2026-12-29) works in
     `D:\BC-250\Project Ariel-release-build` on `track/release-build` (hand-off `next_prompt-release-build.md` there).
     The frame generation track (an investigation up to a proposal, no product code before its approval, opened 2026-12-29) works in

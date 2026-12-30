@@ -320,12 +320,11 @@ it showed last and checks the scanout, and prints the time from the title's end 
   thread draws the menu (`home_menu_draw`, canvas 8-bit mode) into a full-screen layer in system
   memory and writes it into the shown buffer, the HUD composed under it (menu + HUD x (1 - menu
   alpha)), on every HUD drawing while the menu is up; closing draws the layer once more,
-  transparent. Close title after its question calls `title_close()`; the HUD level chosen is kept
-  for the next titles. `--auto-home` presses Home, then presses Down to Close title, Cross, Down,
-  Cross (Close title); since 2026-12-19 the Downs are counted from the rows that exist
-  (`home_menu.h` `hm_rows_between`: six with the frame-rate cap row, five without), 0.25 s apart,
-  then the rest 0.5 s apart (before, two fixed Downs, which stopped reaching Close title once the
-  HUD rows came). Printed: `[menu] opened / HUD level / asks / Close title at T s`,
+  transparent. Close game after its question calls `title_close()`; the HUD level chosen is kept
+  for the next titles. `--auto-home` presses Home, then presses Down (0.5 s after the opening), Cross
+  (2.5 s: the question), Down (3.0 s) and Cross (3.5 s: Close game). One Down is enough whatever rows exist:
+  Close game is the other row of the Game group, where the menu opens (2026-12-29; `auto_menu` in `launcher.c`,
+  a static assertion on the order). Printed: `[menu] opened / HUD level / asks / Close title at T s`,
   `[hud] the Home menu drawn N times, the longest drawing and writing of the screen X ms`.
   `hud_test`: six steps over a 1920 x 1080 stand-in screen, every pixel against the menu drawn
   alone with the ring's HUD under it (composition computed in doubles); controls: the HUD copied
@@ -1178,12 +1177,10 @@ its contract live in `.impeccable/surfaces/`.
   with the title still open (its card leads the row, "Open"; confirm or a Home press resumes
   it; another title waits until it is closed); the title is closed from the menu after a
   question, Keep playing focused. The menu is Settings' three columns over the title (the
-  author's choice of three structures): This title (Resume focused, Go to Home, Settings,
-  Close title), Sound (the volume, the output), Controller (the pad, the Home button), Power
-  (illustrative). The launcher does none of this yet: it cannot draw over a title, and
-  holding Home ends the title; every panel says so ("Illustrative: no system overlay yet").
+  author's choice of three structures); since 2026-12-29 the prototype has the groups the launcher
+  draws ("The Home menu's groups" below): Game, Performance, HUD, Patches.
   The running screen now stands in with the title's art, drifting slowly. Hooks:
-  `?run=1&hmenu=1` (`hplay`, `hcat`, `hrow`, `hzone=rail`, `hask=1|switch|logout&hsel`, `hadj=1`; the hook logs the first user in),
+  `?run=1&hmenu=1` (`hcat`, `hrow`, `hzone=rail`, `hask=1&hsel`, `hlite=1` no frame rate cap; `tune=16` for patches; the hook logs the first user in),
   `?run=1&hhome=1`.
 - A title's message dialog (D1, 2026-11-15; `DESIGN.md`, "Message dialog"): libSceMsgDialog's
   user message over the running title, under the Home menu, in the column at x 96; illustrative
@@ -2361,7 +2358,8 @@ step (1b).
 
 The stand-in in `launcher/home_menu_draw.h` (the UI track's file; `DESIGN.md` "Home menu") is replaced by the
 prototype's `.hmenu` (`design/home.html ?run=1&hmenu=1`, `hmLayout()`). The rules, the HUD's thread and the
-overlay are the system track's and do not change. The menu is still drawn on the CPU (`launcher/canvas.h`), into
+overlay are the system track's and do not change. The head, the rail and the panel's source line below are
+2026-11-19's: "The Home menu's groups" (2026-12-29) has what is drawn now. The menu is still drawn on the CPU (`launcher/canvas.h`), into
 the overlay plane over the title's own picture: the title keeps running under the veil.
 
 - **The layout**: Settings' three columns at Settings' own sizes. The `SET_*` constants moved from
@@ -3514,7 +3512,7 @@ and resume it").
   stopped, as the prototype keeps them), Home's card chip "Paused". During play the launcher draws neither (the title
   is on the screen; the Home menu over it is the HUD thread's): they are seen on Home with the title kept open. A
   paused delete says it on its line and has no chip (none for a delete in step 2). **The Home menu has no storage line**
-  in DESIGN.md or the prototype (`HM`: This title, Sound, Controller, User, Power): none is drawn. Settings > Storage's
+  in DESIGN.md or the prototype (`HM`: Game, Performance, HUD, Patches): none is drawn. Settings > Storage's
   preview note "Paused while playing." (`slPreview`) belongs to the next step's Settings > Storage work.
 - **Cancel while paused** (the page on Home with a title kept open): the cancel's SIGTERM comes with SIGCONT, so the
   helper runs to remove its staging folder while the title stays open (a decision DESIGN.md does not fix: the user asked
@@ -4610,7 +4608,8 @@ row, so the primary menus do not grow). The rules in `DESIGN/screens.md` "The no
   not drawn under it. No motion there (the menu has none yet).
 - **pad_ctl** (`pad_ctl.h`): the bar's `focus=4 item="Notifications"` on the bell (the power button keeps 3); the
   layers `notif-list|notif-open|notif-options|notif-delete-all` while the panel is open, with the focused row and its
-  name; over a title `menu=menu:bell` and `menu=notif-<list|open|options|delete-all>:<focus>`.
+  name; over a title `menu=menu:bell`, `menu=rail:<group>` (the focus on a group's name:
+  `game`, `performance`, `hud`, `patches`; 2026-12-29) and `menu=notif-<list|open|options|delete-all>:<focus>`.
 
 Check: `notif_list_test` (run from the repository root), 15 checks with 15 controls, rc 0 (the list in its header):
 Do Not Disturb, newest first, the focus by id, Square deletes one, a deleted pop-up ends, Delete All asks first,
@@ -4744,10 +4743,35 @@ closes the page's screen, and that turn's input does nothing. In the Home menu a
 the loss was found, or pressed in that turn, is pressed again to count: it was meant for the old focus. On the page a change always counts
 from the next start, also for a patch that the Home menu can change at once.
 
-`patches_test` (from `shell/`): 20 checks, 20 controls; `--png DIR` writes the Home menu's previews.
+`patches_test` (from `shell/`): 30 checks, 31 controls; `--png DIR` writes the Home menu's previews.
 `make -C shell check-patches-tune`: the screen over the real functions, option file and choices' file, 10 controls. Its
 launcher hooks (the page's look, the pop-ups) are only compiled, not judged by a test. Not run on the board:
 the stick's speed and the drawing's cost over a running title.
+
+### The Home menu's groups (2026-12-29, the look approved by the author)
+
+The rows of the Home menu over a title stand in groups, named in the rail: Game (Resume, Close game), Performance (the
+frame rate cap), HUD (level, opacity, size, position), Patches. A group with no row is not there. The look is
+`DESIGN/overlays.md` "Home menu"; the prototype's own menu (`design/home.html`) is the approved one.
+
+- **The rules** (`launcher/home_menu.h`): `group`, `rail` (the focus on the group's name), `HM_GROUP_OF`, `hm_group_on`.
+  Every opening is on Resume in Game. With one category of patches they are the Patches group's rows; with more, each
+  category is a row (`patches.h` `patch_view.g`) that opens the Patches screen on its first patch; Circle there goes to
+  the categories, then to the menu. `hm_shoulder`: L1 / R1 to the group before / after, as the launcher's sections; both
+  of the launcher's paths hand every pad state over whole (`launcher.c` `menu_pad`, `nav.seen`). The launcher has no keyboard input.
+- **The drawing** (`launcher/home_menu_draw.h`): the title's name in Headline at (276, 46), cut 24 px before the bell; the
+  rail's fill quiet or focused; the rows' glass at 70 % while the focus is in the rail; the bell's text in the panel in
+  every group. No source line in any panel. `patch_view.headed`: the heading "Patches" and its room, on the Patches
+  screens only, so the one category's rows start at the column's top and scroll from there (`pt_row_y`, `pt_window`).
+  The veil is 80 % (`HMD_VEIL`), a resting row has a 1 px edge, a list's focused row is drawn last (its ring whole), the
+  question cuts the name alone (`hmd_question`), the words say "game" (the critique of 2026-12-29, the author's choice).
+  `patches.h` says "title" on the page and "game" here (`from_page`). L1 / R1 have no hint: no launcher screen draws one.
+  A still menu asks for no drawing (`home_menu_draw` returns 0).
+- **Pad control**: `menu=rail:<group>` while the focus is in the rail, `menu=menu:<row>` in the rows.
+- **Checks**: `menu_test` (the head, the rail's three states, the hints, no source line, the edges and the veil, the ring,
+  the question, L1 / R1, every string drawn; the prototype measured again,
+  `design/measure/hmenu-1920.txt`) and `patches_test` (the categories' rows, one category's rows, the panels,
+  a category opened on its first patch, the three lists' edges and ring, the strings), a control each. Not judged: the board.
 
 ### The Package Installer's list (2026-12-29, `sdk/PROPOSAL-pkg-install.md` 4A, `sdk/CONTRACT-package-installer.md`)
 
@@ -4839,7 +4863,7 @@ PC's kernel has no exFAT; the serial's place was compared once with `blkid` on a
 
 ### The Package Installer in the launcher (2026-12-29, `sdk/CONTRACT-package-installer.md` sections 5, 6 and 9)
 
-`launcher/pkg_wire.h`: the list, the queue and the location as one thing that `launcher.c` turns and the page asks. No drawing and no input: no page calls it yet. Its first
+`launcher/pkg_wire.h`: the list, the queue and the location as one thing that `launcher.c` turns and the page asks. No drawing and no input: the page is `launcher/pkg_draw.h`, below. Its first
 comment says when each call is made.
 
 - **Opened** with the default library alone, after `slow_open`. Without it (`--games`, `--no-games`) every call does nothing.
@@ -4852,7 +4876,28 @@ comment says when each call is made.
 - **The internal SSD:** an install there is a guarded run (`launcher/ssd_guard.h`), as a delete, because `ext1-write` takes the SSD off at both ends of it. Its readers go first, and for the whole install, minutes, the
   library is not read again, the SSD's pictures and sizes wait, and a title kept there does not start: it says why.
 - **A title starts:** the list's memory is given back and its jobs end; none begins until the title is over, with Home in front too. The run is paused and goes on as a copy. The sources still follow the mounts.
-- **An end** is told once by a notification, of a copy's kind, in the contract's words. A long name is cut, never the words after it.
+- **An end** is told once by a notification (`pkg_screen.h` `pks_note_end`, below); this file's own line, in the contract's words, goes to the log. A long name is cut, never the words after it.
 
 `pkg_wire_test`: 15 tests, 26 controls, no child, job or descriptor left after each, on a stand-in of `ariel_copy` (the test itself). Its texts are looked for in the contract's file, and the order of the calls in
 `launcher.c`'s text. Not judged: `launcher.c`'s loop itself (it needs the screen), the board.
+
+### The Package Installer's screens (2026-12-29, `DESIGN/package-installer.md`)
+
+`launcher/pkg_screen.h` holds the words and the rules, `launcher/pkg_draw.h` the drawing, `launcher/pkg_shapes.h` its baked shapes. The state comes from `pkg_wire.h`, above, and is only read.
+
+- **Notifications:** `pks_note_end` makes a job's end and `pks_note_post` posts it with its mark (`launcher/notify.h` `enum notif_mark`: the type's icon, the warning triangle, the game's picture, a drive's count
+  first). No file is read for the picture: the end of an installation waits up to 3 s for the library's own read (`launcher.c` `PKG_TOLD_NS`).
+- **A drive plugged in:** `launcher/usb_sign.h` `usb_sign_turn_packs` holds a drive's result until its packages are counted, 5 s of the system screens' turns at most (`USB_PACKS_NS`), so that one banner says both.
+- **A title that cannot run:** `launcher/home.h` `title_cannot_run`, true for a library entry whose package is a PS4 one (`launcher/title_exe.h` `title_is_ps4`). `launcher.c` `play_refused` asks it first, for every
+  way to start. A PS4 game not recognised would open the launch screen and end there with `title_image.h`'s notice; a PS5 game taken for one could not be started at all.
+- **Previews:** `--dump-note NAME` with `--dump` (`launcher/pkg_sample.h`, invented packages) draws one of those notifications, or `list`, all of them in the bell's panel.
+
+| Check | What it covers | Result |
+|---|---|---|
+| `pkg_screen_test` | words, rules, the notes and their marks, random states and inputs | 54 checks, 54 controls |
+| `pkg_draw_test` | the page's drawing: cuts, fades, bars, pictures, signature | 28 checks, 28 controls |
+| `usb_sign_test` 8, 9 | one banner for a drive, and the longest wait | 11 checks, 12 controls in all |
+| `notif_draw_test` 15, `notif_live_test` 17, `notif_list_test` 18 | the marks in the launcher's banner, over a title, and in the bell's panel | all pass |
+| `ui_layout_test` 34c | a PS4 game's page: Play, the focus, the reason, the facts | 3 controls, of 132 in all |
+
+Not judged: the board (`tests/plans/shell-kms.tests`, the `pkg-` cases).

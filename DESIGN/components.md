@@ -78,7 +78,8 @@ a title), so there the banner is always at the top right, whatever the HUD's cor
   the Library's art, the title's Settings > Storage card in the atlas drawn scaled to 64 px (no
   new loading path); a title with no icon, or one the library does not hold, an empty square in
   the `line` colour with a 6 px corner (no invented art). The system's notifications alone carry
-  the type icon (DESIGN/icons.md; 24 px centred in the column; ink, never mint).
+  the type icon (DESIGN/icons.md; 24 px centred in the column; ink, never mint). A failure can carry
+  the warning triangle in its place (DESIGN/package-installer.md "Notifications").
 - **Content:** the source line in Label, tide-dim: a title's name, else the post's own title
   line (`n->title`), else its id (the library does not hold it); the system's: its title line,
   else the type's name (Ariel's choice: the capture shows only a game's). No source line when it
@@ -183,7 +184,7 @@ reverts too. While the list is open, the panel shows the focused mode as the fir
   clock, no input device (the author, 2026-11-18: the time alone, with or without a pad). The avatar is a 40 px circle inside the pill's left end, 4 px clear of its
   edge, so the pill keeps the tabs' 48 px height (U7a; the author chose avatar and name in the
   pill, 2026-11-15; the PS5 shows the user's avatar at Home's corner, recalled, no source read).
-  With nobody logged in (Who is playing, the first run) the pill holds the clock alone. The Home menu's pill is the same. On the title page
+  With nobody logged in (Who is playing, the first run) the pill holds the clock alone. On the title page
   the tabs give way to a crumb ("< Library") in dim Body type.
   The launcher draws the bar (step (b), `shell/launcher/home.h` `bar_draw`, `pill.h`): the tabs
   with the section's tab current and the status pill with the clock alone ("21:40", with or
@@ -207,8 +208,7 @@ reverts too. While the list is open, the panel shows the focused mode as the fir
   nothing on screen says "up"), and down from it comes back to the tab it came from. Neither
   the step from Settings' tab to the right nor up from a tab is taken by a held direction's
   repeat: a held up from the content stops on the tab, a fresh press goes on. All Ariel's: no
-  source read for the PS5's top bar (the PS5 keeps power in its Control Center, recalled; here
-  the Home menu's Power rail is the console's own path while a title runs).
+  source read for the PS5's top bar (the PS5 keeps power in its Control Center, recalled).
 - **USB drive being read** (the author's design, 2026-12-19): while any USB drive is being read
   (seen, mounting or scanning), the status pill holds a 24 px USB icon in ink (a stick: its
   connector and body, stroked 2 px; drawn for Ariel, no file copied) and an 8 px dot 4 px right

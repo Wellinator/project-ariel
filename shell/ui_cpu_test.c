@@ -180,9 +180,10 @@ int main(void)
 	 * copy's pills one pixel right of it (launcher/copy_shapes.h: 20 + 20 + 29 x 4 and a pixel after each, 162 px), the
 	 * status pill's USB sign one pixel right of them (launcher/usb_sign.h: 24 + 8 and a pixel after each, 34 px), the
 	 * icon set one pixel right of it (launcher/icons.h: 11 icons of 24 and a pixel after each, 275 px), the banner's
-	 * shadow one pixel right of it (launcher/shadow.h: 2 k + 1 = 297 px, k = 2 e, e 74 at 1080 lines) */
+	 * shadow one pixel right of it (launcher/shadow.h: 2 k + 1 = 297 px, k = 2 e, e 74 at 1080 lines), the Package
+	 * Installer's shapes and pictures one pixel right of it (launcher/pkg_shapes.h: nine squares of 72 and a pixel between, 656 px) */
 	CHECK(!lib_atlas_build(&at, &gm, NULL, 0) &&
-	              at.w == 3 * 404 + boot_box_for(1080).w + 1 + 162 + 1 + 34 + 1 + 275 + 1 + 297 &&
+	              at.w == 3 * 404 + boot_box_for(1080).w + 1 + 162 + 1 + 34 + 1 + 275 + 1 + 297 + 1 + 656 && pkx_w(1080) == 656 &&
 	              cs_row_w(1080) == 162 && usb_row_w(1080) == 34 && icon_row_w(1080) == 275 && nb_sh_side(1080) == 297 &&
 	              at.h == 404 &&
 	              at.tiles == 3,

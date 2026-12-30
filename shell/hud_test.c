@@ -1093,8 +1093,11 @@ static void menu_run(const struct ui_font *hf, const struct ui_font *uf, unsigne
 	now = shown[NPIC - 1] + 5 * MS;
 	ok[MV_UNDER] = hud_live_step(&mlive, now) && menu_screen_ok(&ring, &m, uf, HUD_TIMES, now, &bad[MV_UNDER]);
 	/* the HUD row: the level raised to the graph from the menu */
-	hm_buttons(&m, ARIEL_PAD_BUTTON_DOWN, now);
-	hm_buttons(&m, 0, now);
+	static const uint32_t to_hud[] = { ARIEL_PAD_BUTTON_LEFT, ARIEL_PAD_BUTTON_DOWN, ARIEL_PAD_BUTTON_RIGHT };  /* by the rail */
+	for (unsigned i = 0; i < 3; i++) {
+		hm_buttons(&m, to_hud[i], now);
+		hm_buttons(&m, 0, now);
+	}
 	hm_buttons(&m, ARIEL_PAD_BUTTON_RIGHT, now);
 	hm_buttons(&m, 0, now);
 	hm_publish(&m, &ring);
@@ -1103,10 +1106,9 @@ static void menu_run(const struct ui_font *hf, const struct ui_font *uf, unsigne
 	ok[MV_LEVEL] = m.hud == HUD_GRAPH && ring.hud == HUD_GRAPH && hud_live_step(&mlive, now) &&
 	               menu_screen_ok(&ring, &m, uf, HUD_GRAPH, now, &bad[MV_LEVEL]);
 	/* Close title: the question in place of the rows */
-	hm_buttons(&m, ARIEL_PAD_BUTTON_DOWN, now);
-	hm_buttons(&m, 0, now);
-	for (unsigned i = 0; i < 3; i++) {              /* past the HUD's opacity, size and position rows */
-		hm_buttons(&m, ARIEL_PAD_BUTTON_DOWN, now);
+	static const uint32_t to_close[] = { ARIEL_PAD_BUTTON_CIRCLE, ARIEL_PAD_BUTTON_UP, ARIEL_PAD_BUTTON_RIGHT, ARIEL_PAD_BUTTON_DOWN };
+	for (unsigned i = 0; i < 4; i++) {              /* the rail, Game, its second row */
+		hm_buttons(&m, to_close[i], now);
 		hm_buttons(&m, 0, now);
 	}
 	hm_buttons(&m, ARIEL_PAD_BUTTON_CROSS, now);
@@ -1165,8 +1167,8 @@ static void move_run(const struct ui_font *hf, const struct ui_font *uf, unsigne
 	m.size = 60;
 	m.corner = HUD_BOTTOM_RIGHT;
 	hm_home(&m, true, now);
-	for (unsigned i = 0; i < HM_ROW_HUD_POSITION; i++) {
-		hm_buttons(&m, ARIEL_PAD_BUTTON_DOWN, now);
+	for (unsigned i = 0; i < 6; i++) {              /* the rail, HUD, its fourth row */
+		hm_buttons(&m, i == 0 ? ARIEL_PAD_BUTTON_LEFT : i == 2 ? ARIEL_PAD_BUTTON_RIGHT : ARIEL_PAD_BUTTON_DOWN, now);
 		hm_buttons(&m, 0, now);
 	}
 	hm_buttons(&m, ARIEL_PAD_BUTTON_LEFT, now);

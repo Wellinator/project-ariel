@@ -47,7 +47,8 @@
  * bell's places (launcher/home.h, launcher/home_menu.h): NL_CTL_NO_BELL (the bell never takes the focus: past the last
  * tab the power button, up from the Home menu's first row nothing), NL_CTL_LEAVE_LOST (back from the panel leaves the
  * focus off the bell: the tab, or the menu's row); NL_CTL_SOURCE_REPEAT (a row's line never marked as repeating its
- * type's name: the opened one's type drawn under a line that is the same words, as before 2026-12-23).
+ * type's name: the opened one's type drawn under a line that is the same words, as before 2026-12-23), NL_CTL_LEAD_BLIND
+ * (a post marked NOTIF_M_LEAD drawn as any other: its title line, what was found, cut at the row's right).
  */
 #ifndef ARIEL_LAUNCHER_NOTIF_LIST_H
 #define ARIEL_LAUNCHER_NOTIF_LIST_H
@@ -75,7 +76,8 @@ enum { NL_KEY_UP = 1u << 0, NL_KEY_DOWN = 1u << 1, NL_KEY_OK = 1u << 2, NL_KEY_B
        NL_KEY_OPTIONS = 1u << 5 };
 enum { NL_CTL_FOCUS_BY_INDEX = 1u << 0, NL_CTL_SQUARE_OFF_BY_ONE = 1u << 1, NL_CTL_OPEN_NO_SEEN = 1u << 2,
        NL_CTL_ASK_SKIPPED = 1u << 3, NL_CTL_OLDEST_FIRST = 1u << 4, NL_CTL_NO_MARK = 1u << 5, NL_CTL_CUE_MENU = 1u << 6,
-       NL_CTL_NO_BELL = 1u << 7, NL_CTL_LEAVE_LOST = 1u << 8, NL_CTL_SOURCE_REPEAT = 1u << 9 };
+       NL_CTL_NO_BELL = 1u << 7, NL_CTL_LEAVE_LOST = 1u << 8, NL_CTL_SOURCE_REPEAT = 1u << 9,
+       NL_CTL_LEAD_BLIND = 1u << 10 /* a post's leading title line left at the row's right, cut */ };
 
 struct nl_ui {
 	unsigned at;            /* enum nl_at */
@@ -299,6 +301,11 @@ static inline void nl_row_of(struct nl_row *r, const struct notif *e, nl_name_fn
 	snprintf(r->line, sizeof r->line, "%s", line);
 	r->repeat = !e->source[0] && !strcmp(line, notif_type_name(e->type)) && !(ctl & NL_CTL_SOURCE_REPEAT);
 	snprintf(r->text, sizeof r->text, "%s", e->text);
+	if (e->mark == NOTIF_M_LEAD && e->title[0] && !(ctl & NL_CTL_LEAD_BLIND)) {     /* a source line is cut at the row's right */
+		snprintf(r->line, sizeof r->line, "%s", notif_type_name(e->type));
+		r->repeat = true;
+		snprintf(r->text, sizeof r->text, "%s: %.*s", e->title, (int)(sizeof r->text - sizeof e->title - 2), e->text);
+	}
 }
 
 /* The view of u over s (u itself unchanged: a copy is synced) */

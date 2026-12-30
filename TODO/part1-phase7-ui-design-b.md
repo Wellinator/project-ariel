@@ -445,6 +445,31 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part I, Phase 7: the system UI'
         needs the scene drawn to a texture and the menu on a layer above it, new GPU state (an
         offscreen test with a control, then kms). Proposed form: one frame taken when the menu
         opens, blurred once by the backdrop's passes, held while the menu is open
+  - [x] The Home menu over a title in groups (2026-12-29, commits f0eb9f8, ac45706, 05ee553, 3e1bafe): Game, Performance,
+        HUD and Patches with a rail, the title's name as the heading, L1 / R1 between groups, "game" for "title" in
+        this menu, legible over a white picture (5.26:1). Rules, look and texts: `DESIGN/overlays.md` "Home menu". The
+        design critique (impeccable, 27/40) and its fixes, then two reviews: the first and the second failed on texts
+        only, corrected. Offline only. Left:
+        - [ ] On the board, the author: `tests/plans/shell-kms.tests` `home-menu`, and a patch's choice kept after each way out
+        - [ ] A sample of the HUD in the HUD group's panel, with no veil, while it is adjusted (previews first)
+        - [ ] "Game" for "title" on the other screens
+        - [ ] The HUD's level kept after a restart (today `g_hud_level`, memory only): to be asked
+        - [ ] The focus ring's foot 3 % faded in a scrolled Patches list; a name over 127 bytes cut with no ellipsis
+  - [ ] The Package Installer's screens: Debug Settings, the installer, Installation Location (previews approved by the
+        author 2026-12-29 after their design critique; state and logic are the package track's). It lands with the Home menu
+        - [x] The page's rules and words, with a test and its controls (`shell/pkg_screen_test`)
+        - [x] The drawing in the launcher, approved on its real frames, after the design critique (`shell/pkg_draw_test`)
+        - [x] Each job's end told, the packages' count in a drive's banner, the page of a PS4 game (`DESIGN/package-installer.md`)
+        - [x] Those last ones approved by the author on their real frames, after the design critique (28/40)
+        - [x] The independent review of all of it: passed (2026-12-29), nothing that loses data, hangs or crashes
+        - [ ] From it, recorded ("Paused while a game is open" is done, the author's text): a drive pulled or swapped while its banner waits can be told all the same (`usb_sign.h`, the held result: drop it when the
+              drive's phase is not done); a cancel question whose file left the list has the next row's panel (`pks_panel`: from `ask_row`).
+              The package track's: an install does not check that its file is still the one shown, as a deletion does (`--is`):
+              done there on 2026-12-30 (1d54ffe), and its end told here (`changed`)
+        - [ ] From the critiques, left for later (the first version is closed): the bell's rows cut a failure's reason; the cancelled
+              end has the download arrow; "(io 5)" in a banner; "Interrupted at its end" does not say what to look for
+        - [ ] On the board, the author: `tests/plans/shell-kms.tests`, the `pkg-` cases
+        - [ ] Glyphs for names outside Latin-1 (a step of its own; the file's name until then)
   - [ ] A file manager module (asked by the author 2026-11-10): the user manages their saves
         and titles and copies them from external devices: USB storage and the network
         (protocols to choose). Research the PS5's model first (its storage settings and the

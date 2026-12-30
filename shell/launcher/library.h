@@ -22,7 +22,8 @@
  *                     the copy's pills (launcher/copy_shapes.h, lib_cs_xy), and right of them the
  *                     status pill's USB sign (launcher/usb_sign.h, lib_usb_xy), and right of it the
  *                     system's icon set (launcher/icons.h, lib_icon_xy), and right of it the
- *                     notification banner's shadow (launcher/shadow.h, lib_sh_xy). Below the first row,
+ *                     notification banner's shadow (launcher/shadow.h, lib_sh_xy), and right of it the Package
+ *                     Installer's shapes and pictures (launcher/pkg_shapes.h, lib_pkg_xy). Below the first row,
  *                     one slot a title (LIB_SLOT_COLS a row, lib_card_xy): its five square cards
  *                     in a row, one pixel apart: the Home's small and large (focused) cards, the
  *                     Library's grid cover and its lifted (focused) cover, the title page's icon
@@ -62,6 +63,7 @@
 #include "icons.h"
 #include "shadow.h"
 #include "page_shapes.h"
+#include "pkg_shapes.h"
 #include "pill.h"
 #include "prompt.h"
 #include "param.h"
@@ -255,6 +257,14 @@ static inline void lib_sh_xy(const struct lib_geom *g, unsigned *x, unsigned *y)
 {
 	lib_icon_xy(g, x, y);
 	*x += icon_row_w(g->lines) + 1;
+}
+
+/* The Package Installer's shapes and its packages' pictures (launcher/pkg_shapes.h): right of the shadow, one pixel apart; region k at
+ * pkx_xy() from it. */
+static inline void lib_pkg_xy(const struct lib_geom *g, unsigned *x, unsigned *y)
+{
+	lib_sh_xy(g, x, y);
+	*x += nb_sh_side(g->lines) + 1;
 }
 
 /* Inside a w x h rounded rectangle of radius r at (px8, py8), in eighths of a pixel from its corner. */
@@ -586,9 +596,9 @@ static inline int lib_atlas_build_min(struct lib_atlas *a, const struct lib_geom
 	 * right of it. The tile is checked against cs_row_h, which reads the toast's shape (copy_shapes.h CS_TOAST_L,
 	 * unused since the 2026-12-22 commit, kept in the atlas): removing the toast's shapes must change this check too. */
 	const unsigned row_w = LIB_ATLAS_COLS * g->tile + bb.w + 1 + cs_row_w(g->lines) + 1 + usb_row_w(g->lines) + 1 +
-	                       icon_row_w(g->lines) + 1 + nb_sh_side(g->lines);
+	                       icon_row_w(g->lines) + 1 + nb_sh_side(g->lines) + 1 + pkx_w(g->lines);
 	if (bb.h > g->tile || cs_row_h(g->lines) > g->tile || usb_row_h(g->lines) > g->tile ||
-	    icon_row_h(g->lines) > g->tile || nb_sh_side(g->lines) > g->tile)
+	    icon_row_h(g->lines) > g->tile || nb_sh_side(g->lines) > g->tile || pkx_h(g->lines) > g->tile)
 		return -1;
 	a->w = row_w > sw ? row_w : sw;
 	a->h = g->tile + (slots + LIB_SLOT_COLS - 1) / LIB_SLOT_COLS * (g->large + 1);
@@ -671,6 +681,9 @@ static inline int lib_atlas_build_min(struct lib_atlas *a, const struct lib_geom
 			}
 		free(q);
 	}
+	/* right of it: the Package Installer's shapes, its pictures' cells left empty (launcher/pkg_shapes.h) */
+	lib_pkg_xy(g, &tx, &ty);
+	pkx_bake(a->rgba, a->w, tx, ty, g->lines);
 	for (unsigned k = 0; k < n; k++) {
 		if (!t[k].has_cover)
 			continue;

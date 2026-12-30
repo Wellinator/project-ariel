@@ -94,42 +94,49 @@ type and the focus are Ariel's. The author approved the prototype's previews on 
 
 ### Home menu
 - **Opening:** a Home press while a title runs (the PS5's model: a press opens the menu, held
-  1.0 s goes to Home with the title still open). The veil fades in and the columns rise 16 px
-  into place (260 ms, `ease`); Resume, a second press, or Back on the rail reverse it, so the
+  1.0 s goes to Home with the title still open). The veil (`deep` at 80 %, so the rail's dim words read over a white
+  picture; the dialogs' stay at 72 %; the author, 2026-12-29) fades in and the columns rise 16 px
+  into place (260 ms, `ease`; the launcher switches at once so far); Resume, a second press, or Back in Game or on the rail reverse it, so the
   game comes back from under the glass. Reduced motion switches at once. The running screen's
   own stand-in text fades out under the menu.
-- **Rows:** Resume is focused on opening, so a blind press returns. This title holds Resume,
-  Performance HUD (its level as the value: left / right a level, confirm the next, Graph
-  wrapping to Off), HUD opacity (its step, "80 %": left / right a step, confirm the next step
-  down, 20 wrapping to 100; seen on the HUD at once; the author, 2026-12-18), HUD size
-  ("Medium": left / right smaller / larger, confirm the next smaller, Small wrapping to Large)
-  and HUD position ("Top left": left / right the previous / next corner, confirm the next,
-  Bottom right wrapping to Top left; both seen on the HUD at once; the author, 2026-12-19),
-  Frame rate cap (the running title's own: "Off", "30 fps", "20 fps" at 60 Hz, the mode's
-  refresh / 2 and / 3 to the nearest whole number, a half up, 60 Hz's words when the refresh is
-  not known; left / right a value, stopping at Off and the last, confirm the next, the last
-  wrapping to Off; it opens on the value live for the title (the one its page holds, which the
-  title page's Options do not change while it runs); stored for the title and applied at its next
-  picture; only for a library title
-  with a title id and a status page, otherwise Close title moves up into its place; its panel
-  says what it does, with no source line and no warning: the warning is the title page's Options
-  foot's alone; the author, 2026-12-19; `sdk/PROPOSAL-frame-rate-cap.md` Amendment 1), Patches
-  (a chevron, no value: opens the title's patches, the screen its page has, `DESIGN/screens.md`
-  "Patches"; only for a title that has some; the author, 2026-12-27) and
-  Close title set 24 px apart ("Asks first"). Close title asks in place of the rows: the question in Body 600 ("Close <name>?")
-  over two rows, Keep playing (focused) and Close title; Back leaves the question, Keep playing
-  returns to the title. Sound has the volume (the Settings slider, the same value) and the
-  output; Controller the pad and the Home button; User, Switch user (the user's name as its
-  value) and Log out; Power, Restart and Power off.
-- **User (U7b):** the title belongs to the user who opened it (the PS5's model: a title asks
-  the system which user launched it), so Switch user and Log out ask first in the grammar of
-  Close title ("Close <name> and switch user?" / "... and log out?", Keep playing focused),
-  close the title, and open Who is playing with nobody logged in; the choice there logs the
-  new user in, Back does nothing. Switch user focuses the next user, Log out the one who left.
-  Asked even with one user and Log in automatically on. The panel shows the user's avatar
-  (192 px) and name; the question the title's picture, grey on the second answer. A User
-  category before Power is the author's choice; the PS5 keeps user switching in its Control
-  Center (from memory, no source read).
+- **Head:** the wordmark and, on its line, the title's own name in Headline at (276, 46), cut with
+  "..." 24 px before the bell; no "This title", no time played, no status pill (the author, 2026-12-29).
+- **Groups** (the author, 2026-12-28; the look, 2026-12-29): the rail (x 96, y 176) names **Game**,
+  **Performance**, **HUD** and **Patches**, and the rows are the current one's alone. A group with no
+  row is not there. The focus in the rows: the current group has the quiet fill (`surface-line`,
+  ink). In the rail: the focus fill, no ring; no row is focused and the rows' glass is at 70 %, as
+  Settings'. On the bell: the current group keeps the quiet fill and no row is focused. Left on a row
+  with no value, or Back in any group but Game, goes to
+  the rail; Up / Down there show each group's rows, Right or confirm enters them on the first.
+  L1 / R1 go to the previous / next group, stopping at the ends as the sections do: from the rows or the
+  bell its first row, from the rail its name; no hint, as on the launcher's screens (the author, 2026-12-29).
+- **Rows:** a resting row has the panel's 1 px `line` edge, the focused one not. The focused row is drawn
+  last: its ring reaches 2 px into the next row and stays whole.
+- **Words:** the menu says "game", never "title" (the author, 2026-12-29); its panels say what a row does in
+  one or two short sentences, and for how long a choice is kept.
+- **Game:** Resume, focused on every opening, so a blind press returns; Close game 24 px apart ("Asks
+  first"). It asks in place of the rows: the question in Body 600 ("Close <name>?"; a long name is cut,
+  "Close <cut name>...?", never the "?") over two rows, Keep playing (focused) and Close game, each one's panel saying
+  that progress not saved is lost; Back leaves the question, on Close game; Keep playing
+  returns to the game.
+- **Performance:** Frame rate cap, the running title's own: "Off", "30 fps", "20 fps" at 60 Hz (the
+  mode's refresh / 2 and / 3 to the nearest whole number, a half up; 60 Hz's words when the refresh is
+  not known). Left / right a value, stopping at the ends, confirm the next, wrapping. It opens on the
+  value live for the title (the title page's Options do not change that while it runs), is stored for
+  the title and applied at its next picture. Only for a library title with a title id and a status
+  page. No warning in its panel: that is the Options foot's (the author, 2026-12-19;
+  `sdk/PROPOSAL-frame-rate-cap.md` Amendment 1).
+- **HUD:** Performance HUD (its level: left / right, confirm the next, Graph wrapping to Off), HUD
+  opacity ("80 %": confirm the next step down, 20 wrapping to 100), HUD size ("Medium": confirm the next
+  smaller, Small wrapping to Large) and HUD position ("Top left": confirm the next corner, wrapping);
+  each seen on the HUD at once (the author, 2026-12-18 and 2026-12-19).
+- **Patches** (only for a title that has some; `DESIGN/screens.md` "Patches"): with two categories or
+  more, a row for each: its name, cut before the count, how many patches it holds and, 12 px on, a chevron;
+  the panel says "10 patches, all at their default." or "10 patches, 2 changed." ("1 patch, ...").
+  Confirm opens the Patches screen on that category's first patch, its categories in the rail's place; Back
+  goes to the categories, then to the row of the category it was left on. The rail on Patches: the panel says
+  what they are. With one category its patches are the rows,
+  from the column's top with no heading, and there is no other screen.
 - **With no title running (U7d, 2026-11-17, the author: on Home too):** past Settings the
   tab bar's focus lands on the status pill (the accent fill of a focused tab), only while a
   user is logged in; Select opens Settings' menu under it, right-aligned at x 1824, 600 px:
@@ -138,28 +145,25 @@ type and the focus are Ariel's. The author approved the prototype's previews on 
   Who is playing opens at once. With a title open behind Home both ask in the Home menu's
   words ("Close <name> and switch user?"), "Keep the title" focused; Back returns to the
   menu or the rows. All Ariel's (no source read).
-- **Panel:** Settings' own. Resume shows the title's picture (`drawing-panel` radius, the miniature Home's frame); Close
-  title the same picture in grey; Go to Home and Settings the miniature Home; the Home button
-  row the pad drawing with the Home button in the diagram highlight (22 % focus tint, focus
-  stroke), never a solid fill. Every row carries a source line but HUD opacity, size and position
-  (launcher-only values, shown without one in Settings too); what has no system call says
-  "Illustrative: no system overlay yet".
+- **Panel:** Settings' own box: the focused row's name and what it does; with the focus in the rail the
+  first row's (Patches': the group's own), with it on the bell the bell's, in every group. No picture and no source line.
 - **Home with a title open:** the title leads the row, its chip reads "Open", its facts say
   "open now", and the confirm verb reads "Resume". Another title is refused with a toast until
   this one is closed. A Home press on the system's screens returns to the open title; Home held
   1 s goes to Home from anywhere. Leaving the system's screens for a title closes what was open
   on them (a menu, a sheet, the button test, the slider), and the Library keeps its focused cover
   when the open title moves to the front.
-- **Without art** (a title with no art file): the running screen and the panel's picture take the
-  title's colour and its name, as its card does, and no art note is shown.
-- **Hints:** Home first in the row (the Home glyph or the key cap H), then Back, then the
-  confirm action at the edge (DESIGN's "Hints and Button Prompts").
+- **Without art** (a title with no art file): the prototype's running screen takes the title's
+  colour and its name, as its card does, and no art note is shown.
+- **Hints:** Circle, then Cross at the edge. Circle is "Back to game" in Game, in the rail and on
+  the bell, where it closes the menu, else "Back" (over Home always "Back"). Cross is Resume,
+  Change or Select by the row, Select in the rail and on the bell, the answer's own words in the question.
 - **The notification bell** (step 5, 2026-12-23; the author asked for a bell beside the power
   button instead of a menu row, so the rows did not grow): this menu has no power button, so the
   bell takes the place it has on the launcher's screens, the top right (x 1720, y 50), with the
-  same counter (`DESIGN/components.md` "Notification bell"). Ariel's: Up on Resume (the first
-  row) focuses it, the row losing its focus and the side panel naming it ("Notifications", what
-  the bell holds); Down returns to Resume; Cross opens its panel, the same layout, items, foot,
+  same counter (`DESIGN/components.md` "Notification bell"). Ariel's: Up on the first
+  row of any group, or on the rail's first, focuses it, the row losing its focus and the side panel
+  naming it ("Notifications", what the bell holds); Down returns to where the focus was; Cross opens its panel, the same layout, items, foot,
   Options, question and keys as on the launcher's screens (one layout, `notif_panel.h`, painted
   on the CPU by the HUD's thread from the menu's copy: the title never waits on it); while it is
   open the rows and the side panel are not drawn under it (the CPU's flat glass would show them
@@ -206,7 +210,7 @@ read for the PS5's power menu.
 - **Hints:** Back, then the confirm action with the focused item's own word ("Choose" on the
   two items; "Cancel", "Restart", "Power off" on the question); none once the signal went.
 - **Settings > Power:** the same two items as rows, in a category of their own, the rail's
-  last (after Storage; the Home menu's rail ends with Power too). Each row carries the
+  last (after Storage). Each row carries the
   chevron and the hint "Select"; the panel says what it does ("Restarts the console, after a
   question. The firmware decides which system starts next.", "Turns the console off, after a
   question.") over the source line "Done by ArielOS" (an ink dot). Confirm asks **in the

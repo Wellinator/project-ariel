@@ -31,6 +31,9 @@
  *                                     of turning pop-ups off included): it pops up even with Allow
  *                                     Pop-Up Notifications off, so the answer is seen. The only post
  *                                     that does; every other one obeys the switch
+ *   notif_mark(s, id, mark)            the icon of the entry just posted, when it is not its type's (enum notif_mark; every
+ *                                     post sets NOTIF_M_TYPE again, an update in place too): a failure's warning, or the
+ *                                     picture of a title that the library may not have yet
  *   notif_turn(s, now_ns)              the pop-up's end (its entry seen) and the next one from the
  *                                     queue; true when what pops up changed
  *   notif_turn_drawn(s, now_ns, drawn) notif_turn over a running title (launcher/notif_live.h nb_title_store_turn):
@@ -120,6 +123,11 @@
 enum notif_type { NOTIF_T_SYSTEM, NOTIF_T_COPIES, NOTIF_T_STORAGE, NOTIF_T_REPORTS, NOTIF_T_SETTINGS, NOTIF_T_TITLE,
                  NOTIF_T_TROPHIES, NOTIF_T_COUNT };
 enum notif_kind { NOTIF_INFO, NOTIF_RESULT, NOTIF_ERROR, NOTIF_PROGRESS };
+/* The icon (notif_draw.h nb_layout). TYPE: the type's, or the source title's picture. WARN: the warning triangle. ICON: the source
+ * title's picture once the library has it, the type's icon until then (an installed package's game), never the empty square.
+ * LEAD: the type's, and the title line is what happened (a drive's packages) with the text what to do about it: the list, whose rows show the text,
+ * has both in it, the title line first (notif_list.h nl_row_of) */
+enum notif_mark { NOTIF_M_TYPE, NOTIF_M_WARN, NOTIF_M_ICON, NOTIF_M_LEAD };
 
 enum { NOTIF_CTL_REPLACE = 1u << 0, NOTIF_CTL_NO_KEY = 1u << 1, NOTIF_CTL_DROP_NEW = 1u << 2, NOTIF_CTL_NO_SEEN = 1u << 3,
        NOTIF_CTL_DROP_BY_ID = 1u << 4, NOTIF_CTL_KEEP_QUEUED = 1u << 5, NOTIF_CTL_KEEP_LINES = 1u << 6,
@@ -140,6 +148,7 @@ struct notif {
 	uint32_t id;            /* 0: a free slot */
 	uint32_t key;           /* 0: none */
 	uint8_t type, kind;     /* enum notif_type, enum notif_kind */
+	uint8_t mark;           /* enum notif_mark */
 	bool seen;              /* popped up for its whole time */
 	uint64_t time_ns;       /* its post, or its last update */
 	char source[NOTIF_SOURCE_MAX];   /* "" the system, else the title id that posted it */
@@ -272,6 +281,7 @@ static inline uint32_t notif_post_(struct notif_store *s, unsigned type, unsigne
 	}
 	n->type = (uint8_t)type;
 	n->kind = (uint8_t)kind;
+	n->mark = NOTIF_M_TYPE;
 	n->seen = false;
 	n->time_ns = now_ns;
 	if (!update || !(s->ctl & NOTIF_CTL_KEEP_LINES)) {
@@ -316,6 +326,13 @@ static inline uint32_t notif_post(struct notif_store *s, unsigned type, unsigned
                                  const char *title, const char *text, uint64_t now_ns)
 {
 	return notif_post_(s, type, kind, key, source, title, text, now_ns, false);
+}
+
+static inline void notif_mark(struct notif_store *s, uint32_t id, unsigned mark)
+{
+	struct notif *const n = notif_find_(s, id);
+	if (n)
+		n->mark = (uint8_t)mark;
 }
 
 /* the answer to the user's own action in Settings: pops up whatever Allow Pop-Up Notifications says (see above) */

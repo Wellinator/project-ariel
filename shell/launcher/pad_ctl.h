@@ -535,8 +535,9 @@ static inline void pc_screen(const struct pad_ctl_view *v, const char **screen, 
 			pc_name(item, in, s->pmsel < no && o[s->pmsel].label ? o[s->pmsel].label : "");
 		} else {
 			snprintf(layer, ln, "%s:%u", s->info ? "page-info" : "page", ft);
-			*focus = (int)s->pact;
-			pc_name(item, in, s->pact == PACT_PLAY ? PAGE_PLAY : s->pact == PACT_INFO ? PAGE_INFO : PAGE_OPTIONS);
+			const unsigned fa = page_focus(s, v->nt);
+			*focus = (int)fa;
+			pc_name(item, in, fa == PACT_PLAY ? PAGE_PLAY : fa == PACT_INFO ? PAGE_INFO : PAGE_OPTIONS);
 		}
 	} else {
 		*focus = (int)(s->sec == SEC_LIBRARY ? s->lsel : s->sel);
@@ -553,6 +554,7 @@ static inline void pc_status_text(char *o, size_t n, const struct pad_ctl_view *
 	if (v->menu && v->menu->view != HM_CLOSED) {
 		static const char *const rows[HM_ROWS] = { "resume", "hud", "hud-opacity", "hud-size", "hud-position",
 		                                           "rate-cap", "patches", "close" };
+		static const char *const groups[HM_GROUPS] = { "game", "performance", "hud", "patches" };
 		static const char *const answers[HM_ANSWERS] = { "keep", "close" };
 		static const char *const lists[4] = { "list", "open", "options", "delete-all" };
 		if (v->menu->view == HM_LIST && PC_BELL_NAMED)   /* the bell's panel (launcher/notif_list.h): its place and focused row */
@@ -562,6 +564,8 @@ static inline void pc_status_text(char *o, size_t n, const struct pad_ctl_view *
 			snprintf(menu, sizeof menu, "menu:bell");
 		else if (v->menu->view == HM_PATCHES)
 			snprintf(menu, sizeof menu, "patches%s", v->menu->ptv.rail ? "-categories" : "");
+		else if (v->menu->view == HM_MENU && v->menu->rail)
+			snprintf(menu, sizeof menu, "rail:%s", v->menu->group < HM_GROUPS ? groups[v->menu->group] : "?");
 		else if (v->menu->view == HM_MENU)
 			snprintf(menu, sizeof menu, "menu:%s", v->menu->focus < HM_ROWS ? rows[v->menu->focus] : "?");
 		else

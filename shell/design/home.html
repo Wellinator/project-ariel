@@ -35,8 +35,8 @@
  * settings: ?sec=settings ?cat=0..7 (4: Users; ?umenu=1 [&usel=0..2]: the list of user ?srow; ?udel=1 [&dsel=1]: Delete <name>?) ?szone=rail|rows ?srow=N ?smenu=1 ?test=1; Display, Mode: ?smode=1 (the list),
  *   ?sconf=1 (Keep this resolution?), each with ?fsel=N (the mode) and ?ftimeout=N
  * a title's patches: ?tune=1|16|72 the focused title has that many (made-up data in the form of
- *   system/title-options; the menus then hold the launcher's own rows); on its page (?sec=library&lsel=N&page=1) ?opts=1 [&osel=N] the menu,
- *   ?topen=1 the options' page; over the title (?run=1&hmenu=1) ?hrow=N the menu, ?topen=1 the same page there; ?tu=N the focused row (without it, and with more than one category, the categories: ?tcat=N),
+ *   system/title-options; the page's menu then holds the launcher's own rows, the Home menu its Patches group); on its page (?sec=library&lsel=N&page=1) ?opts=1 [&osel=N] the menu,
+ *   ?topen=1 the options' page; over the title (?run=1&hmenu=1&hcat=3) ?hrow=N a category's row, ?topen=1 the same page there; with one category ?tu=N the group's row; ?tu=N the focused row (without it, and with more than one category, the categories: ?tcat=N),
  *   ?tset=ROW:VALUE,... stored since the start, ?tfail=ROW:late|both not applied, ?tsave=ROW not saved, ?tnp=N the note's page,
  *   ?tban=1 the notification of a title whose version was not tested
  * the power button: ?pwr=focus|menu|restart|off|sent-restart|sent-off [&psel=0|1] [&pcan=0: not ArielOS, the items off]
@@ -49,8 +49,8 @@
  * who is playing, held: ?who=1 (?wsel=N, N = the number of users focuses "Add user"; ?users=1..4)
  * the avatar choice of "Add user", held: ?who=1&pick=1 (?psel=0..2, default the next of the set)
  * the on-screen keyboard, held: ?kbd=1 (?kname=TEXT, Latin-1, at most 16; ?psel=0..2), over the avatar choice
- * Home menu over a title: ?run=1&hmenu=1 (?hplay=MIN played, ?hcat=0..3, ?hrow=N, ?hzone=rail, ?hask=1&hsel=0|1 the
- *   close question, ?hadj=1 the volume); ?run=1&hhome=1: Home with the title still open
+ * Home menu over a title: ?run=1&hmenu=1 (?hcat=N the N-th group there is, ?hrow=N, ?hzone=rail, ?hask=1&hsel=0|1 the
+ *   close question, ?hlite=1 a title with no frame rate cap); ?run=1&hhome=1: Home with the title still open
  * why a title ended (the notice over Home): ?run=1&tend=1 (?tsel=0|1, ?tdet=1 the log's line, ?tsum= ?tsub= ?tlog= TEXT); X on the running title stops it
  * a title's message dialog: ?run=1&dlg=ok|yesno|none|okcancel|yesnono (?dsel=0|1, ?dtext=TEXT, ?dhold=1 keeps the one with no buttons); D on the running title opens a Yes / No one
  * first run: ?first=1 (?fstep=0..3, 2 = the User step, 3 = the welcome held; the first run starts with no users; ?fsel=N; with ?fstep=1, ?fconf=1 tries the mode ?fsel, or the second),
@@ -381,25 +381,27 @@ body.nofocus .prompt { display: block; }
 .run .foot { position: absolute; inset: auto 0 0 0; height: 37%; background: linear-gradient(180deg, transparent 0, rgba(0, 0, 0, .62) 35%, rgba(0, 0, 0, .86) 100%); }
 .run #run-stage > .abs { color: #EAF7F5; }
 .reduced .run .pic { animation: none; }
-/* the Home menu over a running title: Settings' three columns over the title's picture, dimmed.
-   Illustrative: the launcher cannot draw over a title yet (PRODUCT.md). */
+/* the Home menu over a running title: Settings' three columns over the title's picture, dimmed
+   (the launcher's: launcher/home_menu_draw.h). */
 .hmenu { position: absolute; inset: 0; z-index: 2; opacity: 0; visibility: hidden;
   transition: opacity 260ms var(--ease), visibility 0s 260ms; }
 .hmenu.on { opacity: 1; visibility: visible; transition: opacity 260ms var(--ease); }
-.hmenu .veil { position: absolute; inset: 0; background: color-mix(in srgb, var(--deep) 72%, transparent); }
+.hmenu .veil { position: absolute; inset: 0; background: color-mix(in srgb, var(--deep) 80%, transparent); }
 #run-stage { transition: opacity 260ms var(--ease); }
 .run:has(.hmenu.on) #run-stage { opacity: 0; }   /* the stand-in's own words are not the title's picture */
 .reduced #run-stage { transition: none; }
 .hmenu .cols { position: absolute; inset: 0; transform: translateY(16px); transition: transform 260ms var(--ease); }
 .hmenu.on .cols { transform: none; }
-.hmenu .hm-name { left: 268px; top: 56px; max-width: 1180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hmenu .hm-name { left: 276px; top: 46px; max-width: 1420px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hmenu .srow.apart { margin-top: 24px; }
-.hmenu .hm-q { padding: 6px 28px 14px; font-weight: 600; }
-.hmenu .pic-mini { position: relative; width: 472px; height: 266px; border-radius: 16px; overflow: hidden; background: var(--empty); border: 1px solid var(--line); }
-.hmenu .pic-mini img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.hmenu .pic-mini .lname { position: absolute; left: 20px; right: 20px; bottom: 16px; font-weight: 600; }
-.hmenu .pic-mini.closed img { filter: grayscale(1) brightness(.45); }
-.hmenu .note, .run .artnote { right: 96px; top: 872px; text-align: right; }
+.hmenu .srow:not(.focused) { box-shadow: inset 0 0 0 1px var(--line); }   /* a resting row's edge, the panel's */
+.hmenu .srow.focused { position: relative; z-index: 1; }   /* its ring over the next row */
+.hmenu .hm-q { padding: 6px 28px 14px; font-weight: 600; white-space: nowrap; }
+.hmenu .hbell { left: 1720px; top: 50px; width: 48px; height: 48px; border-radius: 50%; background: var(--glass); color: var(--ink); }
+.hmenu .hbell svg { display: block; width: 24px; height: 24px; margin: 12px; }
+#hm-rows .srow > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#hm-rows .srow .v { flex: none; }
+.run .artnote { right: 96px; top: 872px; text-align: right; }
 .run .artnote { color: #EAF7F5; opacity: .8; }
 /* a title's message dialog (libSceMsgDialog, user message): the system draws it over the title,
    under the Home menu, in the column at x 96; the message, then its buttons as rows. Illustrative,
@@ -1038,22 +1040,18 @@ body.page-tune .scrim { opacity: 1; } body.page-tune .pscrim { opacity: 0; }
         <path class="w" d="M76 28H100A12 12 0 1 0 96.5 36.5"/>
         <path class="w" d="M112 2V33C112 38 115 40 119 40"/>
       </svg></div>
-      <div class="abs hm-name t32" id="hm-name"></div>
-      <div class="abs status glass t28" id="hm-status"><img class="sav" alt=""><span class="stx"></span></div>
+      <div class="abs hm-name t48" id="hm-name"></div>
+      <div class="abs hbell" role="img" aria-label="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17V10a6 6 0 0 1 12 0v7M4 17h16M10.5 20.5h3M12 3v1"/></svg></div>
       <div class="srail t32" id="hm-rail"></div>
       <div class="srows t32" id="hm-rows"></div>
       <div class="sprev tup" id="hm-tune" style="display:none"></div>
       <div class="sprev" id="hm-prev">
         <h2 id="hp-h"></h2>
         <div class="note t28 dim" id="hp-note"></div>
-        <div class="vis" id="hp-vis"></div>
-        <div class="src t28 dim" id="hp-src"><i></i><span></span></div>
       </div>
-      <div class="abs note t28 dim" id="hm-note"></div>
       <div class="hints t28">
-        <div class="hint" data-a="home" id="hm-homeh"><span class="g"></span><span>Hold: go to Home</span></div>
         <div class="hint" data-a="read" id="hm-moreh" style="display:none"><span class="g"></span><span>More text</span></div>
-        <div class="hint" data-a="back"><span class="g"></span><span id="hm-back">Back to the title</span></div>
+        <div class="hint" data-a="back"><span class="g"></span><span id="hm-back">Back to game</span></div>
         <div class="hint" data-a="ok"><span class="g"></span><span id="hm-hint">Select</span></div>
       </div>
     </div></div>
@@ -1279,6 +1277,7 @@ function enterContent() {
   beep(); showSection(st.sec);
 }
 function switchSection(d) {
+  if (hm.open) { hmShoulder(d); return; }
   if (first.on || who.on || st.running || page.open || mc.c || um.open || pm.open || set.pw) return;   // a tried mode is answered first
   if (set.test) { setLight(d < 0 ? "lb" : "rb"); return; }
   if (st.sec === 2 && (set.menu || set.adjust || set.del || set.ul)) { set.menu = set.adjust = false; set.del = set.ul = null; }
@@ -1597,10 +1596,10 @@ function tuneRail(el, t, tu) {
   el.innerHTML = C.map((c) => `<div class="scat${c === cur ? " current" : ""}${c === cur && tu.rail ? " focused" : ""}"><span>${escH(c)}</span><span class="n">${t.tune.filter((o) => o.cat === c).length}</span></div>`).join("");
   tuneScroll(el, el.children[C.indexOf(cur)], cur === C[C.length - 1]);
 }
-function tuneRows(rows, t, tu) {
+function tuneRows(rows, t, tu, bare) {   // bare: no heading (the Home menu's group with one category)
   const cat = t.tune[tu.sel].cat, L = t.tune.filter((o) => o.cat === cat);
   rows.classList.toggle("unfocused", tu.rail);
-  rows.innerHTML = `<div class="sq">${TUNE}</div>` + L.map((o) => ROW(escH(o.n), escH(tuneVal(t, o)), !tu.rail && o === t.tune[tu.sel])).join("");
+  rows.innerHTML = (bare ? "" : `<div class="sq">${TUNE}</div>`) + L.map((o) => ROW(escH(o.n), escH(tuneVal(t, o)), !tu.rail && o === t.tune[tu.sel])).join("");
   const i = L.indexOf(t.tune[tu.sel]);
   tuneScroll(rows, rows.querySelectorAll(".srow")[i], i === L.length - 1);
 }
@@ -1613,9 +1612,10 @@ function tunePanel(el, t, tu) {
     el.innerHTML = `<h2>${escH(o.cat)}</h2><div class="tnote t28 dim"><p>${L.length} ${L.length === 1 ? "patch" : "patches"}, ${n ? n + " changed" : "all at their default"}.${bad ? ` ${bad} not applied at the last start.` : ""}</p></div>`;
     return false;
   }
+  const it = hm.open ? "game" : "title";   // the Home menu says "game"
   const say = o.unsaved ? "Could not be saved. It is kept until the console restarts."
-    : tuneFailed(o) ? `Not applied at the last start: ${TUNE_WHY[o.fail]}. The title ran without it.`
-    : o.live && run ? "A change counts at once." : "A change counts from the title's next start.";
+    : tuneFailed(o) ? `Not applied at the last start: ${TUNE_WHY[o.fail].replace("title", it)}. The ${it} ran without it.`
+    : o.live && run ? "A change counts at once." : `A change counts from the ${it}'s next start.`;
   el.innerHTML = `<h2>${escH(o.n)}</h2><div class="tnote t28 dim"><p>${escH(o.a)}</p></div><div class="tfacts t28"><dl>` +
     (o.vals ? `<dt>Choice</dt><dd>${o.v + 1} of ${tuneN(o)}</dd>` : `<dt>Range</dt><dd>${o.range[0]} to ${o.range[1]}</dd>`) +
     `<dt>Default</dt><dd>${escH(tuneT(o, o.def))}</dd>` + (run ? `<dt>Running now</dt><dd>${escH(tuneT(o, o.run))}</dd>` : "") +
@@ -1633,7 +1633,7 @@ function tunePanel(el, t, tu) {
 }
 // once a frame: the right stick reads the note, a line as it leaves its still zone, then 14 a second at full tilt
 const tread = { dir: 0, part: 0, last: 0, key: 0 };
-const tuneOn = () => hm.open ? hm.tune : page.open ? page.tune : null;
+const tuneOn = () => hm.open ? hm.tune || hmOne() : page.open ? page.tune : null;
 function tuneRead(gp, now) {
   const tu = tuneOn(), dt = Math.min(KSTEP, (now - (tread.last || now)) / 1000), y = (gp && gp.axes[3]) || 0;
   tread.last = now;
@@ -2944,11 +2944,10 @@ function runTitle(t) {
   st.running = true; st.runTitle = t; t.open = true;
   document.getElementById("run-name").textContent = t.name;
   document.getElementById("run-note").innerHTML = artNote(t);   // the stand-in is sample art: said so, as on Home
-  document.getElementById("hm-note").innerHTML = artNote(t);
   const pic = document.getElementById("run-pic"), run = document.getElementById("run");
   const noPic = () => {   // and no art note: there is no art to label
     pic.style.visibility = "hidden"; run.style.background = `linear-gradient(160deg, ${t.accent}, #000)`;
-    document.getElementById("run-note").innerHTML = document.getElementById("hm-note").innerHTML = "";
+    document.getElementById("run-note").innerHTML = "";
   };
   pic.onerror = noPic;   // no art file (private/covers/ is never committed): the title's colour, as its card shows
   if (hasArt(t)) { pic.style.visibility = ""; run.style.background = "#000"; pic.src = art(t, "library_hero.jpg"); } else noPic();
@@ -3057,148 +3056,102 @@ function homeHeld(down, now) {
 }
 
 // ---- The Home menu ----------------------------------------------------------------------------
-// Settings' columns over the running title: what to do, its choices, what each does. Everything
-// here is illustrative (no system overlay yet); the values that exist come from the board.
-const HM = [
-  { name: "This title", rows: [
-    { id: "resume", label: "Resume", vis: "pic", src: "illustrative",
-      note: "Back to the title where it is. It kept running behind this menu; the system tells it the menu is over it, and the title decides whether to pause." },
-    { id: "home", label: "Go to Home", value: "The title stays open", vis: "mini", src: "illustrative",
-      note: "Holding Home does the same. The title's card leads the row, marked open; confirm on it, or press Home, to come back." },
-    { id: "settings", label: "Settings", vis: "mini", src: "illustrative", value: "", chev: true,
-      note: "Opens Settings with the title still open. Press Home to come back to it." },
-    { id: "close", label: "Close title", value: "Asks first", apart: true, vis: "closed", src: "illustrative",
-      note: "Ends the title. What it has not saved is lost: saving is the title's own job." },
-  ] },
-  { name: "Sound", rows: [
-    { id: "volume", label: "Volume", kind: "slider", vis: "meter", src: "illustrative", value: () => volume + "%",
-      note: "The same level as Settings, Sound. The system mixer does not exist yet, so it is not applied." },
-    { label: "Output", vis: "route", src: "board", value: "LG ULTRAWIDE · DisplayPort",
-      note: "The monitor's speakers over DisplayPort (ALSA device 0,3), the board's only output with a device behind it." },
-  ] },
-  { name: "Controller", rows: [
-    { label: "Pad 1", vis: "pad", src: "board", value: "Machenike G5 Pro", note: "On its 2.4 GHz dongle, read as an Xbox-layout pad." },
-    { label: "Home button", vis: "pad", hi: "home", src: "design", value: "Press: menu · Hold: Home",
-      note: "The system's button: the title never sees it. A press opens this menu, holding it 1 s goes to Home." },
-  ] },
-  // The title belongs to the user who opened it (the PS5's model: a title asks the system which user
-  // launched it), so both close the title first, after a question, and the console asks who is playing.
-  { name: "User", rows: [
-    { id: "switch", label: "Switch user", vis: "user", src: "illustrative", value: () => (USERS[who.user] || {}).name || "", chev: true,
-      note: "Closes the title, then the console asks who is playing. The title belongs to the user who opened it." },
-    { id: "logout", label: "Log out", vis: "user", src: "illustrative", value: "", chev: true,
-      note: "Closes the title and logs this user out; the console then asks who is playing." },
-  ] },
-  { name: "Power", rows: [
-    { id: "restart", label: "Restart", vis: "power", src: "illustrative", value: "", chev: true, note: "Closes the title, then restarts the console." },
-    { id: "off", label: "Power off", vis: "power", src: "illustrative", value: "", chev: true, note: "Closes the title, then turns the console off." },
-  ] },
-];
-// With a title's options shown (?tune) the menu holds the launcher's own rows and its one category.
+// Settings' columns over the running title (the author, 2026-12-29): the groups in the rail, the current one's rows, what the
+// focused one does. A group with no row is not there. The launcher draws it over a title (launcher/home_menu_draw.h).
 const HMV = { hud: ["Off", "FPS", "FPS + frame time", "Graph"], opa: ["80 %", "60 %", "40 %", "20 %", "100 %"], size: ["Medium", "Small", "Large"], pos: ["Top left", "Top right", "Bottom left", "Bottom right"], cap: CAPS };
 const hmv = { hud: 1, opa: 0, size: 0, pos: 0 };
-const vrow = (label, k, note) => ({ label, step: k, vis: "", src: "illustrative", note,
-  value: () => HMV[k][k === "cap" ? st.open.cap || 0 : hmv[k]] });
-if (params.has("tune")) {
-  HM.length = 1;
-  HM[0].rows.splice(1, 2,
-    vrow("Performance HUD", "hud", "The frame rate over the title. Left and right change it; the next titles keep it."),
-    vrow("HUD opacity", "opa", "How solid the HUD is over the title."), vrow("HUD size", "size", "How large the HUD is over the title."),
-    vrow("HUD position", "pos", "Which corner of the screen the HUD sits in."),
-    vrow("Frame rate cap", "cap", "The most pictures a second this title shows. It changes at the title's next picture."),
-    { id: "tune", label: TUNE, vis: "", src: "illustrative", chev: true, value: "",
-      note: "Optional changes tested for this title: more speed, or another picture. The same as in its page's Options." });
+const vrow = (label, k, note) => ({ label, step: k, note, value: () => HMV[k][k === "cap" ? st.open.cap || 0 : hmv[k]] });
+const HM = [
+  { name: "Game", rows: () => [
+    { id: "resume", label: "Resume",
+      note: "Back to the game. Some games keep running while this menu is open." },
+    { id: "close", label: "Close game", value: () => "Asks first", apart: true,
+      note: "Ends the game. Any progress not saved is lost." },
+  ] },
+  { name: "Performance", rows: () => params.get("hlite") === "1" ? [] : [
+    vrow("Frame rate cap", "cap", "Limits how many frames the game shows each second. A steady lower rate can feel smoother. Kept for this game."),
+  ] },
+  { name: "HUD", rows: () => [
+    vrow("Performance HUD", "hud", "Shows the frame rate and system readings over the game. Kept for every game until the console restarts."),
+    vrow("HUD opacity", "opa", "Lower values show more of the game but are harder to read. Kept for every game."),
+    vrow("HUD size", "size", "How large the HUD is over the game. Kept for every game."),
+    vrow("HUD position", "pos", "The corner of the screen the HUD sits in. Kept for every game."),
+  ] },
+  // the title's patches: a row for each category, opening its screen; with one category its patches are the rows (hm.pt)
+  { name: TUNE, patches: true, rows: (t) => !tuneHas(t) ? [] : tuneCats(t).map((c) => {
+    const L = t.tune.filter((o) => o.cat === c), n = L.filter((o) => o.v !== o.def).length, bad = L.filter(tuneFailed).length;
+    return { id: "tune", cat: c, label: escH(c), head: c, value: () => L.length + CHEV,
+      note: `${L.length} ${L.length === 1 ? "patch" : "patches"}, ${n ? n + " changed" : L.length === 1 ? "at its default" : "all at their default"}.${bad ? ` ${bad} not applied at the last start.` : ""}` };
+  }) },
+];
+const hmGroups = () => HM.filter((g) => g.rows(st.open).length);
+const hmGroup = () => hmGroups()[hm.cat];
+const hmRows = () => hmGroup().rows(st.open);
+const hmPt = () => hmGroup().patches && tuneCats(st.open).length === 1;   // the rows are the patches themselves
+const hmOne = () => hm.zone === "rows" && !hm.ask && hmPt() ? hm.pt : null;
+const HMPATCHES = "Optional changes tested for this game: more speed, or another picture.";   // the group, its name focused
+// "Close <name>?" in one line: only the name is cut, the "?" stays
+function hmFitQ(q, name) {
+  const r = document.createRange(), room = q.clientWidth - 56, wide = () => { r.selectNodeContents(q); return r.getBoundingClientRect().width > room; };
+  for (let n = [...name]; wide() && n.length;) { n.pop(); q.textContent = `Close ${n.join("")}...?`; }
 }
 // The menu's questions (hm.ask): Keep playing is always the first answer, focused.
 const HMASK = {
-  close: { q: (t) => `Close ${t.name}?`, yes: "Close title", hint: "Close",
-    note: "Ends the title. What it has not saved is lost: saving is the title's own job." },
+  close: { q: (t) => `Close ${t.name}?`, yes: "Close game", hint: "Close game",
+    note: "Ends the game. Any progress not saved is lost." },
   switch: { q: (t) => `Close ${t.name} and switch user?`, yes: "Switch user", hint: "Switch user",
     note: "Ends the title, then the console asks who is playing. What the title has not saved is lost." },
   logout: { q: (t) => `Close ${t.name} and log out?`, yes: "Log out", hint: "Log out",
     note: "Ends the title and logs out; the console asks who is playing. What the title has not saved is lost." },
 };
-const hm = { open: false, cat: 0, zone: "rows", row: 0, adjust: false, ask: false, askSel: 0, msg: "" };
+const hm = { open: false, cat: 0, zone: "rows", row: 0, ask: false, askSel: 0, tune: null, pt: null };
 function hmOpen() {
-  Object.assign(hm, { open: true, cat: 0, zone: "rows", row: 0, adjust: false, ask: false, msg: "", tune: null });   // Resume focused: a second press returns
+  Object.assign(hm, { open: true, cat: 0, zone: "rows", row: 0, ask: false, tune: null });   // Resume focused: a second press returns
   beep(); hmLayout();
   document.getElementById("hmenu").classList.add("on");
 }
-function hmClose(quiet) { hm.open = false; hm.ask = hm.adjust = false; hm.msg = ""; document.getElementById("hmenu").classList.remove("on"); if (!quiet) beep(); }
-// The title's name, the time played and the status pill: kept current every frame while open.
-function hmHead() {
-  const t = st.open, name = document.getElementById("hm-name");
-  const play = " · playing " + (fmt((performance.now() - st.runStart) / 60000) || "1 min");
-  if (name.dataset.t !== t.name + play) {
-    name.dataset.t = t.name + play; name.innerHTML = "";
-    name.append(t.name, Object.assign(document.createElement("span"), { className: "dim", textContent: play }));
-  }
-  fillStatus(document.getElementById("hm-status"));
-}
-function hmPreview(r) {
-  const t = st.open, vis = document.getElementById("hp-vis");
-  const pic = (cls) => `<div class="pic-mini${cls || ""}" style="background:linear-gradient(160deg, ${t.accent}, color-mix(in srgb, ${t.accent} 25%, var(--ground)))">` +
-    (hasArt(t) ? `<img alt="" src="${art(t, "library_hero.jpg")}">` : "") + '<div class="lname t32"></div></div>';
-  if (hm.ask) {
-    const a = HMASK[hm.ask];
-    document.getElementById("hp-h").textContent = hm.askSel === 0 ? "Keep playing" : a.yes;
-    document.getElementById("hp-note").textContent = hm.askSel === 0 ? "Back to the title, nothing closed." : a.note;
-    vis.innerHTML = pic(hm.askSel === 0 ? "" : " closed");
-  } else {
-    document.getElementById("hp-h").textContent = r.label;
-    document.getElementById("hp-note").textContent = hm.msg || r.note;
-    vis.innerHTML = r.vis === "pic" ? pic() : r.vis === "closed" ? pic(" closed") : r.vis === "mini" ? miniHome(t)
-      : r.vis === "meter" ? `<div class="meter"><b style="width:${volume}%"></b></div>` : r.vis === "route" ? routeSvg(r)
-      : r.vis === "pad" ? padSvg(r.hi === "home") : r.vis === "power" ? stackSvg({ hi: "all" })
-      : r.vis === "user" && USERS[who.user] ? `<img class="uav" alt="" src="avatars/avatar-${USERS[who.user].av}.svg"><div class="ucap t28 dim">${escH(USERS[who.user].name)}</div>` : "";
-  }
-  const pm = vis.querySelector(".pic-mini");   // without an art file: the title's colour and name, as its card shows
-  if (pm) {
-    const img = pm.querySelector("img"), nm = pm.querySelector(".lname");
-    nm.textContent = img ? "" : t.name;
-    if (img) img.onerror = () => { img.remove(); nm.textContent = t.name; };
-  }
-  const src = hm.ask ? "illustrative" : r.src, s = document.getElementById("hp-src");
-  s.className = "src t28 dim src-" + src;
-  s.style.display = !hm.ask && (r.step || r.id === "tune") ? "none" : "";   // the launcher's own values carry no source line
-  s.querySelector("span").textContent = src === "illustrative" ? "Illustrative: no system overlay yet" : SRC[src];
-}
+function hmClose(quiet) { hm.open = hm.ask = false; document.getElementById("hmenu").classList.remove("on"); if (!quiet) beep(); }
 function hmLayout() {
-  const t = st.open, c = HM[hm.cat], rail = hm.zone === "rail";
-  hmHead();
-  document.getElementById("hm-rail").innerHTML = HM.map((x, i) =>
+  const t = st.open, rail = hm.zone === "rail", el = (id) => document.getElementById(id), rows = el("hm-rows"), L = hmRows(), one = hmPt() && !hm.ask;
+  el("hm-name").textContent = t.name;
+  if (one && (rail || !hm.pt)) hm.pt = tuneOpen(t, 0);   // its rows shown from the first
+  const pt = hm.tune || (one ? hm.pt : null);
+  el("hm-rail").className = "srail t32";
+  el("hm-rail").innerHTML = hmGroups().map((x, i) =>
     `<div class="scat${i === hm.cat ? " current" : ""}${rail && i === hm.cat ? " focused" : ""}">${x.name}</div>`).join("");
-  const rows = document.getElementById("hm-rows");
-  rows.classList.toggle("unfocused", rail);
-  rows.classList.toggle("tune", !!hm.tune); rows.classList.remove("more", "less"); rows.scrollTop = 0;
-  document.getElementById("hm-tune").style.display = hm.tune ? "" : "none";
-  document.getElementById("hm-prev").style.display = hm.tune ? "none" : "";
-  document.getElementById("hm-homeh").style.display = hm.tune || params.has("tune") ? "none" : "";
-  document.getElementById("hm-moreh").style.display = "none";
-  document.getElementById("hm-rail").className = "srail t32";
-  if (hm.tune) {   // the title's patches in the rows' place; more than one category: they take the rail's
-    if (tuneCats(t).length > 1) { document.getElementById("hm-rail").className = "srail tcats t32"; tuneRail(document.getElementById("hm-rail"), t, hm.tune); }
-    tuneRows(rows, t, hm.tune);
-    if (tunePanel(document.getElementById("hm-tune"), t, hm.tune)) document.getElementById("hm-moreh").style.display = "";
-    document.getElementById("hm-hint").textContent = hm.tune.rail ? "Select" : "Change"; document.getElementById("hm-back").textContent = "Back";
+  rows.classList.toggle("tune", !!pt); rows.classList.remove("more", "less"); rows.scrollTop = 0;
+  el("hm-tune").style.display = pt ? "" : "none"; el("hm-prev").style.display = pt ? "none" : "";
+  el("hm-moreh").style.display = "none";
+  if (pt) {   // a title's patches: their screen (the categories in the rail's place), or the group's rows
+    if (hm.tune) { el("hm-rail").className = "srail tcats t32"; tuneRail(el("hm-rail"), t, pt); }
+    tuneRows(rows, t, pt, one && !hm.tune);
+    if (rail) { rows.classList.add("unfocused"); rows.querySelectorAll(".focused").forEach((e) => e.classList.remove("focused")); }
+    if (tunePanel(el("hm-tune"), t, pt) && !rail) el("hm-moreh").style.display = "";
+    if (rail) { hmGroupPanel(); el("hm-tune").style.display = "none"; el("hm-prev").style.display = ""; }
+    el("hm-hint").textContent = rail || pt.rail ? "Select" : "Change"; el("hm-back").textContent = rail ? "Back to game" : "Back";
     return;
   }
-  if (hm.ask) {
-    const a = HMASK[hm.ask];
-    rows.innerHTML = `<div class="hm-q">${a.q(t)}</div>` + ROW("Keep playing", "", hm.askSel === 0) + ROW(a.yes, "", hm.askSel === 1);
-  } else {
-    rows.innerHTML = c.rows.map((r, i) => {
-      let v = typeof r.value === "function" ? r.value() : r.value || "";
-      if (r.kind === "slider" && hm.adjust && i === hm.row) v = CHEV_L + v + CHEV;
-      else if (r.chev) v += CHEV;
-      return ROW(r.label, v, !rail && i === hm.row, r.apart ? "apart" : "");
-    }).join("");
+  rows.classList.toggle("unfocused", rail);
+  const a = hm.ask && HMASK[hm.ask], r = L[hm.row];
+  if (a) rows.innerHTML = `<div class="hm-q">${escH(a.q(t))}</div>` + ROW("Keep playing", "", hm.askSel === 0) + ROW(a.yes, "", hm.askSel === 1);
+  if (a) hmFitQ(rows.querySelector(".hm-q"), t.name);
+  else {
+    rows.innerHTML = L.map((x, i) => ROW(x.label, x.value ? x.value() : "", !rail && i === hm.row, x.apart ? "apart" : "")).join("");
+    if (hmGroup().patches) tuneScroll(rows, rows.children[hm.row], hm.row === L.length - 1);
   }
-  const r = c.rows[hm.row];
-  document.getElementById("hm-hint").textContent = rail ? "Select" : hm.ask ? (hm.askSel ? HMASK[hm.ask].hint : "Keep playing") :
-    hm.adjust ? "Done" : r.step ? "Change" : r.kind === "slider" ? "Adjust" : r.id === "resume" ? "Resume" : "Select";
-  document.getElementById("hm-back").textContent = hm.ask ? "Back" : hm.adjust || !rail && hm.cat ? "Back" : "Back to the title";
-  hmPreview(r);
+  el("hp-h").textContent = !a ? r.head || r.label : hm.askSel ? a.yes : "Keep playing";
+  el("hp-note").textContent = !a ? r.note : hm.askSel ? a.note : "Back to the game. Closing it would lose any progress not saved.";
+  if (rail && hmGroup().patches) hmGroupPanel();
+  el("hm-hint").textContent = a ? (hm.askSel ? a.hint : "Keep playing") : rail ? "Select" : r.step ? "Change" : r.id === "resume" ? "Resume" : "Select";
+  el("hm-back").textContent = a || (!rail && hm.cat) ? "Back" : "Back to game";
+}
+function hmGroupPanel() { document.getElementById("hp-h").textContent = TUNE; document.getElementById("hp-note").textContent = HMPATCHES; }
+// L1 / R1: the previous / next group, stopping at the ends; from the rail its name, else its first row
+function hmShoulder(d) {
+  if (hm.ask || hm.tune) return;
+  const n = hm.cat + d;
+  if (n < 0 || n >= hmGroups().length) return;
+  hm.cat = n; hm.row = 0; hm.pt = null; beep(); hmLayout();
 }
 function hmStep(r, d, wrap) {
   const L = HMV[r.step], cur = r.step === "cap" ? st.open.cap || 0 : hmv[r.step], n = wrap ? (cur + 1) % L.length : Math.min(L.length - 1, Math.max(0, cur + d));
@@ -3206,35 +3159,31 @@ function hmStep(r, d, wrap) {
   beep(); hmLayout();
 }
 function hmMove(dx, dy) {
-  hm.msg = "";
-  if (hm.tune) { if (tuneMove(st.open, hm.tune, dx, dy)) { beep(); hmLayout(); } return; }
-  if (!hm.ask && dx && params.has("tune")) { const r = HM[0].rows[hm.row]; if (r.step) hmStep(r, dx); return; }
+  const t = st.open, pt = hm.tune || hmOne();
+  if (pt) { if (tuneMove(t, pt, dx, dy)) { beep(); hmLayout(); } return; }
   if (hm.ask) { const n = Math.min(1, Math.max(0, hm.askSel + dy)); if (dy && n !== hm.askSel) { hm.askSel = n; beep(); hmLayout(); } return; }
-  if (hm.adjust) { if (volStep(dx)) hmLayout(); return; }
   if (hm.zone === "rail") {
     if (dx > 0) { hm.zone = "rows"; hm.row = 0; beep(); hmLayout(); return; }
-    const n = Math.min(HM.length - 1, Math.max(0, hm.cat + dy));
+    const n = Math.min(hmGroups().length - 1, Math.max(0, hm.cat + dy));
     if (dy && n !== hm.cat) { hm.cat = n; hm.row = 0; beep(); hmLayout(); }
     return;
   }
-  if (dx < 0) { hm.zone = "rail"; beep(); hmLayout(); return; }
-  const n = Math.min(HM[hm.cat].rows.length - 1, Math.max(0, hm.row + dy));
-  if (dy && n !== hm.row) { hm.row = n; beep(); hmLayout(); }
+  const r = hmRows()[hm.row];
+  if (dx && r.step) { hmStep(r, dx); return; }   // a value stops at its ends, never the rail
+  if (dx) { if (dx < 0) { hm.zone = "rail"; hm.row = 0; beep(); hmLayout(); } return; }
+  const n = Math.min(hmRows().length - 1, Math.max(0, hm.row + dy));
+  if (n !== hm.row) { hm.row = n; beep(); hmLayout(); }
 }
 function hmConfirm() {
-  if (hm.tune) { if (tuneConfirm(st.open, hm.tune)) { beep(); hmLayout(); } return; }
-  if (hm.ask) { if (hm.askSel === 1) { const k = hm.ask; beep(); if (k === "close") titleEnded(); else userLeave(k); } else { hm.ask = false; hmClose(); } return; }
-  if (hm.adjust) { hm.adjust = false; beep(); hmLayout(); return; }
+  const t = st.open, pt = hm.tune || hmOne();
+  if (pt) { if (tuneConfirm(t, pt)) { beep(); hmLayout(); } return; }
+  if (hm.ask) { if (hm.askSel === 1) { beep(); titleEnded(); } else { hm.ask = false; hmClose(); } return; }
   if (hm.zone === "rail") { hm.zone = "rows"; hm.row = 0; beep(); hmLayout(); return; }
-  const r = HM[hm.cat].rows[hm.row];
+  const r = hmRows()[hm.row];
   if (r.id === "resume") { hmClose(); return; }
   if (r.step) { hmStep(r, 1, true); return; }
-  if (r.id === "tune") { hm.tune = tuneOpen(st.open); beep(); hmLayout(); return; }
-  if (r.id === "home") { beep(); goHome(0); return; }
-  if (r.id === "settings") { beep(); goHome(2); return; }
-  if (r.id === "close" || r.id === "switch" || r.id === "logout") { hm.ask = r.id; hm.askSel = 0; beep(); hmLayout(); return; }   // Keep playing focused: a blind press keeps the title
-  if (r.kind === "slider") { hm.adjust = true; beep(); hmLayout(); return; }
-  if (r.id === "restart" || r.id === "off") { hm.msg = r.label + " is illustrative: the system has no call for it yet."; beep(); hmLayout(); return; }
+  if (r.id === "tune") { hm.tune = tuneOpen(t, t.tune.findIndex((o) => o.cat === r.cat)); beep(); hmLayout(); return; }
+  hm.ask = "close"; hm.askSel = 0; beep(); hmLayout();   // Keep playing focused: a blind press keeps the title
 }
 // Switch user / Log out, answered: the title closes (it is the leaving user's), nobody is logged in,
 // and the console asks who is playing; the choice there logs the new user in. Switch user focuses the
@@ -3278,11 +3227,12 @@ function umConfirm() {
 }
 function umBack() { beep(); if (um.ask) { um.ask = null; umLayout(); return; } umClose(); }
 function hmBack() {
-  hm.msg = "";
-  if (hm.tune) { if (!tuneBack(st.open, hm.tune)) hm.tune = null; beep(); hmLayout(); return; }   // to the menu, its row focused
+  if (hm.tune) {   // to the group, on the category it was left on
+    if (!tuneBack(st.open, hm.tune)) { hm.row = tuneCats(st.open).indexOf(st.open.tune[hm.tune.sel].cat); hm.tune = null; }
+    beep(); hmLayout(); return;
+  }
   if (hm.ask) { hm.ask = false; beep(); hmLayout(); return; }
-  if (hm.adjust) { hm.adjust = false; beep(); hmLayout(); return; }
-  if (hm.zone === "rows" && hm.cat) { hm.zone = "rail"; beep(); hmLayout(); return; }
+  if (hm.zone === "rows" && hm.cat) { hm.zone = "rail"; hm.row = 0; beep(); hmLayout(); return; }
   hmClose();
 }
 
@@ -3558,7 +3508,6 @@ const pad = { dir: null, next: 0, prev: [] };
 function frame(now) {
   const gp = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(Boolean);
   fillStatus(document.getElementById("status"));
-  if (hm.open) hmHead();
   document.body.classList.toggle("nofocus", !document.hasFocus());
   let home = keys.has("h") || homeTap;
   homeTap = false;
@@ -4173,20 +4122,18 @@ Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]).th
   }
   if (params.get("run") === "1") confirm();
   if (params.get("end") === "1") titleEnded();
-  // the Home menu, for review: ?run=1&hmenu=1 [&hplay=MIN&hcat=N&hrow=N&hzone=rail&hask=1|switch|logout&hsel=0|1&hadj=1]; ?run=1&hhome=1: Home with the title open
-  if (st.running && params.has("hplay")) st.runStart -= (+params.get("hplay") || 0) * 60000;   // minutes already played
+  // the Home menu, for review: ?run=1&hmenu=1 [&hcat=N&hrow=N&hzone=rail&hask=1&hsel=0|1&hlite=1]; ?run=1&hhome=1: Home with the title open
   if (st.running && params.get("hmenu") === "1") {
     if (who.user < 0 && USERS.length) who.user = 0;   // the hook skips the boot: the first user is the one playing
     hmOpen();
     const num = (k, max) => Math.min(max, Math.max(0, +params.get(k) || 0));
-    hm.cat = num("hcat", HM.length - 1); hm.row = num("hrow", HM[hm.cat].rows.length - 1);
+    hm.cat = num("hcat", hmGroups().length - 1); hm.row = num("hrow", hmRows().length - 1);
     if (params.get("hzone") === "rail") hm.zone = "rail";
-    if (params.get("hask") === "1") { hm.cat = 0; hm.row = 3; hm.ask = "close"; hm.askSel = num("hsel", 1); }
-    if (params.get("hask") === "switch" || params.get("hask") === "logout") { hm.cat = 3; hm.row = params.get("hask") === "switch" ? 0 : 1; hm.ask = params.get("hask"); hm.askSel = num("hsel", 1); }
-    if (params.get("hadj") === "1") { hm.cat = 1; hm.row = 0; hm.adjust = true; }
+    if (params.get("hask") === "1") { hm.cat = 0; hm.row = 1; hm.ask = "close"; hm.askSel = num("hsel", 1); }
     if (tuneHas(st.open)) {   // ?tset here: changed since the title started
       for (const x of (params.get("tset") || "").split(",").filter(Boolean)) { const [i, v] = x.split(":"), o = st.open.tune[+i]; if (o) { o.v = Math.min(tuneN(o) - 1, +v || 0); if (o.live) o.run = o.v; } }
-      if (params.get("topen") === "1") { hm.row = HM[0].rows.findIndex((r) => r.id === "tune"); hm.tune = tuneHook(st.open); }
+      if (hmPt()) hm.pt = tuneHook(st.open);
+      if (params.get("topen") === "1" && tuneCats(st.open).length > 1) { hm.cat = hmGroups().length - 1; hm.tune = tuneHook(st.open); }
     }
     hmLayout();
   }

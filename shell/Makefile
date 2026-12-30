@@ -61,6 +61,8 @@
 #                 ariel_copy, with controls; on FAT volumes on loop devices where they can be mounted (docker run --privileged)
 #   pkg_wire_test CPU: launcher/pkg_wire.h, the three of them as the launcher turns them and the page asks, on a stand-in of ariel_copy (the
 #                 test itself), its texts against the contract's file, and the order of launcher.c's calls, with controls
+#   pkg_screen_test CPU: launcher/pkg_screen.h, the words and the rules of the installer's page and of the Installation Location's, on
+#                 made views, the real queue's own refusals and random input, with controls
 #   title_test    CPU: launcher/title.h with stand-in children and a scripted clock,
 #                 ARIEL_DISPLAY_FD in the SDK, and their controls
 # The Home menu over a title (sdk/PROPOSAL-home-menu-over-title.md):
@@ -127,6 +129,8 @@
 #   gclk_row_test  CPU: Settings > Advanced, the GPU clock and the temperature limit (launcher/gclk_row.h) from files
 #                  in a folder under /tmp, the launcher's path, with controls (--png <dir>: previews)
 #   update_screen_test CPU: Settings > System > System Software (launcher/update_screen.h rules, launcher/update_draw.h drawing)
+#   pkg_draw_test  CPU: Settings' Package Installer and Installation Location drawn (launcher/pkg_draw.h, pkg_shapes.h) on the sample
+#                  states of launcher/pkg_sample.h; their words and rules: pkg_screen_test
 #   about_test     CPU: Settings > System's About rows, the open-source list and the licence reader (launcher/about_screen.h,
 #                  launcher/about_draw.h, fed by about_samples.h: the stand-in's samples in main's struct), quad
 #                  checks, with controls (--png <dir>: previews)
@@ -190,15 +194,16 @@ LDLIBS  += $(SDK)/build/libariel.a $(shell pkg-config --libs $(PKGS)) -lm
 PACK    := python3 ../tools/asb_pack.py
 FONTC   := ../tools/fontc
 
-PROGS   := patches_test patches_tune_test slow_drive_test notify_test notif_draw_test notif_set_test notif_live_test notif_list_test icons_test pad_ctl_test about_test update_screen_test about_data_test usb_sign_test usb_state_test usb_reg_test ariel_copy ariel_report ariel_report_ctl ariel-system-update update_manifest_test update_certs update_run_test report_run_test copy_run_test copy_draw_test copy_show_test copy_store_test wgp_screen_test gclk_row_test pad_test pad_sony_test pad_sdl_test pad_dump ui_cpu_test ui_layout_test ui_test blur_test ariel_launcher title_test title_image_test pkg_list_test pkg_queue_test pkg_place_test pkg_wire_test lease_test hud_test menu_test osk_test osk_draw_test msg_draw_test save_draw_test dialog_test osk_pad_test osk_move_test msg_pad_test hold_test home_open_test audio_test tone png_test param_test reg_sched_test reg_usb_test run_end_test on_screen_test picture_test power_test played_test title_opts_test title_tune_test appdb_test ariel-dialog-host dialog_host_run_test
+PROGS   := patches_test patches_tune_test slow_drive_test notify_test notif_draw_test notif_set_test notif_live_test notif_list_test icons_test pad_ctl_test about_test update_screen_test about_data_test usb_sign_test usb_state_test usb_reg_test ariel_copy ariel_report ariel_report_ctl ariel-system-update update_manifest_test update_certs update_run_test report_run_test copy_run_test copy_draw_test copy_show_test copy_store_test wgp_screen_test gclk_row_test pad_test pad_sony_test pad_sdl_test pad_dump ui_cpu_test ui_layout_test ui_test blur_test ariel_launcher title_test title_image_test pkg_list_test pkg_queue_test pkg_place_test pkg_wire_test pkg_screen_test pkg_draw_test lease_test hud_test menu_test osk_test osk_draw_test msg_draw_test save_draw_test dialog_test osk_pad_test osk_move_test msg_pad_test hold_test home_open_test audio_test tone png_test param_test reg_sched_test reg_usb_test run_end_test on_screen_test picture_test power_test played_test title_opts_test title_tune_test appdb_test ariel-dialog-host dialog_host_run_test
 BLOBS   := ui_vs.asb ui_fs.asb ui_img_fs.asb ui_shafts_fs.asb ui_dust_vs.asb ui_dust_fs.asb ui_move_vs.asb \
           ui_move_fs.asb ui_move_img_fs.asb ui_blur_across.asb ui_blur_comp.asb
 UI_H    := launcher/ui.h launcher/ui_gpu.h launcher/backdrop.h launcher/shafts.h launcher/dust.h launcher/move.h launcher/afn.h launcher/patches.h launcher/patches_sample.h ../tests/graphics/blend_ref.h
-LIB_H   := launcher/library.h launcher/shadow.h launcher/place.h launcher/slow_at.h launcher/title_exe.h launcher/slow_io.h launcher/copy_shapes.h launcher/icons.h launcher/usb_sign.h launcher/usb_state.h launcher/brand.h launcher/prompt.h launcher/pill.h launcher/png.h launcher/param.h ../system/libs/title_id_rule.h
+LIB_H   := launcher/library.h launcher/pkg_shapes.h launcher/shadow.h launcher/place.h launcher/slow_at.h launcher/title_exe.h launcher/slow_io.h launcher/copy_shapes.h launcher/icons.h launcher/usb_sign.h launcher/usb_state.h launcher/brand.h launcher/prompt.h launcher/pill.h launcher/png.h launcher/param.h ../system/libs/title_id_rule.h
 HOME_H  := launcher/home.h launcher/patches_draw.h launcher/rate_cap_text.h launcher/layout.h launcher/backdrop.h launcher/page_shapes.h launcher/dirsize.h launcher/settings.h launcher/nest_view.h launcher/copy_run.h launcher/report_run.h \
           launcher/wgp_screen.h launcher/wgp_draw.h ../system/libs/wgp_map.h ../system/libs/wgp_var.h ../system/libs/wgp_file.h \
           launcher/gclk_row.h ../system/libs/gpu_clock.h launcher/about_screen.h launcher/about_draw.h launcher/about.h \
-          launcher/update_screen.h launcher/update_draw.h launcher/update_run.h launcher/usb_state.h ../system/libs/update_state.h net_address.h \
+          launcher/update_screen.h launcher/update_draw.h launcher/pkg_draw.h launcher/pkg_screen.h launcher/pkg_place.h launcher/pkg_queue.h launcher/pkg_list.h \
+          launcher/pkg_look.h launcher/pkg_sample.h launcher/drive_space.h ../system/libs/pkg_check.h launcher/update_run.h launcher/usb_state.h ../system/libs/update_state.h net_address.h \
           launcher/notif_draw.h launcher/notif_box.h launcher/notify.h launcher/notif_set.h launcher/notif_list.h launcher/notif_list_draw.h launcher/notif_panel.h launcher/hud_draw.h launcher/hud.h launcher/hud_opacity.h launcher/canvas.h \
           ../system/libs/frame_ring.h
 
@@ -331,6 +336,9 @@ usb_reg_test: usb_reg_test.c launcher/usb_reg.h launcher/usb_state.h launcher/re
 	$(CC) $(CFLAGS) -o $@ $< -lz -lm
 
 update_screen_test: update_screen_test.c about_samples.h $(HOME_H) $(UI_H) $(LIB_H)
+	$(CC) $(CFLAGS) -Wno-format-truncation -o $@ $< -lz -lm
+
+pkg_draw_test: pkg_draw_test.c $(HOME_H) $(UI_H) $(LIB_H)
 	$(CC) $(CFLAGS) -Wno-format-truncation -o $@ $< -lz -lm
 
 about_test: about_test.c about_samples.h $(HOME_H) $(UI_H) $(LIB_H)
@@ -466,6 +474,7 @@ check: all pkg-make pkg-check-fake pkg-try ../system/pkg-check
 	python3 -I menu_calls.py
 	cd .. && ./shell/about_test
 	cd .. && ./shell/update_screen_test
+	cd .. && ./shell/pkg_draw_test
 	$(MAKE) --no-print-directory check-about-data
 	$(MAKE) --no-print-directory check-reg-sched
 	./reg_usb_test
@@ -475,6 +484,7 @@ check: all pkg-make pkg-check-fake pkg-try ../system/pkg-check
 	./pkg_queue_test
 	./pkg_place_test
 	./pkg_wire_test
+	./pkg_screen_test
 	./lease_test
 	./hud_test
 	./menu_test
@@ -612,6 +622,9 @@ pkg_place_test: pkg_place_test.c launcher/pkg_place.h launcher/pkg_queue.h launc
 
 pkg_wire_test: pkg_wire_test.c launcher/launcher.c ../sdk/CONTRACT-package-installer.md launcher/pkg_wire.h launcher/pkg_place.h launcher/pkg_queue.h launcher/pkg_list.h launcher/pkg_look.h launcher/ssd_guard.h launcher/copy_wait.h launcher/copy_nested.h launcher/damaged.h launcher/drive_space.h launcher/register.h ../system/libs/pkg_check.h $(HOME_H) $(LIB_H)
 	$(CC) $(CFLAGS) -pthread -Wno-format-truncation -o $@ $< -lz -lm
+
+pkg_screen_test: pkg_screen_test.c launcher/pkg_screen.h launcher/pkg_place.h launcher/pkg_queue.h launcher/pkg_list.h launcher/pkg_look.h launcher/copy_run.h launcher/drive_space.h launcher/report_run.h ../system/libs/pkg_check.h $(HOME_H) $(LIB_H)
+	$(CC) $(CFLAGS) -o $@ $< -lz -lm -lpthread
 
 title_test: title_test.c launcher/title.h ../system/libs/frame_ring.h ../system/libs/dialog_page.h $(SDK)/include/ariel/device.h $(SDK)/include/ariel/title_end.h $(SDK)/build/libariel.a
 	$(CC) $(CFLAGS) $(shell pkg-config --cflags $(PKGS)) -o $@ $< $(LDLIBS)

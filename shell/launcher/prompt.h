@@ -41,7 +41,8 @@ static const char *const prompt_region_names[PROMPT_NREGIONS] = { "disc", "borde
 
 /* The actions a hint names (home.html ACTS) that a circle shows: the face buttons. The shoulders and the
  * triggers (a tab, `.gs`) and Home (a drawn house) are not in the launcher yet. */
-enum prompt_act { PROMPT_OK, PROMPT_BACK, PROMPT_FAV, PROMPT_SPACE, PROMPT_DEL, PROMPT_NACTS };
+enum prompt_act { PROMPT_OK, PROMPT_BACK, PROMPT_FAV, PROMPT_SPACE, PROMPT_DEL, PROMPT_NACTS,
+                  PROMPT_OPTIONS = PROMPT_NACTS };     /* the Options button: its mark is launcher/pkg_shapes.h PKX_OPTIONS, no shape of this row */
 
 /* The shape of an action's button (home.html ACTS and PADSET): ok south, back east, fav and space north,
  * del west. */

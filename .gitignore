@@ -149,6 +149,8 @@ desktop.ini
 /shell/pkg_list_test
 /shell/pkg_queue_test
 /shell/pkg_place_test
+/shell/pkg_screen_test
+/shell/pkg_wire_test
 /shell/lease_test
 /shell/hud_test
 /shell/menu_test
@@ -566,6 +568,7 @@ __pycache__/
 /shell/usb_reg_test
 /shell/slow_drive_test
 /shell/update_screen_test
+/shell/pkg_draw_test
 /shell/about_test
 /shell/about_data_test
 /shell/about_data_test_c*

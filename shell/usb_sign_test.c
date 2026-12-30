@@ -29,6 +29,9 @@
  *   7. a result already there at the launcher's first turn (USB drive 8 done, USB drive 2 failed) posts nothing, on
  *      that turn or later; a later change of the same drive posts once (control: USB_CTL_START_RESULT, the start's
  *      results posted)
+ *   8. a drive read with its packages still being counted waits for the count; one post per mount; a failure, a drive that left
+ *      and the other drives do not wait (controls: USB_CTL_NO_WAIT; USB_CTL_KNOWN_POSTS, a count known anew told again)
+ *   9. the wait is at most USB_PACKS_NS of the system screens' turns, then the titles alone (control: USB_CTL_WAIT_EVER)
  * --png DIR: previews at both widths (home-usb-bright-<w>, home-usb-dim-<w>; the results as the notification banner,
  * launcher/notif_draw.h: banner-3-titles-<w>, banner-1-title-<w>, banner-failed-<w>).
  *
@@ -495,6 +498,82 @@ static void banner_of(struct state *s, unsigned w, unsigned type, const char *te
 	s->nb_dx = 0;
 }
 
+/* 8, 9: with the Package Installer, its counts given as launcher.c usb_turn gives them. A turn: 16 ms. */
+struct pw { struct usb_sign u; struct usb_state s; struct usb_packs p; uint64_t now; unsigned posts; int slot[8]; unsigned titles[8]; double at[8]; };
+static void pw_turns(struct pw *w, unsigned n, bool title)
+{
+	char line[USB_TOAST_MAX];
+	for (unsigned i = 0; i < n; i++, w->now += 16000000ull) {
+		int slot;
+		unsigned titles;
+		if (usb_sign_turn_packs(&w->u, &w->s, &w->p, title, false, w->now, &slot, &titles, line, sizeof line) && w->posts < 8) {
+			w->slot[w->posts] = slot;
+			w->titles[w->posts] = titles;
+			w->at[w->posts++] = (double)w->now / 1e9;
+		}
+	}
+}
+static struct usb_drive pw_drive(unsigned k, enum usb_phase p, unsigned titles, uint64_t at)
+{
+	struct usb_drive d = { .phase = p, .titles = titles, .change_ns = at };
+	snprintf(d.name, sizeof d.name, "USB drive %u", k + 1);
+	return d;
+}
+static bool packs_ok(char *why, size_t n)
+{
+	static struct pw w;
+	memset(&w, 0, sizeof w);
+	w.now = 1000000000ull;
+	pw_turns(&w, 2, false);
+	w.s.drive[0] = pw_drive(0, USB_PHASE_DONE, 3, 100);       /* its packages not counted yet: it waits */
+	pw_turns(&w, 60, false);
+	const unsigned early = w.posts;
+	w.s.drive[2] = pw_drive(2, USB_PHASE_FAILED, 0, 200);     /* a failure behind it does not */
+	pw_turns(&w, 2, false);
+	const bool failed = w.posts == early + 1 && w.slot[early] == -1;
+	w.p.s[0].known = true;
+	w.p.s[0].n = 11;
+	pw_turns(&w, 60, false);
+	const bool both = w.posts == early + 2 && w.slot[early + 1] == 0 && w.titles[early + 1] == 3;
+	/* a title: every count known anew, which is no new drive */
+	w.p.s[0].known = false;
+	pw_turns(&w, 30, true);
+	pw_turns(&w, 30, false);
+	w.p.s[0].known = true;
+	pw_turns(&w, 60, false);
+	const unsigned after = w.posts;
+	w.p.s[0].known = false;                                   /* taken out, and in again: another arrival, one more */
+	w.s.drive[0] = pw_drive(0, USB_PHASE_NONE, 0, 300);
+	pw_turns(&w, 2, false);
+	w.s.drive[0] = pw_drive(0, USB_PHASE_DONE, 3, 400);
+	pw_turns(&w, 2, false);
+	w.p.s[0].known = true;
+	pw_turns(&w, 60, false);
+	snprintf(why, n, "posts before the count %u, the failure at once %d, then one with its 3 titles %d; after a title's end %u in all, plugged in again %u", early, failed, both,
+	         after, w.posts);
+	return !early && failed && both && after == 2 && w.posts == 3;
+}
+static bool bound_ok(char *why, size_t n)
+{
+	static struct pw w;
+	memset(&w, 0, sizeof w);
+	w.now = 1000000000ull;
+	pw_turns(&w, 2, false);
+	const double t0 = (double)w.now / 1e9;
+	w.s.drive[4] = pw_drive(4, USB_PHASE_DONE, 0, 100);       /* never counted */
+	pw_turns(&w, 100, false);
+	w.now += 3600ull * 1000000000ull;                         /* an hour under a title: no wait of the screens' */
+	pw_turns(&w, 2, false);
+	const unsigned early = w.posts;
+	pw_turns(&w, 300, false);
+	const double waited = w.posts ? w.at[0] - t0 - 3600 : -1;
+	w.p.s[4].known = true;                                    /* counted at last: nothing more is said of this mount */
+	w.p.s[4].n = 5;
+	pw_turns(&w, 60, false);
+	snprintf(why, n, "posts before the bound %u, then one after %.2f s of the screens' turns, %u in all", early, waited, w.posts);
+	return !early && w.posts == 1 && waited > 4.7 && waited < 5.1;
+}
+
 int main(int argc, char **argv)
 {
 	size_t al = 0, rl = 0;
@@ -612,6 +691,27 @@ int main(int argc, char **argv)
 		usb_sign_ctl = 0;
 	}
 
+	/* 8 */
+	{
+		const bool ok = packs_ok(why, sizeof why);
+		snprintf(what, sizeof what, "8. one pop-up a drive, its packages counted: %s", why);
+		expect(ok, what);
+		usb_sign_ctl = USB_CTL_NO_WAIT;
+		control(!packs_ok(why, sizeof why), "no-wait (8 with the result posted before the count, USB_CTL_NO_WAIT)", why);
+		usb_sign_ctl = USB_CTL_KNOWN_POSTS;
+		control(!packs_ok(why, sizeof why), "known-posts (8 with a count known anew taken for a drive, USB_CTL_KNOWN_POSTS)", why);
+		usb_sign_ctl = 0;
+	}
+	/* 9 */
+	{
+		const bool ok = bound_ok(why, sizeof why);
+		snprintf(what, sizeof what, "9. a count that never comes: %s", why);
+		expect(ok, what);
+		usb_sign_ctl = USB_CTL_WAIT_EVER;
+		control(!bound_ok(why, sizeof why), "wait-ever (9 with no bound, USB_CTL_WAIT_EVER)", why);
+		usb_sign_ctl = 0;
+	}
+
 	expect(seen == controls, "every control seen");
 	if (argc == 3 && !strcmp(argv[1], "--png")) {
 		printf("== the previews\n");
@@ -644,6 +744,6 @@ int main(int argc, char **argv)
 			}
 		}
 	}
-	printf("usb_sign_test: 9 checks, %d failed, %d of %d controls seen\n", fails, seen, controls);
+	printf("usb_sign_test: 11 checks, %d failed, %d of %d controls seen\n", fails, seen, controls);
 	return fails != 0;
 }
