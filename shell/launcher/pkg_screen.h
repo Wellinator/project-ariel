@@ -101,6 +101,7 @@ enum {
 	PKS_CTL2_WARN      = 1u << 14,  /* a failure's notification without its mark */
 	PKS_CTL2_MID       = 1u << 16,  /* a deletion's end with a file's long name in the way of what happened */
 	PKS_CTL2_HELD      = 1u << 17,  /* with a game open, said to be reading */
+	PKS_CTL2_CHANGED   = 1u << 18,  /* an install whose file was removed or changed told as a read or write error */
 };
 static unsigned pks_ctl, pks_ctl2;
 
@@ -1006,7 +1007,9 @@ static inline void pks_no_text(const struct pks_in *in, const struct pkg_row *r,
 static inline void pks_last_text(const struct pks_in *in, const struct pkg_row *r, int k, char *out, size_t n)
 {
 	char a[PKG_FILE], w[48], x[32], y[32];
-	const enum pkg_reason no = (enum pkg_reason)r->last.reason;
+	enum pkg_reason no = (enum pkg_reason)r->last.reason;
+	if (no == PKG_R_CHANGED && pks_ctl2 & PKS_CTL2_CHANGED)
+		no = PKG_R_IO;
 	if (r->last.maybe && !(pks_ctl & PKS_CTL_MAYBE)) {
 		pks_name(r->name, r->file, a, sizeof a);
 		pks_put(out, n, "The installation was cut at its end. Look in the library: %s may be there.", a);
@@ -1029,6 +1032,10 @@ static inline void pks_last_text(const struct pks_in *in, const struct pkg_row *
 		pks_put(out, n, "%s was removed: the installation stopped. Nothing was installed.", pks_source(k, true, w, sizeof w));
 		break;
 	case PKG_R_IO:        pks_put(out, n, "The installation stopped: a read or write error (io %d). Nothing was installed.", r->last.io); break;
+	case PKG_R_CHANGED:     /* before the copy; approved by the author (2026-12-30) */
+		pks_name(r->name, r->file, a, sizeof a);
+		pks_put(out, n, "%s was not installed: its file was removed or changed.", a);
+		break;
 	default:              pks_no_text(in, r, k, no, out, n); break;
 	}
 }
@@ -1645,7 +1652,7 @@ static inline void pks_note_failed(const struct pkg_queue_job *j, char *out, siz
 {
 	char w[48];
 	pks_where(j->target, false, w, sizeof w);
-	switch (j->reason) {
+	switch (j->reason == PKG_R_CHANGED && pks_ctl2 & PKS_CTL2_CHANGED ? PKG_R_IO : j->reason) {
 	case PKG_R_STORE:       pks_put(out, n, "it is a PlayStation Store package"); break;
 	case PKG_R_ENCRYPTED:   pks_put(out, n, "Ariel cannot open the package"); break;
 	case PKG_R_DAMAGED:     pks_put(out, n, "the package is damaged or incomplete"); break;
@@ -1661,6 +1668,7 @@ static inline void pks_note_failed(const struct pkg_queue_job *j, char *out, siz
 	case PKG_R_READ_ONLY:   pks_put(out, n, "%s cannot be written", w); break;
 	case PKG_R_SOURCE:      pks_put(out, n, "%s was removed", pks_source(j->source, false, w, sizeof w)); break;
 	case PKG_R_BUSY:        pks_put(out, n, "another task is running"); break;
+	case PKG_R_CHANGED:     pks_put(out, n, "its file was removed or changed"); break;
 	default:                pks_put(out, n, "a read or write error (io %d)", j->io); break;
 	}
 }

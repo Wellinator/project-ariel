@@ -652,6 +652,22 @@ static bool lasts(char *why, size_t n)
 	WANT(!strcmp(drawn("amber.pkg")->value, "6.9 GB") && says("amber.pkg was not deleted: a read or write error (io 5)."), "a deletion's: %s", text0());
 	return true;
 }
+static struct pkg_queue_job J;
+static struct pks_note N;
+static const char *told(enum pkg_job_state st, enum pkg_reason r, bool remove);
+/* the file replaced, or gone, while its install waited: the banner, and the row while it is still listed; it can be tried again */
+static bool changed(char *why, size_t n)
+{
+	drive_list();
+	add("amber.pkg");
+	close_job(PKG_JOB_FAILED, PKG_R_CHANGED, false, 0);
+	on("amber.pkg");
+	WANT(!strcmp(drawn("amber.pkg")->value, "Failed") && says("Amber Coast was not installed: its file was removed or changed.") && hint("Try Again"),
+	     "the row: %s", text0());
+	WANT(!strcmp(told(PKG_JOB_FAILED, PKG_R_CHANGED, false), "Not installed: its file was removed or changed") && N.mark == PKS_MARK_WARN &&
+	     !strcmp(N.head, "Amber Coast"), "the banner: %s", N.text);
+	return true;
+}
 static bool cancels(char *why, size_t n)
 {
 	drive_list();
@@ -957,8 +973,6 @@ static bool held(char *why, size_t n)
 
 /* ---- the notifications ---- */
 
-static struct pkg_queue_job J;
-static struct pks_note N;
 static const char *told(enum pkg_job_state st, enum pkg_reason r, bool remove)
 {
 	J = (struct pkg_queue_job){ .state = st, .reason = (unsigned char)r, .io = 5, .remove = remove, .file = "amber.pkg", .name = "Amber Coast" };
@@ -974,7 +988,7 @@ static bool ends(char *why, size_t n)
 	WANT(!strcmp(told(PKG_JOB_FAILED, PKG_R_IO, false), "Not installed: a read or write error (io 5)"), "%s", N.text);
 	WANT(!strcmp(told(PKG_JOB_FAILED, PKG_R_SOURCE, false), "Not installed: USB drive 1 was removed"), "%s", N.text);
 	WANT(!strcmp(told(PKG_JOB_FAILED, PKG_R_NO_SPACE, false), "Not installed: not enough space on the internal SSD"), "%s", N.text);
-	for (enum pkg_reason r = PKG_R_STORE; r < PKG_R_CHANGED; r++)
+	for (enum pkg_reason r = PKG_R_STORE; r <= PKG_R_CHANGED; r++)
 		for (enum pkg_reason q = PKG_R_STORE; q < r; q++) {
 			char a[240];
 			snprintf(a, sizeof a, "%s", told(PKG_JOB_FAILED, r, false));
@@ -1443,6 +1457,7 @@ int main(int argc, char **argv)
 	check(retries, "one that failed: Try Again, a damaged one not", PKS_CTL_RETRY, 0, "retry");
 	check(lasts, "how the last job failed", PKS_CTL_LAST, 0, "last");
 	check(last_room, "one that found no room: where, how much it needed, how much there was", 0, PKS_CTL2_LAST, "last-room");
+	check(changed, "an install whose file was removed or changed", 0, PKS_CTL2_CHANGED, "changed");
 	check(cancels, "a job is cancelled after its question, one that finishes not", PKS_CTL_FINISH, 0, "finish");
 	check(safe, "each question opens on the safe answer", PKS_CTL_YES, 0, "yes");
 	check(closes, "a question closes when what it asks about is no longer so", PKS_CTL_STANDS, 0, "stands");
