@@ -45,7 +45,7 @@ enum pkg_row_kind { PKG_K_UNKNOWN = PKGC_UNKNOWN, PKG_K_BASE = PKGC_BASE, PKG_K_
 enum pkg_reason {
 	PKG_R_NONE, PKG_R_STORE, PKG_R_ENCRYPTED, PKG_R_DAMAGED, PKG_R_SPLIT, PKG_R_UNKNOWN, PKG_R_NOT_A_TITLE, PKG_R_UPDATE, PKG_R_ADDON,
 	PKG_R_INSTALLED, PKG_R_NO_SPACE, PKG_R_LOCATION, PKG_R_FAT32, PKG_R_READ_ONLY, PKG_R_SOURCE, PKG_R_BUSY, PKG_R_IO,
-	PKG_R_CHANGED,                  /* of a file's deletion alone (section 5) */
+	PKG_R_CHANGED,                  /* another file there, or none: a job's end alone */
 	PKG_REASONS
 };
 static const char *const pkg_reason_word[PKG_REASONS] = {

@@ -2977,7 +2977,7 @@ ariel_copy [--root R] [--usb-write P] [--ext1-write E] copy   <title folder> con
 ariel_copy [--root R] [--usb-write P] [--ext1-write E] move   <title folder> console|usb<N>|ext1
 ariel_copy [--root R] [--usb-write P] [--ext1-write E] delete <title folder>
 ariel_copy [--root R] nested <title folder>
-ariel_copy [--root R] [--usb-write P] [--ext1-write E] [--image-mount M] [--pkg-check C] [--passcode W] [--to <mount>:<file system>] install <image or package file> console|usb<N>|ext1
+ariel_copy [--root R] [--usb-write P] [--ext1-write E] [--image-mount M] [--pkg-check C] [--passcode W] [--to <mount>:<file system>] [--is <file>] install <image or package file> console|usb<N>|ext1
 ariel_copy [--root R] [--usb-write P] [--image-mount M] --is <mount>:<inode>:<size>:<seconds>.<nanoseconds> delete-package <file>
 ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
 ```
@@ -2995,6 +2995,7 @@ ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
 - **`delete-package`** (since 2026-12-29, `sdk/CONTRACT-package-installer.md` section 5): the `*.pkg` or `*.exfat` file directly in a
   drive's top folder or in `R/data/pkg`; what was installed from it stays. `--is` is the file the question was on: another one there, or none, ends
   `changed`; its drive gone or another, `source-gone`; NTFS and a read-only device, `read-only`; any other path, a link or a folder, `usage`.
+  `install` takes the same `--is` (since 2026-12-30; the launcher gives it): compared before a byte is read, and a disk image's again once mounted.
 - **`install` of a package** (since 2026-12-29, P4c): the same with a community `.pkg`, PS4 or PS5, kept whole as `app.pkg`.
   In a folder with more than one of them the order is `eboot.bin`, `app.pkg`, `app.exfat`. This program is root and
   never looks inside a package: `pkg-check` (`system/pkg_check.c`) does, with no rights. It opens both of the package's images before

@@ -38,6 +38,7 @@ Location setting and the Package Installer's state for both formats; the landing
         guard would have to be let go in the middle and taken again before the end (not studied);
       - Storage's row of a drive that stops answering under a package's run says "Not answering", without "Busy";
       - a system update can be installed while `ariel_copy` runs (true of a copy before this too): only a new job waits for it;
+      - a disk image swapped between its mount and the opening of its copy is not seen (an install's `--is`, 2026-12-30: compared as it is opened, and again once mounted);
       - no test of the repository sees the calls inside `launcher.c` (nine of the review's mutations passed unseen), nor, in `pkg_wire.h`, `mounted` and `silent` in `pkg_wire_to_ssd`, the location's job
         told to end and `copy_paused` in `pkg_wire_silent`; nor, in `pkg_list.h`, `tried` cleared in `pkg_list_show` and a lost count. The review ran the launcher's real loop by hand, on a PC;
       - not run: the launcher's loop with a screen, the board.

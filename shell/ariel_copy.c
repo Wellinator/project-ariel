@@ -7,7 +7,7 @@
  *   ariel_copy [--root R] [--usb-write P] [--ext1-write E] move   <title folder> console|usb<N>|ext1
  *   ariel_copy [--root R] [--usb-write P] [--ext1-write E] delete <title folder>
  *   ariel_copy [--root R] nested <title folder>
- *   ariel_copy [--root R] [--usb-write P] [--ext1-write E] [--image-mount M] [--pkg-check C] [--passcode W] install <image or package file> console|usb<N>|ext1
+ *   ariel_copy [--root R] [--usb-write P] [--ext1-write E] [--image-mount M] [--pkg-check C] [--passcode W] [--is <file>] install <image or package file> console|usb<N>|ext1
  *   ariel_copy [--root R] [--usb-write P] [--image-mount M] --is <mount>:<inode>:<size>:<seconds>.<nanoseconds> delete-package <file>
  *   ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
  *   delete and move also take --with-nested N (below, "Other games inside")
@@ -119,6 +119,11 @@
  * too. With --to the path must also still lead to it once the drive is open and right before the swap. Else, and when an "io"
  * failure finds it so, "target-gone": nothing is left on the drive that was held, and nothing was written on another.
  *
+ * The file that was asked for: an install takes delete-package's --is too (below). It is compared once the file is open, before a byte
+ * of it is read, and a disk image's again once it is mounted: another file under its name since, or none, is "changed", another mount
+ * "source-gone", nothing installed. A package is read from there on by that descriptor; a disk image is opened again by its path for its
+ * copy, so one swapped in between is not seen.
+ *
  * "delete-package" (sdk/CONTRACT-package-installer.md section 5) deletes the file a package or a disk image was installed from; what
  * was installed from it is a copy and stays. The file is one the Package Installer lists (launcher/pkg_list.h): <root>/mnt/usb<N>/<name>
  * or <root>/data/pkg/<name>, named *.pkg or *.exfat in any case, no dot name. The path is taken by its text, so ".." and a folder below
@@ -187,7 +192,7 @@
  *   outside             the folder is not on console storage nor on a drive of R (nor, for a delete,
  *                       in a title's place under R/data); a delete's or a move's detail "holds <path>": a
  *                       registration root or a title of the library; "system <path>": one the console keeps
- *   changed             the folder is not the one --at names; the file is not the one --is names, or is gone
+ *   changed             the folder is not the one --at names; the file is not the one --is names, or is gone (an install's too)
  *   target-gone         install: the storage --to names is not there any more, or another is in its place
  *   nested <path>       a delete or a move: a game inside that --with-nested did not count
  *   scan-root <path>    a delete or a move without --with-nested: the folder is a registration root
@@ -205,7 +210,7 @@
  *   encrypted-store, encrypted-image, incomplete-split, update-not-supported, add-on-not-supported
  *                       install: a package Ariel does not install (sdk/PROPOSAL-pkg-install.md, "The state contract"); the
  *                       reason in "why"
- *   source-gone         the source stopped answering (a drive pulled); delete-package: its folder is not the one --is names
+ *   source-gone         the source stopped answering (a drive pulled); with --is: its folder is not the one that names
  *   cancelled           SIGTERM, SIGINT or SIGHUP; the staging folder removed
  *   io <errno> <what>   anything else (ext1's helper refusing: "io 0 ext1-write begin: exit 1",
  *                       its reason on stderr)
@@ -249,7 +254,7 @@
  * place, a save's too), "no-link-place" (a link in R/user/app makes no place), "follow" (links followed and inodes not compared in a removal),
  * "all-open" (a removal holds every level open), "aside-name" (the folder set aside under its own name),
  * "links-first" (the links dropped before the rename), "no-relink" (the sweep leaves a delete's links),
- * "any-at" (--at not compared), "any-to" (--to neither), "any-is" (nor --is), "loose-sweep" (any ".copy-*" taken), "no-mark" (a staging record's name taken with no mark), "stop-on-fail"
+ * "any-at" (--at not compared), "any-to" (--to neither), "any-is" (nor --is), "one-is" (a disk image's not again once mounted), "loose-sweep" (any ".copy-*" taken), "no-mark" (a staging record's name taken with no mark), "stop-on-fail"
  * (the sweep ends at its first failure), "raw-lines" (names printed as they are). Its events:
  * "stop-aside" and "stop-in=<name>" stop the program (SIGSTOP) before a delete opens its folders and before
  * a removal opens a folder of that name, "other-mount=<name>" makes that folder another mount's,
@@ -3022,6 +3027,17 @@ static bool device_locked(int st)
 	return ro || ctl("ro-device");
 }
 
+/* an install's file, open: is it the one --is names? NULL, or the end's word */
+static const char *not_asked(int fd)
+{
+	struct stat st;
+	if (!g_is.mnt)
+		return NULL;
+	if (!is_mount(fd))
+		return "source-gone";
+	return fstat(fd, &st) || !is_file(&st) ? "changed" : NULL;
+}
+
 static int delete_package(const char *file, int st)
 {
 	const char *const name = strrchr(file, '/') + 1;
@@ -3174,8 +3190,8 @@ int main(int argc, char **argv)
 		form = (unsigned char)*c < 0x80;
 	if (!form)
 		return usage("--passcode is install's: 32 ASCII characters");
-	if (file != (g_is.mnt != 0) || (file && (g_at_mnt || g_with_nested >= 0)))
-		return usage("--is is delete-package's, which needs it and no other of its kind");
+	if ((g_is.mnt && !file && !inst) || (file && (!g_is.mnt || g_at_mnt || g_with_nested >= 0)))
+		return usage("--is is install's and delete-package's, which needs it and no other of its kind");
 	if (file) {
 		const int st = package_source(argv[a], root);
 		return st == ST_NONE ? usage("not a .pkg or .exfat file of a drive's top folder or of /data/pkg") : delete_package(argv[a], st);
@@ -3190,16 +3206,21 @@ int main(int argc, char **argv)
 		const int le = errno;
 		const int fd = here && !held ? open(real, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY) : -1;
 		struct stat fst;
+		const char *other = fd >= 0 ? not_asked(fd) : NULL;
 		g_why_wait = true;
-		if (fd >= 0 && !fstat(fd, &fst) && S_ISREG(fst.st_mode) && (pkg = is_package(fd, strrchr(real, '/') + 1)) > 0) {
+		if (other)
+			close(fd);
+		else if (fd >= 0 && !fstat(fd, &fst) && S_ISREG(fst.st_mode) && (pkg = is_package(fd, strrchr(real, '/') + 1)) > 0) {
 			pkg_rc = package_begin(fd, strrchr(real, '/') + 1, id, sizeof(id), why, sizeof(why));
 		} else if (fd >= 0) {
 			close(fd);
 			pkg = 0;                    /* one that cannot be read: image-mount says how */
 		}
-		if (pkg)
+		if (pkg || other)
 			;
-		else if (here && !held && !(img = image_up(real)) && !strcmp(title_exe_name(g_img_at), TITLE_EXE))
+		else if (here && !held && !(img = image_up(real)) && g_is.mnt && !ctl("one-is") && (lstat(real, &fst) || !is_file(&fst)))
+			other = "changed";
+		else if (here && !held && !img && !strcmp(title_exe_name(g_img_at), TITLE_EXE))
 			title_id(g_img_at, id, sizeof(id), why, sizeof(why));
 		else if (!img)                      /* an image in the image is no title */
 			snprintf(why, sizeof(why), "no " TITLE_EXE);
@@ -3209,12 +3230,18 @@ int main(int argc, char **argv)
 			say("why %s", g_why);
 		if (g_cancel)
 			return finish("cancelled");
+		if (!there && e == ENOENT && g_is.mnt) {
+			const int st = package_source(argv[a], root);
+			return finish(st != ST_NONE && source_there(st) ? "changed" : "source-gone");
+		}
 		if (!there)
 			return e == ENOENT ? finish("source-gone") : finish("io %d %s", e, argv[a]);
 		if (!here)
 			return finish("outside");
 		if (held)
 			return lfd < 0 ? finish("io %d %s", le, lock) : finish("busy");
+		if (other)
+			return finish("%s", other);
 		if (pkg && (pkg_rc || !g_pkg.h.ready))
 			return package_refused(pkg_rc, real);
 		if (g_pass && !pkg)

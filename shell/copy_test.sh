@@ -1289,6 +1289,7 @@ if [ "$1" = -u ]; then [ -d "$IM/$2-app0" ] && rm -rf "$IM/$2-app0"; exit; fi
 [ ! -e "$IM/$2-app0" ] || { echo "image-mount: the name is already mounted" >&2; exit 1; }
 case "$(head -c 3 "$1" | tr -d '\0')" in cut) echo "image-mount: the image is cut" >&2; exit 3 ;; not) exit 2 ;; odd) exit 1 ;; esac
 mkdir -p "$IM" && cp -r "$1.d" "$IM/$2-app0"; [ ! -e "$IMLOG.slow" ] || sleep 1
+eval "$IM_AFTER"
 EOF
 chmod 0755 "$T/image-mount"
 image() {   # $1 file, $2 title id: the image and what it holds
@@ -1724,6 +1725,30 @@ for o in "" "--is 5" "--is 0:${is#*:}" "--is ${is}x" "--at 1:0 --is $is" "--with
     run $o delete-package "$G"; check "delete-package with '${o%%:*}': 'end usage'" "$(usage && [ -f "$G" ] && echo ok)" "$out"
 done
 run --is "$is" delete "$G"; check "--is is delete-package's alone" "$(usage && [ -f "$G" ] && echo ok)" "$out"
+
+# an install's --is: compared before a byte is read, a disk image's again once mounted; the same file is installed
+P="$R/mnt/usb1/asked.pkg"; Q="$R/mnt/usb1/asked.exfat"; image "$Q" PPSA00090; cp "$U/five.pkg" "$P"
+none() { nostage && unmounted && [ ! -e "$A/PPSA00080" ] && [ ! -e "$A/PPSA00090" ] && ! grep -q "^state" "$T/out"; }
+asks() { : > "$IMLOG"; run --ext1-write "$T/ext1-write12" --image-mount "$T/image-mount" --pkg-check "$PC" --is "$1" install "$2" console; }
+export G T
+for f in "$P" "$Q"; do
+    k="${f##*.}"; G="$f"; [ $k = pkg ] && D="$A/PPSA00080" || D="$A/PPSA00090"
+    for how in other_ino other_size other_time; do
+        cp -p "$G" "$T/kept"; is="$(isof "$G")"; ( other_ino() { cp -p "$G" "$G.new"; mv "$G.new" "$G"; }; $how )
+        asks "$is" "$G"; check "install of a .$k, another file ($how): 'end changed', never mounted" "$([ $rc = 1 ] && [ "$last" = "end changed" ] && [ ! -s "$IMLOG" ] && none && echo ok)" "$out"
+        ARIEL_COPY_CTL=any-is asks "$is" "$G"; control "--is not compared, and the other .$k is not installed ($how)" "$([ "$last" != "end changed" ] && echo ok)"
+        rm -rf "$D"; cp -p "$T/kept" "$G"
+    done
+    is="$(isof "$G")"; mv "$G" "$T/kept"; asks "$is" "$G"; check "install of a .$k that is gone: 'end changed'" "$([ "$last" = "end changed" ] && none && echo ok)" "$out"
+    asks "1:${is#*:}" "$G"; check "gone, and another drive there: 'end source-gone'" "$([ "$last" = "end source-gone" ] && none && echo ok)" "$out"; mv "$T/kept" "$G"
+    is="$(isof "$G")"; asks "1:${is#*:}" "$G"; check "install of a .$k, another drive there: 'end source-gone'" "$([ "$last" = "end source-gone" ] && [ ! -s "$IMLOG" ] && none && echo ok)" "$out"
+    asks "$(isof "$G" fat)" "$G"; check "install of a .$k: an inode of 0 is not compared" "$([ $rc = 0 ] && [ -d "$D" ] && echo ok)" "$out"; rm -rf "$D"
+    asks "$is" "$G"; check "install of a .$k: the file asked for is installed" "$([ $rc = 0 ] && [ -d "$D" ] && nostage && echo ok)" "$out"; rm -rf "$D"
+done
+is="$(isof "$Q")"; IM_AFTER="touch -d 2001-01-01 '$Q'"; export IM_AFTER
+asks "$is" "$Q"; check "a disk image swapped as it is mounted: 'end changed'" "$([ "$last" = "end changed" ] && none && echo ok)" "$out"
+touch -d "@$(echo "$is" | cut -d: -f4)" "$Q"; ARIEL_COPY_CTL=one-is asks "$is" "$Q"; control "not compared once mounted, and it is not installed" "$([ $rc = 0 ] && [ -d "$A/PPSA00090" ] && echo ok)"
+export -n G T IM_AFTER; unset IM_AFTER; rm -rf "$A/PPSA00090" "$P" "$Q" "$Q.d" "$T/kept"; G="$U1/a game.pkg"; fill
 
 # another run; NTFS; a device that takes no writes
 exec 8> "$A/.copy.lock"; flock -n 8; asked "$G"; check "another run works: 'end busy'" "$(kept busy && echo ok)" "$out"
