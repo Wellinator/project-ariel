@@ -47,6 +47,7 @@ Settings' own three columns.
 | State | What is shown |
 |---|---|
 | The drive is being read | file names, faint, no values; "Reading" in the heading |
+| A game open behind Home | nothing is read until it is closed: no rows, "Paused while a game is open" in the heading; a location not known yet says "Paused" |
 | Can be installed | its size; "PS4 · " before it for a PS4 game |
 | In the queue | "Next", its place, or "Waiting to delete" |
 | Working | "Installing 34%" and the bar; "Checking", "Finishing" and "Deleting" with a segment that moves |

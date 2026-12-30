@@ -45,6 +45,7 @@
 #define PKS_PS4         "Ariel cannot run PS4 games yet."
 #define PKS_GOES        "It goes on if you leave this page, and pauses while you play."
 #define PKS_LOOKING     "Looking at the drives."
+#define PKS_PAUSED      "Paused while a game is open"
 #define PKS_NEXT        "A change counts for the next installations."
 #define PKS_DOT         " \xc2\xb7 "
 
@@ -99,8 +100,15 @@ enum {
 	PKS_CTL2_BOTH      = 1u << 13,  /* a drive with games and packages: its games not said */
 	PKS_CTL2_WARN      = 1u << 14,  /* a failure's notification without its mark */
 	PKS_CTL2_MID       = 1u << 16,  /* a deletion's end with a file's long name in the way of what happened */
+	PKS_CTL2_HELD      = 1u << 17,  /* with a game open, said to be reading */
 };
 static unsigned pks_ctl, pks_ctl2;
+
+/* The owner's, once a turn: a title is open, on the screen or behind Home, and nothing is read until it ends (pkg_wire.h). What would be said to be
+ * going on is then said to be paused */
+static bool pks_title;
+static inline bool pks_held(void) { return pks_title && !(pks_ctl2 & PKS_CTL2_HELD); }
+static inline const char *pks_looking(void) { return pks_held() ? PKS_PAUSED "." : PKS_LOOKING; }
 
 /* What the page reads: the launcher's own, as they are after their turns */
 struct pks_in {
@@ -336,7 +344,7 @@ static inline enum pks_loc_at pks_loc_of(const struct pkg_loc_view *l)
 /* the location in two words where it is not one to install on; NULL: its name says it */
 static inline const char *pks_loc_word(enum pks_loc_at at)
 {
-	return at == PKS_LOC_PENDING ? "Checking" : at == PKS_LOC_MISSING ? "Not connected" : at == PKS_LOC_UNREAD ? "Not read" : at == PKS_LOC_SILENT ? "Not answering" : NULL;
+	return at == PKS_LOC_PENDING ? pks_held() ? "Paused" : "Checking" : at == PKS_LOC_MISSING ? "Not connected" : at == PKS_LOC_UNREAD ? "Not read" : at == PKS_LOC_SILENT ? "Not answering" : NULL;
 }
 /* what is left there for the next package; *after: the queue takes some of it */
 static inline unsigned long long pks_left(const struct pks_in *in, bool *after)
@@ -440,7 +448,7 @@ static inline bool pkl_storage(const struct pkg_loc_view *l, char *value, size_t
 	pks_loc_trouble(l, s, sizeof s);
 	pks_par(p, true, s);
 	pks_put(s, sizeof s, "Where packages are installed. To install one: " PKS_PATH ". %s",
-	        at == PKS_LOC_PENDING ? PKS_LOOKING : PKS_NEXT);
+	        at == PKS_LOC_PENDING ? pks_looking() : PKS_NEXT);
 	pks_par(p, false, s);
 	if (!word) {
 		set_gb_short(l->now.free, s, sizeof s);
@@ -568,7 +576,7 @@ static inline void pkl_panel(const struct pkl_ui *u, const struct pkg_loc_view *
 	pks_panel_new(p);
 	if (u->sel >= n) {
 		pks_put(p->head, sizeof p->head, PKS_LOCATION);
-		pks_par(p, false, PKS_LOOKING);
+		pks_par(p, false, pks_looking());
 		return;
 	}
 	const struct pkl_row *const r = &w[u->sel];
@@ -915,7 +923,7 @@ static inline void pks_head(const struct pks_ui *u, const struct pks_in *in, str
 	else if (shown && v->nrow && at >= PKS_LOC_MISSING)
 		note = at == PKS_LOC_MISSING ? "Location not connected" : at == PKS_LOC_UNREAD ? "Location not read" : at == PKS_LOC_SILENT ? "Location not answering" : "Location read only";
 	else if (!shown || !v->known || v->reading)
-		note = "Reading", h->warn = false;
+		note = pks_held() ? PKS_PAUSED : "Reading", h->warn = false;
 	else if (v->more) {
 		pks_put(h->note, sizeof h->note, "%u shown. There are more", v->nrow);
 		h->warn = false;
@@ -1184,7 +1192,7 @@ static inline void pks_panel_row(const struct pks_ui *u, const struct pks_in *in
 		pks_par(p, true, t);
 	}
 	if (r->state == PKG_ST_READING) {
-		pks_par(p, false, "Still being read.");
+		pks_par(p, false, pks_held() ? PKS_PAUSED "." : "Still being read.");
 		return;
 	}
 	if (r->state != PKG_ST_READY) {
@@ -1203,7 +1211,7 @@ static inline void pks_panel_row(const struct pks_ui *u, const struct pks_in *in
 	if (s->no == PKG_R_NONE && u->refused == PKG_R_NONE && r->platform == PKG_P_PS4)
 		pks_par(p, true, "It can be installed, but " PKS_PS4);
 	if (s->wait)
-		pks_par(p, false, PKS_LOOKING);
+		pks_par(p, false, pks_looking());
 	if (u->ask == PKS_ASK_INSTALL) {
 		pks_par(p, false, PKS_GOES);
 		pks_size(r->size, z, sizeof z);
@@ -1218,7 +1226,7 @@ static inline void pks_panel_entry(const struct pks_ui *u, const struct pks_in *
 	char s[128], a[48], t[8];
 	if (u->key == PKS_NOWHERE) {
 		pks_put(p->head, sizeof p->head, PKS_LABEL);
-		pks_par(p, false, PKS_LOOKING);
+		pks_par(p, false, pks_looking());
 		return;
 	}
 	if (u->key == PKS_QUEUE) {
@@ -1241,7 +1249,7 @@ static inline void pks_panel_entry(const struct pks_ui *u, const struct pks_in *
 			pks_put(s, sizeof s, "%s", shown && v->unread && !silent && !same ? "Could not be read." : !shown || v->unread || !v->known || silent ? "Not read yet."
 			        : same ? "No packages found." : u->key == PKG_CONSOLE ? "Files in /data/pkg" : "Files in the drive's root");
 		else if (v->reading)
-			pks_put(s, sizeof s, "%s, still being read.", a);
+			pks_put(s, sizeof s, pks_held() ? "%s." : "%s, still being read.", a);
 		else
 			pks_put(s, sizeof s, "%s %s.", a, u->key == PKG_CONSOLE ? "in /data/pkg" : "on this drive");
 		pks_par(p, false, s);

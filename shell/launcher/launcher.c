@@ -1529,6 +1529,7 @@ static void pkg_page_turn(struct state *st, uint64_t now)
 		st->pkg = &in;
 	}
 	st->pkg_now = now;
+	pks_title = g_pkg.now.title;
 	pks_turn(&st->pks, st->pkg, now);
 	pkl_turn(&st->pkl, st->pkg->loc, now);
 }

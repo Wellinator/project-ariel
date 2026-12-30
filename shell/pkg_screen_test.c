@@ -935,6 +935,26 @@ static bool loc_early(char *why, size_t n)
 	return true;
 }
 
+/* a game open behind Home: what is not read is paused, not going on */
+static bool held(char *why, size_t n)
+{
+	struct pks_panel p;
+	char v[48];
+	bool ok = true;
+	drive_list();
+	location(-1);
+	L.known = false;
+	pks_title = true;
+	on("amber.pkg");
+	ok &= !pkl_storage(&L, v, sizeof v, &p) && !strcmp(v, "Paused") && fact("Installs to", "Paused") && says(PKS_PAUSED ".") && !says(PKS_LOOKING);
+	V.known = false;
+	ok &= !strcmp(note(), PKS_PAUSED);
+	pks_title = false;
+	ok &= !strcmp(note(), "Reading");
+	WANT(ok, "%s, %s", v, note());
+	return true;
+}
+
 /* ---- the notifications ---- */
 
 static struct pkg_queue_job J;
@@ -1438,6 +1458,7 @@ int main(int argc, char **argv)
 	check(loc_off, "one that cannot be chosen, and why", PKS_CTL_LOC_OFF, 0, "loc-off");
 	check(loc_gone, "the one that is not there, in this page's own words", PKS_CTL_LOC_NAME, 0, "loc-name");
 	check(loc_early, "nothing is missing while the drives are looked at", PKS_CTL_LOC_EARLY, 0, "loc-early");
+	check(held, "a game open: paused, not reading", 0, PKS_CTL2_HELD, "held");
 	check(loc_unread, "a setting that could not be read is no drive that is absent", 0, PKS_CTL2_LOC_READ, "loc-read");
 	check(posts, "a note in the store: its head, its picture's source, its mark", 0, PKS_CTL2_WARN, "warn");
 	check(ends, "an installation's ends", PKS_CTL_WHERE, 0, "where");

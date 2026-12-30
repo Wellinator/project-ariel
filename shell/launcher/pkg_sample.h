@@ -21,7 +21,7 @@ struct pkg_sample {
 	uint8_t px[PSM_SIDE * PSM_SIDE * 4];    /* the last picture asked for */
 };
 static const char *const pks_samples[] = {
-	"p01", "p02", "p03", "p04", "p05", "p06", "p06b", "p07", "p07b", "p08", "p08b", "p09", "p10", "p11", "p12", "p12b", "p13", "p13b", "p14", "p14b",
+	"p01", "p02", "p03", "p04", "p05", "p06", "p06b", "p07", "p07b", "p08", "p08b", "p09", "p10", "p10b", "p11", "p12", "p12b", "p13", "p13b", "p14", "p14b",
 	"p15", "p15b", "p15c", "p16", "p17", "p17b", "p18", "p19b", "p19c", "p19d", "p19e", "p21", "p21b", "p22", "p24", "p25", "p26", "p27", "p28",
 	/* no approved frame: Options over its row; every drive at once; a file's name of 255 characters, its deletion; the choices scrolled;
 	 * the location's page with nothing wrong, and with a job in the queue; a deletion that waits, and one that runs; a location that is read
@@ -179,6 +179,7 @@ static inline bool pkg_sample_set(struct pkg_sample *m, const char *name, struct
 	memset(m, 0, sizeof *m);
 	m->in = (struct pks_in){ &m->v, &m->q, &m->io, &m->run, &m->l };
 	m->q.prog = m->q.root = "";
+	pks_title = IS("p10b");
 	m->v.row = m->r;
 	m->v.known = true;
 	m->l.known = !IS("p17b");
@@ -304,7 +305,7 @@ static inline bool pkg_sample_set(struct pkg_sample *m, const char *name, struct
 		atomic_store(&m->io.set.silent, 1u);
 
 	/* the queue */
-	const bool idle = many || two || IS("p07b") || gone || IS("p09") || IS("p10") || IS("p19c") || IS("p19d") || IS("p19e") || IS("p21") || IS("p21b") ||
+	const bool idle = many || two || IS("p07b") || gone || IS("p09") || IS("p10") || IS("p10b") || IS("p19c") || IS("p19d") || IS("p19e") || IS("p21") || IS("p21b") ||
 	                  IS("p22") || IS("p25") || IS("p27") || IS("z3") || IS("z4") || IS("p01") || IS("p02") || IS("z8") || IS("z9") || IS("z10") || IS("z12");
 	if (!idle) {
 		const bool q = IS("p12") || IS("p12b") || IS("p13") || IS("p13b");
@@ -341,7 +342,9 @@ static inline bool pkg_sample_set(struct pkg_sample *m, const char *name, struct
 	struct pks_ui *const u = &st->pks;
 	const uint64_t now = st->pkg_now;
 	pks_open(u, &m->in);
-	if (IS("p09") || IS("p10") || IS("p19e") || IS("p21"))
+	if (IS("p10b"))
+		m->v.nrow = 0, m->v.known = false;
+	if (IS("p09") || IS("p10") || IS("p10b") || IS("p19e") || IS("p21"))
 		return true;
 	if (IS("p12") || IS("p12b") || IS("p13") || IS("p13b") || IS("z2") || IS("z11"))
 		while (u->key != PKS_QUEUE)

@@ -4893,7 +4893,7 @@ comment says when each call is made.
 
 | Check | What it covers | Result |
 |---|---|---|
-| `pkg_screen_test` | words, rules, the notes and their marks, random states and inputs | 52 checks, 52 controls |
+| `pkg_screen_test` | words, rules, the notes and their marks, random states and inputs | 53 checks, 53 controls |
 | `pkg_draw_test` | the page's drawing: cuts, fades, bars, pictures, signature | 28 checks, 28 controls |
 | `usb_sign_test` 8, 9 | one banner for a drive, and the longest wait | 11 checks, 12 controls in all |
 | `notif_draw_test` 15, `notif_live_test` 17, `notif_list_test` 18 | the marks in the launcher's banner, over a title, and in the bell's panel | all pass |
