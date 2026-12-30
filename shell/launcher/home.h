@@ -37,6 +37,7 @@ enum title_size { SIZE_NONE, SIZE_COUNTING, SIZE_DONE, SIZE_FAILED };
 struct title {
 	char name[128], cmd[192], dir[512], facts[128];
 	bool game;
+	bool ps4;                       /* a PS4 title, as the library's read found it (library.h lib_title.ps4): title_cannot_run */
 	int tile;
 	char id[64], version[32];       /* id: ARIEL_TITLE_ID_MAX (system/libs/title_id_rule.h; launcher.c asserts it) */
 	enum title_size size_state;
@@ -44,6 +45,13 @@ struct title {
 	unsigned long long largest;     /* its largest file's length (launcher/dirsize.h), known with the size */
 	struct copy_place at;           /* a game's folder as its name was read (launcher/place.h) */
 };
+
+/* A title that Ariel lists and cannot start (sdk/CONTRACT-package-installer.md section 7, cannot-run-yet): a PS4 one. The one place that says so: the
+ * page's Play, the focus, the facts, the hints, and the launcher's refusal (launcher.c play_refused). Wrong, a game that runs could not be started;
+ * one missed goes to its launch screen and ends in the notice of title_image.h. */
+enum { TCR_CTL_BLIND = 1u << 0, TCR_CTL_FOCUS = 1u << 1, TCR_CTL_FACTS = 1u << 2 };     /* ui_layout_test's: none is; the focus on Play; the facts "Ready" */
+static unsigned tcr_ctl;
+static inline bool title_cannot_run(const struct title *t) { return t->ps4 && !(tcr_ctl & TCR_CTL_BLIND); }
 
 /* Why the last title ended, shown over Home until closed (sdk/PROPOSAL-title-end-notice.md; a plain
  * drawing in the existing grammar, the final design is the UI track's). */
@@ -658,6 +666,7 @@ struct state {
 	 * NAV_RATE_CAP (Confirm on the item: the next value, wrapping), for the owner to store (input, not drawn). */
 	const unsigned char *rate_cap;
 	unsigned rate_n;
+	const struct title *lib;        /* the library itself, for the input to know a title that cannot start (page_cannot); NULL: all can */
 	double rate_hz;
 	unsigned rate_gen;
 	unsigned rate_pick;
@@ -837,6 +846,7 @@ static inline void fit_text(const struct ui_font *f, unsigned sz, const char *s,
  * action last). */
 struct hint { enum prompt_act act; const char *verb; };
 static const struct hint home_hints[] = { { PROMPT_OK, HOME_HINTS } };
+static const struct hint lib_hints_cannot[] = { { PROMPT_OK, "Select" } };      /* its page opens; on Home there is nothing to say */
 #define HOME_NHINTS (sizeof home_hints / sizeof home_hints[0])
 #define HINT_MAX    6
 
@@ -862,6 +872,31 @@ static inline int hint_base(const struct ui_font *f)
 	return ui_baseline(f, UI_LABEL, ui_centre_top(UI_LABEL, UI_HINT_Y, UI_PAD_PROMPT));
 }
 #define HOME_LAST       "   \xc2\xb7   Last played"
+/* Title i's facts: under its name on Home and in the Library, over the actions on its page. One that cannot start: what it is, its size once counted,
+ * and where it is. */
+static inline void title_facts(const struct state *s, const struct title *t, unsigned i, char *out, size_t n)
+{
+	unsigned r = 0;
+	if (!title_cannot_run(&t[i]) || tcr_ctl & TCR_CTL_FACTS) {
+		snprintf(out, n, "%.127s%s", t[i].facts, (int)i == s->marked ? HOME_LAST : "");
+		return;
+	}
+	const struct set_game *const g = set_game_of(s->set, (int)i, &r);
+	const bool known = t[i].size_state == SIZE_DONE;
+	char z[24], w[32];
+	pks_size(t[i].size, z, sizeof z);
+	snprintf(w, sizeof w, "%s", !g ? "" : !g->store ? "console storage" : set_store_the(s->set, r));
+	snprintf(out, n, "PS4 game%s%s%s%s", known ? PKS_DOT : "", known ? z : "", g ? " on " : "", w);
+}
+
+/* The line under title i's name on Home and in the Library: one that cannot start says so before it is tried */
+static inline void title_line(const struct state *s, const struct title *t, unsigned i, char *out, size_t n)
+{
+	if (title_cannot_run(&t[i]) && !(tcr_ctl & TCR_CTL_FACTS))
+		snprintf(out, n, "%s", PKS_PS4);
+	else
+		title_facts(s, t, i, out, n);
+}
 
 /* The pen positions of the Home's text in the design grid (x, baseline), from layout.h's anchors. */
 struct home_text_pos { int label_base, name_base, facts_base, hints_base, hints_x, prompt_x; };
@@ -1619,13 +1654,13 @@ static inline void library_scene(struct layers *L, const struct ui_font *f, cons
 		char nm[200], facts[200];
 		fit_text(f, UI_HEADLINE, t[s->lsel].name, S(UI_GRID_W - 2 * UI_EDGE), nm, sizeof nm);
 		ui_text(&L->over, f, UI_HEADLINE, ox + S(UI_EDGE), S(ui_baseline(f, UI_HEADLINE, LIB_NAME_Y)), nm, ink);
-		snprintf(facts, sizeof facts, "%.127s%s", t[s->lsel].facts, (int)s->lsel == s->marked ? HOME_LAST : "");
+		title_line(s, t, s->lsel, facts, sizeof facts);
 		ui_text(&L->over, f, UI_LABEL, ox + S(UI_EDGE),
 		        S(ui_baseline(f, UI_LABEL, LIB_NAME_Y + (int)ui_styles[UI_HEADLINE].line + LIB_FACTS_GAP)), facts, dim);
 	}
 #undef S
 	if (nt && s->lsel < nt && !s->note && s->pwr.at == POWER_CLOSED && s->zone != ZONE_BAR)
-		hint_draw(L, f, g, ox, h, home_hints, HOME_NHINTS, th);
+		hint_draw(L, f, g, ox, h, title_cannot_run(&t[s->lsel]) ? lib_hints_cannot : home_hints, HOME_NHINTS, th);
 }
 
 /* ---- the navigation (home.html move(), barMove(), enterContent(), switchSection(), back(), confirm(), libMove()) ---- */
@@ -2295,17 +2330,35 @@ static inline unsigned page_opts(const struct state *s, unsigned nt, struct set_
 	return no;
 }
 
-/* The page's actions left to right for the focused title (Options for a game with storage actions or a setting):
- * their count, into a. */
+/* The focused title is one that cannot start. */
+static inline bool page_cannot(const struct state *s, unsigned nt)
+{
+	const unsigned ti = ui_focused(s);
+	return s->lib && ti < nt && title_cannot_run(&s->lib[ti]);
+}
+
+/* The page's actions left to right for the focused title (Options for a game with storage actions or a setting; Play is
+ * drawn and takes no focus for one that cannot start): their count, into a. */
 static inline unsigned page_acts(const struct state *s, unsigned nt, unsigned a[PACT_N])
 {
 	struct set_opt o[PAGE_OPTS];
 	unsigned n = 0;
-	a[n++] = PACT_PLAY;
+	if (!page_cannot(s, nt) || tcr_ctl & TCR_CTL_FOCUS)
+		a[n++] = PACT_PLAY;
 	if (page_opts(s, nt, o))
 		a[n++] = PACT_OPT;
 	a[n++] = PACT_INFO;
 	return n;
+}
+/* The one that has the focus: state.pact, else the first that can (the page opens on PACT_PLAY). */
+static inline unsigned page_focus(const struct state *s, unsigned nt)
+{
+	unsigned a[PACT_N];
+	const unsigned n = page_acts(s, nt, a);
+	for (unsigned k = 0; k < n; k++)
+		if (a[k] == s->pact)
+			return s->pact;
+	return a[0];
 }
 
 /* Options' menu and its question (home.html pageMove, pageConfirm, pageBack): up and down move, skipping what
@@ -2461,9 +2514,10 @@ static inline enum ui_nav_res ui_nav(struct state *s, unsigned nt, int dx, int d
 		}
 		unsigned acts[PACT_N];
 		const unsigned na = page_acts(s, nt, acts);
+		const unsigned fa = page_focus(s, nt);
 		unsigned at = 0;
 		for (unsigned k = 0; k < na; k++)
-			if (acts[k] == s->pact)
+			if (acts[k] == fa)
 				at = k;
 		if (ok) {
 			if (!nt)
@@ -2723,6 +2777,7 @@ static inline unsigned ui_neighbours(const struct state *s, unsigned nt, unsigne
 #define PAGE_NAME_LINES  3       /* the name's Headline lines in the box: 3 x 56 = 168, inside its 200 */
 #define PAGE_FACTS_Y     548     /* .tp-facts: top 548px, 1400 wide, Label (t28), ink */
 #define PAGE_FACTS_W     1400
+#define PAGE_WHY_GAP     24             /* why a title does not start, to its facts (spacing.gutter) */
 #define PAGE_ACTS_Y      640     /* .tp-acts: top 640px, left 96px */
 #define PAGE_PLAY_BORDER 1       /* .tp-play: border 1px (transparent when focused), padding 0 80px 0 64px, gap 16px */
 #define PAGE_PLAY_PAD_L  64
@@ -3321,24 +3376,37 @@ static inline void page_scene(struct layers *L, const struct ui_font *f, const s
 	 * visibility hidden) */
 	if (!asking && !copying) {
 		char facts[200], fit[200];
-		snprintf(facts, sizeof facts, "%.127s%s", t[i].facts, (int)i == s->marked ? HOME_LAST : "");
+		title_facts(s, t, i, facts, sizeof facts);
 		/* the facts stop short of the open sheet and of the open menu (in the prototype they pass under its glass,
 		 * blurred) */
 		const int fw = s->info ? sheet_pos().x - SHEET_M - UI_EDGE : menu ? mb.x - PAGE_ACTS_GAP - UI_EDGE : PAGE_FACTS_W;
-		fit_text(f, UI_LABEL, facts, S(fw), fit, sizeof fit);
-		ui_text(&L->over, f, UI_LABEL, ox + S(UI_EDGE), S(p.facts_base), fit, ink);
+		const bool cannot = page_cannot(s, nt);
+		int fx = 0;
+		if (cannot) {           /* first why it does not start, then the facts, dim */
+			fit_text(f, UI_LABEL, PKS_PS4, S(fw), fit, sizeof fit);
+			ui_text(&L->over, f, UI_LABEL, ox + S(UI_EDGE), S(p.facts_base), fit, ink);
+			fx = ui_text_width(f, UI_LABEL, fit) + S(PAGE_WHY_GAP);
+		}
+		if (S(fw) - fx > S(PAGE_WHY_GAP)) {
+			fit_text(f, UI_LABEL, facts, S(fw) - fx, fit, sizeof fit);
+			ui_text(&L->over, f, UI_LABEL, ox + S(UI_EDGE) + fx, S(p.facts_base), fit, cannot ? dim : ink);
+		}
 		/* the action row: the focused button in the focus colour, its icon and text in the ground's; the others in
 		 * glass with their 1 px edge in line, icon and text in ink (a round one's label dim, ink when focused); the
 		 * ring 10 px outside the focused one */
-		const unsigned fa = s->pact == PACT_OPT && !no ? PACT_PLAY : s->pact;
+		const unsigned fa = page_focus(s, nt);
 		const bool on_play = fa == PACT_PLAY;
+		const float *const play_ink = on_play ? ground : cannot ? dim : ink;
+		float off[4];           /* Play that cannot: a row's look that cannot run (.srow.off: glass at 55 %) */
+		memcpy(off, glass, sizeof off);
+		off[3] = (float)(((unsigned)(glass[3] * 2048.0f + 0.5f) * 55u + 50u) / 100u) / 2048.0f;
 		const int sw = S(PS_EDGE_W) ? S(PS_EDGE_W) : 1, y0 = S(PAGE_ACTS_Y), y1 = S(PAGE_ACTS_Y + PS_PLAY_D);
 		const int x0 = ox + S(UI_EDGE), x1 = ox + S(UI_EDGE + p.play_w);
-		ps_pill(L, f, g, PS_PLAY_L, x0, x1, y0, y1, 0, on_play ? focus : glass);
+		ps_pill(L, f, g, PS_PLAY_L, x0, x1, y0, y1, 0, on_play ? focus : cannot ? off : glass);
 		if (!on_play)
 			ps_pill(L, f, g, PS_EDGE_L, x0, x1, y0, y1, sw, edge);
-		ps_draw(L, g, PS_TRI, ox + S(p.play_icon_x), S(p.play_icon_y), on_play ? ground : ink);
-		ui_text(&L->over, f, UI_TITLE, ox + S(p.play_text_x), S(p.play_base), PAGE_PLAY, on_play ? ground : ink);
+		ps_draw(L, g, PS_TRI, ox + S(p.play_icon_x), S(p.play_icon_y), play_ink);
+		ui_text(&L->over, f, UI_TITLE, ox + S(p.play_text_x), S(p.play_base), PAGE_PLAY, play_ink);
 		for (unsigned k = 0; k < 2; k++) {
 			const bool opt = k == 0;
 			if (opt && !no)
@@ -3386,7 +3454,7 @@ static inline void page_scene(struct layers *L, const struct ui_font *f, const s
 	/* the hints: Back, and ok's verb: the question's focused row's (home.html askRows' hint, else its label), Choose
 	 * with the menu open, Play or Select on the action row, Cancel copy on the progress (layoutPage; a delete's line:
 	 * Back alone) */
-	const unsigned fa = s->pact == PACT_OPT && !no ? PACT_PLAY : s->pact;
+	const unsigned fa = page_focus(s, nt);
 	struct hint hs[2] = { { PROMPT_BACK, "Back" }, { PROMPT_OK, PAGE_PLAY } };
 	hs[1].verb = asking ? ask.row[s->pasel < ask.n ? s->pasel : 0].hint : copying ? (s->copy->kind != COPY_KIND_DELETE ? PCOPY_CANCEL : PCOPY_CANCEL_D) : menu ? (s->pmsel < no && o[s->pmsel].k == SET_ACT_PATCHES ? PAGE_OPEN : PAGE_CHOOSE)
 	             : fa == PACT_PLAY ? PAGE_PLAY : PAGE_SELECT;
@@ -4956,13 +5024,13 @@ static inline void scene_grid(struct layers *L, const struct ui_font *f, const s
 		const unsigned fi = home_title(s, s->sel);
 		fit_text(f, UI_HEADLINE, t[fi].name, S(UI_GRID_W - 2 * UI_EDGE), nm, sizeof nm);
 		ui_text(&L->over, f, UI_HEADLINE, ox + S(UI_EDGE), S(p.name_base), nm, ink);
-		snprintf(facts, sizeof facts, "%.127s%s", t[fi].facts, (int)fi == s->marked ? HOME_LAST : "");
+		title_line(s, t, fi, facts, sizeof facts);
 		ui_text(&L->over, f, UI_LABEL, ox + S(UI_EDGE), S(p.facts_base), facts, dim);
 	}
 #undef S
 	/* the hint row (DESIGN.md, "Hints and Button Prompts"); none without titles, as the prototype's empty
 	 * state */
-	if (s->sel < nt && s->pwr.at == POWER_CLOSED && s->zone != ZONE_BAR)
+	if (s->sel < nt && s->pwr.at == POWER_CLOSED && s->zone != ZONE_BAR && !title_cannot_run(&t[home_title(s, s->sel)]))
 		hint_draw(L, f, g, ox, h, home_hints, HOME_NHINTS, th);
 	view_mark(L, v0, s);
 }

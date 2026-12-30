@@ -78,7 +78,8 @@ a title), so there the banner is always at the top right, whatever the HUD's cor
   the Library's art, the title's Settings > Storage card in the atlas drawn scaled to 64 px (no
   new loading path); a title with no icon, or one the library does not hold, an empty square in
   the `line` colour with a 6 px corner (no invented art). The system's notifications alone carry
-  the type icon (DESIGN/icons.md; 24 px centred in the column; ink, never mint).
+  the type icon (DESIGN/icons.md; 24 px centred in the column; ink, never mint). A failure can carry
+  the warning triangle in its place (DESIGN/package-installer.md "Notifications").
 - **Content:** the source line in Label, tide-dim: a title's name, else the post's own title
   line (`n->title`), else its id (the library does not hold it); the system's: its title line,
   else the type's name (Ariel's choice: the capture shows only a game's). No source line when it

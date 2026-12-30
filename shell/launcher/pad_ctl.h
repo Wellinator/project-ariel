@@ -535,8 +535,9 @@ static inline void pc_screen(const struct pad_ctl_view *v, const char **screen, 
 			pc_name(item, in, s->pmsel < no && o[s->pmsel].label ? o[s->pmsel].label : "");
 		} else {
 			snprintf(layer, ln, "%s:%u", s->info ? "page-info" : "page", ft);
-			*focus = (int)s->pact;
-			pc_name(item, in, s->pact == PACT_PLAY ? PAGE_PLAY : s->pact == PACT_INFO ? PAGE_INFO : PAGE_OPTIONS);
+			const unsigned fa = page_focus(s, v->nt);
+			*focus = (int)fa;
+			pc_name(item, in, fa == PACT_PLAY ? PAGE_PLAY : fa == PACT_INFO ? PAGE_INFO : PAGE_OPTIONS);
 		}
 	} else {
 		*focus = (int)(s->sec == SEC_LIBRARY ? s->lsel : s->sel);

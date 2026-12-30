@@ -62,6 +62,9 @@
  * (launcher/icons.h, the system's own icon set, DESIGN/icons.md); Storage the status pill's USB icon
  * (launcher/usb_sign.h); System the power mark (page_shapes.h PS_POWER, the power button's); Title the play triangle
  * (PS_TRI, the title page's Play, 26 px). Ink on the glass; mint never (the One Mint Rule: focus only).
+ * A post that says otherwise (notify.h notif_mark; the Package Installer's ends): NOTIF_M_WARN the warning triangle
+ * (icons.h ICON_WARNING) in the type icon's place, whatever the source; NOTIF_M_ICON the source title's picture, or the
+ * type's icon while the library has no such title or no picture of it (never the empty square: it was just installed).
  *
  * The cue (docs/PS5-ALIGNMENT.md "The pop-up's PS button cue": the console's pop-up shows its system button's icon,
  * and pressing that button opens the notification; the PlayStation logo is Sony's mark and is not drawn): Ariel's
@@ -119,7 +122,9 @@
  * joined to a word broken at line 2's end with a space), NB_CTL_PREVIEW_FIXED (nb_layout_system's Show Preview fixed
  * on, as before its row: the user's Off ignored; shell/notif_set_test), NB_CTL_SOURCE_REPEAT (nb_repeats_type always
  * false: a system post's line drawn when it only repeats the type's name, as before 2026-12-23), NB_CTL_SHADOW_STEPS
- * (the shadow drawn as the 8 stepped layers of before the smooth profile, here and in notif_draw8.h).
+ * (the shadow drawn as the 8 stepped layers of before the smooth profile, here and in notif_draw8.h), NB_CTL_WARN_BLIND
+ * (NOTIF_M_WARN ignored: a failure under its type's icon), NB_CTL_ICON_EMPTY (NOTIF_M_ICON with no picture draws the empty
+ * square).
  */
 #ifndef ARIEL_LAUNCHER_NOTIF_DRAW_H
 #define ARIEL_LAUNCHER_NOTIF_DRAW_H
@@ -377,8 +382,10 @@ static inline void nb_layout(const struct ui_font *f, unsigned w, unsigned hs, u
 		snprintf(b->cnt, sizeof b->cnt, "+%u", waiting);
 	/* the icon: the source's own for a title's notification, the type's for the system's */
 	const bool card = (n->source[0] && !(nb_ctl & NB_CTL_SOURCE_BLIND)) || (nb_ctl & NB_CTL_CARD_ALWAYS);
-	b->mark = (nb_ctl & NB_CTL_NO_MARK) ? NB_MARK_NONE : card ? NB_MARK_CARD : nb_mark_of(n->type);
 	b->tile = card && src && src->tile >= (int)LIB_TILE_COVER ? src->tile : -1;
+	const bool warn = n->mark == NOTIF_M_WARN && !(nb_ctl & NB_CTL_WARN_BLIND);
+	const bool wait = n->mark == NOTIF_M_ICON && b->tile < 0 && !(nb_ctl & NB_CTL_ICON_EMPTY);      /* no picture (yet) */
+	b->mark = (nb_ctl & NB_CTL_NO_MARK) ? NB_MARK_NONE : warn ? NB_MARK_WARN : card && !wait ? NB_MARK_CARD : nb_mark_of(n->type);
 	b->bd = S(PS_EDGE_W) ? S(PS_EDGE_W) : 1;
 	int hud[4];
 	const bool has_hud = hud_corner < HUD_NCORNERS && !(nb_ctl & NB_CTL_HUD_BLIND) && nb_hud_rect(hud_corner, w, hs, hud);
@@ -668,6 +675,7 @@ static inline void nb_mark_draw(struct ui_list *top, struct ui_list *over, const
 	case NB_MARK_GEAR: ik = ICON_GEAR; break;
 	case NB_MARK_DOCUMENT: ik = ICON_DOCUMENT; break;
 	case NB_MARK_TROPHY: ik = ICON_TROPHY; break;
+	case NB_MARK_WARN: ik = ICON_WARNING; break;
 	case NB_MARK_USB: {
 		unsigned ux, uy;
 		lib_usb_xy(g, &ux, &uy);

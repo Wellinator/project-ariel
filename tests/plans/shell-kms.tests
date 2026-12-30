@@ -207,3 +207,25 @@ picture-up     | kms | 60 | sudo ./shell/ariel_launcher --no-games --size 1280x5
 picture-down   | kms | 60 | sudo ./shell/ariel_launcher --no-games --size 3840x1620 --seconds 20 | Does the picture fill the whole screen, steady, with no black bars, flicker or torn lines?
 picture-title  | kms | 90 | sudo ./shell/ariel_launcher --no-games --size 1280x540 --titles shell/titles-test.conf --auto Cube5 --auto-count 2 | The launcher, the cube for about 5 s, twice: did the launcher fill the whole screen again each time?
 picture-screen | kms | 200 | sudo ./shell/ariel_launcher --no-games --seconds 40 | On a 4K, 1440p or 720p screen: did the launcher fill the screen with its usual proportions; after starting Cube, was it right on return; and was the Home menu over it in place and readable?
+
+# DESIGN/package-installer.md (2026-12-29): the Package Installer's notifications, a drive's banner, a PS4 game. For the author, with
+# the pad, one case at a time, the default library. Needed: a USB drive with a small package that is not installed yet, in its root.
+# Objective: exit 0 and no "[error]" line. In every case a failure is: a notification twice or not at all, one with a wrong
+# picture or a cut end, or a screen that stops while a drive is read.
+#   pkg-drive       expected: one banner, "N packages on USB drive 1" with the page's path under it; when the drive has games too, "N games
+#                   and N packages on USB drive 1" in one sentence. Failure: two banners for one plug, or a wrong number
+#   pkg-install     expected: the question first, the row's bar moving, then the game's name, its picture and "Installed on <location>"; the
+#                   same in the bell's panel. Failure: the box or an empty square in place of the picture once the game is in the Library
+#   pkg-cancel      expected: "Installation cancelled: nothing was kept", the row back to its size. Failure: the game in the Library
+#   pkg-pulled      the drive is pulled out during the installation. Expected: the warning triangle and "Not installed: USB drive 1 was
+#                   removed" (or a read error, with its number). Failure: no end told, or the queue stuck
+#   pkg-over-title  a title started while an installation runs. Expected: it pauses while the game runs, goes on when the game is closed, and its
+#                   end is told once. Failure: the title does not start, or the installation stays paused or starts from zero
+#   pkg-ps4         needs a PS4 game installed. Expected: Play dim and never focused, "Ariel cannot run PS4 games yet."; from Home, one
+#                   notification with the same sentence. Failure: the launch screen opens
+pkg-drive      | kms | 900 | sudo ./shell/ariel_launcher --seconds 90 | On Home, plug in the USB drive with packages: one banner only, with the right number of packages (and of games, if it has any)? Pull it out and plug it in again: one banner again?
+pkg-install    | kms | 1800 | sudo ./shell/ariel_launcher --seconds 300 | Settings > Debug Settings > Game > Package Installer: install the small package. Did it ask first, did the bar move, and did the end come once with the game's name, its picture and where it was installed? Is it the same in the bell's panel, and is the game in the Library?
+pkg-cancel     | kms | 900 | sudo ./shell/ariel_launcher --seconds 180 | Start an installation and cancel it in the middle: one notification that says nothing was kept, the row back to its size, and no game in the Library?
+pkg-pulled     | kms | 900 | sudo ./shell/ariel_launcher --seconds 180 | Start an installation and pull the USB drive out in the middle: one notification with the warning triangle and a reason that fits, and the launcher still answering?
+pkg-over-title | kms | 1800 | sudo ./shell/ariel_launcher --seconds 300 | Start an installation, then a game you already have; play a minute and close it: did the game run as usual, did the installation go on from where it was once the game was closed, and was its end told once?
+pkg-ps4        | kms | 900 | sudo ./shell/ariel_launcher --seconds 120 | With a PS4 game installed: on its page, is Play dim and never focused, with "Ariel cannot run PS4 games yet." over it? On Home, does the line under its name say it too, and does the bottom button only show that notification?

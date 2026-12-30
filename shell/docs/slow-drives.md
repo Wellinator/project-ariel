@@ -226,7 +226,7 @@ can reach a drive. 9 look whether a process ended: each `waitpid` has `WNOHANG` 
 | `launcher.c` | `copy_prog` | `readlink` | menu, console or system files: `/proc/self/exe` |
 | `launcher.c` | `read_all` | `fopen` | menu, the start: the fonts |
 | `launcher.c` | `title_start` | `pthread_mutex_lock (2)` | menu, a short lock: the clock's and the temperature's files (sysfs) |
-| `launcher.c` | `main` | `backdrop_load dirsize_walk fopen realpath stat (7)` | menu, the start: the root, `--auto`'s path, `--dump`'s sizes and picture, all before the loop |
+| `launcher.c` | `main` | `backdrop_load dirsize_walk fopen realpath stat (8)` | menu, the start: the root, `--auto`'s path, `--dump`'s sizes and picture, all before the loop |
 | `lib_look.h` | `lib_look_run` | `lib_scan_keep lib_signature_keep place_moved reg_scan reg_scan_root reg_watch_drain reg_watch_sync` | a job: the scans, the library, the watches |
 | `library.h` | `lib_read` | `open stat` | a job: a title's files, in `lib_look.h`'s job |
 | `library.h` | `lib_load_cover` | `lib_read` | a job: a title's files, in `lib_look.h`'s job |

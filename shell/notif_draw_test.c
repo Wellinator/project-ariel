@@ -83,6 +83,8 @@
  *      hint row's prompt: the disc's quad (the atlas's PROMPT_DISC, glass-strong) at the cue's box, prompt_px wide as
  *      the box, then the 1 px ring's (PROMPT_BORDER, `line`), then the house inside it (the test's own controls:
  *      "+N" 1 px further left, "+N" 2 px lower, the disc's and the ring's quads dropped: the house alone)
+ *  15. the Package Installer's ends: the warning triangle on a failure; an installed game's picture, its type's icon while the
+ *      library does not hold it yet (controls: NB_CTL_WARN_BLIND, NB_CTL_ICON_EMPTY)
  * --png DIR: for each width, over Home, the Library and Settings (stand-ins: two titles, the Settings rail), with 1, 2
  * and 3 notifications (the one up and 0, 1, 2 waiting): card-<screen>-q<N>-<w>.png; Show Preview off over Home:
  * card-home-nopreview-<w>.png; each HUD corner, a stand-in HUD plate drawn (deep-trench at .80, "HUD"):
@@ -1307,6 +1309,43 @@ static void shot(const char *dir, const char *name, unsigned W, unsigned sec, un
 	preview(dir, name, W, px);
 }
 
+/* 15: a post's own mark (notify.h notif_mark), both widths: a failure's warning triangle, whatever its source, unlike the arrow of its type; an
+ * installed game's picture, and the arrow while the library has no picture of it or no such title. */
+static bool own_marks_ok(char *why, size_t n)
+{
+	static const struct { const char *what, *source; unsigned mark, want; } cs[] = {
+		{ "a failure", "", NOTIF_M_WARN, NB_MARK_WARN }, { "a title's failure", "PPSA00001", NOTIF_M_WARN, NB_MARK_WARN },
+		{ "installed", "PPSA00001", NOTIF_M_ICON, NB_MARK_CARD }, { "installed, no picture", "PPSA00002", NOTIF_M_ICON, NB_MARK_DOWNLOAD },
+		{ "installed, not in the library yet", "PPSA09999", NOTIF_M_ICON, NB_MARK_DOWNLOAD } };
+	static uint32_t pa[WMAX * H], pb[WMAX * H];
+	unsigned good = 0, runs = 0, ink = 0;
+	char first[200] = "";
+	for (unsigned k = 0; k < 2; k++)
+		for (unsigned i = 0; i < sizeof cs / sizeof cs[0]; i++) {
+			struct notif e = mk(NOTIF_T_COPIES, cs[i].source, "Amber Coast", "Text");
+			static struct nb_box b, b2;
+			e.mark = (uint8_t)cs[i].mark;
+			nb_layout(&font, widths[k], H, HUD_TOP_LEFT, &e, 0, true, t, 2, &b);
+			runs++;
+			const bool ok = b.mark == cs[i].want && (cs[i].want != NB_MARK_CARD || b.tile >= 0) && (cs[i].source[0] || !strcmp(b.l1, "Amber Coast"));
+			good += ok;
+			if (!ok && !first[0])
+				snprintf(first, sizeof first, "; %s: mark %u, tile %d, \"%s\"", cs[i].what, b.mark, b.tile, b.l1);
+			if (!i) {       /* the triangle against the arrow, in the column */
+				banner_only(widths[k], HUD_TOP_LEFT, &e, 0, true, &b, pa);
+				e.mark = NOTIF_M_TYPE;
+				banner_only(widths[k], HUD_TOP_LEFT, &e, 0, true, &b2, pb);
+				unsigned d = 0;
+				for (int y = b.mark_y; y < b.mark_y + b.mark_px; y++)
+					for (int x = b.mark_x; x < b.mark_x + b.mark_px; x++)
+						d += px_diff(pa[(size_t)y * widths[k] + x], pb[(size_t)y * widths[k] + x]) >= NB_INK_D;
+				ink = !k || d < ink ? d : ink;
+			}
+		}
+	snprintf(why, n, "%u of %u layouts right%s; the triangle and the arrow differ in %u pixels at fewest", good, runs, first, ink);
+	return good == runs && ink >= NB_DIFF_MIN;
+}
+
 int main(int argc, char **argv)
 {
 	size_t al = 0, rl = 0;
@@ -1505,6 +1544,15 @@ int main(int argc, char **argv)
 	        "centre)", why);
 	control(!cluster_ok(NB_CL_BARE_HOUSE, why, sizeof why), "bare-house (14 with the house drawn alone, no disc nor "
 	        "ring)", why);
+
+	ok = own_marks_ok(why, sizeof why);
+	snprintf(what, sizeof what, "15. a post's own mark, a failure's or an installed game's: %s", why);
+	expect(ok, what);
+	nb_ctl = NB_CTL_WARN_BLIND;
+	control(!own_marks_ok(why, sizeof why), "warn-blind (15 with a failure under its type's icon)", why);
+	nb_ctl = NB_CTL_ICON_EMPTY;
+	control(!own_marks_ok(why, sizeof why), "icon-empty (15 with the empty square until the library has the game)", why);
+	nb_ctl = 0;
 
 	expect(seen == controls, "every control seen");
 

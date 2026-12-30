@@ -23,6 +23,7 @@
 #define ARIEL_LAUNCHER_PKG_SCREEN_H
 
 #include <stdarg.h>
+#include "notify.h"
 #include "pkg_place.h"
 
 #define PKS_SETTLE_NS   500000000ull    /* update_screen.h UPP_SETTLE_NS: a choice, no measurement */
@@ -37,6 +38,7 @@
 #define PKS_LABEL       "Package Installer"
 #define PKS_NOTE        "Installs games from .pkg and .exfat files on a USB drive or in the console's /data/pkg."
 #define PKS_PATH        "Debug Settings\xc2\xa0> Game\xc2\xa0> Package Installer"      /* no line ends before a '>' */
+#define PKS_PATH_BAR    "Settings\xc2\xa0> " PKS_PATH  /* from the bar: a banner is read on any page */
 #define PKS_LOCATION    "Installation Location"
 #define PKS_DELETE_FILE "Delete Package File"
 #define PKS_GONE        "The drive for installations"   /* a location that is not there and has no place of its own */
@@ -92,6 +94,11 @@ enum {
 	PKS_CTL2_UNREAD    = 1u << 8,   /* a list that has rows said to be not read */
 	PKS_CTL2_SAME      = 1u << 9,   /* the panel says "Not read yet" of what could not be read, and repeats that there is no package */
 	PKS_CTL2_UNDO      = 1u << 10,  /* "This cannot be undone." as dim as the rest */
+	PKS_CTL2_LAST      = 1u << 11,  /* the location and the figures of a failure for want of room not said */
+	PKS_CTL2_LOC_READ  = 1u << 12,  /* a setting that could not be read said to be a drive that is not there */
+	PKS_CTL2_BOTH      = 1u << 13,  /* a drive with games and packages: its games not said */
+	PKS_CTL2_WARN      = 1u << 14,  /* a failure's notification without its mark */
+	PKS_CTL2_MID       = 1u << 16,  /* a deletion's end with a file's long name in the way of what happened */
 };
 static unsigned pks_ctl, pks_ctl2;
 
@@ -245,6 +252,16 @@ static inline const char *pks_where(const char *target, bool first, char *out, s
 		out[0] = (char)(out[0] | 0x20);
 	return out;
 }
+/* the same from a storage's name, where its target is not kept */
+static inline const char *pks_named(const char *name, char *out, size_t n)
+{
+	if (!strcmp(name, "Console storage"))
+		return pks_where("console", false, out, n);
+	if (!strcmp(name, SET_SSD_NAME))
+		return pks_where("ext1", false, out, n);
+	pks_put(out, n, "%s", name);
+	return out;
+}
 static inline const char *pks_source_target(int k, char out[8])
 {
 	if (k == PKG_CONSOLE)
@@ -298,12 +315,15 @@ static inline void pks_fact(struct pks_panel *p, const char *k, const char *v)
 
 /* ---- the location ---- */
 
-/* PENDING: the drives are still looked at, and what is known is no answer yet */
-enum pks_loc_at { PKS_LOC_FINE, PKS_LOC_PENDING, PKS_LOC_MISSING, PKS_LOC_SILENT, PKS_LOC_LOCKED };
+/* PENDING: the drives are still looked at, and what is known is no answer yet. UNREAD: the setting is there and could not be read: no drive is missing */
+enum pks_loc_at { PKS_LOC_FINE, PKS_LOC_PENDING, PKS_LOC_MISSING, PKS_LOC_UNREAD, PKS_LOC_SILENT, PKS_LOC_LOCKED };
+#define PKS_NO_LOC "The location could not be read. Choose one."
 static inline enum pks_loc_at pks_loc_of(const struct pkg_loc_view *l)
 {
 	const struct pkg_place *const p = &l->now;
 	const bool early = !l->known && !(pks_ctl & PKS_CTL_LOC_EARLY);
+	if (l->unread && p->can == PKG_PLACE_MISSING && !(pks_ctl2 & PKS_CTL2_LOC_READ))
+		return PKS_LOC_UNREAD;
 	/* no identity: nothing is installed there (pkg_queue_refusal). Before the first read Console storage is there, with no byte free */
 	if (p->can == PKG_PLACE_MISSING || (p->can == PKG_PLACE_YES && !p->id && strcmp(p->target, "console")))
 		return early ? PKS_LOC_PENDING : PKS_LOC_MISSING;
@@ -312,6 +332,11 @@ static inline enum pks_loc_at pks_loc_of(const struct pkg_loc_view *l)
 	if (p->can == PKG_PLACE_READ_ONLY)
 		return PKS_LOC_LOCKED;
 	return early && !p->free ? PKS_LOC_PENDING : PKS_LOC_FINE;
+}
+/* the location in two words where it is not one to install on; NULL: its name says it */
+static inline const char *pks_loc_word(enum pks_loc_at at)
+{
+	return at == PKS_LOC_PENDING ? "Checking" : at == PKS_LOC_MISSING ? "Not connected" : at == PKS_LOC_UNREAD ? "Not read" : at == PKS_LOC_SILENT ? "Not answering" : NULL;
 }
 /* what is left there for the next package; *after: the queue takes some of it */
 static inline unsigned long long pks_left(const struct pks_in *in, bool *after)
@@ -326,9 +351,9 @@ static inline void pks_loc_facts(const struct pks_in *in, const struct pkg_row *
 	const enum pks_loc_at at = pks_loc_of(in->loc);
 	char v[48];
 	bool after;
-	pks_fact(p, "Installs to", at == PKS_LOC_PENDING ? "Checking" : at == PKS_LOC_MISSING ? "Not connected" : at == PKS_LOC_SILENT ? "Not answering"
-	         : pks_label(in->loc->now.target, v, sizeof v));
-	if (at != PKS_LOC_FINE && at != PKS_LOC_LOCKED)
+	const char *const word = pks_loc_word(at);
+	pks_fact(p, "Installs to", word ? word : pks_label(in->loc->now.target, v, sizeof v));
+	if (word)
 		return;
 	const unsigned long long left = pks_left(in, &after);
 	if (asked && !(pks_ctl2 & PKS_CTL2_SELF)) {
@@ -390,7 +415,9 @@ static inline void pks_loc_trouble(const struct pkg_loc_view *l, char *out, size
 	char w[48];
 	pks_where(l->now.target, true, w, sizeof w);
 	out[0] = 0;
-	if (at == PKS_LOC_MISSING)
+	if (at == PKS_LOC_UNREAD)
+		pks_put(out, n, "%s", PKS_NO_LOC);
+	else if (at == PKS_LOC_MISSING)
 		pks_put(out, n, "%s is not connected. Nothing is installed until it is, or until you choose another location.", w);
 	else if (at == PKS_LOC_SILENT)
 		pks_put(out, n, "%s is not answering. Nothing is installed until it does, or until you choose another location.", w);
@@ -403,10 +430,11 @@ static inline bool pkl_storage(const struct pkg_loc_view *l, char *value, size_t
 {
 	const enum pks_loc_at at = pks_loc_of(l);
 	char s[160];
-	if (at == PKS_LOC_FINE || at == PKS_LOC_LOCKED)
-		pks_label(l->now.target, value, n);
+	const char *const word = pks_loc_word(at);
+	if (word)
+		pks_put(value, n, "%s", word);
 	else
-		pks_put(value, n, "%s", at == PKS_LOC_PENDING ? "Checking" : at == PKS_LOC_MISSING ? "Not connected" : "Not answering");
+		pks_label(l->now.target, value, n);
 	pks_panel_new(p);
 	pks_put(p->head, sizeof p->head, PKS_LOCATION);
 	pks_loc_trouble(l, s, sizeof s);
@@ -414,7 +442,7 @@ static inline bool pkl_storage(const struct pkg_loc_view *l, char *value, size_t
 	pks_put(s, sizeof s, "Where packages are installed. To install one: " PKS_PATH ". %s",
 	        at == PKS_LOC_PENDING ? PKS_LOOKING : PKS_NEXT);
 	pks_par(p, false, s);
-	if (at == PKS_LOC_FINE || at == PKS_LOC_LOCKED) {
+	if (!word) {
 		set_gb_short(l->now.free, s, sizeof s);
 		pks_fact(p, "Free space", s);
 		if (l->now.fs[0])
@@ -885,7 +913,7 @@ static inline void pks_head(const struct pks_ui *u, const struct pks_in *in, str
 	else if (shown && v->unread)
 		note = !v->nrow ? "" : pks_ctl2 & PKS_CTL2_UNREAD ? "Not read. Trying again" : "Not updated. Trying again";         /* with no row the text says it */
 	else if (shown && v->nrow && at >= PKS_LOC_MISSING)
-		note = at == PKS_LOC_MISSING ? "Location not connected" : at == PKS_LOC_SILENT ? "Location not answering" : "Location read only";
+		note = at == PKS_LOC_MISSING ? "Location not connected" : at == PKS_LOC_UNREAD ? "Location not read" : at == PKS_LOC_SILENT ? "Location not answering" : "Location read only";
 	else if (!shown || !v->known || v->reading)
 		note = "Reading", h->warn = false;
 	else if (v->more) {
@@ -946,7 +974,9 @@ static inline void pks_no_text(const struct pks_in *in, const struct pkg_row *r,
 		break;
 	case PKG_R_LOCATION:
 		pks_where(in->loc->now.target, true, w, sizeof w);
-		if (at == PKS_LOC_SILENT)
+		if (at == PKS_LOC_UNREAD)
+			pks_put(out, n, "%s", PKS_NO_LOC);
+		else if (at == PKS_LOC_SILENT)
 			pks_put(out, n, "%s is not answering. Nothing can be installed on it until it does.", w);
 		else
 			pks_put(out, n, "%s is not connected. Connect it or change the Installation Location.", w);
@@ -964,10 +994,10 @@ static inline void pks_no_text(const struct pks_in *in, const struct pkg_row *r,
 	default:                pks_put(out, n, "This package could not be read (io %d).", r->io); break;
 	}
 }
-/* how the last installation of a row's file ended. Which location it had, and how much room was missing, is not kept (pkg_last) */
+/* how the last installation of a row's file ended; the location it had by its name (pkg_last.location: pkg_place.name), "": not kept */
 static inline void pks_last_text(const struct pks_in *in, const struct pkg_row *r, int k, char *out, size_t n)
 {
-	char a[PKG_FILE], w[48];
+	char a[PKG_FILE], w[48], x[32], y[32];
 	const enum pkg_reason no = (enum pkg_reason)r->last.reason;
 	if (r->last.maybe && !(pks_ctl & PKS_CTL_MAYBE)) {
 		pks_name(r->name, r->file, a, sizeof a);
@@ -975,7 +1005,15 @@ static inline void pks_last_text(const struct pks_in *in, const struct pkg_row *
 		return;
 	}
 	switch (no) {
-	case PKG_R_NO_SPACE:  pks_put(out, n, "The installation stopped: there was not enough space. Nothing was installed."); break;
+	case PKG_R_NO_SPACE:
+		if (r->last.location[0] && r->last.needed && !(pks_ctl2 & PKS_CTL2_LAST)) {
+			pks_size(r->last.needed, x, sizeof x);
+			set_gb_short(r->last.free, y, sizeof y);
+			pks_put(out, n, "Not enough space on %s: %s needed, %s free.", pks_named(r->last.location, w, sizeof w), x, y);
+		} else {
+			pks_put(out, n, "The installation stopped: there was not enough space. Nothing was installed.");
+		}
+		break;
 	case PKG_R_LOCATION:  pks_put(out, n, "The installation stopped: its location was removed or did not answer. Nothing was installed."); break;
 	case PKG_R_FAT32:     pks_put(out, n, "Its location is FAT32: it cannot hold a file of 4 GB or more. Nothing was installed."); break;
 	case PKG_R_READ_ONLY: pks_put(out, n, "The installation stopped: its location cannot be written. Nothing was installed."); break;
@@ -986,8 +1024,8 @@ static inline void pks_last_text(const struct pks_in *in, const struct pkg_row *
 	default:              pks_no_text(in, r, k, no, out, n); break;
 	}
 }
-/* How the deletion of a package's file ended, or why it did not begin: the contract's section 5, all of its texts. They are not approved by the
- * author yet (2026-12-29): only here. file: as it is to be shown */
+/* How the deletion of a package's file ended, or why it did not begin: the contract's section 5, all of its texts, approved by the author
+ * (2026-12-29): only here. file: as it is to be shown */
 static inline void pks_delete_text(enum pkg_job_state state, const char *file, int k, enum pkg_reason no, int io, bool maybe, char *out, size_t n)
 {
 	char w[48];
@@ -1573,6 +1611,28 @@ static inline const char *pks_short(const char *name, char out[61])
 	return out;
 }
 
+/* a file's name in a deletion's end: what comes after it says whether the file is there, and a banner holds about 56 characters. Over 24, its
+ * middle goes: the first 10 and the last 11, with the extension */
+static inline const char *pks_mid(const char *name, char out[61])
+{
+	size_t chars = 0, at = 0, a = 0, b = 0;
+	for (const char *p = name; *p; p++)
+		chars += ((unsigned char)*p & 0xc0) != 0x80;
+	if (chars <= 24 || pks_ctl2 & PKS_CTL2_MID)
+		return pks_short(name, out);
+	for (const char *p = name; *p; p++) {
+		if (((unsigned char)*p & 0xc0) == 0x80)
+			continue;
+		if (at == 10)
+			a = (size_t)(p - name);
+		if (at == chars - 11)
+			b = (size_t)(p - name);
+		at++;
+	}
+	pks_put(out, 61, "%.*s...%s", (int)a, name, name + b);
+	return out;
+}
+
 static inline void pks_note_failed(const struct pkg_queue_job *j, char *out, size_t n)
 {
 	char w[48];
@@ -1592,7 +1652,7 @@ static inline void pks_note_failed(const struct pkg_queue_job *j, char *out, siz
 	case PKG_R_FAT32:       pks_put(out, n, "%s is FAT32, and the file too large for it", w); break;
 	case PKG_R_READ_ONLY:   pks_put(out, n, "%s cannot be written", w); break;
 	case PKG_R_SOURCE:      pks_put(out, n, "%s was removed", pks_source(j->source, false, w, sizeof w)); break;
-	case PKG_R_BUSY:        pks_put(out, n, "another copy is running"); break;
+	case PKG_R_BUSY:        pks_put(out, n, "another task is running"); break;
 	default:                pks_put(out, n, "a read or write error (io %d)", j->io); break;
 	}
 }
@@ -1607,7 +1667,10 @@ static inline bool pks_note_end(const struct pkg_queue_job *j, struct pks_note *
 		pks_text(j->file, sizeof j->file, o->head, sizeof o->head);
 	else
 		pks_name(j->name, j->file, o->head, sizeof o->head);
-	pks_short(o->head, a);
+	if (j->remove)
+		pks_mid(o->head, a);
+	else
+		pks_short(o->head, a);
 	pks_where(j->target, false, to, sizeof to);
 	pks_source(j->source, false, from, sizeof from);
 	o->mark = j->state == PKG_JOB_FAILED ? PKS_MARK_WARN : j->state == PKG_JOB_DONE && !j->remove ? PKS_MARK_ICON : PKS_MARK_DOWN;
@@ -1631,18 +1694,36 @@ static inline bool pks_note_end(const struct pkg_queue_job *j, struct pks_note *
 	}
 	return true;
 }
-/* a USB drive that was connected, k as pkg_view.at; false: it has no package, or it was not counted yet */
-static inline bool pks_note_drive(int k, const struct pkg_count *c, struct pks_note *o)
+/* a USB drive that was connected, k as pkg_view.at; titles: the library's on it. With both, one sentence and no path. false: it has no package, or it
+ * was not counted yet */
+static inline bool pks_note_drive(int k, unsigned titles, const struct pkg_count *c, struct pks_note *o)
 {
 	char a[48], w[48];
 	memset(o, 0, sizeof *o);
 	if (!c->known || !c->n || k == PKG_CONSOLE)
 		return false;
 	pks_packages(c->n, c->more, a, sizeof a);
-	pks_put(o->head, sizeof o->head, "%s on %s", a, pks_source(k, false, w, sizeof w));
-	pks_put(o->text, sizeof o->text, PKS_PATH);
+	pks_source(k, false, w, sizeof w);
 	o->mark = PKS_MARK_USB;
+	if (titles && !(pks_ctl2 & PKS_CTL2_BOTH)) {
+		a[0] = (char)(a[0] == 'M' ? 'm' : a[0]);        /* "More than", inside the sentence */
+		pks_put(o->text, sizeof o->text, "%u game%s and %s on %s", titles, titles == 1 ? "" : "s", a, w);
+		return true;
+	}
+	pks_put(o->head, sizeof o->head, "%s on %s", a, w);
+	pks_put(o->text, sizeof o->text, PKS_PATH_BAR);
 	return true;
+}
+
+/* a note into the store: its head as the entry's own title line. id: the installed game's, whose picture and name the library gives */
+static inline uint32_t pks_note_post(struct notif_store *s, const struct pks_note *o, unsigned type, const char *id, uint64_t now)
+{
+	char head[61], text[NOTIF_TEXT_MAX];
+	const bool warn = o->mark == PKS_MARK_WARN, icon = o->mark == PKS_MARK_ICON;
+	pks_put(text, sizeof text, "%s", o->text);
+	const uint32_t n = notif_post(s, type, warn ? NOTIF_ERROR : NOTIF_RESULT, 0, icon ? id : NULL, pks_short(o->head, head), text, now);
+	notif_mark(s, n, warn && !(pks_ctl2 & PKS_CTL2_WARN) ? NOTIF_M_WARN : icon ? NOTIF_M_ICON : o->mark == PKS_MARK_USB && head[0] ? NOTIF_M_LEAD : NOTIF_M_TYPE);
+	return n;
 }
 
 #endif /* ARIEL_LAUNCHER_PKG_SCREEN_H */

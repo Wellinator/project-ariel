@@ -21,6 +21,12 @@
  *              is up. A result already there at the launcher's first turn (a drive read before it started, the
  *              system disk's ARIEL-GAMES on every boot) posts nothing: only a drive that ends while the launcher runs.
  *
+ *   packages   with the Package Installer (usb_sign_turn_packs, its drives' counts): a drive's result waits until its packages
+ *              are counted, so that one pop-up says both, or for USB_PACKS_NS of the system screens' own turns; then its
+ *              titles are said alone, and the packages of that mount in no pop-up. A count known anew (after a title
+ *              every one is) is no result: only a drive that ends posts. A failed drive, or one gone meanwhile, does not
+ *              wait, nor does another drive's result behind one that waits.
+ *
  * Drawn as the launcher's other bar items are: two image quads from the atlas (the icon and the dot, baked here on the
  * CPU once per atlas, white with alpha = coverage, 4 x 4 samples a pixel as launcher/page_shapes.h), coloured by the
  * quad; the GPU draws them with the rest of the bar (shell/ui_img.frag). The dot's pulse is its quad's alpha, worked
@@ -34,7 +40,9 @@
  * Controls (shell/usb_sign_test), usb_sign_ctl: USB_CTL_DONE_READS (DONE counted as being read: the icon stays),
  * USB_CTL_PLURAL (the plural for any count: "1 titles"), USB_CTL_SHOW_TWICE (a result kept after it is posted),
  * USB_CTL_DROP_IN_TITLE (a result that ends during a title dropped), USB_CTL_OVER_CLOCK (the clock not moved right of
- * the sign), USB_CTL_START_RESULT (a result already there at the first turn posted).
+ * the sign), USB_CTL_START_RESULT (a result already there at the first turn posted), USB_CTL_NO_WAIT (a result posted
+ * before its packages are counted), USB_CTL_WAIT_EVER (waited for with no bound), USB_CTL_KNOWN_POSTS (a count known anew
+ * taken for a drive that ended).
  */
 #ifndef ARIEL_LAUNCHER_USB_SIGN_H
 #define ARIEL_LAUNCHER_USB_SIGN_H
@@ -56,9 +64,12 @@
 #define USB_PULSE_MS    1400    /* one pulse: the launch screen's sweep (launch.h LAUNCH_SWEEP_MS) */
 #define USB_DOT_LO      614     /* the dimmest, k / 2048: 30 % */
 #define USB_TOAST_MAX   200     /* home.h TOAST_MAX */
+#define USB_PACKS_NS    5000000000ull   /* a result's longest wait for its packages' count (Ariel's: a folder's names are read in well under it) */
+#define USB_PACKS_STEP  100000000ull    /* a turn's most in that wait: a title in between is no wait */
 
 enum { USB_CTL_DONE_READS = 1u << 0, USB_CTL_PLURAL = 1u << 1, USB_CTL_SHOW_TWICE = 1u << 2,
-       USB_CTL_DROP_IN_TITLE = 1u << 3, USB_CTL_OVER_CLOCK = 1u << 4, USB_CTL_START_RESULT = 1u << 5 };
+       USB_CTL_DROP_IN_TITLE = 1u << 3, USB_CTL_OVER_CLOCK = 1u << 4, USB_CTL_START_RESULT = 1u << 5,
+       USB_CTL_NO_WAIT = 1u << 6, USB_CTL_WAIT_EVER = 1u << 7, USB_CTL_KNOWN_POSTS = 1u << 8 };
 static unsigned usb_sign_ctl;
 
 /* ---- the shapes (the atlas) ---- */
@@ -173,16 +184,28 @@ struct usb_sign {
 	bool held[USB_SLOTS];
 	char text[USB_SLOTS][USB_TOAST_MAX];
 	uint64_t held_ns[USB_SLOTS];
+	bool plain[USB_SLOTS];          /* the result held is a failure: no packages to wait for */
+	unsigned titles[USB_SLOTS];     /* its titles, with DONE */
+	uint64_t waited[USB_SLOTS], turn_ns;    /* its wait for the packages' count; the last turn's time */
+	bool counted[USB_SLOTS];        /* USB_CTL_KNOWN_POSTS alone */
 	bool started;                   /* the first turn done (its results were there before the launcher: no toast) */
 	bool on;                        /* the sign is up (some drive being read) */
 	uint64_t on_ns;                 /* since then: the pulse's start */
 };
 
+/* The packages on each drive as the installer counted them (launcher/pkg_list.h pkg_count, by slot). known: for the mount there now */
+struct usb_packs {
+	struct { bool known, more; unsigned n; } s[USB_SLOTS];
+};
+
 /* One turn at now (ns): s the drives' state, title_on a title in front (nothing shown, results held), toast_up a toast
- * up now (the next result waits for it). Returns true with *out the line to post (toast_post) when a result is due. */
-static inline bool usb_sign_turn(struct usb_sign *u, const struct usb_state *s, bool title_on, bool toast_up,
-                                 uint64_t now, char *out, size_t n)
+ * up now (the next result waits for it), p the packages (NULL: no installer, nothing waited for). Returns true with *out
+ * the line to post (toast_post) when a result is due, *slot its drive (-1: it failed) and *titles its titles. */
+static inline bool usb_sign_turn_packs(struct usb_sign *u, const struct usb_state *s, const struct usb_packs *p, bool title_on,
+                                       bool toast_up, uint64_t now, int *slot, unsigned *titles, char *out, size_t n)
 {
+	const uint64_t step = u->turn_ns && now > u->turn_ns ? now - u->turn_ns : 0;
+	u->turn_ns = now;
 	for (unsigned i = 0; i < USB_SLOTS; i++) {
 		const struct usb_drive *d = &s->drive[i];
 		const bool ended = d->phase == USB_PHASE_DONE || d->phase == USB_PHASE_FAILED;
@@ -192,6 +215,14 @@ static inline bool usb_sign_turn(struct usb_sign *u, const struct usb_state *s, 
 			usb_toast_text(d, u->text[i], sizeof u->text[i]);     /* the latest replaces one not yet shown */
 			u->held[i] = true;
 			u->held_ns[i] = d->change_ns;
+			u->plain[i] = d->phase == USB_PHASE_FAILED;
+			u->titles[i] = d->titles;
+			u->waited[i] = 0;
+		}
+		if (p && usb_sign_ctl & USB_CTL_KNOWN_POSTS) {
+			if (p->s[i].known && !u->counted[i] && d->phase == USB_PHASE_DONE)
+				u->held[i] = true, u->plain[i] = false, u->titles[i] = d->titles;
+			u->counted[i] = p->s[i].known;
 		}
 		u->seen[i] = d->phase;
 		u->seen_ns[i] = d->change_ns;
@@ -201,18 +232,35 @@ static inline bool usb_sign_turn(struct usb_sign *u, const struct usb_state *s, 
 	if (on && !u->on)
 		u->on_ns = now;
 	u->on = on;
-	if (title_on || toast_up)
+	if (title_on)
 		return false;
 	int k = -1;
-	for (unsigned i = 0; i < USB_SLOTS; i++)
-		if (u->held[i] && (k < 0 || u->held_ns[i] < u->held_ns[k]))
+	for (unsigned i = 0; i < USB_SLOTS; i++) {
+		if (!u->held[i])
+			continue;
+		if (p && !u->plain[i] && s->drive[i].phase == USB_PHASE_DONE && !p->s[i].known && !(usb_sign_ctl & USB_CTL_NO_WAIT)) {
+			u->waited[i] += step < USB_PACKS_STEP ? step : USB_PACKS_STEP;
+			if (u->waited[i] < USB_PACKS_NS || usb_sign_ctl & USB_CTL_WAIT_EVER)
+				continue;
+		}
+		if (k < 0 || u->held_ns[i] < u->held_ns[k])
 			k = (int)i;
-	if (k < 0)
+	}
+	if (toast_up || k < 0)
 		return false;
+	*slot = u->plain[k] ? -1 : k;
+	*titles = u->titles[k];
 	snprintf(out, n, "%s", u->text[k]);
 	if (!(usb_sign_ctl & USB_CTL_SHOW_TWICE))
 		u->held[k] = false;
 	return true;
+}
+static inline bool usb_sign_turn(struct usb_sign *u, const struct usb_state *s, bool title_on, bool toast_up,
+                                 uint64_t now, char *out, size_t n)
+{
+	int slot;
+	unsigned titles;
+	return usb_sign_turn_packs(u, s, NULL, title_on, toast_up, now, &slot, &titles, out, n);
 }
 
 /* The dot's opacity, k / 2048, at now for a sign up since t0: a raised cosine from 2048 at t0 down to USB_DOT_LO

@@ -436,6 +436,7 @@ static int library_fill(struct lib_look *l, struct title *titles, const struct t
 		snprintf(x->facts, sizeof x->facts, "%s   \xc2\xb7   %s", lib[i].folder,
 		         lib[i].has_cover ? "Ready" : "Ready, no cover");
 		x->game = true;
+		x->ps4 = lib[i].ps4;
 		x->tile = lib[i].has_cover ? (int)(LIB_TILE_COVER + i) : -1;
 	}
 	for (int i = 0; i < g_nconf; i++)
@@ -1128,6 +1129,26 @@ static void notif_show(struct state *st, unsigned type, unsigned kind, const cha
 	notif_sync(st);
 	printf("[toast] %s\n", text);
 }
+/* a note of the Package Installer's (launcher/pkg_screen.h); log: the line of the launcher's log */
+static void notif_note(struct state *st, unsigned type, const struct pks_note *o, const char *id, const char *log)
+{
+	pks_note_post(&g_notifs, o, type, id, ariel_now_ns());
+	notif_sync(st);
+	printf("[toast] %s\n", log);
+}
+/* a start refused, with play_refused's line: one that Ariel cannot run under its name and picture, one entry however often it is asked for */
+#define NOTIF_KEY_CANNOT 1u
+static void notif_refused(struct state *st, unsigned type, const struct title *t, const char *text)
+{
+	if (!title_cannot_run(t)) {
+		notif_show(st, type, NOTIF_ERROR, text);
+		return;
+	}
+	const uint32_t id = notif_post(&g_notifs, NOTIF_T_SYSTEM, NOTIF_ERROR, NOTIF_KEY_CANNOT, t->id, t->name, text, ariel_now_ns());
+	notif_mark(&g_notifs, id, t->id[0] ? NOTIF_M_TYPE : NOTIF_M_WARN);
+	notif_sync(st);
+	printf("[toast] %s: %s\n", t->id, text);
+}
 /* Once a turn on the launcher's screens: a title updated since its patches last applied, none of them for what it is now, is
  * told of once for each version (the author's words). One title a turn: what was told is written to the disk. */
 static void patches_updated_turn(struct state *st, const struct title *titles, int nt)
@@ -1181,13 +1202,15 @@ static void notif_title_off(void)
 }
 /* One turn of the title loop: the pop-up's end and the next one (the store's rules, as toast_turn), then the banner
  * handed to the HUD thread once per change (launcher/notif_live.h). t: the running title (a title's own notification's
- * name and icon). */
+ * name and icon); another title's, an installed package's that popped up before this start, are looked for in the library. */
 static void notif_title_turn(const struct title *t, uint64_t now)
 {
 	if (nb_title_store_turn(&g_notifs, &g_hud, now))   /* seen at its end only if the HUD thread drew it */
 		notif_sync(NULL);
-	nb_title_turn(&g_nb_title, &g_hud, &g_notifs, &g_nb_live, g_hud.ui_font, t, t ? 1u : 0u, g_nb_art, g_nb_geom,
-	              g_nb_gen);
+	const struct notif *const n = notif_shown_entry(&g_notifs);
+	const bool own = !n || !n->source[0] || (t && !strcmp(t->id, n->source)) || !g_titles || !g_nt || *g_nt <= 0;
+	nb_title_turn(&g_nb_title, &g_hud, &g_notifs, &g_nb_live, g_hud.ui_font, own ? t : g_titles, own ? t ? 1u : 0u : (unsigned)*g_nt,
+	              g_nb_art, g_nb_geom, g_nb_gen);
 }
 
 /* The status pill's USB sign and its result toasts (launcher/usb_sign.h), fed by the drives' reading state
@@ -1195,15 +1218,33 @@ static void notif_title_turn(const struct title *t, uint64_t now)
  * Storage count; a drive newly mounted has its roots scanned at once). Called before the scheduler's step, so a scan
  * told after this read began after it. This loop runs on the system screens only (a title in front holds it in
  * title_run_open, where the scans go on but no read runs), so no title is in front here: a drive plugged under a title
- * is first read at the first turn back, fresh, and its result is posted once on the system screens. */
+ * is first read at the first turn back, fresh, and its result is posted once on the system screens. With the Package
+ * Installer the result waits for the drive's packages to be counted, and one pop-up says its titles and them (usb_sign.h). */
 static struct usb_sign g_usb;
 static void usb_turn(struct state *st, uint64_t now)
 {
 	struct usb_state us;
 	usb_reg_read(&g_usbr, g_reg_on ? &g_reg : NULL, now, &us);
+	struct usb_packs packs = { 0 };
+	struct pkg_count count[USB_SLOTS] = { 0 };
+	const struct pkg_view *const v = pkg_wire_view(&g_pkg);
+	for (unsigned i = 0; g_pkg.on && i < v->nsource; i++)
+		if (v->at[i] < USB_SLOTS) {
+			count[v->at[i]] = v->count[i];
+			packs.s[v->at[i]].known = v->count[i].known;
+			packs.s[v->at[i]].more = v->count[i].more;
+			packs.s[v->at[i]].n = v->count[i].n;
+		}
 	char line[USB_TOAST_MAX];
-	if (usb_sign_turn(&g_usb, &us, false, notif_busy(&g_notifs), now, line, sizeof line))
-		notif_show(st, NOTIF_T_STORAGE, NOTIF_RESULT, line);
+	int slot;
+	unsigned titles;
+	struct pks_note o;
+	if (usb_sign_turn_packs(&g_usb, &us, g_pkg.on ? &packs : NULL, false, notif_busy(&g_notifs), now, &slot, &titles, line, sizeof line)) {
+		if (slot >= 0 && pks_note_drive(slot, titles, &count[slot], &o))
+			notif_note(st, NOTIF_T_STORAGE, &o, "", o.head[0] ? o.head : o.text);
+		else
+			notif_show(st, NOTIF_T_STORAGE, NOTIF_RESULT, line);
+	}
 	st->usb_on = g_usb.on;
 	/* no reduced-motion setting yet (launcher/dust.h): the dot pulses */
 	st->usb_a = g_usb.on ? usb_dot_a(now, g_usb.on_ns, false) : 0;
@@ -1588,6 +1629,30 @@ static bool pkg_dump(struct state *st, const char *name, const struct ui_font *f
 	return true;
 }
 
+/* --dump-note NAME (launcher/pkg_sample.h): that notification popped up; "list": every one of them in the bell's panel */
+static bool note_dump(struct state *st, const char *name, const struct title *titles, int nt, const struct ui_font *f, unsigned w, unsigned h)
+{
+	const bool list = !strcmp(name, "list");
+	bool any = false;
+	for (unsigned i = 0; i < PKS_NNOTES; i++) {
+		struct pks_note o;
+		const char *id = "";
+		if ((!list && strcmp(name, pks_note_names[i])) || !pkg_sample_note(pks_note_names[i], &o, &id))
+			continue;
+		const uint32_t e = pks_note_post(&g_notifs, &o, o.mark == PKS_MARK_USB ? NOTIF_T_STORAGE : NOTIF_T_COPIES, id, 1000000000ull * (i + 1));
+		any = e != 0;
+	}
+	if (!strcmp(name, "p20"))
+		for (int i = 0; i < nt && !any; i++)
+			if (title_cannot_run(&titles[i]))
+				notif_refused(st, NOTIF_T_COPIES, &titles[i], PKS_PS4), any = true;
+	if (list)
+		nav_panel_open(st);
+	else if (any && nb_layout_system(f, w, h, &g_notifs, titles, nt > 0 ? (unsigned)nt : 0u, &g_nb))
+		st->nb = &g_nb, st->nb_a = 2048, st->nb_cue = true;
+	return any;
+}
+
 /* --dump-update STATE[:ROW]: the page (with ROW, that row focused) or System's row alone, on sample values, no program */
 static bool update_dump(struct state *st, const char *arg)
 {
@@ -1889,13 +1954,20 @@ static void copy_turn(struct state *st, const struct title *titles, int nt)
 
 /* The Package Installer's queue (launcher/pkg_wire.h), after copy_turn's poll of the run it shares: its next job started when
  * nothing holds it, under the names the lines, the refusals and the report's save go by; each job's end told once. */
+#define PKG_TOLD_NS 3000000000ull       /* Ariel's: a library read that takes longer puts the picture in later (banner_turn lays it out again) */
 static void pkg_turn(struct state *st)
 {
 	const struct pkg_wire_now is = { .stop = g_stop, .title = title_is_open() || st->launch_a, .report = g_report.at == REPORT_RUNNING,
 		                         .ask = g_ask.on, .told = g_hold.on, .sweep = !g_copy_sweep_done, .update = upd_holds(&g_upd),
 		                         .library = g_copy_plan.reload || g_reg_copied };
 	const struct pkg_queue_job *const e = pkg_wire_turn(&g_pkg, &is), *const j = &g_pkg.q.job[0];
+	/* an installed game's notification waits for the library's read after its end, for its picture, a moment at most */
+	static struct { bool on; struct pks_note o; char id[sizeof ((struct pkg_queue_job *)0)->id], line[NOTIF_TEXT_MAX]; uint64_t until; } told;
 	char line[NOTIF_TEXT_MAX];
+	if (told.on && (e || !is.library || ariel_now_ns() >= told.until)) {
+		told.on = false;
+		notif_note(st, NOTIF_T_COPIES, &told.o, told.id, told.line);
+	}
 	if (g_pkg.clears || g_pkg.began) {
 		pkg_wire_name(&g_pkg, g_copy_name, sizeof g_copy_name);
 		pkg_text(g_copy_dir, sizeof g_copy_dir, j->file);
@@ -1915,8 +1987,19 @@ static void pkg_turn(struct state *st)
 		snprintf(line, sizeof line, "not started: %s", pkg_reason_word[e->reason]);
 		copy_log_failed(e->remove ? COPY_OP_DELETE_PACKAGE : COPY_OP_INSTALL, pkg_wire_log_id(e), line, "");
 	}
-	pkg_end_text(e, line, sizeof line, 0);
-	notif_show(st, NOTIF_T_COPIES, NOTIF_RESULT, line);
+	pkg_end_text(e, line, sizeof line, 0);          /* the log's, whole: the notification has its name apart */
+	struct pks_note o;
+	if (!pks_note_end(e, &o))
+		return;
+	if (o.mark != PKS_MARK_ICON) {
+		notif_note(st, NOTIF_T_COPIES, &o, "", line);
+		return;
+	}
+	told.on = true;
+	told.o = o;
+	memcpy(told.id, e->id, sizeof told.id);
+	memcpy(told.line, line, sizeof told.line);
+	told.until = ariel_now_ns() + PKG_TOLD_NS;
 }
 
 /* The run g_ask starts: ariel_copy on the folder its question was on, its page from now. No title is open
@@ -2150,10 +2233,14 @@ static bool copy_wait_cancel(struct state *st, const struct title *titles, int n
 	return true;
 }
 
-/* Play of a title refused, with its toast's text: it is being deleted (copy_run.h copy_play_refused), it is on the
+/* Play of a title refused, with its toast's text: Ariel cannot run it (home.h title_cannot_run), it is being deleted (copy_run.h copy_play_refused), it is on the
  * internal SSD while a delete works there (ssd_guard.h), or its storage does not answer (drive_space.h). */
 static bool play_refused(const struct title *t, char *out, size_t n)
 {
+	if (title_cannot_run(t)) {              /* whatever else holds: it is never to start */
+		snprintf(out, n, "%s", PKS_PS4);
+		return true;
+	}
 	if (upd_holds(&g_upd)) {                /* the system is being installed: nothing else starts (update_run.h) */
 		snprintf(out, n, UPP_PLAY, t->name);
 		return true;
@@ -3617,13 +3704,14 @@ int main(int argc, char **argv)
 		{ "dump-bar-tab", required_argument, 0, 1019 }, { "pad-control", no_argument, 0, 1020 },
 		{ "dump-osel", required_argument, 0, 1021 }, { "dump-cap", required_argument, 0, 1022 },
 		{ "dump-hz", required_argument, 0, 1023 }, { "dump-patches", required_argument, 0, 1025 },
-		{ "dump-pkg", required_argument, 0, 1026 },
+		{ "dump-pkg", required_argument, 0, 1026 }, { "dump-note", required_argument, 0, 1027 },
 		{ 0, 0, 0, 0 } };
 	int dump_power = -1;            /* --dump-power focus | menu | restart | off | sent-restart | sent-off: the bar's
 	                                 * power button focused (0), its menu (1), a question (2, 3), the signal sent (4, 5);
 	                                 * drawn only: a dump takes no input and sends nothing */
 	unsigned dump_psel = 0;         /* --dump-psel N: the menu's item or the question's row N focused */
 	const char *dump_pkg = NULL;    /* --dump-pkg STATE: a sample of the Package Installer's pages (pkg_dump) */
+	const char *dump_note = NULL;   /* --dump-note NAME: a sample notification popped up, or the bell's panel with them (note_dump) */
 	const char *dump_update = NULL; /* --dump-update STATE[:ROW]: a sample of the system update (update_dump) */
 	int dump_pcan = 1;              /* --dump-pcan 0: the menu as on a system that is not ArielOS (the items off) */
 	int dump_bar_tab = -1;          /* --dump-bar-tab home|library|settings: with --dump-zone bar, the focused tab */
@@ -3748,6 +3836,7 @@ int main(int argc, char **argv)
 		case 1016: bad |= sscanf(optarg, "%u", &dump_psel) != 1 || dump_psel >= POWER_ASK_ROWS; break;
 		case 1024: dump_update = optarg; break;
 		case 1026: dump_pkg = optarg; dump_tab = SEC_SETTINGS; break;
+		case 1027: dump_note = optarg; break;
 		case 1017: bad |= sscanf(optarg, "%d", &dump_pcan) != 1 || dump_pcan < 0 || dump_pcan > 1; break;
 		case 1018:
 			dump_spw = !strcmp(optarg, "restart") ? 2 : !strcmp(optarg, "off") ? 3 : !strcmp(optarg, "sent-restart") ? 4
@@ -3792,6 +3881,7 @@ int main(int argc, char **argv)
 		        "                [--dump-power focus|menu|restart|off|sent-restart|sent-off] [--dump-psel N] [--dump-pcan 0|1]\n"
 		        "                [--dump-update idle|checking|current|available|downloading|downloaded|ask|installing|installed|failed[:ROW]]\n"
 		        "                [--dump-pkg STATE (launcher/pkg_sample.h: p01 .. p28, z1 .. z12)]\n"
+		        "                [--dump-note p19|p19b|p19c|p19d|p19e|p20|p22b|p23|p23b|list (the same file: a notification up; the bell's panel)]\n"
 		        "                [--dump-spw restart|off|sent-restart|sent-off]\n"
 		        "                [--dump-scat N] [--dump-srow N] [--dump-slist N] [--dump-launch K] [--dump-time T] [--dump-move N:MS] [--no-move] [--no-shafts]\n"
 		        "                [--no-dust] [--dump-view MS]\n"
@@ -4051,7 +4141,7 @@ int main(int argc, char **argv)
 	else if (ac.sig == SIGSTOP && ac.home_at >= 0)
 		auto_expect = "signal 9";
 	const uint32_t cbw = straight_alpha_word();
-	struct state st = { .sel = 0, .marked = -1, .open = -1, .move_e = 1.0f, .nstore = &g_notifs };
+	struct state st = { .sel = 0, .marked = -1, .open = -1, .move_e = 1.0f, .nstore = &g_notifs, .lib = titles };
 	nb_show_cue = true;     /* the banner's Home cue: Home opens the notification (step 5, the list) */
 	home_reorder(&st, titles, nt, -1);      /* the Home row by the last start (A4); its focus on the first */
 	st.sel = 0;
@@ -4152,6 +4242,13 @@ int main(int argc, char **argv)
 				ft->size_state = dirsize_walk(ft->dir, &ft->size, &files, &ft->largest) ? SIZE_FAILED : SIZE_DONE;
 				printf("[info] %s: %llu bytes on disk in %llu files\n", ft->dir, ft->size, files);
 			}
+		}
+		if (st.page && page_cannot(&st, (unsigned)nt)) {       /* the facts of one that cannot start: its size, counted now */
+			struct title *ft = &titles[ui_focused(&st)];
+			unsigned long long files = 0;
+			ft->size_state = dirsize_walk(ft->dir, &ft->size, &files, &ft->largest) ? SIZE_FAILED : SIZE_DONE;
+			storage_refresh();
+			settings_refresh(&st);
 		}
 		if (st.page && dump_opt >= 0) {        /* Options: its menu, or an action's question; the size counted now */
 			struct title *ft = &titles[ui_focused(&st)];
@@ -4281,6 +4378,10 @@ int main(int argc, char **argv)
 			st.back_a[0] = 2048;
 			st.back_title[0] = (int)fi;
 			printf("[backdrop] %s: %s\n", titles[fi].name, note);
+		}
+		if (dump_note && !note_dump(&st, dump_note, titles, nt, &font, dw, dh)) {
+			fprintf(stderr, "[error] --dump-note %s: not a notification\n", dump_note);
+			return 1;
 		}
 		if (dump_launch && nt > 0) {    /* the focused title starting */
 			st.launch = fi;
@@ -5061,7 +5162,8 @@ int main(int argc, char **argv)
 					snprintf(g_dmg.lib[g_dmg.nlib++], sizeof g_dmg.lib[0], "%s", titles[k].dir);
 			g_dmg_stale = !dmg_start(&g_io, &g_dmg, &reg);
 		}
-		if (st.page && (st.info || st.pmenu || st.pask != SET_ACT_NONE) && nt > 0) {   /* the sheet's and Options' size */
+		if (st.page && nt > 0 && (st.info || st.pmenu || st.pask != SET_ACT_NONE || page_cannot(&st, (unsigned)nt))) {   /* the sheet's and Options' size; the facts' of
+		                                                                                                                  * one that cannot start */
 			struct title *ft = &titles[ui_focused(&st)];
 			if (ft->game && ft->size_state == SIZE_NONE && !ssd_busy_now() && !dir_silent(ft->dir) &&
 			    dirsize_start(&g_io, &dsz, ft->dir))
@@ -5124,7 +5226,7 @@ int main(int argc, char **argv)
 			} else if (full && launch_refused(&titles[st.launch], at, refuse, sizeof refuse)) {
 				/* its delete reached the folder while the launch screen faded in: nothing starts (copy_run.h) */
 				printf("[launch] %s not started: %s\n", titles[st.launch].name, refuse);
-				notif_show(&st, NOTIF_T_COPIES, NOTIF_ERROR, refuse);
+				notif_refused(&st, NOTIF_T_COPIES, &titles[st.launch], refuse);
 				launch_t0 = 0;
 				st.launch_a = st.launch_ms = 0;
 				auto_now = false;
@@ -5160,7 +5262,7 @@ int main(int argc, char **argv)
 			if (!(g_open.active && ri == g_open.idx) && play_refused(&titles[ri], refuse, sizeof refuse)) {
 				/* Play of a title being deleted (a delete, a move at "deleting"), or on an SSD being written */
 				printf("[launch] %s not started: %s\n", titles[ri].name, refuse);
-				notif_show(&st, upd_holds(&g_upd) ? NOTIF_T_SYSTEM : NOTIF_T_COPIES, NOTIF_ERROR, refuse);
+				notif_refused(&st, upd_holds(&g_upd) ? NOTIF_T_SYSTEM : NOTIF_T_COPIES, &titles[ri], refuse);
 				if (auto_now)           /* --auto: tried again after its wait */
 					next_auto = ariel_now_ns() + AUTO_WAIT_NS;
 				play = auto_now = false;

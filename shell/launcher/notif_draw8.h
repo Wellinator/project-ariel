@@ -117,6 +117,7 @@ static inline int nb8_mark_in(unsigned mark, unsigned px, unsigned h, double u, 
 	case NB_MARK_GEAR: return icon_inside(ICON_GEAR, u * ICON_VIEW / px, v * ICON_VIEW / px);
 	case NB_MARK_DOCUMENT: return icon_inside(ICON_DOCUMENT, u * ICON_VIEW / px, v * ICON_VIEW / px);
 	case NB_MARK_TROPHY: return icon_inside(ICON_TROPHY, u * ICON_VIEW / px, v * ICON_VIEW / px);
+	case NB_MARK_WARN: return icon_inside(ICON_WARNING, u * ICON_VIEW / px, v * ICON_VIEW / px);
 	case NB_MARK_USB: return usb_inside(USB_K_ICON, u / s, v / s);
 	case NB_MARK_INFO: return ps_inside(PS_INFO, ps_w_px(PS_INFO, h) / s, u / s, v / s);
 	case NB_MARK_POWER: return ps_inside(PS_POWER, ps_w_px(PS_POWER, h) / s, u / s, v / s);

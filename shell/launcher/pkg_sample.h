@@ -383,4 +383,36 @@ static inline bool pkg_sample_set(struct pkg_sample *m, const char *name, struct
 #undef IS
 }
 
+/* The approved frames' notifications, each by the launcher's own words (pks_note_end, pks_note_drive). *id: the installed game's */
+static const char *const pks_note_names[] = { "p19", "p19b", "p19c", "p19d", "p19e", "p22b", "p23", "p23b", "del" };
+#define PKS_NNOTES (sizeof pks_note_names / sizeof pks_note_names[0])
+static inline bool pkg_sample_note(const char *name, struct pks_note *o, const char **id)
+{
+	static const struct { enum pkg_job_state st; enum pkg_reason why; const char *n; bool maybe, remove; } of[] = {
+		{ PKG_JOB_DONE, PKG_R_NONE, "Amber Coast", false, false }, { PKG_JOB_CANCELLED, PKG_R_NONE, "Amber Coast", false, false },
+		{ PKG_JOB_FAILED, PKG_R_DAMAGED, "Blue Harbor", false, false }, { PKG_JOB_FAILED, PKG_R_IO, "Blue Harbor", false, false },
+		{ PKG_JOB_FAILED, PKG_R_SOURCE, "Amber Coast", false, false }, { PKG_JOB_FAILED, PKG_R_IO, "Amber Coast", true, false } };
+	unsigned i = 0;
+	while (i < PKS_NNOTES && strcmp(name, pks_note_names[i]))
+		i++;
+	*id = "PPSA00101";
+	const struct pkg_count c = { true, false, 11 };
+	if (i == 6 || i == 7)
+		return pks_note_drive(0, i == 7 ? 3 : 0, &c, o);
+	if (i == PKS_NNOTES)
+		return false;
+	static struct pkg_queue_job j;
+	memset(&j, 0, sizeof j);
+	const bool del = i == 8;
+	j.state = del ? PKG_JOB_DONE : of[i].st;
+	j.reason = (unsigned char)(del ? PKG_R_NONE : of[i].why);
+	j.io = 5;
+	j.maybe = !del && of[i].maybe;
+	j.remove = del;
+	pks_put(j.target, sizeof j.target, "%s", del ? "" : "ext1");
+	pks_put(j.file, sizeof j.file, "%s", del ? "drift-lines.pkg" : i == 2 || i == 3 ? "blue-harbor.pkg" : "amber-coast.pkg");
+	pks_put(j.name, sizeof j.name, "%s", del ? "Drift Lines" : of[i].n);
+	return pks_note_end(&j, o);
+}
+
 #endif /* ARIEL_LAUNCHER_PKG_SAMPLE_H */

@@ -205,6 +205,8 @@
  *      button for every library game with a title id, Confirm stepping with the wrap and the menu open, the layout's
  *      room for the rule and the foot, the note wrapped to the foot and drawn only while the item is focused, inside
  *      the box. Controls: cap-old-button, cap-menu-closes, cap-no-room, cap-foot-shown, cap-rule-title1.
+ *  34c. a title that cannot start (home.h title_cannot_run, page_cannot, page_focus, title_facts), a PS4 game: Play drawn dim
+ *      and never focused, the reason and the facts under it, no confirm on it. Controls: tcr_ctl's TCR_CTL_*.
  *  35. The power button and its menu (home.h bar_pos, pwr_layout, power_scene; launcher/power.h; ui.h ui_cut;
  *      DESIGN.md "Power"): against Edge (measure/pwr-1920.txt, measure.ps1 -Script pwr.mjs, 10 states) the pill 8 px
  *      left of the button, the button's and its icon's boxes, which of the button and the tabs is the focused one,
@@ -252,7 +254,7 @@
  * Exit 0 = all right and every control seen; 3 otherwise; 1 setup.
  */
 #define _GNU_SOURCE     /* nftw (launcher/dirsize.h) */
-#define NCONTROLS 129   /* the controls below, each must be seen */
+#define NCONTROLS 132   /* the controls below, each must be seen */
 #define BOOT_BOX_TOL         0.02   /* section 30: Edge's width in 1/64 px (0.008) and its scale from it (0.006 over the box) */
 #define BOOT_LATE_MS         21     /* section 30: Edge's timers: the orbit's end on a frame (16.7 ms), setTimeout (4) */
 #define SHAFTS_EDGE_MAX_BODY 5     /* section 21: within 3, mean 0.17 measured (2026-11-18), plus two levels */
@@ -671,6 +673,111 @@ static bool hints_ok(const struct layers *L, const struct ui_font *f, const stru
 		x -= 40;
 	}
 	return ok;
+}
+
+/* ---- 34c. a title that cannot start (launcher/home.h title_cannot_run; captures/pkg p20) ---- */
+
+/* Title 0 a PS4 game with storage actions (size on a drive), 1 a game that runs, 2 a PS4 game on no listed storage. The page: the focus never on Play
+ * and Play never answered, its pill off and its text dim, the two parts of the line at p20's places, Select; the same facts on Home and in the Library,
+ * with no "Play" beside Cross. First what is wrong, "" none. */
+static const char *cannot_wrong(const struct ui_font *f)
+{
+	static struct settings CS;
+	static struct sys_facts CF;
+	static struct title t[3];
+	static struct ui_quad q[4][8192];
+	static char line[200];
+	const struct lib_geom g = lib_geom_for(1080);
+	const struct ui_theme *const th = &ui_themes[UI_AURORA];
+	memset(&CF, 0, sizeof CF);
+	CF.disk_free = CF.disk_total = 300000000000ull;
+	CF.ssd = true;
+	CF.ssd_at.free = CF.ssd_at.total = 500000000000ull;
+	CF.ngames = 1;
+	CF.game[0].store = SET_SSD;
+	CF.game[0].slot = -1;
+	settings_build(&CF, &CS);
+	memset(t, 0, sizeof t);
+	for (unsigned i = 0; i < 3; i++) {
+		snprintf(t[i].name, sizeof t[i].name, "%s", i ? "Sample" : "Cinder");
+		snprintf(t[i].facts, sizeof t[i].facts, "Ready");
+		t[i].tile = -1;
+		t[i].game = true;
+		t[i].ps4 = i != 1;
+	}
+	t[0].size_state = SIZE_DONE;
+	t[0].size = 21600000000ull;
+	struct state s = { .marked = -1, .sec = SEC_LIBRARY, .zone = ZONE_CONTENT, .page_f = 1, .page_o = 1, .set = &CS, .lib = t };
+	title_facts(&s, t, 0, line, sizeof line);
+	if (strcmp(line, "PS4 game \xc2\xb7 21.6 GB on the internal SSD"))
+		return line;
+	title_facts(&s, t, 2, line, sizeof line);
+	if (strcmp(line, "PS4 game"))
+		return "the facts with nothing known";
+	title_facts(&s, t, 1, line, sizeof line);
+	if (strcmp(line, "Ready"))
+		return "the facts of a game that runs";
+	/* opened as a press opens it, then every way to Play */
+	if (ui_nav(&s, 3, 0, 0, 0, false, true) != NAV_MOVED || !s.page || page_focus(&s, 3) != PACT_OPT)
+		return "the page opens on another action than Options";
+	if (ui_nav(&s, 3, -1, 0, 0, false, false) != NAV_NONE || page_focus(&s, 3) != PACT_OPT)
+		return "left of Options";
+	struct layers L = { { q[0], 0, 8192, false, 0, 0 }, { q[1], 0, 8192, false, 0, 0 }, { q[2], 0, 8192, false, 0, 0 }, { q[3], 0, 8192, false, 0, 0 } };
+	scene(&L, f, &g, 1920, 1080, t, 3, &s, th);
+	const struct page_pos p = page_pos(f, false, true);
+	float dim[4], ink[4], glass[4], focus[4];
+	ui_tok_rgba(th->dim, dim);
+	ui_tok_rgba(th->ink, ink);
+	ui_tok_rgba(th->glass_strong, glass);
+	ui_tok_rgba(th->focus, focus);
+	const int x2 = UI_EDGE + ui_text_width(f, UI_LABEL, "Ariel cannot run PS4 games yet.") + 24;
+	if (!has_text(&L.over, f, UI_LABEL, UI_EDGE, p.facts_base, "Ariel cannot run PS4 games yet.") ||
+	    !has_text(&L.over, f, UI_LABEL, x2, p.facts_base, "PS4 game \xc2\xb7 21.6 GB on the internal SSD") || has_text(&L.over, f, UI_LABEL, UI_EDGE, p.facts_base, "Ready"))
+		return "the line over the actions";
+	bool play_dim = false, play_pill = false, play_lit = false;
+	for (unsigned i = 0; i < L.over.n; i++) {
+		const struct ui_quad *const u = &L.over.q[i];
+		if (u->solid || u->y < PAGE_ACTS_Y || u->y >= PAGE_ACTS_Y + PS_PLAY_D || u->x < UI_EDGE || u->x >= UI_EDGE + p.play_w)
+			continue;
+		play_dim |= !memcmp(u->rgba, dim, sizeof dim);
+		play_lit |= !memcmp(u->rgba, ink, sizeof ink);
+	}
+	for (unsigned i = 0; i < L.img.n; i++) {
+		const struct ui_quad *const u = &L.img.q[i];
+		if (u->x == UI_EDGE && u->y == PAGE_ACTS_Y && u->h == PS_PLAY_D) {
+			play_pill |= u->rgba[3] > .5f * glass[3] && u->rgba[3] < .6f * glass[3];
+			play_lit |= !memcmp(u->rgba, focus, sizeof focus);
+		}
+	}
+	if (!play_dim || play_lit || !play_pill)
+		return "Play does not look off";
+	if (ui_nav(&s, 3, 1, 0, 0, false, false) != NAV_MOVED || page_focus(&s, 3) != PACT_INFO)
+		return "right of Options";
+	s.page = false;
+	s.lsel = 2;
+	if (ui_nav(&s, 3, 0, 0, 0, false, true) != NAV_MOVED || page_focus(&s, 3) != PACT_INFO || ui_nav(&s, 3, 0, 0, 0, false, true) != NAV_MOVED || !s.info)
+		return "with no Options, Information";
+	s.page = s.info = false;
+	s.lsel = 1;
+	if (ui_nav(&s, 3, 0, 0, 0, false, true) != NAV_MOVED || page_focus(&s, 3) != PACT_PLAY || ui_nav(&s, 3, 0, 0, 0, false, true) != NAV_PLAY)
+		return "a game that runs is not played";
+	/* Home: no word beside Cross for the one, "Play" for the other; its facts */
+	struct hint_pos hp[HINT_MAX];
+	hint_row(f, home_hints, HOME_NHINTS, hp);
+	s = (struct state){ .marked = -1, .sec = SEC_HOME, .zone = ZONE_CONTENT, .set = &CS, .lib = t };
+	for (unsigned k = 0; k < 2; k++) {
+		s.sel = k;
+		L.under.n = L.img.n = L.over.n = L.back.n = 0;
+		scene(&L, f, &g, 1920, 1080, t, 3, &s, th);
+		if (has_text(&L.over, f, UI_LABEL, hp[0].verb_x, hint_base(f), "Play") != (k == 1))
+			return k ? "Home: no Play for a game that runs" : "Home: Play for one that cannot";
+		title_line(&s, t, k, line, sizeof line);
+		if (strcmp(line, k ? "Ready" : "Ariel cannot run PS4 games yet."))
+			return "the line under a name on Home and in the Library";
+		if (!has_text(&L.over, f, UI_LABEL, UI_EDGE, home_text_pos(f).facts_base, line))
+			return "Home does not draw that line";
+	}
+	return "";
 }
 
 /* ---- 34b. Options' frame-rate cap (launcher/home.h page_opts, popt_box_lay, page_menu_draw) ---- */
@@ -8643,6 +8750,21 @@ int main(int argc, char **argv)
 		printf("control options-no-fat %s (the move question without the FAT rule fails)\n", c2 ? "seen" : "NOT SEEN");
 		seen += c1 + c2;
 		free(tt);
+	}
+
+	/* 34c. a title that cannot start */
+	{
+		const char *const bad = cannot_wrong(&f);
+		CHECK(!bad[0], "a PS4 game: %s", bad);
+		static const struct { unsigned c; const char *n; } cc[] = { { TCR_CTL_BLIND, "cannot-blind (a PS4 game as any other)" },
+			{ TCR_CTL_FOCUS, "cannot-focus (Play takes the focus)" }, { TCR_CTL_FACTS, "cannot-facts (\"Ready\")" } };
+		for (unsigned i = 0; i < 3; i++) {
+			tcr_ctl = cc[i].c;
+			const char *const w = cannot_wrong(&f);
+			tcr_ctl = 0;
+			printf("control %s %s (%s)\n", cc[i].n, w[0] ? "seen" : "NOT SEEN", w);
+			seen += w[0] != 0;
+		}
 	}
 
 	/* 34b. Options' frame-rate cap (sdk/PROPOSAL-frame-rate-cap.md Amendment 1; DESIGN/screens.md "Options"): title 0

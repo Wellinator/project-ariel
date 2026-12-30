@@ -4862,7 +4862,7 @@ PC's kernel has no exFAT; the serial's place was compared once with `blkid` on a
 
 ### The Package Installer in the launcher (2026-12-29, `sdk/CONTRACT-package-installer.md` sections 5, 6 and 9)
 
-`launcher/pkg_wire.h`: the list, the queue and the location as one thing that `launcher.c` turns and the page asks. No drawing and no input: no page calls it yet. Its first
+`launcher/pkg_wire.h`: the list, the queue and the location as one thing that `launcher.c` turns and the page asks. No drawing and no input: the page is `launcher/pkg_draw.h`, below. Its first
 comment says when each call is made.
 
 - **Opened** with the default library alone, after `slow_open`. Without it (`--games`, `--no-games`) every call does nothing.
@@ -4875,7 +4875,28 @@ comment says when each call is made.
 - **The internal SSD:** an install there is a guarded run (`launcher/ssd_guard.h`), as a delete, because `ext1-write` takes the SSD off at both ends of it. Its readers go first, and for the whole install, minutes, the
   library is not read again, the SSD's pictures and sizes wait, and a title kept there does not start: it says why.
 - **A title starts:** the list's memory is given back and its jobs end; none begins until the title is over, with Home in front too. The run is paused and goes on as a copy. The sources still follow the mounts.
-- **An end** is told once by a notification, of a copy's kind, in the contract's words. A long name is cut, never the words after it.
+- **An end** is told once by a notification (`pkg_screen.h` `pks_note_end`, below); this file's own line, in the contract's words, goes to the log. A long name is cut, never the words after it.
 
 `pkg_wire_test`: 15 tests, 26 controls, no child, job or descriptor left after each, on a stand-in of `ariel_copy` (the test itself). Its texts are looked for in the contract's file, and the order of the calls in
 `launcher.c`'s text. Not judged: `launcher.c`'s loop itself (it needs the screen), the board.
+
+### The Package Installer's screens (2026-12-29, `DESIGN/package-installer.md`)
+
+`launcher/pkg_screen.h` holds the words and the rules, `launcher/pkg_draw.h` the drawing, `launcher/pkg_shapes.h` its baked shapes. The state comes from `pkg_wire.h`, above, and is only read.
+
+- **Notifications:** `pks_note_end` makes a job's end and `pks_note_post` posts it with its mark (`launcher/notify.h` `enum notif_mark`: the type's icon, the warning triangle, the game's picture, a drive's count
+  first). No file is read for the picture: the end of an installation waits up to 3 s for the library's own read (`launcher.c` `PKG_TOLD_NS`).
+- **A drive plugged in:** `launcher/usb_sign.h` `usb_sign_turn_packs` holds a drive's result until its packages are counted, 5 s of the system screens' turns at most (`USB_PACKS_NS`), so that one banner says both.
+- **A title that cannot run:** `launcher/home.h` `title_cannot_run`, true for a library entry whose package is a PS4 one (`launcher/title_exe.h` `title_is_ps4`). `launcher.c` `play_refused` asks it first, for every
+  way to start. A PS4 game not recognised would open the launch screen and end there with `title_image.h`'s notice; a PS5 game taken for one could not be started at all.
+- **Previews:** `--dump-note NAME` with `--dump` (`launcher/pkg_sample.h`, invented packages) draws one of those notifications, or `list`, all of them in the bell's panel.
+
+| Check | What it covers | Result |
+|---|---|---|
+| `pkg_screen_test` | words, rules, the notes and their marks, random states and inputs | 51 checks, 51 controls |
+| `pkg_draw_test` | the page's drawing: cuts, fades, bars, pictures, signature | 28 checks, 28 controls |
+| `usb_sign_test` 8, 9 | one banner for a drive, and the longest wait | 11 checks, 12 controls in all |
+| `notif_draw_test` 15, `notif_live_test` 17, `notif_list_test` 18 | the marks in the launcher's banner, over a title, and in the bell's panel | all pass |
+| `ui_layout_test` 34c | a PS4 game's page: Play, the focus, the reason, the facts | 3 controls, of 132 in all |
+
+Not judged: the board (`tests/plans/shell-kms.tests`, the `pkg-` cases).

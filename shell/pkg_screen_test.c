@@ -263,7 +263,7 @@ static bool counts_more(char *why, size_t n)
 	V.more = true;
 	pks_entries(&IN, e);
 	WANT(!strcmp(e[0].count, "256+"), "the left list says %s", e[0].count);
-	WANT(pks_note_drive(0, &V.count[0], &o) && !strcmp(o.head, "More than 256 packages on USB drive 1"), "the banner: %s", o.head);
+	WANT(pks_note_drive(0, 0, &V.count[0], &o) && !strcmp(o.head, "More than 256 packages on USB drive 1"), "the banner: %s", o.head);
 	pks_open(&U, &IN);
 	WANT(!strcmp(note(), "6 shown. There are more") && !HD.warn && says("More than 6 packages on this drive."), "%s; %s", note(), text0());
 	return true;
@@ -980,6 +980,71 @@ static bool ends_maybe(char *why, size_t n)
 	     "the row: %s", text0());
 	return true;
 }
+static bool last_room(char *why, size_t n)
+{
+	drive_list();
+	add("amber.pkg");
+	close_job(PKG_JOB_FAILED, PKG_R_NO_SPACE, false, 0);
+	on("amber.pkg");
+	WANT(says("The installation stopped: there was not enough space. Nothing was installed."), "with no figures: %s", text0());
+	Q.failed[0].last.needed = 6900000000ull;
+	Q.failed[0].last.free = 3200000000ull;
+	static const struct { const char *is, *said; } of[] = { { "Internal SSD", "the internal SSD" }, { "Console storage", "console storage" }, { "USB drive 2", "USB drive 2" } };
+	for (unsigned i = 0; i < 3; i++) {
+		char t[200];
+		snprintf(Q.failed[0].last.location, sizeof Q.failed[0].last.location, "%s", of[i].is);
+		snprintf(t, sizeof t, "Not enough space on %s: 6.9 GB needed, 3.2 GB free.", of[i].said);
+		WANT(says(t), "%s: %s", of[i].is, text0());
+	}
+	return true;
+}
+static bool loc_unread(char *why, size_t n)
+{
+	struct pkl_row w[PKL_ROWS];
+	struct pks_panel p;
+	struct pkl_ui u;
+	char v[48];
+	drive_list();
+	location(-1);
+	L.unread = true;
+	WANT(pkl_rows(&L, w) == 5, "a row for a drive that is not missing: %s", w[5].name);
+	WANT(pkl_storage(&L, v, sizeof v, &p) && !strcmp(v, "Not read") && p.par[0].ink && !strcmp(p.par[0].text, "The location could not be read. Choose one."),
+	     "Storage's row: %s; %s", v, p.par[0].text);
+	pkl_open(&u, &L);
+	pkl_panel(&u, &L, false, &p);
+	bool told = false;
+	for (unsigned i = 0; i < p.npar; i++)
+		told |= !strcmp(p.par[i].text, PKS_NO_LOC);
+	WANT(told && pkl_nav(&u, &L, now, 0, 0, false, true) == PKS_EV_ACT && !strcmp(u.pick.target, "console"), "the choices: one is not chosen at once");
+	on("amber.pkg");
+	WANT(!strcmp(note(), "Location not read") && HD.warn && hint("Change Location") && fact("Installs to", "Not read") && says(PKS_NO_LOC), "the installer: %s; %s",
+	     note(), text0());
+	L.unread = false;
+	WANT(!strcmp(note(), "Location not connected"), "one that is absent: %s", note());
+	return true;
+}
+static bool posts(char *why, size_t n)
+{
+	static struct notif_store s;
+	notif_init(&s, NOTIF_DISPLAY_MS);
+	const struct { enum pkg_job_state st; enum pkg_reason r; bool remove; unsigned mark; const char *head, *source; } of[] = {
+		{ PKG_JOB_DONE, 0, false, NOTIF_M_ICON, "Amber Coast", "PPSA00101" }, { PKG_JOB_CANCELLED, 0, false, NOTIF_M_TYPE, "Amber Coast", "" },
+		{ PKG_JOB_FAILED, PKG_R_IO, false, NOTIF_M_WARN, "Amber Coast", "" }, { PKG_JOB_DONE, 0, true, NOTIF_M_TYPE, "", "" },
+		{ PKG_JOB_FAILED, PKG_R_BUSY, true, NOTIF_M_WARN, "", "" } };
+	for (unsigned i = 0; i < sizeof of / sizeof of[0]; i++) {
+		told(of[i].st, of[i].r, of[i].remove);
+		const struct notif *const e = notif_find(&s, pks_note_post(&s, &N, NOTIF_T_COPIES, "PPSA00101", now));
+		WANT(e && e->mark == of[i].mark && !strcmp(e->title, of[i].head) && !strcmp(e->source, of[i].source) && !strcmp(e->text, N.text), "end %u: mark %u, \"%s\" of \"%s\"",
+		     i, e ? e->mark : 99u, e ? e->title : "", e ? e->source : "");
+	}
+	told(PKG_JOB_FAILED, PKG_R_BUSY, true);
+	N.text[0] = 0;
+	while (strlen(N.text) + 2 < sizeof N.text)
+		strcat(N.text, "\xc3\xa9");
+	const struct notif *const e = notif_find(&s, pks_note_post(&s, &N, NOTIF_T_COPIES, "", now));
+	WANT(e && strlen(e->text) == NOTIF_TEXT_MAX - 2, "a long text cut inside a character: %zu bytes", e ? strlen(e->text) : 0);
+	return true;
+}
 static bool ends_open(char *why, size_t n)
 {
 	told(PKG_JOB_DONE, 0, false);
@@ -1013,20 +1078,43 @@ static bool ends_delete(char *why, size_t n)
 	for (unsigned i = 1; i + 2 < PKG_FILE; i += 2)
 		memcpy(J.file + i, "\xc3\xa9", 2);
 	pks_note_end(&J, &N);
-	WANT(strlen(N.text) < 180 && strstr(N.text, "\xc3\xa9... was not deleted"), "a long file name: %s", N.text);
+	WANT(strlen(N.text) < 180 && strstr(N.text, "\xc3\xa9 was not deleted"), "a long file name: %s", N.text);
+	return true;
+}
+/* a banner holds about 56 characters: what happened to the file is within them, and its extension is seen */
+static bool ends_name(char *why, size_t n)
+{
+	told(PKG_JOB_DONE, PKG_R_NONE, true);
+	snprintf(J.file, sizeof J.file, "%s", "UP0000-SAMPLE00001_00-AMBERCOAST000000-A0100-V0100.pkg");
+	pks_note_end(&J, &N);
+	WANT(!strcmp(N.text, "UP0000-SAM...0-V0100.pkg deleted from USB drive 1"), "%s", N.text);
+	snprintf(J.file, sizeof J.file, "%s", "exactly-24-characters.pk");
+	pks_note_end(&J, &N);
+	WANT(!strcmp(N.text, "exactly-24-characters.pk deleted from USB drive 1"), "a name that fits: %s", N.text);
 	return true;
 }
 static bool banner(char *why, size_t n)
 {
 	struct pkg_count c = { true, false, 11 };
-	WANT(pks_note_drive(0, &c, &N) && !strcmp(N.head, "11 packages on USB drive 1") && N.mark == PKS_MARK_USB &&
-	     !strcmp(N.text, "Debug Settings\xc2\xa0> Game\xc2\xa0> Package Installer"), "%s", N.head);
+	WANT(pks_note_drive(0, 0, &c, &N) && !strcmp(N.head, "11 packages on USB drive 1") && N.mark == PKS_MARK_USB &&
+	     !strcmp(N.text, "Settings\xc2\xa0> Debug Settings\xc2\xa0> Game\xc2\xa0> Package Installer"), "%s", N.head);
 	c.n = 1;
-	WANT(pks_note_drive(2, &c, &N) && !strcmp(N.head, "1 package on USB drive 3"), "one: %s", N.head);
+	WANT(pks_note_drive(2, 0, &c, &N) && !strcmp(N.head, "1 package on USB drive 3"), "one: %s", N.head);
 	c.n = 0;
-	WANT(!pks_note_drive(0, &c, &N), "a drive with none is told");
+	WANT(!pks_note_drive(0, 0, &c, &N), "a drive with none is told");
 	c = (struct pkg_count){ false, false, 4 };
-	WANT(!pks_note_drive(0, &c, &N), "one not counted yet is told");
+	WANT(!pks_note_drive(0, 0, &c, &N), "one not counted yet is told");
+	return true;
+}
+
+static bool banner_both(char *why, size_t n)
+{
+	struct pkg_count c = { true, false, 11 };
+	WANT(pks_note_drive(0, 3, &c, &N) && !N.head[0] && !strcmp(N.text, "3 games and 11 packages on USB drive 1") && N.mark == PKS_MARK_USB, "%s%s", N.head, N.text);
+	c = (struct pkg_count){ true, true, 256 };
+	WANT(pks_note_drive(1, 1, &c, &N) && !strcmp(N.text, "1 game and more than 256 packages on USB drive 2"), "%s", N.text);
+	c.n = 0;
+	WANT(!pks_note_drive(0, 3, &c, &N), "games alone are told here");
 	return true;
 }
 
@@ -1334,6 +1422,7 @@ int main(int argc, char **argv)
 	check(asks_room, "the install question's free space is what it leaves", 0, PKS_CTL2_SELF, "self");
 	check(retries, "one that failed: Try Again, a damaged one not", PKS_CTL_RETRY, 0, "retry");
 	check(lasts, "how the last job failed", PKS_CTL_LAST, 0, "last");
+	check(last_room, "one that found no room: where, how much it needed, how much there was", 0, PKS_CTL2_LAST, "last-room");
 	check(cancels, "a job is cancelled after its question, one that finishes not", PKS_CTL_FINISH, 0, "finish");
 	check(safe, "each question opens on the safe answer", PKS_CTL_YES, 0, "yes");
 	check(closes, "a question closes when what it asks about is no longer so", PKS_CTL_STANDS, 0, "stands");
@@ -1349,11 +1438,15 @@ int main(int argc, char **argv)
 	check(loc_off, "one that cannot be chosen, and why", PKS_CTL_LOC_OFF, 0, "loc-off");
 	check(loc_gone, "the one that is not there, in this page's own words", PKS_CTL_LOC_NAME, 0, "loc-name");
 	check(loc_early, "nothing is missing while the drives are looked at", PKS_CTL_LOC_EARLY, 0, "loc-early");
+	check(loc_unread, "a setting that could not be read is no drive that is absent", 0, PKS_CTL2_LOC_READ, "loc-read");
+	check(posts, "a note in the store: its head, its picture's source, its mark", 0, PKS_CTL2_WARN, "warn");
 	check(ends, "an installation's ends", PKS_CTL_WHERE, 0, "where");
 	check(ends_maybe, "an end that is not known", PKS_CTL_MAYBE, 0, "maybe");
 	check(ends_open, "done, and its drive not closed", 0, PKS_CTL2_WIN, "win");
 	check(ends_delete, "a deletion's ends", PKS_CTL_WHERE, 0, "where");
 	check(banner, "a drive's banner, with one package too", PKS_CTL_PLURAL, 0, "plural");
+	check(banner_both, "a drive with games and packages: one sentence", 0, PKS_CTL2_BOTH, "both");
+	check(ends_name, "a deletion's end with a long file name: what happened is within the banner", 0, PKS_CTL2_MID, "mid");
 	check(random_run, "random states and inputs: the page stays valid, and what it asks for can be done", PKS_CTL_ENTRY, 0, "entry");
 	printf("pkg_screen_test: %d checks, %d failures, %d/%d controls seen\n", checks, fails, seen, controls);
 	return fails || seen != controls;

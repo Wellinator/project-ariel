@@ -457,9 +457,14 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part I, Phase 7: the system UI'
         - [ ] The focus ring's foot 3 % faded in a scrolled Patches list; a name over 127 bytes cut with no ellipsis
   - [ ] The Package Installer's screens: Debug Settings, the installer, Installation Location (previews approved by the
         author 2026-12-29 after their design critique; state and logic are the package track's). It lands with the Home menu
-        - [ ] The page's rules and words, with a test and its controls
-        - [ ] The drawing in the launcher, its real frames shown to the author, the design critique, the review
-        - [ ] The packages' count in a drive's banner; the page of a PS4 game
+        - [x] The page's rules and words, with a test and its controls (`shell/pkg_screen_test`)
+        - [x] The drawing in the launcher, approved on its real frames, after the design critique (`shell/pkg_draw_test`)
+        - [x] Each job's end told, the packages' count in a drive's banner, the page of a PS4 game (`DESIGN/package-installer.md`)
+        - [x] Those last ones approved by the author on their real frames, after the design critique (28/40)
+        - [ ] The independent review of all of it
+        - [ ] From the critiques, left for later (the first version is closed): the bell's rows cut a failure's reason; the cancelled
+              end has the download arrow; "(io 5)" in a banner; "Interrupted at its end" does not say what to look for
+        - [ ] On the board, the author: `tests/plans/shell-kms.tests`, the `pkg-` cases
         - [ ] Glyphs for names outside Latin-1 (a step of its own; the file's name until then)
   - [ ] A file manager module (asked by the author 2026-11-10): the user manages their saves
         and titles and copies them from external devices: USB storage and the network
