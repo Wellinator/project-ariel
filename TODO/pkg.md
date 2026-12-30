@@ -63,6 +63,8 @@ Location setting and the Package Installer's state for both formats; the landing
       yet read-write) shows read-only until that write is over, or until the next one when it was shorter than a second (the kernel's order not checked).
       Accepted in the list for now (review of `7d644cf`, all low): an icon that fails at the first look is not tried again; a `param.json` that cannot be read gives `not-a-title`, not `io`;
       a drive failing midway through its folder shows only the files that were read; a look under way when another job finds the drive silent becomes `io 0` until the page opens again.
+- [x] **A drive pulled during an install** ended `io 5 read app.pkg` on the board (2026-12-30): now `source-gone`, once its device is seen gone (`pulled`, `shell/ariel_copy.c`).
+      To repeat on the board, a `.pkg` and a `.exfat`. A copy or a move of a title keeps the old look; an image whose mount fails as the drive goes still says what `image-mount` said.
 - [~] **The UI contract**: `sdk/CONTRACT-package-installer.md`, a draft; the author reads it, answers its section 10, then it goes to the UI track.
 - [ ] **Add-ons** (before updates, the author, 2026-12-29): a `.pkg` add-on installed and tied to its title by title id, an exFAT
       title included, and reported to it. Six add-ons in hand hold no game file: they only grant access. The libraries that

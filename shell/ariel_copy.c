@@ -210,7 +210,8 @@
  *   encrypted-store, encrypted-image, incomplete-split, update-not-supported, add-on-not-supported
  *                       install: a package Ariel does not install (sdk/PROPOSAL-pkg-install.md, "The state contract"); the
  *                       reason in "why"
- *   source-gone         the source stopped answering (a drive pulled); with --is: its folder is not the one that names
+ *   source-gone         the source stopped answering (a drive pulled); with --is: its folder is not the one that names.
+ *                       An install whose read from a USB drive fails waits up to 2 s to see whether its device goes (pulled)
  *   cancelled           SIGTERM, SIGINT or SIGHUP; the staging folder removed
  *   io <errno> <what>   anything else (ext1's helper refusing: "io 0 ext1-write begin: exit 1",
  *                       its reason on stderr)
@@ -235,6 +236,8 @@
  * fail with EIO ("end io 5 fsync"), "fail-dirsync" makes the fsync of the target's folder after
  * the swap fail with EIO (a move: "end io 5 fsync <folder> (the source kept)"), "sync-every=<KiB>"
  * stands for FLUSH_BYTES (the image test's kill mid-copy: the staging folder on disk before it).
+ * "fail-read=<file>" fails the second read of that file with EIO, "sys-block=<folder>" stands for
+ * /sys/dev/block, and "no-pull" does not look there (the end before that look was added).
  * "hold=<offset>" stops the program (SIGSTOP) once, before it reads the package at that offset or past it.
  * "flip=<offset>" changes one byte of the written package, which its second look must see; "no-look" leaves that out, and "no-check" the
  * blocks' check as they are copied.
@@ -288,6 +291,7 @@
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/sysmacros.h>
 #include <sys/vfs.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -2384,7 +2388,7 @@ static int copy_file(const char *from, const char *rel, const struct stat *st)
 			rc = -2;
 			break;
 		}
-		const ssize_t r = pkg ? pread(in, W.buf, CHUNK, (off_t)at) : read(in, W.buf, CHUNK);
+		const ssize_t r = at && ctl_is("fail-read=", rel) ? (errno = EIO, -1) : pkg ? pread(in, W.buf, CHUNK, (off_t)at) : read(in, W.buf, CHUNK);
 		if (r < 0 && errno == EINTR)
 			continue;
 		if (r < 0) {
@@ -2644,8 +2648,9 @@ static int visit_package(void)
 	return rc == PKG_CANCELLED ? -2 : same ? 0 : walk_fail(EIO, false, "the copy is not the package that was checked");
 }
 
-/* where an installable file may be (4A): directly in a drive's top folder or in R/data/pkg */
-static bool install_place(const char *file)
+/* where an installable file may be (4A): directly in a drive's top folder (its number) or in R/data/pkg (ST_CONSOLE);
+ * else ST_NONE */
+static int install_place(const char *file)
 {
 	char up[P], at[P], real[P];
 	snprintf(up, sizeof(up), "%.*s", (int)(strrchr(file, '/') - file), file);
@@ -2655,7 +2660,43 @@ static bool install_place(const char *file)
 		else
 			snprintf(at, sizeof(at), "%s/data/pkg", g_root);
 		if (realpath(at, real) && !strcmp(up, real))
+			return st < USB_DRIVES ? st : ST_CONSOLE;
+	}
+	return ST_NONE;
+}
+
+/* An install's source pulled. Its reads fail before the kernel takes the device away (on the board 100 ms before, 2026-12-30),
+ * and until then its folder still answers from memory. Linux 6.18.62: a buffered read, as exFAT's and FAT's are
+ * (fs/exfat/file.c:704, fs/fat/file.c:205), gives EIO whatever the device said (mm/filemap.c:2469); ENODEV is a device
+ * offline (block/blk-core.c:151), ENXIO one that is gone (block/bdev.c:1043). st_dev is the file system's device
+ * (fs/stat.c:88), and /sys/dev/block/<major>:<minor> goes with it (del_gendisk, block/genhd.c:734 and 757; device_del,
+ * drivers/base/core.c:3943), mounted or not. */
+#define PULL_MS 2000
+static char g_src_dev[P];                   /* that entry; "": not a drive's, or it has none (btrfs, tmpfs, overlay: major 0) */
+
+static void source_device(const char *file)
+{
+	struct stat st;
+	const char *v = strstr(g_ctl, "sys-block=");
+	v = v ? v + 10 : "/sys/dev/block";
+	if (stat(file, &st))
+		return;
+	snprintf(g_src_dev, sizeof(g_src_dev), "%.*s/%u:%u", (int)strcspn(v, ","), v, major(st.st_dev), minor(st.st_dev));
+	if (access(g_src_dev, F_OK))
+		g_src_dev[0] = 0;
+}
+
+/* a read of the source failed with e: is its device gone, or does it go now? */
+static bool pulled(int e)
+{
+	if (!g_src_dev[0] || (e != EIO && e != ENODEV && e != ENXIO) || ctl("no-pull"))
+		return false;
+	for (const int64_t end = now_ms() + PULL_MS; !g_cancel; usleep(50000)) {
+		const bool last = now_ms() >= end;
+		if (access(g_src_dev, F_OK) && errno == ENOENT)
 			return true;
+		if (last)
+			break;
 	}
 	return false;
 }
@@ -2683,8 +2724,10 @@ static int walk_end(int rc)
 		snprintf(eb, sizeof(eb), "%s", W.image);
 	else
 		snprintf(eb, sizeof(eb), "%s%s%s", W.src, W.id[0] ? "/" : "", W.id[0] ? title_exe_name(W.src) : "");
-	if (W.src_side && access(eb, R_OK))
+	if (W.src_side && (access(eb, R_OK) || (W.image && pulled(W.err))))
 		return finish("source-gone");
+	if (g_cancel)                       /* during that wait */
+		return finish("cancelled");
 	if (W.err == ENOSPC)
 		return finish("no-space %llu 0", W.total - W.done);
 	return finish("io %d %s", W.err, W.what);
@@ -2795,7 +2838,9 @@ static int package_refused(int rc, const char *real)
 	for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++)
 		if (!strcmp(g_pkg.h.verdict, words[i]))
 			return finish("%s", words[i]);
-	return access(real, R_OK) ? finish("source-gone") : finish("io %d read the package", (int)g_pkg.h.sys);
+	if (access(real, R_OK) || pulled(g_pkg.h.sys))
+		return finish("source-gone");
+	return g_cancel ? finish("cancelled") : finish("io %d read the package", (int)g_pkg.h.sys);
 }
 
 /* the source's folder and the one it is in, as they were before anything was checked, and held open until its
@@ -3200,8 +3245,10 @@ int main(int argc, char **argv)
 	if (inst) {
 		/* the lock first: the id is in the image, and its mount is one for every run */
 		const bool there = realpath(argv[a], real);
-		const bool here = there && install_place(real);
-		const int e = errno;
+		const int e = errno, at = there ? install_place(real) : ST_NONE;
+		const bool here = at != ST_NONE;
+		if (at >= 0)
+			source_device(real);
 		const bool held = here && ((lfd = open(lock, O_RDWR | O_CREAT | O_CLOEXEC, 0600)) < 0 || flock(lfd, LOCK_EX | LOCK_NB));
 		const int le = errno;
 		const int fd = here && !held ? open(real, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY) : -1;

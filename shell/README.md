@@ -3188,7 +3188,7 @@ ariel_copy [--root R] [--usb-write P] [--ext1-write E] sweep
 | `damaged` | 1 | `install`: the image or package is cut, the kernel refuses its file system, or a block of the package is not what its digest says, before the copy or in its middle (the reason in `why`) |
 | `encrypted-store`, `encrypted-image`, `incomplete-split`, `update-not-supported`, `add-on-not-supported` | 1 | `install`: a package Ariel does not install, before anything is written (`sdk/PROPOSAL-pkg-install.md`, "The state contract") |
 | `target-gone` | 1 | `install` with `--to`: that storage is not there any more, or another is in its place |
-| `source-gone` | 1 | `install`: no such file; a read failed and the title's `eboot.bin` is no longer there (a drive pulled) |
+| `source-gone` | 1 | `install`: no such file; a read failed and the title's `eboot.bin` (an install's file) is no longer there (a drive pulled). An install from a USB drive whose read fails with `EIO` looks for the drive's device too, `/sys/dev/block/<major>:<minor>`, for up to 2 s: the reads fail before the kernel takes it away (100 ms on the board, 2026-12-30). Still there: `io` |
 | `cancelled` | 1 | a signal |
 | `io <errno> <what>` | 1 | anything else |
 

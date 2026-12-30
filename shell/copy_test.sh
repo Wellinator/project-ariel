@@ -1511,6 +1511,38 @@ rm -rf "$D"; run --pkg-check "$PC" --passcode "${pc%B}C" install "$U/pass.pkg" c
 check "a wrong passcode: encrypted-image" "$([ "$last" = "end encrypted-image" ] && nostage && [ ! -e "$D" ] && echo ok)" "$out"
 run --passcode short install "$U/pass.pkg" console; check "a passcode of another length: usage" "$([ $rc = 2 ] && echo ok)" "$out"
 
+# a drive pulled: the reads fail before its device goes (ariel_copy.c "pulled"). "fail-read=" fails the second read of a file,
+# and a folder stands for /sys/dev/block; the drive's entry there goes half a second after the first line, or stays
+SB="$T/sys-block"; dv="$SB/$(stat -c %Hd:%Ld "$U")"; mkdir -p "$SB"; PX="$U/pull.exfat"; image "$PX" PPSA00080; cp "$U/five.pkg" "$R/data/pkg/pull.pkg"
+pull() {    # goes|stays|none, the switches, the file, the target: the end in $last, the time in $ms
+    local q=""; rm -rf "$dv"; [ "$1" = none ] || mkdir "$dv"; : > "$T/out"
+    if [ "$1" = goes ]; then (for i in $(seq 1 3000); do [ -s "$T/out" ] && break; sleep 0.01; done; sleep 0.5; rmdir "$dv") & q=$!; fi
+    : > "$log"; ms=$(date +%s%3N); ARIEL_COPY_CTL="sys-block=$SB,$2" pinst "$3" "${4:-console}"; ms=$(($(date +%s%3N) - ms)); [ -z "$q" ] || wait $q
+}
+clean() { [ $rc = 1 ] && nostage && unmounted && alone && [ ! -e "$D" ] && [ ! -e "$R/mnt/usb1/PPSA00080" ]; }
+for f in "$U/five.pkg:app.pkg" "$PX:app.exfat" "$PX:sce_sys/icon0.png"; do
+    r="${f##*:}"; f="${f%:*}"
+    pull goes "fail-read=$r" "$f" usb1
+    check "pulled while $r is read: 'end source-gone', nothing left, the target closed" "$(clean && [ "$last" = "end source-gone" ] && [ "$(tr '\n' ' ' < "$log")" = "1 begin 1 end " ] && echo ok)" "$out"
+    pull goes "no-pull,fail-read=$r" "$f" usb1
+    if clean && [ "$last" = "end io 5 read $r" ]; then pass; else fail "control: with the device not looked at, $r ends io 5"; echo "$out"; ctl_bad=1; fi; nctl=$((nctl + 1))
+    pull stays "fail-read=$r" "$f" usb1
+    check "$r not read, the drive still there: 'end io 5' after 2 s" "$(clean && [ "$last" = "end io 5 read $r" ] && [ $ms -ge 2000 ] && echo ok)" "$ms ms
+$out"
+done
+fake sick pull goes "" "$U/five.pkg"; check "pulled while the package is looked at: 'end source-gone'" "$(clean && [ "$last" = "end source-gone" ] && echo ok)" "$out"
+fake sick pull goes no-pull "$U/five.pkg"
+if clean && [ "$last" = "end io 5 read the package" ]; then pass; else fail "control: with the device not looked at, the look ends io 5"; echo "$out"; ctl_bad=1; fi; nctl=$((nctl + 1))
+pull none fail-read=app.pkg "$U/five.pkg"; check "a drive with no such entry: 'end io 5', no wait" "$(clean && [ "$last" = "end io 5 read app.pkg" ] && [ $ms -lt 2000 ] && echo ok)" "$ms ms
+$out"
+pull stays fail-read=app.pkg "$R/data/pkg/pull.pkg"; check "a source on console storage: 'end io 5', no wait" "$(clean && [ "$last" = "end io 5 read app.pkg" ] && [ $ms -lt 2000 ] && echo ok)" "$ms ms
+$out"
+mkdir -p "$dv"; ms=$(date +%s%3N); ARIEL_COPY_CTL="sys-block=$SB,fail-read=app.pkg" "$bin" --root "$R" --usb-write "$T/usb-write" --pkg-check "$PC" install "$U/five.pkg" console > "$T/out" 2>&1 & p=$!
+for i in $(seq 1 3000); do [ -s "$A/.copy-PPSA00080/app.pkg" ] && break; sleep 0.01; done; sleep 0.3; kill $p; wait $p; rc=$?; ms=$(($(date +%s%3N) - ms)); last="$(tail -1 "$T/out")"
+check "cancelled during the wait: 'end cancelled', at once" "$(clean && [ "$last" = "end cancelled" ] && [ $ms -lt 2000 ] && echo ok)" "$ms ms
+$(cat "$T/out")"
+rm -rf "$SB" "$PX" "$PX.d" "$R/data/pkg/pull.pkg"
+
 # the copy itself: a damaged block in the middle, a copy that is not what was checked, a source that changes
 for k in 5:five:PPSA00080 4:four:CUSA00080; do
     IFS=: read -r k f id <<<"$k"; cp "$U/$f.pkg" "$X"; eval "flip '$X' \$at$k"
