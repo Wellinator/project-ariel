@@ -64,7 +64,7 @@ Location setting and the Package Installer's state for both formats; the landing
       Accepted in the list for now (review of `7d644cf`, all low): an icon that fails at the first look is not tried again; a `param.json` that cannot be read gives `not-a-title`, not `io`;
       a drive failing midway through its folder shows only the files that were read; a look under way when another job finds the drive silent becomes `io 0` until the page opens again.
 - [x] **A drive pulled during an install** ended `io 5 read app.pkg` on the board (2026-12-30): now `source-gone`, once its device is seen gone (`pulled`, `shell/ariel_copy.c`).
-      To repeat on the board, a `.pkg` and a `.exfat`. A copy or a move of a title keeps the old look; an image whose mount fails as the drive goes still says what `image-mount` said.
+      Not run on the board, and not to be repeated there: only the text changed (the author, 2026-12-30). A copy or a move of a title keeps the old look; an image whose mount fails as the drive goes still says what `image-mount` said.
       Review PASS at `a31dc4c`. Left, all low: a pull during the first look can still say `damaged` (a `sce_sys` read, `pkg_check.c`) or `not-a-title` (`param.json`); a real read error is told up to 2 s later.
 - [~] **The UI contract**: `sdk/CONTRACT-package-installer.md`, a draft; the author reads it, answers its section 10, then it goes to the UI track.
 - [ ] **Add-ons** (before updates, the author, 2026-12-29): a `.pkg` add-on installed and tied to its title by title id, an exFAT
