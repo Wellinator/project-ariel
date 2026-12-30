@@ -38,11 +38,13 @@ static void wait_at(const char *root, int phase, int now)
 		exit(1);
 	}
 }
-static int fake(char **argv)            /* --root R [--to M:F] install FILE TARGET, [--is ...] delete-package FILE, or delete FILE */
+static int fake(char **argv)            /* --root R [--to M:F] [--is ...] install FILE TARGET, --is ... delete-package FILE, or delete FILE */
 {
-	const bool remove = !strcmp(argv[3], "--is") && !strcmp(argv[5], "delete-package");
-	if (!strcmp(argv[3], "--to") || remove)
-		argv[4] = argv[6];
+	unsigned o = 3;
+	while (!strcmp(argv[o], "--to") || !strcmp(argv[o], "--is"))
+		o += 2;
+	const bool remove = !strcmp(argv[o], "delete-package");
+	argv[4] = argv[o + 1];
 	char b[512] = "", *f[4] = { b, "", "", "" };
 	struct sigaction sa = { .sa_handler = on_term };
 	sigaction(SIGTERM, &sa, NULL);
@@ -1050,6 +1052,23 @@ static bool r_delete_not(void)
 	return r_delete();
 }
 static bool r_changed_any(void) { return d_changed("any-is"); }
+/* 36b. The same for an install: another file under its name while it waited, or none. Nothing installed; the one asked for is */
+static bool r_install_other(void)
+{
+	static const char *const how[] = { "cp -p a.pkg b.pkg && mv b.pkg a.pkg", "rm a.pkg", "true" };
+	q.prog = real_copy;
+	bool ok = true;
+	for (unsigned i = 0; ok && i < 3; i++) {
+		char s[200];
+		ok = sh("cp $T/made/five.pkg $T/mnt/usb0/a.pkg");
+		struct pkg_row r = row("a.pkg", "PPSA00080");
+		const struct pkg_place p = place("console");
+		r.was = listed("mnt/usb0", "a.pkg").was;
+		snprintf(s, sizeof s, "cd $T/mnt/usb0 && %s", how[i]);
+		ok = ok && r.was.mnt && r.was.ino && !pkg_queue_add(&q, &io, &r, 0, &p) && sh(s) && until_ends(i + 1);
+	}
+	return is("a.pkg:8/changed/0 a.pkg:8/changed/0 a.pkg:6//0 ") && ok && left(true);
+}
 /* 37. Its drive not closed, and ariel_copy killed as it closes: the file is gone, and said so */
 static bool r_gone(void)
 {
@@ -1109,6 +1128,7 @@ static const struct { const char *what; bool (*f)(void); unsigned ctl[8]; bool (
 	{ "deletion: the list has the file open", d_look, .dctl = { PKG_DCTL_LOOK, PKG_DCTL_LEAVE } },
 	{ "real: a package's file deleted, its title stays", r_delete, .other = r_delete_not },
 	{ "real: another file there since the question", r_changed, .other = r_changed_any },
+	{ "real: another file there since an install was asked for", r_install_other, .dctl = { PKG_DCTL_IS } },
 	{ "real: deleted, and its drive not closed", r_gone, .ctl = { PKG_QCTL_WINDOW } },
 };
 

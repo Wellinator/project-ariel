@@ -162,11 +162,13 @@ The texts are approved by the author (2026-12-29; "game" for "title" and the emp
 | `too-large-for-fat32` | before the job | <location> is FAT32: it cannot hold a file of 4 GB or more. |
 | `read-only` | before the job | <location> cannot be written. |
 | `source-gone` | while copying | <source> was removed: the installation stopped. Nothing was installed. |
-| `busy` | before the job | Another copy is running. Try again when it ends. |
+| `busy` | before the job | Another task is running. Try again when it ends. |
+| `changed` | before the copy | <name> was not installed: its file was removed or changed. |
 | `io <number>` | list | This package could not be read (io <number>). |
 | `io <number>` | while copying | The installation stopped: a read or write error (io <number>). Nothing was installed. |
 | `io <number>` with `maybe` | while finishing | The installation was cut at its end. Look in the library: <name> may be there. |
 
+- `busy` was "Another copy is running" until 2026-12-29 (changed by the author, with the page). The text of `changed` is new (2026-12-30), after the deletion's: approved by the author the same day.
 - No PlayStation error code (CE-, 0x80A3) is shown: these reasons are Ariel's own.
 - The text of `maybe` is new, after the author's approval of the others: when the program is cut in the instant the title is put in its place, "nothing was installed" could be false.
 - `ariel_copy` says `exists` for `already-installed`; the queue translates it. Any status of `ariel_copy` not in this table is shown as `io 0`.
@@ -278,7 +280,7 @@ None looks at a drive; `pkg_wire_place` writes the setting's file on console sto
 - A deletion is also `busy` while an answer of Storage waits for its turn.
 
 What the person can ask: show a source, install a row, cancel a job (running or queued), delete a package's file, set the location. Each
-answers at once with accepted or a reason of section 6; a deletion's end can also be `changed` (section 5).
+answers at once with accepted or a reason of section 6; a job's end can also be `changed`: the file is not the one the row showed when it was asked for, or is gone.
 
 ## 10. Decided by the author, 2026-12-29
 

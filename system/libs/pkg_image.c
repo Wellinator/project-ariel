@@ -164,7 +164,8 @@ static bool container(struct pkg_image *im, uint64_t base, struct container *c, 
 		return no(e, PKG_CONTAINER, base);
 	if (be32(h + 4) == 0x20001 && !im->ps5)
 		return no(e, PKG_ALONE, 0);
-	if (be32(h + 4) != (im->ps5 ? 0x20001u : 1u))
+	/* PS4: LibOrbisPkg (PKG/Enums.cs, PKGFlags) names bit 0x40000000 INTERNAL; set on title Q's two packages, which read whole */
+	if ((be32(h + 4) & (im->ps5 ? ~0u : ~0x40000000u)) != (im->ps5 ? 0x20001u : 1u))
 		return no(e, PKG_TYPE, be32(h + 4));
 	const uint32_t count = be32(h + 0x10), table = be32(h + 0x18);
 	const uint64_t body = be64(h + 0x20), body_size = be64(h + 0x28), room = im->src.size - base;

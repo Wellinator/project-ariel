@@ -77,7 +77,7 @@ enum bad {
 	/* PFSC */
 	Z_MAGIC, Z_VERSION, Z_HALF, Z_PLACE, Z_LENGTH, Z_COUNT, Z_FALL, Z_FIRST, Z_LAST, Z_BYTE, Z_SHORT, Z_LONG,
 	/* the inner image of both */
-	I_MAGIC, I_VERSION, I_MODE, I_ROOT, I_NONE, I_COUNT, I_COUNT_FEW, I_TABLE, I_TABLE_PLACE, I_PAST, I_KIND, I_PACKED, I_SIZE, I_PLACE, I_CLAIM, I_ROW, I_ROW_TAIL, I_OK_ROW_TAIL, I_ROW_TYPE, I_ROW_WRAP, I_NAME,
+	I_MAGIC, I_VERSION, I_MODE, I_ROOT, I_NONE, I_COUNT, I_COUNT_FEW, I_TABLE, I_TABLE_PLACE, I_PAST, I_KIND, I_PACKED, I_SIZE, I_PLACE, I_CLAIM, I_ROW, I_ROW_TAIL, I_OK_ROW_TAIL, I_OK_ROW_FILLS, I_ROW_FILLS, I_ROW_TYPE, I_ROW_WRAP, I_NAME,
 	I_DOTS, I_NUL, I_SAME, I_TWICE, I_LOOP, I_PATH, I_OK_PATH, I_NO_ROOT, I_INDIRECT, I_WORK, I_ROWS
 };
 struct item { uint64_t from, place; uint32_t size, packed, first; uint8_t a, b; char sort; uint32_t rec; };   /* sort: s, k, f, or r */
@@ -671,6 +671,8 @@ static void hurt_image(struct title *t)
 		}
 		break;
 	case I_ROW: row_at(t, 3)[12] += 8; break;
+	case I_OK_ROW_FILLS: row_at(t, t->nfile - 1)[12] += 8; break;
+	case I_ROW_FILLS: row_at(t, t->nfile - 1)[12] += 16; break;
 	case I_ROW_TAIL: t->img[t->file[t->file[t->nfile - 1].parent].at + B - 3] = 1; break;
 	case I_ROW_TYPE: row_at(t, 3)[4] = 6; break;
 	case I_ROW_WRAP: p32(row_at(t, 3) + 8, 0xFFFFFFF0), p32(row_at(t, 3) + 12, 8); break;
@@ -1035,11 +1037,11 @@ static void small(struct title *t, bool ps5, enum bad bad)
 			d = new_file(t, d, i < 3, name, i < 3 ? 0 : 50, TEXT);
 		}
 	}
-	if (bad == I_ROW_TAIL || bad == I_OK_ROW_TAIL) {     /* a folder whose rows leave 8 bytes of its block: 2 of 24, 255 of 256, one of 200 */
+	if (bad == I_ROW_TAIL || bad == I_OK_ROW_TAIL || bad == I_OK_ROW_FILLS || bad == I_ROW_FILLS) {     /* a folder whose rows leave 8 bytes of its block (the last case: 16): 2 of 24, 255 of 256, one of 200 (192) */
 		char name[256];
 		const uint32_t d = new_file(t, 2, true, "full", 0, NIL);
 		for (int i = 0; i < 256; i++) {
-			snprintf(name, sizeof name, "%03d%0*d", i, i < 255 ? 236 : 173, 0);
+			snprintf(name, sizeof name, "%03d%0*d", i, i < 255 ? 236 : bad == I_ROW_FILLS ? 165 : 173, 0);
 			new_file(t, d, false, name, 0, NIL);
 		}
 	}
@@ -1340,6 +1342,7 @@ static void hostile(void)
 		{ L_OK_UNIT, 5, PKGF_OK, "255 blocks in one unit" },
 		{ I_OK_PATH, 0, PKGF_OK, "a path of 1023 bytes" },
 		{ I_OK_ROW_TAIL, 0, PKGF_OK, "a folder with 8 zeros after its last row, to its block's end" },
+		{ I_OK_ROW_FILLS, 0, PKGF_OK, "a last row 8 bytes longer, to its block's end" },
 		{ L_NONE, 5, PKGF_NO_LAYOUT, "no block table" },
 		{ L_ZEROS, 5, PKGF_LAYOUT_FORM, "a block table of zeros" },
 		{ L_CODEC, 5, PKGF_LAYOUT_FORM, "another codec" },
@@ -1416,6 +1419,7 @@ static void hostile(void)
 		{ I_INDIRECT, 4, PKGF_BLOCK_NUMBER, "an indirect block's pointer past the image" },
 		{ I_CLAIM, 0, PKGF_CLAIM, "two files that are each nearly the whole image" },
 		{ I_ROW, 0, PKGF_ROW, "a row size that is not its name's" },
+		{ I_ROW_FILLS, 0, PKGF_ROW, "a last row 16 bytes longer, to its block's end: a row had room there" },
 		{ I_ROW_TAIL, 0, PKGF_ROW, "a byte after the last row that has room" },
 		{ I_ROW_TYPE, 0, PKGF_ROW, "a row type 6" },
 		{ I_ROW_WRAP, 0, PKGF_ROW, "a name length that wraps the row size" },

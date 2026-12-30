@@ -141,6 +141,7 @@ enum {
 	PKG_DCTL_LAST_ANY = 1u << 11,   /* a row's last end by its file's name alone (these two: installs' ends too) */
 	PKG_DCTL_LAST_KEPT = 1u << 12,  /* and kept when it is asked for again */
 	PKG_DCTL_WIN = 1u << 13,        /* a drive that was not closed not told; installs' too */
+	PKG_DCTL_IS = 1u << 14,         /* an install's ariel_copy not told which file */
 };
 
 struct pkg_queue {
@@ -466,8 +467,8 @@ static inline void pkg_queue_start(struct pkg_queue *q, struct copy_run *r, cons
 	const int k = pkg_target_key(j->target);
 	const uint64_t id = k == SLOW_NONE || q->ctl & PKG_QCTL_TARGET ? 0 : j->target_id;
 	if (j->remove ? copy_start_is(r, q->prog, q->root, COPY_OP_DELETE_PACKAGE, at, NULL, -1, 0, 0, 0, 0, is, 0, err, sizeof err)
-	              : copy_start_to(r, q->prog, q->root, COPY_OP_INSTALL, at, j->target, -1, 0, 0, k == SLOW_SSD ? 0 : id, k == SLOW_SSD ? id : 0, 0,
-	                              err, sizeof err)) {
+	              : copy_start_is(r, q->prog, q->root, COPY_OP_INSTALL, at, j->target, -1, 0, 0, k == SLOW_SSD ? 0 : id, k == SLOW_SSD ? id : 0,
+	                              j->was.mnt && !(q->dctl & PKG_DCTL_IS) ? is : NULL, 0, err, sizeof err)) {
 		printf("[packages] %s not started: %s\n", j->remove ? "file deletion" : "install", err);
 		copy_init(r);
 		if (!(q->ctl & PKG_QCTL_START))

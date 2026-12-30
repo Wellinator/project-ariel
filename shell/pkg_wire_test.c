@@ -32,10 +32,10 @@ static void wait_go(const char *root, bool here)
 		exit(1);
 	}
 }
-static int fake(int argc, char **argv)  /* --root R [--to M:F | --is ...] install FILE TARGET | delete-package FILE | delete DIR */
+static int fake(int argc, char **argv)  /* --root R [--to M:F] [--is ...] install FILE TARGET | delete-package FILE | delete DIR */
 {
 	int a = 3;
-	if (!strcmp(argv[a], "--to") || !strcmp(argv[a], "--is"))
+	while (!strcmp(argv[a], "--to") || !strcmp(argv[a], "--is"))
 		a += 2;
 	const char *const op = argv[a];
 	char b[512] = "", *f[4] = { b, "0", "ok 300 1", "" };
@@ -353,10 +353,11 @@ static const struct text texts[] = {
 	{ 0, PKG_R_FAT32, 0, 0, "<location> is FAT32: it cannot hold a file of 4 GB or more." },
 	{ 0, PKG_R_READ_ONLY, 0, 0, "<location> cannot be written." },
 	{ 0, PKG_R_SOURCE, 0, 0, "<source> was removed: the installation stopped. Nothing was installed." },
-	{ 0, PKG_R_BUSY, 0, 0, "Another copy is running. Try again when it ends." },
+	{ 0, PKG_R_BUSY, 0, 0, "Another task is running. Try again when it ends." },
 	{ 0, PKG_R_IO, 0, 0, "This package could not be read (io <number>)." },
 	{ PKG_JOB_FAILED, PKG_R_IO, 0, 0, "The installation stopped: a read or write error (io <number>). Nothing was installed." },
 	{ PKG_JOB_FAILED, PKG_R_IO, 0, 1, "The installation was cut at its end. Look in the library: <name> may be there." },
+	{ PKG_JOB_FAILED, PKG_R_CHANGED, 0, 0, "<name> was not installed: its file was removed or changed." },
 	{ PKG_JOB_DONE, 0, 0, 0, "<name> installed on <location>" },
 	{ PKG_JOB_CANCELLED, 0, 0, 0, "Installation cancelled: nothing was kept" },
 	{ PKG_JOB_DONE, 0, 1, 0, "<file> deleted from <source>" },
@@ -414,7 +415,7 @@ static bool texts_are(bool changed)
 		seen |= t->remove ? 0 : 1u << t->reason;
 	}
 	free(c);
-	seen |= 1u << PKG_R_NONE | 1u << PKG_R_CHANGED;         /* a deletion's alone */
+	seen |= 1u << PKG_R_NONE;
 	return ok && (seen == (1u << PKG_REASONS) - 1 || no("reasons with no text: %#x", ~seen & ((1u << PKG_REASONS) - 1)));
 }
 static bool t_texts(void) { return texts_are(false); }

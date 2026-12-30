@@ -149,7 +149,8 @@ static inline int pkg_words_make(const struct pkg_words *w, const char *name, ch
 	case PKG_R_FAT32:       return snprintf(out, n, "%s is FAT32: it cannot hold a file of 4 GB or more.", w->location);
 	case PKG_R_READ_ONLY:   return snprintf(out, n, "%s cannot be written.", w->location);
 	case PKG_R_SOURCE:      return snprintf(out, n, "%s was removed: the installation stopped. Nothing was installed.", w->source);
-	case PKG_R_BUSY:        return snprintf(out, n, "Another copy is running. Try again when it ends.");
+	case PKG_R_CHANGED:     return snprintf(out, n, "%s was not installed: its file was removed or changed.", name);
+	case PKG_R_BUSY:        return snprintf(out, n, "Another task is running. Try again when it ends.");
 	default:
 		return snprintf(out, n, w->state == PKG_JOB_FAILED ? "The installation stopped: a read or write error (io %d). Nothing was installed."
 		                                                   : "This package could not be read (io %d).", w->io);
