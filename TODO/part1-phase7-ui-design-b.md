@@ -461,7 +461,11 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part I, Phase 7: the system UI'
         - [x] The drawing in the launcher, approved on its real frames, after the design critique (`shell/pkg_draw_test`)
         - [x] Each job's end told, the packages' count in a drive's banner, the page of a PS4 game (`DESIGN/package-installer.md`)
         - [x] Those last ones approved by the author on their real frames, after the design critique (28/40)
-        - [ ] The independent review of all of it
+        - [x] The independent review of all of it: passed (2026-12-29), nothing that loses data, hangs or crashes
+        - [ ] From it, recorded: with a game open behind Home the page says "Reading" for as long as it is open (a text for the author);
+              a drive pulled or swapped while its banner waits can be told all the same (`usb_sign.h`, the held result: drop it when the
+              drive's phase is not done); a cancel question whose file left the list has the next row's panel (`pks_panel`: from `ask_row`).
+              The package track's: an install does not check that its file is still the one shown, as a deletion does (`--is`)
         - [ ] From the critiques, left for later (the first version is closed): the bell's rows cut a failure's reason; the cancelled
               end has the download arrow; "(io 5)" in a banner; "Interrupted at its end" does not say what to look for
         - [ ] On the board, the author: `tests/plans/shell-kms.tests`, the `pkg-` cases
