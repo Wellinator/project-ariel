@@ -33,7 +33,9 @@ Location setting and the Package Installer's state for both formats; the landing
       (LibOrbisPkg: INTERNAL), and a block's last row may take the under 16 bytes left. On the PC the base is now `ready`, and the update is told as an update.
       Review PASS at `a378bd2`. Left, all low: `in_clear()` (`system/pkg_check.c`) wants type 1 alone, so one with the bit that does not open is listed with no name nor icon; `pkgread.py` still says
       `unknown-format`; the outer image's rows (`pkg_image.c`) keep the strict rule; no test sees type `0x80000001` let through, nor a last row shorter than its name (the code refuses both).
-- [ ] **Before landing:** `slow_drive_test` fails on a busy PC, on `main` as here (2026-12-29: 4 of 4 on each under the same load, 6 of 6 passed here with it quieter): run the
+- [x] **Landed on `main`, 2026-12-30**, with the UI track's Home menu and Package Installer page (the author: as soon as possible). The checks at `9b5f412`: the launcher's all passed; the system's forced run
+      had 101 of 102 groups, `ksync` failing in a control alone (`wait mutation 1`, a race found by chance; the product's test 0 wrong); repeated, it passed, and the closing run had 0 failed. To make that control sure: open.
+- [x] **Before landing** (kept as a record): `slow_drive_test` fails on a busy PC, on `main` as here (2026-12-29: 4 of 4 on each under the same load, 6 of 6 passed here with it quieter): run the
       full check with the PC free. One failure of `copy_test.sh` section 12 ("the first line, the total and the states of a copy") was seen now and then: the test's own random image, fixed in `fd3f5aa`.
       **The wiring** (`shell/launcher/pkg_wire.h`): written 2026-12-29, review PASS at `4e3f0ad`, its two rare cases fixed after; no page calls it yet (the UI track; its calls: the contract, section 9). Open in it:
       - no text for a cancel
