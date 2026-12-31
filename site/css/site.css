@@ -228,6 +228,46 @@ h1[tabindex="-1"]:focus-visible, h2[tabindex="-1"]:focus-visible { outline: none
 }
 .play-grid figcaption { margin-top: 10px; font-weight: 600; }
 
+/* home: FSR 3, the same scene without and with it, a line dragged between the two. The range input
+   lies over the whole picture and carries the pointer, the touch and the keyboard; it is wider
+   than the picture by one thumb, so the thumb's centre is exactly the line (js/compare.js) */
+.cmp { margin-top: clamp(56px, 7vw, 96px); }
+.cmp-head { display: flex; align-items: end; justify-content: space-between; gap: 16px 32px; margin-bottom: 18px; }
+.page .cmp-head h2 { font-size: 1.5rem; line-height: 1.3; letter-spacing: 0; }
+.cmp-head .sub { margin-top: 4px; }
+.cmp .cmp-views { flex: none; margin-bottom: 0; }
+.cmp-frame {
+	--at: 50%; --thumb: 48px;
+	position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--r-card); background: var(--deep);
+}
+.cmp-frame::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: 1px solid var(--line); pointer-events: none; }
+.cmp-side { position: absolute; inset: 0; }
+.cmp-on { clip-path: inset(0 0 0 var(--at)); }
+.cmp-side img { width: 100%; height: 100%; object-fit: cover; }
+.cmp-side picture { display: block; height: 100%; }
+.cmp-side picture[hidden], .cmp-range[hidden] { display: none; }
+.cmp-tag {
+	position: absolute; bottom: 14px; padding: 4px 14px; border-radius: var(--r-pill);
+	background: rgba(2, 10, 16, .80); color: var(--ink); font-size: var(--fs-note);
+}
+.cmp-off .cmp-tag { left: 14px; }
+.cmp-on .cmp-tag { right: 14px; }
+.cmp-line { position: absolute; top: 0; bottom: 0; left: var(--at); width: 2px; margin-left: -1px; background: var(--ink); pointer-events: none; }
+.cmp-line svg {
+	display: none; position: absolute; top: 50%; left: 50%; max-width: none; width: var(--thumb); height: var(--thumb); padding: 12px;
+	transform: translate(-50%, -50%); border-radius: 50%; background: var(--ink);
+	fill: none; stroke: var(--ground); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+.cmp-live .cmp-line svg { display: block; }
+.cmp-range {
+	-webkit-appearance: none; appearance: none; position: absolute; top: 0; left: calc(var(--thumb) / -2);
+	width: calc(100% + var(--thumb)); height: 100%; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y;
+}
+.cmp-range::-webkit-slider-runnable-track { height: 100%; }
+.cmp-range::-webkit-slider-thumb { -webkit-appearance: none; width: var(--thumb); height: 100%; }
+.cmp-range::-moz-range-thumb { width: var(--thumb); height: 100%; border: 0; border-radius: 0; }
+.cmp-range:focus-visible + .cmp-line svg { outline: 3px solid var(--focus); outline-offset: 4px; }
+
 /* home: what's new, a quiet rail of dots, one stop per feature */
 .news { margin-top: clamp(64px, 8vw, 104px); display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px 72px; }
 .news-trail { list-style: none; padding: 0; max-width: 760px; }
@@ -475,6 +515,10 @@ h1[tabindex="-1"]:focus-visible, h2[tabindex="-1"]:focus-visible { outline: none
 	.tour-list button { padding-top: 10px; }
 	.play-grid { grid-template-columns: minmax(0, 1fr); }
 	.play-grid img { border-radius: var(--r-item); }
+	.cmp-head { flex-direction: column; align-items: flex-start; }
+	.cmp-frame { border-radius: var(--r-item); }
+	.cmp-frame[data-view="close"] { aspect-ratio: 1; }
+	.cmp-views button { min-height: 44px; }
 	.titles { grid-template-columns: minmax(0, 1fr) auto; }
 	.t-note { grid-column: 1 / -1; margin-top: 4px; font-size: var(--fs-note); }
 	.stop { grid-template-columns: 40px minmax(0, 1fr); column-gap: 16px; padding-bottom: 32px; }

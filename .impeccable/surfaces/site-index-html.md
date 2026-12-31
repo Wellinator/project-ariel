@@ -44,7 +44,8 @@ intentional addition: the compatibility green `#9BDB7E` beside the HUD's sand, a
 (`impeccable detect` flags it as outside DESIGN.md; the author's choice, 2026-12-20).
 
 STORY: Home: the name, one sentence, the mint Download of the newest build; the launcher's Home,
-Library and Settings in a carousel; four games in play on the board; what's new. Download: the
+Library and Settings in a carousel; four games in play on the board; one scene
+without and with FSR 3; what's new. Download: the
 newest build in full, earlier ones below. Compatibility: four levels, filtered. Install: a trail
 of four steps to Play, the warnings where they bite. Report a problem: drop the zip, see the
 existing issue or open a filled one. Source: the repository and the licences.
@@ -65,7 +66,9 @@ in the address (`#install`) so a link opens it, moves focus to the section's hea
 view to the top; without JavaScript every section is shown in order. Second: the carousel, a
 scroll-snapped row moved by swipe, arrow keys or the arrows, its names marking the current
 capture, no autoplay; a polite live region says the capture reached, the arrows are
-`aria-disabled` at the ends. Reduced motion: transitions off, scrolls jump.
+`aria-disabled` at the ends. Third (2026-12-31): the FSR 3
+comparison under the games, a line dragged across one scene, close up first, marked as in
+development. Reduced motion: transitions off, scrolls jump.
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
 

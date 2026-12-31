@@ -107,6 +107,45 @@
 			</ul>
 			<p class="tour-note">Frames the BC-250 drew under ArielOS on 20 December 2026, at the games' own 1920 × 1080. The games are the author's own dumps; their art belongs to its owners.</p>
 		</section>
+		<section class="cmp" aria-labelledby="cmp-h" data-cmp>
+			<div class="cmp-head">
+				<div>
+					<h2 id="cmp-h">From 720p to 4K with FSR 3</h2>
+					<p class="sub">In development, not in a release yet. Here Astro's Playroom is set to draw at 1280 × 720 instead of its own 3840 × 2160, and FSR 3 on the BC-250 makes the 4K picture from it.</p>
+				</div>
+				<div class="levels cmp-views" role="group" aria-label="How much of the picture to show" data-cmp-views hidden>
+					<button type="button" data-cmp-view="close" aria-pressed="true">Close up</button>
+					<button type="button" data-cmp-view="whole" aria-pressed="false">Whole picture</button>
+				</div>
+			</div>
+			<figure>
+				<div class="cmp-frame" data-cmp-frame data-view="close">
+					<div class="cmp-side cmp-off">
+						<picture data-cmp-pic="close">
+							<source media="(max-width: 760px)" srcset="img/fsr3-off-close-720.webp" width="720" height="720">
+							<img src="img/fsr3-off-close-1312.webp" width="1312" height="738" loading="lazy" draggable="false" alt="Close up without FSR 3: Astro from behind in tall grass, the edges of the grass and the lines of the path soft and stepped.">
+						</picture>
+						<picture data-cmp-pic="whole" hidden>
+							<img src="img/fsr3-off-whole-960.webp" srcset="img/fsr3-off-whole-960.webp 960w, img/fsr3-off-whole-1920.webp 1920w" sizes="(min-width: 1480px) 1320px, 92vw" width="1920" height="1080" loading="lazy" draggable="false" alt="The whole scene without FSR 3: Astro in a jungle clearing, drawn at 720p and enlarged to 4K.">
+						</picture>
+						<span class="cmp-tag">Without FSR 3</span>
+					</div>
+					<div class="cmp-side cmp-on">
+						<picture data-cmp-pic="close">
+							<source media="(max-width: 760px)" srcset="img/fsr3-on-close-720.webp" width="720" height="720">
+							<img src="img/fsr3-on-close-1312.webp" width="1312" height="738" loading="lazy" draggable="false" alt="The same close up with FSR 3: the blades of grass and the lines between the path's boards are sharper.">
+						</picture>
+						<picture data-cmp-pic="whole" hidden>
+							<img src="img/fsr3-on-whole-960.webp" srcset="img/fsr3-on-whole-960.webp 960w, img/fsr3-on-whole-1920.webp 1920w" sizes="(min-width: 1480px) 1320px, 92vw" width="1920" height="1080" loading="lazy" draggable="false" alt="The same whole scene with FSR 3.">
+						</picture>
+						<span class="cmp-tag">With FSR 3</span>
+					</div>
+					<input class="cmp-range" type="range" min="0" max="100" step="1" value="50" aria-label="Where the two pictures meet" data-cmp-range hidden>
+					<span class="cmp-line" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="m9 7-5 5 5 5M15 7l5 5-5 5"/></svg></span>
+				</div>
+				<figcaption class="tour-note">Two frames the BC-250 drew under ArielOS on 31 December 2026, under three seconds apart, so what moves in the scene differs. Without FSR 3, the same 720p picture is only enlarged to 4K. The game is the author's own dump; its art belongs to its owners.</figcaption>
+			</figure>
+		</section>
 		<section class="news" aria-labelledby="news-h">
 			<div class="news-head">
 				<h2 id="news-h">What's new</h2>
@@ -262,6 +301,7 @@
 
 <script src="js/tabs.js" defer></script>
 <script src="js/tour.js" defer></script>
+<script src="js/compare.js" defer></script>
 <script src="js/release.js" defer></script>
 <script src="js/compat.js" defer></script>
 <script src="js/report.js" defer></script>

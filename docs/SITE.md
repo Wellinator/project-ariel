@@ -19,7 +19,7 @@ console." small beside it, a GitHub link top right, and the launcher's top tabs:
 
 | Tab | What it holds |
 |---|---|
-| Home | "ArielOS", one sentence, the newest build's mint Download; the launcher carousel; "In game, on the board"; "What's new" |
+| Home | "ArielOS", one sentence, the newest build's mint Download; the launcher carousel; "In game, on the board"; the FSR 3 comparison; "What's new" |
 | Download | the builds: the newest on one glass panel, earlier ones listed |
 | Compatibility | how far each title gets, four levels, filters, a link to Report a problem |
 | Install | a vertical trail of four steps and a Play end node; "Good to know" beside it |
@@ -56,6 +56,14 @@ tab kept in view.
   Cells, two by two (one column on a phone), each frame drawn by the board at the game's own
   1920 x 1080, with a link to the Compatibility tab. A title that reaches only its menu
   is not featured, and the Home capture has Minecraft focused (the author, 2026-12-20).
+- **"From 720p to 4K with FSR 3"** (`site/js/compare.js`; the author, 2026-12-31): one scene of
+  Astro's Playroom without and with FSR 3, a line dragged between the two. The line is a native
+  range input over the picture, so the mouse, touch (a vertical swipe still scrolls the page) and
+  the arrow keys come with it. "Close up" (first) shows a part of the 4K picture at its own
+  pixels, where the difference is seen; "Whole picture" shows it all, made smaller. Under 760 px
+  the close up is a square cut around Astro. Each half's name is cut with its half, so it never
+  lies over the other picture. Without JavaScript the close up stays split in the middle. The text says
+  it is in development and in no release: change it when a release has it.
 - **"What's new"**: a fixed list written in the HTML, edited by hand for each release (the
   author, 2026-12-20, chose fixed over the release notes); eight items, sources below.
 
@@ -229,6 +237,7 @@ Chrome; phones through an iframe harness, since headless Chrome will not lay out
 | ArielOS boots the AMD BC-250 straight into a launcher; write it to a USB drive, power on, play the games you own | `README.md`, "What is Ariel?" |
 | The launcher's screens: titles in one row, the last played first; Library a grid; Settings rows explained beside them | the captures ("Images"); `DESIGN.md` |
 | Four titles in game on the board | the frames ("Images"), 2026-12-20 |
+| FSR 3 makes a 3840 x 2160 picture from Astro's Playroom at 1280 x 720 on the board (set by the `render-size` patch; the game's own size is 3840 x 2160); in development, in no release | the pair ("Images"), 2026-12-31, chosen by the author; the frame generation track's `TODO/frame-gen.md`, step 8 |
 | What's new, eight items | "What's new: the items and their sources", above |
 | The first public release is 0.1.0 | `docs/RELEASE-NOTES-0.1.0.md`; until it, "daily builds only" (the author, 2026-12-20) |
 | The compatibility levels and the list | the author, 2026-12-20; the list from `compatibility.json` |
@@ -262,6 +271,7 @@ files, dumps or keys. Every raster carries its origin in a `.webp.json` sidecar 
 | `site/img/home-{1280,2560}.webp`, `library-...`, `settings-...` | Launcher frames from the BC-250's 2560 x 1080 monitor, 2026-12-20, ArielOS image of 2026-12-19, taken through the launcher's pad-control channel (`python tools/ariel.py frame ... --scale 2560x1080`; `docs/WORKFLOW/development-aids.md`): Home with Minecraft focused (frame 1), Library (frame 4), Settings > Display (frame 5). WebP via ffmpeg libwebp quality 84, 1280 wide (Lanczos) and 2560. The PNGs stay in `private/frames/nav/site-shots/` |
 | `site/img/{home,library,settings}-crop-{780,1180}.webp` | The same frames cropped for screens under 760 px: Home x 370-1550, y 20-890; Library and Settings x 390-1630, y 30-944 |
 | `site/img/play-{minecraft,re4,silksong,deadcells}-{960,1920}.webp` | Frames of the four titles running on the board, 2026-12-20, through a headless `ariel-run` with `--pad-control` (`python tools/ariel.py frame ... --scale 1920x1080`), at the games' 1920 x 1080: Minecraft in a Survival world, Resident Evil 4 on the night trail, Silksong in the moss forest, Dead Cells in the first dungeon. WebP quality 82, 960 and 1920 wide. The PNGs stay in `private/frames/nav/site-ingame/` |
+| `site/img/fsr3-{off,on}-{close-1312,close-720,whole-960,whole-1920}.webp` | Two frames of Astro's Playroom read from the title's 3840 x 2160 display buffers on the board, 2026-12-31, 2.7 s apart in one run, the game set to 1280 x 720 by the `render-size` patch (its own size is 3840 x 2160): `off`, that picture with the game's own anti-aliasing, enlarged; `on`, FSR 3's upscaler. `close-1312`: 1312 x 738 at x 1062, y 1109; `close-720`: 720 x 720 at x 1560, y 1300; both unscaled. `whole-*`: scaled (Lanczos). No sharpening or other edit. WebP quality 84. The PNGs stay in `private/frames/frame-gen/site2/` |
 | `site/img/favicon.svg` | `shell/design/brand/ariel-mark-small.svg`, copied |
 | The inlined lockup in `site/index.html` | `shell/design/brand/ariel-lockup.svg` |
 | `site/fonts/NotoSans-Regular-latin.woff2`, `NotoSans-SemiBold-latin.woff2` | `pyftsubset` (fontTools) of `/usr/share/fonts/google-noto/NotoSans-{Regular,SemiBold}.ttf` in `ariel-dev:f44` (package `google-noto-sans-fonts` 20251201-2.fc44, the launcher atlas's font), Latin-1 plus punctuation, features kern, liga, tnum, lnum; licence `site/fonts/OFL.txt` from `github.com/notofonts/latin-greek-cyrillic` |
