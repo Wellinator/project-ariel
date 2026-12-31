@@ -35,7 +35,8 @@ added 2026-11-10.)
 These apply to **every track**: the ones in the table above and any track opened later, for
 another title or any other task (the author, 2026-11-24). A new track's hand-off points here.
 
-1. **`main` is the stable release line, and nothing is implemented on it** (the author, 2026-12-28:
+1. **`main` is the stable release line, always ready to be pushed: nothing enters it untested** (the author,
+   2026-12-31). **Nothing is implemented on it** (the author, 2026-12-28:
    working on `main` delays the other tracks and stops progress in parallel). Every feature, and
    every fix that is not a few lines, gets its own folder and branch, `main`'s own areas (rule 3:
    the SDK, the system software, the image) included. `main` receives landings, the release's

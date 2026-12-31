@@ -398,7 +398,7 @@ Part of the TODO index: [`TODO.md`](../TODO.md). Part I, Phase 6: the mini syste
       - [ ] The titles' option files and the system's fonts in the image, the CJK fonts on the boot partition, both with their
             update (`sdk/PROPOSAL-font.md`, Amendment 1; `os/README/packages.md`). Built 2026-12-28, checked in QEMU. Reviewed.
             Left: a QEMU case for the launcher's log not saved while an update holds the boot partition (`os/init/init.c`,
-            `UPDATE_LOCK`); on the board, a title that opens a CJK set.
+            `UPDATE_LOCK`). The CJK fonts: tested and approved by the author (told on 2026-12-31).
       - [x] The CJK fonts inside the `.efi`, so that every update brings them (`sdk/PROPOSAL-font.md`, Amendment 2; `os/README/boot-fonts.md`).
             Built 2026-12-28, checked in QEMU, from 0.1.1 too. Reviewed the same day (PASS). On
             the board, 2026-12-29, over the published 0.1.1: started, written in 21 s, marked good (`os/README/boot-fonts.md`).

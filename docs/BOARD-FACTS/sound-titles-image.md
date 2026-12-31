@@ -295,6 +295,6 @@ unchanged.
 - **The Package Installer on the board, by the author with the pad** (2026-12-30, image `v0.1.1-133-gf07427f`, of `track/ui`; the launcher's log kept locally in `captures/`). All
   eight cases passed. A USB hard disk plugged again: one notification, 8 games and 12 packages, right. A PS5 package of 5.7 GB from it onto the internal SSD: 79 s, 72 MB/s, blocks checked.
   Cancelled at 32 %: ended in under 1 s, the SSD's free space as before. The disk pulled while a 108.7 GB one was copied: ended at once, `io 5 read app.pkg` (the kernel told of the
-  disconnection 100 ms after the first read error; `a31dc4c` makes it `source-gone`, not run on the board), nothing left. A game played 58 s in the middle of an installation: paused, then went on
+  disconnection 100 ms after the first read error; `a31dc4c` makes it `source-gone`; the pulled drive is tested and approved by the author (told on 2026-12-31), no capture), nothing left. A game played 58 s in the middle of an installation: paused, then went on
   to its end. A PS4 base installs and Play stays dim. **The deletion on a real exFAT drive**: 2.7 GB in 0.39 s, gone after the caches were dropped, the drive read only again, `vol_flags` 0.
   The Home menu in groups over a title, and Close game: right. `[error] the atomic flip: No such file or directory` was written once at each of the two titles' closes; the launcher came back.
