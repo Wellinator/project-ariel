@@ -29,6 +29,7 @@ This file is the index (split on 2026-11-23, `docs/DOC-RULES.md`): each part bel
 - [`TODO/part3-title-i.md`](TODO/part3-title-i.md): Part III, title I (a platform game, SDK 1.00, hardware ray tracing in its executable; track opened 2026-12-23, closed 2026-12-29): coverage and first steps (27 open `[ ]`, 0 in progress `[~]`, 64 done `[x]`)
 - [`TODO/pkg.md`](TODO/pkg.md): the package track (decided 2026-12-15, opened 2026-12-28): installing PKG / FPKG packages into the library; running PS4 titles is a later stage (5 open `[ ]`, 4 in progress `[~]`, 5 done `[x]`)
 - [`TODO/part3-title-j.md`](TODO/part3-title-j.md): Part III, title J (the first title installed from a package; track opened 2026-12-29): its first stop and coverage (4 open `[ ]`, 0 in progress `[~]`, 0 done `[x]`)
+- [`TODO/part3-title-k.md`](TODO/part3-title-k.md): Part III, title K (a large open-world title installed from a package; track opened 2026-12-31): its first stop and coverage (4 open `[ ]`, 0 in progress `[~]`, 0 done `[x]`)
 - [`TODO/frame-gen.md`](TODO/frame-gen.md): the frame generation track (opened 2026-12-29), an investigation up to a proposal (6 open `[ ]`, 0 in progress `[~]`, 0 done `[x]`)
 - [`TODO/ps4-compat.md`](TODO/ps4-compat.md): the PS4 compatibility track (opened 2026-12-29), the analysis of title P, a PS4 title, up to a proposal (6 open `[ ]`, 0 in progress `[~]`, 0 done `[x]`)
 - [`TODO/power.md`](TODO/power.md): the power track: the GPU clock the PS5's way, a clock reading and a power model from activity (8 open `[ ]`, 3 in progress `[~]`, 10 done `[x]`)
